@@ -8,6 +8,7 @@ import type { GoogleConnectionStore } from '../google/connection-store.js';
 import { registerGoogleErasure } from '../google/erasure.js';
 import type { GoogleVerifierStore } from '../google/verifier-store.js';
 import type { GooglePrefsStore } from '../google/prefs.js';
+import { registerWaitlistErasure, type WaitlistStore } from '../discovery/waitlist.js';
 import type { AccountErasure } from './account-erasure.js';
 
 export interface AccountErasureDeps {
@@ -18,10 +19,13 @@ export interface AccountErasureDeps {
     fetchImpl?: typeof fetch;
     log?: (message: string) => void;
   };
+  /** Лист ожидания «Хочу это» (docs/ANALYSIS_V2.md, 4.1). */
+  waitlist?: WaitlistStore;
 }
 
 export function registerAccountErasure(registry: AccountErasure, deps: AccountErasureDeps): void {
   registerGoogleErasure(registry, deps.google);
+  if (deps.waitlist) registerWaitlistErasure(registry, deps.waitlist);
 }
 
 /**

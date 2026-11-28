@@ -500,6 +500,7 @@ const DERIVED: Record<string, string | null> = {
   email: 'email_integration',
   external_actions: 'webhook_integration',
   scheduled_runs: 'workflow_branching',
+  follow_ups: 'workflow_branching',
 };
 
 export function deriveWorkItems(requires: readonly string[]): WorkItemInput[] {

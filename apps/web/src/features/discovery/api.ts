@@ -119,6 +119,10 @@ export interface OpportunityView {
   /** Место по ценности для этого бизнеса (1 — главное) и почему. */
   valueRank?: number | null;
   valueReason?: string;
+  /** Анализ v2, B4: возможность листа ожидания «Хочу это» (только у «скоро»); null — кнопки нет. */
+  waitlist?: WaitlistCapability | null;
+  /** Аккаунт уже отметил эту возможность. */
+  wanted?: boolean;
   problem: string;
   solution: string;
   requires: string[];
@@ -227,7 +231,16 @@ export class DiscoveryApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init: RequestInit = {}, language?: Language): Promise<T> {
+/** Возможности листа ожидания «Хочу это» (docs/ANALYSIS_V2.md, 4.2). */
+export type WaitlistCapability =
+  'crm' | 'calendar_booking' | 'follow_ups' | 'messengers' | 'email' | 'auto_posting';
+
+async function call<T>(
+  path: string,
+  init: RequestInit = {},
+  language?: Language,
+  root = '/analyses',
+): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-Guest-Id': getGuestId(),
@@ -238,7 +251,7 @@ async function call<T>(path: string, init: RequestInit = {}, language?: Language
   Object.assign(headers, init.headers ?? {});
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}/analyses${path}`, {
+    response = await fetch(`${API_BASE}${root}${path}`, {
       ...init,
       headers,
       credentials: 'include',
@@ -362,6 +375,24 @@ export async function listAnalyses(): Promise<AnalysisListItem[]> {
 
 export async function setAnalysisSaved(id: string, saved: boolean): Promise<void> {
   await call(`/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ saved }) });
+}
+
+/** «Хочу это»: отметка в листе ожидания (повторная ничего не добавляет). */
+export async function joinWaitlist(
+  capability: WaitlistCapability,
+  analysisId: string,
+  opportunityId: string,
+): Promise<void> {
+  await call(
+    '',
+    { method: 'POST', body: JSON.stringify({ capability, analysisId, opportunityId }) },
+    undefined,
+    '/waitlist',
+  );
+}
+
+export async function leaveWaitlist(capability: WaitlistCapability): Promise<void> {
+  await call(`/${encodeURIComponent(capability)}`, { method: 'DELETE' }, undefined, '/waitlist');
 }
 
 export async function deleteAnalysis(id: string): Promise<void> {

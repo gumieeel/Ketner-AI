@@ -70,6 +70,8 @@ export const CAPABILITY_IDS = [
   'crm',
   'spreadsheets_sync',
   'messengers',
+  'calendar_booking',
+  'follow_ups',
   'other',
 ] as const;
 
@@ -338,6 +340,26 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, Capability>> = {
     label: {
       ru: 'Подключение мессенджеров и соцсетей',
       en: 'Messenger and social network connection',
+    },
+    hint: { ru: 'Пока нет.', en: 'Not yet.' },
+  },
+  // Запись в календарь и повторные касания: пока нет — «скоро», в листе ожидания
+  // (docs/ANALYSIS_V2.md, 4.2).
+  calendar_booking: {
+    id: 'calendar_booking',
+    availability: 'unavailable',
+    label: {
+      ru: 'Запись клиента в календарь или расписание',
+      en: 'Booking a client into a calendar or schedule',
+    },
+    hint: { ru: 'Пока нет.', en: 'Not yet.' },
+  },
+  follow_ups: {
+    id: 'follow_ups',
+    availability: 'unavailable',
+    label: {
+      ru: 'Повторные касания клиента: напоминания и сообщения по расписанию',
+      en: 'Client follow-ups: reminders and scheduled messages',
     },
     hint: { ru: 'Пока нет.', en: 'Not yet.' },
   },

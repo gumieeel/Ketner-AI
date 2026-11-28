@@ -104,7 +104,7 @@ const PILOT_RULES: Record<Language, ReadonlyArray<readonly [string, string]>> = 
   en: [
     [
       '- Do not promise automation that the catalog does not have (for example, automatic email processing without the "email" capability).',
-      '- Keep high-value automations Ketner cannot do yet (CRM, calendar booking, follow-ups, messengers, email) as honest opportunities, with the real catalog ids in "requires" ("crm", "messengers", "email", "scheduled_runs"). The server marks them «soon». Never describe them as available now or say they run in Ketner today.',
+      '- Keep high-value automations Ketner cannot do yet (CRM, calendar booking, follow-ups, messengers, email) as honest opportunities, with the real catalog ids in "requires" ("crm", "calendar_booking", "follow_ups", "messengers", "email"). The server marks them «soon». Never describe them as available now or say they run in Ketner today.',
     ],
     [
       '- Order from the most useful and easiest to start.',
@@ -118,7 +118,7 @@ const PILOT_RULES: Record<Language, ReadonlyArray<readonly [string, string]>> = 
   ru: [
     [
       '- Не обещай автоматизацию, которой нет в каталоге (например, автоматическую обработку почты без возможности "email").',
-      '- Ценные автоматизации, которых Ketner пока не умеет (CRM, запись в календарь, повторные касания, мессенджеры, почта), оставляй честными возможностями, с настоящими id каталога в "requires" ("crm", "messengers", "email", "scheduled_runs"). Сервер пометит их «скоро». Никогда не описывай их как доступные сейчас и не пиши, что они уже работают в Ketner.',
+      '- Ценные автоматизации, которых Ketner пока не умеет (CRM, запись в календарь, повторные касания, мессенджеры, почта), оставляй честными возможностями, с настоящими id каталога в "requires" ("crm", "calendar_booking", "follow_ups", "messengers", "email"). Сервер пометит их «скоро». Никогда не описывай их как доступные сейчас и не пиши, что они уже работают в Ketner.',
     ],
     [
       '- Порядок — от самых полезных и простых в старте.',

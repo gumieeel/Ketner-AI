@@ -1,4 +1,4 @@
-import { CALENDAR, CRM, MESSENGERS, SCHEDULE, SHEET, SITE_AGENT } from './needs.js';
+import { CALENDAR, CRM, FOLLOW_UPS, MESSENGERS, SHEET, SITE_AGENT } from './needs.js';
 import type { Playbook } from './types.js';
 
 export const AUTO: Playbook = {
@@ -82,7 +82,7 @@ export const AUTO: Playbook = {
       ],
       result: { ru: 'Клиенты возвращаются планово', en: 'Clients return on schedule' },
       dataNeeded: [{ ru: 'история обслуживания', en: 'service history' }],
-      needs: [SCHEDULE, MESSENGERS, CRM],
+      needs: [FOLLOW_UPS, MESSENGERS, CRM],
     },
     {
       id: 'auto_leads',

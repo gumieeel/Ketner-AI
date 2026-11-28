@@ -23,6 +23,7 @@ import {
   googleConnectionStore as defaultGoogleConnectionStore,
   googleVerifierStore as defaultGoogleVerifierStore,
   googlePrefsStore as defaultGooglePrefsStore,
+  waitlistStore as defaultWaitlistStore,
 } from '../store/index.js';
 import type { GithubConnectionStore } from '../github/connection-store.js';
 import type { GithubOAuthSettings } from '../github/oauth.js';
@@ -51,6 +52,8 @@ import type { RevokedTokenStore } from '../store/revoked-token-store.js';
 import { mailer as defaultMailer, type Mailer } from '../services/mailer.js';
 import { createChatRouter } from './chat.js';
 import { createAnalysesRouter, type AnalysesRouterDeps } from './analyses.js';
+import { createWaitlistAdminRouter, createWaitlistRouter } from './waitlist.js';
+import type { WaitlistStore } from '../discovery/waitlist.js';
 import { createBuilderRuntime, createSolutionsRouter } from './solutions.js';
 import { createBotsRouter } from './bots.js';
 import type { BuilderService } from '../builder/service.js';
@@ -124,6 +127,8 @@ export interface ApiDeps {
   googleDelivery?: SheetsDelivery;
   /** Часовой пояс владельца для дат в Google Таблице; в тестах — в памяти. */
   googlePrefsStore?: GooglePrefsStore;
+  /** Лист ожидания «Хочу это» (анализ v2, B4); в тестах — своё хранилище без базы. */
+  waitlist?: WaitlistStore;
   /** Платежи, подписки и возвраты. */
   billingService?: BillingService;
   ai: AiConfig;
@@ -408,6 +413,7 @@ export function createApiRouter(deps: ApiDeps): Router {
   // Доставка заявок в Google Таблицу (этап F, шаг 4): одна на сервер — для ботов и для кабинета.
   const activeGoogleStore = deps.googleConnectionStore ?? defaultGoogleConnectionStore;
   const activeGooglePrefs = deps.googlePrefsStore ?? defaultGooglePrefsStore;
+  const activeWaitlist = deps.waitlist ?? defaultWaitlistStore;
   const sheetsDelivery =
     deps.googleDelivery ??
     createSheetsDelivery({
@@ -549,6 +555,19 @@ export function createApiRouter(deps: ApiDeps): Router {
       ...(deps.discovery?.stores ? { stores: deps.discovery.stores } : {}),
     }),
   );
+  // Раздел «Спрос» (лист ожидания «Хочу это») — раньше общего админского роутера.
+  router.use(
+    '/admin/waitlist',
+    createWaitlistAdminRouter({ waitlist: activeWaitlist, userStore: activeUserStore }),
+  );
+  router.use(
+    '/waitlist',
+    createWaitlistRouter({
+      waitlist: activeWaitlist,
+      ...(deps.discovery?.service ? { service: deps.discovery.service } : {}),
+      ...(deps.discovery?.stores ? { stores: deps.discovery.stores } : {}),
+    }),
+  );
   router.use(
     '/admin',
     createAdminRouter({
@@ -654,6 +673,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       credits: activeBilling.credits,
       ...(deps.chatGateway ? { gateway: deps.chatGateway } : {}),
       githubConnected: (userId) => activeGithubStore.tokenOf(userId) !== undefined,
+      waitlist: activeWaitlist,
       ...(deps.discoveryEnabled !== undefined ? { enabled: deps.discoveryEnabled } : {}),
       ...deps.discovery,
     }),
