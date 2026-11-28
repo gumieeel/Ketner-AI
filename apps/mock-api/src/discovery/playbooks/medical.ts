@@ -1,4 +1,4 @@
-import { CALENDAR, CRM, MESSENGERS, SCHEDULE, SITE_AGENT } from './needs.js';
+import { CALENDAR, CRM, FOLLOW_UPS, MESSENGERS, SITE_AGENT } from './needs.js';
 import type { Playbook } from './types.js';
 
 export const MEDICAL: Playbook = {
@@ -55,7 +55,7 @@ export const MEDICAL: Playbook = {
       ],
       result: { ru: 'Меньше неявок, расписание заполнено', en: 'Fewer no-shows, a full schedule' },
       dataNeeded: [{ ru: 'записи на приём с контактами', en: 'appointments with contacts' }],
-      needs: [SCHEDULE, MESSENGERS, CALENDAR],
+      needs: [FOLLOW_UPS, MESSENGERS, CALENDAR],
     },
     {
       id: 'clinic_questions',
@@ -104,7 +104,7 @@ export const MEDICAL: Playbook = {
       ],
       result: { ru: 'Пациенты возвращаются', en: 'Patients come back' },
       dataNeeded: [{ ru: 'история визитов', en: 'visit history' }],
-      needs: [SCHEDULE, MESSENGERS, CRM],
+      needs: [FOLLOW_UPS, MESSENGERS, CRM],
     },
     {
       id: 'clinic_leads_to_crm',

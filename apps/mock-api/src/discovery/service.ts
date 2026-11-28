@@ -1986,7 +1986,11 @@ export function inferSolutionType(
 ): SolutionType {
   if (recipe === 'study_assistant') return 'tool';
   if (recipe) return 'assistant';
-  if (requires.includes('scheduled_runs') || requires.includes('external_actions'))
+  if (
+    requires.includes('scheduled_runs') ||
+    requires.includes('follow_ups') ||
+    requires.includes('external_actions')
+  )
     return 'workflow';
   if (requires.includes('document_text') || requires.includes('document_tools')) return 'tool';
   return 'assistant';

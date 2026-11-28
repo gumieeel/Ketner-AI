@@ -89,7 +89,7 @@ test('текст для промпта: все пункты, не длиннее
   assert.match(ru, /«Клиники и медицинские центры»/);
   assert.match(
     ru,
-    /Онлайн-запись без администратора\. Боль: .+ Процесс: .+ → .+ Нужно: customer_bot_page, text_generation, messengers, other \(запись в календарь/,
+    /Онлайн-запись без администратора\. Боль: .+ Процесс: .+ → .+ Нужно: customer_bot_page, text_generation, messengers, calendar_booking/,
   );
 });
 

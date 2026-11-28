@@ -8,15 +8,12 @@ export const SITE_AGENT: readonly PlaybookNeed[] = ['customer_bot_page', 'text_g
 export const MESSENGERS: PlaybookNeed = 'messengers';
 export const CRM: PlaybookNeed = 'crm';
 export const SHEET: PlaybookNeed = 'spreadsheets_sync';
-/** Запуски по расписанию: напоминания, повторные касания, сводки. */
+/** Запуски по расписанию: сводки и отчёты. */
 export const SCHEDULE: PlaybookNeed = 'scheduled_runs';
+/** Повторные касания клиента: напоминания, повторная запись, возврат. */
+export const FOLLOW_UPS: PlaybookNeed = 'follow_ups';
 export const EMAIL: PlaybookNeed = 'email';
-export const CALENDAR: PlaybookNeed = {
-  other: {
-    ru: 'запись в календарь или расписание (онлайн-запись)',
-    en: 'booking into a calendar or schedule (online booking)',
-  },
-};
+export const CALENDAR: PlaybookNeed = 'calendar_booking';
 export const ORDERS: PlaybookNeed = {
   other: {
     ru: 'доступ к заказам и их статусам (магазин, учётная система)',

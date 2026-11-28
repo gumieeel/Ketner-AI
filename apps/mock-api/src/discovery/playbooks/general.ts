@@ -1,4 +1,4 @@
-import { CRM, MESSENGERS, SCHEDULE, SHEET, SITE_AGENT } from './needs.js';
+import { CRM, FOLLOW_UPS, MESSENGERS, SHEET, SITE_AGENT } from './needs.js';
 import type { Playbook } from './types.js';
 
 /** Общий плейбук малого бизнеса: отрасль неизвестна или для неё плейбука пока нет. */
@@ -75,7 +75,7 @@ export const GENERAL: Playbook = {
       ],
       result: { ru: 'Часть клиентов возвращается', en: 'Some customers come back' },
       dataNeeded: [{ ru: 'контакты клиентов', en: 'customer contacts' }],
-      needs: [SCHEDULE, MESSENGERS],
+      needs: [FOLLOW_UPS, MESSENGERS],
     },
   ],
 };

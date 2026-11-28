@@ -18,6 +18,7 @@ import {
   googleConnectionStore,
   googleVerifierStore,
   googlePrefsStore,
+  waitlistStore,
   supportStore,
   usageStore,
 } from '../store/index.js';
@@ -1102,6 +1103,7 @@ export async function initDatabaseSync(): Promise<boolean> {
         widgetInstallStore,
         accountTierStore,
         googlePrefsStore.docs,
+        waitlistStore.docs,
       ] as unknown as Array<DocStore<{ id: string }>>);
     } catch (error) {
       console.error('❌ [db] Журнал платежей не синхронизирован с PostgreSQL:', error);

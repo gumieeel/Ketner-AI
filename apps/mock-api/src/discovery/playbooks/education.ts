@@ -1,4 +1,4 @@
-import { CALENDAR, CRM, MESSENGERS, SCHEDULE, SITE_AGENT } from './needs.js';
+import { CALENDAR, CRM, FOLLOW_UPS, MESSENGERS, SITE_AGENT } from './needs.js';
 import type { Playbook } from './types.js';
 
 export const EDUCATION: Playbook = {
@@ -67,7 +67,7 @@ export const EDUCATION: Playbook = {
       ],
       result: { ru: 'Меньше пропусков', en: 'Fewer missed lessons' },
       dataNeeded: [{ ru: 'расписание учеников', en: 'students’ schedule' }],
-      needs: [SCHEDULE, MESSENGERS],
+      needs: [FOLLOW_UPS, MESSENGERS],
     },
     {
       id: 'edu_nurture',
@@ -87,7 +87,7 @@ export const EDUCATION: Playbook = {
       ],
       result: { ru: 'Больше оплат после пробного', en: 'More payments after trials' },
       dataNeeded: [{ ru: 'список прошедших пробное', en: 'list of trial students' }],
-      needs: [SCHEDULE, MESSENGERS, CRM],
+      needs: [FOLLOW_UPS, MESSENGERS, CRM],
     },
     {
       id: 'edu_student_questions',

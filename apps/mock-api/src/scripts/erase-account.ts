@@ -15,7 +15,10 @@ import type { SqlRunner } from '../code/postgres-driver.js';
 import { config } from '../config.js';
 import { createGoogleConnectionStore } from '../google/connection-store.js';
 import { attachGoogleStores } from '../google/db.js';
+import { createGooglePrefsStore } from '../google/prefs.js';
 import { createGoogleVerifierStore } from '../google/verifier-store.js';
+import { createWaitlistStore } from '../discovery/waitlist.js';
+import { attachDocStoreSql } from '../store/doc-store-sql.js';
 import {
   AccountErasure,
   eraseAccount,
@@ -55,10 +58,15 @@ export async function runEraseAccount(
   const connections = createGoogleConnectionStore({ secret: deps.secret });
   const verifiers = createGoogleVerifierStore();
   await attachGoogleStores(deps.sql, { connections, verifiers });
+  const prefs = createGooglePrefsStore();
+  await attachDocStoreSql(deps.sql, prefs.docs);
+  const waitlist = createWaitlistStore();
+  await attachDocStoreSql(deps.sql, waitlist.docs);
 
   const registry = new AccountErasure();
   registerAccountErasure(registry, {
-    google: { store: connections, verifiers, fetchImpl: deps.fetchImpl, log: deps.log },
+    google: { store: connections, verifiers, prefs, fetchImpl: deps.fetchImpl, log: deps.log },
+    waitlist,
   });
 
   const report = args.confirm

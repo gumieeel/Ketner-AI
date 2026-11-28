@@ -52,6 +52,7 @@ import type { GoogleConnectionStore } from './google/connection-store.js';
 import type { GoogleOAuthSettings, GooglePickerConfig } from './google/oauth.js';
 import type { GoogleVerifierStore } from './google/verifier-store.js';
 import type { GooglePrefsStore } from './google/prefs.js';
+import type { WaitlistStore } from './discovery/waitlist.js';
 import type { SheetsDelivery } from './google/delivery.js';
 import type { InvoiceStore } from './store/invoice-store.js';
 import type { BillingService } from './billing/billing-service.js';
@@ -110,6 +111,8 @@ export interface AppDeps {
   googleDelivery?: SheetsDelivery;
   /** Часовой пояс владельца для дат в Google Таблице; в тестах — в памяти. */
   googlePrefsStore?: GooglePrefsStore;
+  /** Лист ожидания «Хочу это» (анализ v2, B4); в тестах — в памяти. */
+  waitlist?: WaitlistStore;
   /** Счета на оплату; в тестах — временный файл, чтобы не трогать рабочие данные. */
   invoiceStore?: InvoiceStore;
   /** Платежи, подписки и возвраты. */

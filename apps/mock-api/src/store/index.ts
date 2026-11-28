@@ -5,6 +5,7 @@ import { createGithubConnectionStore } from '../github/connection-store.js';
 import { createGoogleConnectionStore } from '../google/connection-store.js';
 import { createGoogleVerifierStore } from '../google/verifier-store.js';
 import { createGooglePrefsStore } from '../google/prefs.js';
+import { createWaitlistStore } from '../discovery/waitlist.js';
 import { accountErasure } from '../platform/account-erasure.js';
 import { registerAccountErasure } from '../platform/account-erasure-setup.js';
 import { createConversationStore } from './conversation-store.js';
@@ -45,9 +46,12 @@ export const googleConnectionStore = createGoogleConnectionStore({
 export const googleVerifierStore = createGoogleVerifierStore();
 /** Часовой пояс владельца для дат в Google Таблице: `ketner_docs`, пространство `google_prefs`. */
 export const googlePrefsStore = createGooglePrefsStore();
+/** Лист ожидания «Хочу это» (анализ v2, B4): `ketner_docs`, пространство `waitlist`. */
+export const waitlistStore = createWaitlistStore();
 // Удаление аккаунта: очистка Google — первая регистрация (platform/account-erasure.ts).
 registerAccountErasure(accountErasure, {
   google: { store: googleConnectionStore, verifiers: googleVerifierStore, prefs: googlePrefsStore },
+  waitlist: waitlistStore,
 });
 
 /** Хранилище подписок по умолчанию: файл из `config.subscriptionStoreFile`. */

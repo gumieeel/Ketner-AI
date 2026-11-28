@@ -199,6 +199,12 @@ function installApi(
       return json(200, { requests: [REQUEST] });
     if (url.pathname === '/api/requests/r1' && method === 'GET')
       return json(200, { request: REQUEST });
+    if (url.pathname === '/api/waitlist' && method === 'POST') {
+      return json(201, { capability: (body as { capability: string }).capability, wanted: true });
+    }
+    if (url.pathname.startsWith('/api/waitlist/') && method === 'DELETE') {
+      return json(200, { capability: url.pathname.split('/').pop(), wanted: false });
+    }
     if (url.pathname === '/api/requests/r1/cancel' && method === 'POST') {
       return json(200, { request: { ...REQUEST, status: 'cancelled', canCancel: false } });
     }
@@ -468,5 +474,88 @@ describe('отчёт анализа v2: группы, «что теряется�
     ).toBeNull();
     expect(screen.queryByTestId('lost-now')).toBeNull();
     expect(screen.queryByTestId('flow')).toBeNull();
+  });
+});
+
+describe('«Хочу это»: лист ожидания у возможностей «скоро» (анализ v2, B4)', () => {
+  beforeEach(() => {
+    resetPreferences();
+    resetAuth();
+    setSiteFeatures({ discovery: true });
+  });
+  afterEach(() => {
+    setSiteFeatures(null);
+    vi.unstubAllGlobals();
+  });
+
+  const base = ANALYSIS.opportunities[0]!;
+  const items = [
+    {
+      ...base,
+      id: 'o1',
+      title: 'Напоминания о записи',
+      launch: 'soon' as const,
+      waitlist: 'calendar_booking' as const,
+      wanted: false,
+    },
+    { ...base, id: 'o2', title: 'Разбор фото работ', launch: 'soon' as const, waitlist: null },
+    { ...base, id: 'o3', title: 'Агент на сайте', launch: 'now' as const, waitlist: null },
+  ];
+
+  it('кнопка только у «скоро» из листа ожидания; нажатие — «Вы в списке», без обещаний; снятие', async () => {
+    signIn();
+    const calls = installApi(ESTIMATE, { opportunities: items as never });
+    renderRoute('/analyses/a1');
+    const card = (await screen.findByRole('heading', { name: 'Напоминания о записи' })).closest(
+      'li',
+    )!;
+    const other = screen.getByRole('heading', { name: 'Разбор фото работ' }).closest('li')!;
+    const now = screen.getByRole('heading', { name: 'Агент на сайте' }).closest('li')!;
+    expect(within(other).queryByTestId('waitlist')).toBeNull();
+    expect(within(now).queryByTestId('waitlist')).toBeNull();
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Хочу это' }));
+    expect(await within(card).findByText('Вы в списке')).toBeVisible();
+    const box = within(card).getByTestId('waitlist');
+    expect(box).toHaveTextContent('Учтём, когда будем решать, что делать дальше.');
+    // Никаких обещаний письма или срока.
+    expect(box.textContent).not.toMatch(/напишем|сообщим|письм|срок|скоро запустим|до \d/i);
+    const join = calls.find((call) => call.path === '/api/waitlist' && call.method === 'POST');
+    expect(join?.body).toEqual({
+      capability: 'calendar_booking',
+      analysisId: 'a1',
+      opportunityId: 'o1',
+    });
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Убрать из списка' }));
+    expect(await within(card).findByRole('button', { name: 'Хочу это' })).toBeVisible();
+    expect(
+      calls.some(
+        (call) => call.path === '/api/waitlist/calendar_booking' && call.method === 'DELETE',
+      ),
+    ).toBe(true);
+  });
+
+  it('уже отмечено — сразу «Вы в списке»', async () => {
+    signIn();
+    installApi(ESTIMATE, { opportunities: [{ ...items[0]!, wanted: true }] as never });
+    renderRoute('/analyses/a1');
+    const card = (await screen.findByRole('heading', { name: 'Напоминания о записи' })).closest(
+      'li',
+    )!;
+    expect(within(card).getByText('Вы в списке')).toBeVisible();
+    expect(within(card).queryByRole('button', { name: 'Хочу это' })).toBeNull();
+  });
+
+  it('гость: сначала вход с возвратом к отчёту', async () => {
+    installApi(ESTIMATE, { guest: true, opportunities: [items[0]!] as never });
+    renderRoute('/analyses/a1');
+    const card = (await screen.findByRole('heading', { name: 'Напоминания о записи' })).closest(
+      'li',
+    )!;
+    expect(
+      within(card).getByRole('link', { name: 'Войти, чтобы отметить «Хочу это»' }),
+    ).toHaveAttribute('href', `/login?redirect=${encodeURIComponent('/analyses/a1')}`);
+    expect(within(card).queryByRole('button', { name: 'Хочу это' })).toBeNull();
   });
 });
