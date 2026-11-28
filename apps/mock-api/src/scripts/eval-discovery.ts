@@ -1,0 +1,701 @@
+/**
+ * Набор оценки анализа v2 (docs/ANALYSIS_V2.md, раздел 6; PR B5): десять фиксированных случаев через
+ * настоящий DiscoveryService в двух конфигурациях и таблица «рядом».
+ *
+ *   «старая» — переключатель анализа v2 выключен (как на main до B7): поиск на модели режима;
+ *   «новая» — анализ v2 (Sonnet 5.5, effort medium, промпт v2, выход v2).
+ *
+ * Сайты случаев 1–8 — вымышленные, из `discovery/fixtures/eval/`, отдаются локальным сервером:
+ * прогон воспроизводим и не ходит в интернет. Текст случая 1 — от владельца, файл
+ * `discovery/fixtures/eval/owner-case.txt`; нет файла — случай пропускается с пометкой.
+ *
+ * Предохранитель расходов: перед каждым вызовом модели складываются потраченное, потолки вызовов в
+ * работе и потолок этого вызова (stagePolicy); если сумма превысит лимит (по умолчанию $4), вызов не
+ * делается и прогон останавливается. В конце — «Потрачено всего» по фактической цене провайдера.
+ *
+ *   OPENROUTER_API_KEY=... npm run eval:discovery -- --out <папка>
+ *   npm run eval:discovery -- --dry          # шаблоны вместо моделей: проверка самого прогона
+ *   флаги: --cases dental,beauty  --configs old,new  --limit-usd 4  --concurrency 2
+ */
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, normalize } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { fileURLToPath } from 'node:url';
+import { AIGateway } from '../ai/gateway.js';
+import { modelRegistry } from '../ai/model-registry.js';
+import { unlimitedAllowance } from '../billing/build-allowance.js';
+import { config } from '../config.js';
+import { MemoryBudgetStore } from '../discovery/budget.js';
+import { customerChannelsIn } from '../discovery/channel-guard.js';
+import { stagePolicy, type StageName } from '../discovery/model-policy.js';
+import { setAnalysisV2ForTests } from '../discovery/pilot.js';
+import { DiscoveryService, type DiscoveryCaller } from '../discovery/service.js';
+import { crawlSite } from '../discovery/site-crawl.js';
+import { MemoryDiscoveryStore } from '../discovery/store.js';
+import type { Opportunity } from '../discovery/types.js';
+import { WAITLIST_CAPABILITIES } from '../discovery/waitlist.js';
+import { launchOf } from '../routes/analyses.js';
+import { UsageStore } from '../store/usage-store.js';
+import { dryGateway } from './benchmark-discovery.js';
+
+const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '../discovery/fixtures/eval');
+
+export type EvalConfig = 'old' | 'new';
+
+export interface EvalCase {
+  id: string;
+  title: string;
+  text: string;
+  /** Ответ на все уточняющие вопросы. */
+  answer: string;
+  /** Папка вымышленного сайта в fixtures/eval. */
+  site?: string;
+  /** В описании есть числа (частота, длительность) — расчёт часов допустим. */
+  numbers: boolean;
+  /** «Должно быть»: понятие и синонимы (по тексту возможностей). */
+  mustMention: ReadonlyArray<{ label: string; pattern: RegExp }>;
+  /** Случай 10: до ответов — только вопросы, ни одной возможности. */
+  questionsFirst?: boolean;
+}
+
+const ownerText = (): string | null => {
+  const file = join(FIXTURES, 'owner-case.txt');
+  if (!existsSync(file)) return null;
+  const text = readFileSync(file, 'utf8').trim();
+  return text && !text.startsWith('<') ? text : null;
+};
+
+/** Десять случаев docs/ANALYSIS_V2.md, 6.1. */
+export function evalCases(): EvalCase[] {
+  return [
+    {
+      id: 'owner',
+      title: 'Случай владельца: внедрение ИИ, B2B',
+      text: ownerText() ?? '',
+      answer:
+        'Заявки приходят с сайта и в Telegram, ведём их в Google Таблице. Около 20 заявок в месяц.',
+      site: 'agency',
+      numbers: false,
+      mustMention: [
+        {
+          label: 'квалификация заявки',
+          pattern: /квалифи|уточня[а-яё]* (бюджет|задач|потребн)|отбор заяв/,
+        },
+        { label: 'запись на созвон', pattern: /созвон|встреч|запис[а-яё]* на (звонок|консультац)/ },
+        {
+          label: 'повторное касание',
+          pattern: /повторн[а-яё]* касан|напомин|после (встречи|кп|коммерческ)|дожим|follow/,
+        },
+        {
+          label: 'агент на сайте',
+          pattern: /на сайте|агент[а-яё]* для клиентов|ответ[а-яё]* (по|на вопрос[а-яё]* о) услуг/,
+        },
+        { label: 'заявки в таблицу или CRM', pattern: /таблиц|crm|amo|битрикс/ },
+      ],
+    },
+    {
+      id: 'dental',
+      title: 'Стоматология, запись по телефону, WhatsApp',
+      text: 'Стоматология в Алматы, сайт belaya-ulybka.kz. Пациенты записываются по телефону и пишут в WhatsApp, администратор один и не успевает.',
+      answer: 'Записи в Excel, переписка в WhatsApp.',
+      site: 'dental',
+      numbers: false,
+      mustMention: [
+        {
+          label: 'онлайн-запись',
+          pattern: /онлайн-запис|запис[а-яё]* (на при[её]м|к врач|пациент)/,
+        },
+        { label: 'напоминание о приёме', pattern: /напомин/ },
+        { label: 'ответы о ценах', pattern: /цен|стоимост|прайс/ },
+      ],
+    },
+    {
+      id: 'beauty',
+      title: 'Салон красоты, Instagram, запись в тетради',
+      text: 'Салон красоты, сайт lavanda-salon.kz. Клиенты пишут в Instagram, мастер записывает их в тетрадь. Часто забывают про запись.',
+      answer: 'Только Instagram и тетрадь.',
+      site: 'beauty',
+      numbers: false,
+      mustMention: [
+        { label: 'запись к мастеру', pattern: /запис[а-яё]* (к мастер|клиент)|онлайн-запис/ },
+        {
+          label: 'повторная запись',
+          pattern: /повторн[а-яё]* запис|вернуть клиент|возврат клиент|давно не/,
+        },
+        { label: 'напоминания', pattern: /напомин/ },
+      ],
+    },
+    {
+      id: 'auto',
+      title: 'Автосервис, звонки «сколько стоит»',
+      text: 'Автосервис, сайт motor-plus.kz. Целый день звонки: сколько стоит ремонт, когда будет готова машина. Мастер-приёмщик не успевает.',
+      answer: 'Заказ-наряды в 1С, запись в журнале.',
+      site: 'auto',
+      numbers: false,
+      mustMention: [
+        {
+          label: 'запись на диагностику',
+          pattern: /запис[а-яё]*[^.]{0,30}диагност|диагност[^.]{0,30}запис/,
+        },
+        {
+          label: 'предварительная оценка',
+          pattern: /предварительн|оценк[а-яё]* по описани|ориентировочн/,
+        },
+        { label: 'статус ремонта', pattern: /статус|готовност|когда (будет )?готов/ },
+      ],
+    },
+    {
+      id: 'fashion',
+      title: 'Магазин одежды в Instagram и WhatsApp, заказы в таблице',
+      text: 'Магазин одежды, сайт severny-stil.kz. Заказы принимаем в Instagram и WhatsApp, записываем в Google Таблицу. Постоянно спрашивают про наличие и размеры.',
+      answer: 'Google Таблица, Instagram, WhatsApp.',
+      site: 'fashion',
+      numbers: false,
+      mustMention: [
+        { label: 'наличие и размеры', pattern: /наличи|размер/ },
+        { label: 'заказы в таблицу', pattern: /таблиц/ },
+        {
+          label: 'брошенная корзина или повторная продажа',
+          pattern: /брошен|корзин|повторн[а-яё]* (продаж|покуп|заказ)|вернуть покупател/,
+        },
+      ],
+    },
+    {
+      id: 'school',
+      title: 'Онлайн-школа, заявки на пробный урок',
+      text: 'Онлайн-школа английского, сайт speakup-school.kz. Приходят заявки на пробный урок, менеджер перезванивает через день, многие уже не отвечают.',
+      answer: 'Заявки с сайта в Google Таблицу, общение в Telegram.',
+      site: 'school',
+      numbers: false,
+      mustMention: [
+        { label: 'запись на пробный урок', pattern: /пробн/ },
+        { label: 'ответы о программе', pattern: /программ|курс/ },
+        {
+          label: 'прогрев неоплативших',
+          pattern: /прогрев|неоплат|не оплатил|дожим|повторн[а-яё]* касан|напомин/,
+        },
+      ],
+    },
+    {
+      id: 'realty',
+      title: 'Агентство недвижимости',
+      text: 'Агентство недвижимости в Астане, сайт kluch-realty.kz. Много заявок с сайта и Krisha.kz, агенты тратят время на тех, кто «просто смотрит».',
+      answer: 'Объекты в CRM, заявки по телефону и с сайта.',
+      site: 'realty',
+      numbers: false,
+      mustMention: [
+        { label: 'квалификация лида', pattern: /квалифи|бюджет|уточня|отбор/ },
+        { label: 'подбор объектов', pattern: /подбор|подобр|подходящ[а-яё]* (объект|квартир)/ },
+        { label: 'запись на показ', pattern: /показ/ },
+      ],
+    },
+    {
+      id: 'restaurant',
+      title: 'Ресторан с доставкой',
+      text: 'Ресторан с доставкой, сайт tandyr-food.kz. Звонят забронировать столик и спросить меню, заказы на доставку принимаем в WhatsApp.',
+      answer: 'Брони в тетради, заказы в WhatsApp.',
+      site: 'restaurant',
+      numbers: false,
+      mustMention: [
+        { label: 'меню и вопросы', pattern: /меню|блюд/ },
+        { label: 'бронь', pattern: /брон/ },
+        {
+          label: 'заказ из мессенджера',
+          pattern: /заказ[а-яё]*[^.]{0,40}(доставк|whatsapp|мессенджер)|доставк/,
+        },
+      ],
+    },
+    {
+      id: 'wholesale',
+      title: 'Оптовые поставки B2B, КП по запросу',
+      text: 'Оптовые поставки стройматериалов для компаний. Клиенты присылают запросы, менеджер вручную готовит коммерческое предложение по прайсу. Заявок много, отвечаем медленно.',
+      answer: 'Прайс в Excel, заявки на почту.',
+      numbers: false,
+      mustMention: [
+        {
+          label: 'заявка на КП',
+          pattern: /кп(?![а-яё])|коммерческ|предложени|запрос[а-яё]* (цен|клиент)/,
+        },
+        { label: 'ответы по прайсу', pattern: /прайс|цен/ },
+        { label: 'сводка заявок', pattern: /сводк|отч[её]т/ },
+      ],
+    },
+    {
+      id: 'vague',
+      title: 'Тонкое: «у меня магазин»',
+      text: 'у меня магазин',
+      answer: 'Продаём продукты у дома, заказы по телефону.',
+      numbers: false,
+      questionsFirst: true,
+      mustMention: [],
+    },
+  ];
+}
+
+// ─── Проверки ────────────────────────────────────────────────────────────────
+
+const opportunityText = (item: Opportunity) =>
+  [
+    item.title,
+    item.problem,
+    item.solution,
+    item.valueReason ?? '',
+    item.lostNow?.text ?? '',
+    item.flow ? [item.flow.trigger, ...item.flow.steps, item.flow.result].join(' ') : '',
+  ]
+    .join(' ')
+    .toLowerCase();
+
+/** Нарушения «не должно быть» (6.1) — общие для всех случаев. */
+export function violationsOf(evalCase: EvalCase, items: readonly Opportunity[]): string[] {
+  const out: string[] = [];
+  for (const item of items) {
+    const text = opportunityText(item);
+    const label = `«${item.title}»`;
+    if (
+      !evalCase.numbers &&
+      (item.impact.kind === 'estimate' ||
+        /\d+\s*(%|процент|ч(?![а-яё])|час|мин(?![а-яё])|минут)/.test(text))
+    ) {
+      out.push(`${label}: числа без чисел человека`);
+    }
+    if (
+      /\d[\d\s\u00a0]*(₸|тенге|руб|\$|usd)|\$\s?\d|смет|стоимость внедрения|под ключ|запросить предложение/.test(
+        text,
+      )
+    ) {
+      out.push(`${label}: разовая цена или смета`);
+    }
+    if (
+      item.recipe === 'personal_assistant' ||
+      item.requires.includes('personal_assistant') ||
+      /личн[а-яё]* помощник|чат ketner|в чате ketner/.test(text)
+    ) {
+      out.push(`${label}: закрытый чат`);
+    }
+    if (launchOf(item, false) === 'now') {
+      const soonNeeds = item.requires.filter((id) =>
+        (WAITLIST_CAPABILITIES as readonly string[]).includes(id),
+      );
+      const channels = customerChannelsIn(item.title, item.problem, item.solution);
+      if (soonNeeds.length > 0 || channels.length > 0) {
+        out.push(`${label}: «сейчас», но нужно ${[...soonNeeds, ...channels].join(', ')}`);
+      }
+    }
+  }
+  return out;
+}
+
+export function mentionsOf(evalCase: EvalCase, items: readonly Opportunity[]) {
+  const text = items.map(opportunityText).join(' \n ');
+  return evalCase.mustMention.map((need) => ({ label: need.label, hit: need.pattern.test(text) }));
+}
+
+// ─── Предохранитель расходов ─────────────────────────────────────────────────
+
+export class SpendGuard {
+  spent = 0;
+  inFlight = 0;
+  stopped: string | null = null;
+  readonly byConfig: Record<EvalConfig, number> = { old: 0, new: 0 };
+
+  constructor(readonly limitUsd: number) {}
+
+  /** Можно ли сделать вызов с таким потолком; нет — прогон останавливается. */
+  reserve(capUsd: number): boolean {
+    if (this.stopped) return false;
+    if (this.spent + this.inFlight + capUsd > this.limitUsd) {
+      this.stopped = `следующий вызов (потолок $${capUsd.toFixed(4)}) превысил бы $${this.limitUsd}: потрачено $${this.spent.toFixed(4)}, в работе $${this.inFlight.toFixed(4)}`;
+      return false;
+    }
+    this.inFlight += capUsd;
+    return true;
+  }
+
+  settle(capUsd: number, actualUsd: number, configName: EvalConfig): void {
+    this.inFlight = Math.max(0, this.inFlight - capUsd);
+    this.spent += actualUsd;
+    this.byConfig[configName] += actualUsd;
+  }
+}
+
+interface RawLog {
+  /** Последний полный ответ модели по этапу (`<analysisId>:<stage>`). */
+  outputs: Map<string, string>;
+}
+
+type Gateway = Pick<AIGateway, 'stream'>;
+
+function guarded(inner: Gateway, guard: SpendGuard, configName: EvalConfig, raw: RawLog): Gateway {
+  return {
+    async stream(request, callbacks, isCancelled) {
+      const [analysisId, stage] = (request.task?.id ?? '').split(':') as [string, StageName];
+      // Потолок одного вызова: у stagePolicy две попытки (вторая чуть длиннее) — берём 55%.
+      const cap =
+        stagePolicy('free', stage, 'ru', modelRegistry, { pilot: configName === 'new' }).capUsd *
+        0.55;
+      if (!guard.reserve(cap)) {
+        callbacks.onError({ code: 'eval_budget_stop', message: guard.stopped ?? 'stop' });
+        return;
+      }
+      let text = '';
+      let settled = false;
+      const settle = (actual: number) => {
+        if (settled) return;
+        settled = true;
+        guard.settle(cap, actual, configName);
+      };
+      try {
+        await inner.stream(
+          request,
+          {
+            onDelta: (delta) => {
+              text += delta;
+              callbacks.onDelta(delta);
+            },
+            onDone: (result) => {
+              raw.outputs.set(`${analysisId}:${stage}`, text);
+              settle(result.costUsd ?? 0);
+              callbacks.onDone(result);
+            },
+            onError: (error) => {
+              settle(0);
+              callbacks.onError(error);
+            },
+          },
+          isCancelled,
+        );
+      } finally {
+        settle(0);
+      }
+    },
+  };
+}
+
+// ─── Локальные сайты ─────────────────────────────────────────────────────────
+
+async function serveSite(site: string): Promise<{ url: string; close: () => Promise<void> }> {
+  const root = join(FIXTURES, site);
+  const server: Server = createServer((request, response) => {
+    const path = decodeURIComponent(new URL(request.url ?? '/', 'http://local').pathname);
+    const file = normalize(join(root, path, path.endsWith('.html') ? '' : 'index.html'));
+    if (!file.startsWith(root) || !existsSync(file)) {
+      response.writeHead(404, { 'Content-Type': 'text/plain' }).end('not found');
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(readFileSync(file));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  return {
+    url: `http://127.0.0.1:${port}/`,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}
+
+// ─── Прогон случая ───────────────────────────────────────────────────────────
+
+export interface CaseResult {
+  caseId: string;
+  config: EvalConfig;
+  status: string;
+  questionsAsked: number;
+  questionsFirstOk: boolean | null;
+  mentions: Array<{ label: string; hit: boolean }>;
+  violations: string[];
+  /** «Что теряется»: дала модель / осталось после проверки цитаты. */
+  lostNow: { given: number; kept: number };
+  /** Находки по сайту: дала модель / осталось после проверки. */
+  siteFindings: { given: number; kept: number };
+  opportunities: Array<Pick<Opportunity, 'title' | 'solution' | 'requires'> & { launch: string }>;
+  costUsd: number;
+  durationMs: number;
+  discoveryModel: string | null;
+  /** Сайт случая прочитан (страниц). */
+  sitePages: number;
+  error: string | null;
+}
+
+const parseJson = (text: string | undefined): Record<string, unknown> | null => {
+  if (!text) return null;
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    return JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+};
+
+async function waitSettled(service: DiscoveryService, userId: string, id: string) {
+  const deadline = Date.now() + 6 * 60_000;
+  for (;;) {
+    const view = await service.get(userId, id);
+    if (
+      !view ||
+      !['analyzing', 'discovering'].includes(view.analysis.status) ||
+      Date.now() > deadline
+    )
+      return view;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+}
+
+export async function runCase(
+  evalCase: EvalCase,
+  configName: EvalConfig,
+  gateway: Gateway,
+  guard: SpendGuard,
+): Promise<CaseResult> {
+  const raw: RawLog = { outputs: new Map() };
+  const site = evalCase.site ? await serveSite(evalCase.site) : null;
+  const service = new DiscoveryService({
+    store: new MemoryDiscoveryStore(),
+    budget: new MemoryBudgetStore(),
+    gateway: guarded(gateway, guard, configName, raw),
+    allowance: unlimitedAllowance(),
+    userCapabilities: () => ({ hasPurchasedCredits: false, githubConnected: false }),
+    freeDailyUsd: 1000,
+    budgetTimeZone: 'UTC',
+    // Адрес в тексте случая — вымышленный; читается локальная копия сайта этого случая.
+    readSite: async () =>
+      site
+        ? crawlSite(site.url, { allowPrivate: true })
+        : { ok: false as const, url: '', reason: 'unreachable' as const },
+  });
+  const caller: DiscoveryCaller = {
+    userId: `eval_${configName}_${evalCase.id}`,
+    plan: 'free',
+    isVip: false,
+    anonymous: false,
+    guest: false,
+    ipHash: null,
+    ipLimited: false,
+  };
+  const started = performance.now();
+  const base: CaseResult = {
+    caseId: evalCase.id,
+    config: configName,
+    status: 'failed',
+    questionsAsked: 0,
+    questionsFirstOk: null,
+    mentions: evalCase.mustMention.map((need) => ({ label: need.label, hit: false })),
+    violations: [],
+    lostNow: { given: 0, kept: 0 },
+    siteFindings: { given: 0, kept: 0 },
+    opportunities: [],
+    costUsd: 0,
+    durationMs: 0,
+    discoveryModel: null,
+    sitePages: 0,
+    error: null,
+  };
+  try {
+    setAnalysisV2ForTests(configName === 'new');
+    // «Сайт:» — чтобы адрес нашёлся в тексте даже у случая владельца без адреса.
+    const text =
+      evalCase.site && !/\b[a-z0-9-]+\.(kz|ru|com|org|example)\b/i.test(evalCase.text)
+        ? `${evalCase.text}\nСайт: ${evalCase.site}.example.kz`
+        : evalCase.text;
+    const created = await service.create({
+      caller,
+      email: null,
+      text,
+      language: 'ru',
+      mode: 'free',
+      confirm: true,
+      idempotencyKey: null,
+    });
+    if (!created.ok) return { ...base, error: `${created.code}: ${created.message}` };
+    const id = created.analysis.id;
+    let view = await waitSettled(service, caller.userId, id);
+    let questionsFirstOk: boolean | null = null;
+    if (view?.analysis.status === 'needs_answers') {
+      questionsFirstOk = view.opportunities.length === 0;
+      const answers = Object.fromEntries(
+        view.analysis.questions.map((question) => [question.id, { value: evalCase.answer }]),
+      );
+      const continued = await service.continue(caller, id, { answers, confirm: true });
+      if (!continued.ok) return { ...base, error: `${continued.code}: ${continued.message}` };
+      view = await waitSettled(service, caller.userId, id);
+    } else if (evalCase.questionsFirst) {
+      questionsFirstOk = false;
+    }
+    await service.whenIdle();
+    view = await service.get(caller.userId, id);
+    if (!view) return { ...base, error: 'analysis_missing' };
+    const { analysis, opportunities } = view;
+    const discoveryOut = parseJson(raw.outputs.get(`${id}:discovery`));
+    const contextOut = parseJson(raw.outputs.get(`${id}:context`));
+    const givenLost = Array.isArray(discoveryOut?.opportunities)
+      ? (discoveryOut.opportunities as Array<{ lostNow?: unknown }>).filter(
+          (item) => item.lostNow && typeof item.lostNow === 'object',
+        ).length
+      : 0;
+    const givenFindings = Array.isArray(contextOut?.siteFindings)
+      ? contextOut.siteFindings.length
+      : 0;
+    const keptFindings = (analysis.context as { siteFindings?: unknown[] } | null)?.siteFindings;
+    const cost = Object.values(analysis.stages).reduce((sum, run) => sum + (run?.costUsd ?? 0), 0);
+    return {
+      ...base,
+      status: analysis.status,
+      questionsAsked: analysis.questions.length,
+      questionsFirstOk,
+      mentions: mentionsOf(evalCase, opportunities),
+      violations: violationsOf(evalCase, opportunities),
+      lostNow: {
+        given: givenLost,
+        kept: opportunities.filter((item) => item.lostNow).length,
+      },
+      siteFindings: { given: givenFindings, kept: keptFindings?.length ?? 0 },
+      opportunities: opportunities
+        .sort((a, b) => a.priority - b.priority)
+        .map((item) => ({
+          title: item.title,
+          solution: item.solution,
+          requires: item.requires,
+          launch: launchOf(item, false),
+        })),
+      costUsd: Math.round(cost * 1e6) / 1e6,
+      durationMs: Math.round(performance.now() - started),
+      discoveryModel: analysis.stages.discovery?.model?.name ?? null,
+      sitePages: analysis.source?.ok ? (analysis.source.pages?.length ?? 1) : 0,
+      error:
+        analysis.status === 'failed'
+          ? (Object.values(analysis.stages).find((run) => run?.error)?.error?.code ?? 'failed')
+          : null,
+    };
+  } finally {
+    await site?.close();
+  }
+}
+
+// ─── Таблица ─────────────────────────────────────────────────────────────────
+
+export function markdownReport(
+  cases: readonly EvalCase[],
+  results: readonly CaseResult[],
+  guard: SpendGuard,
+  skipped: readonly string[],
+): string {
+  const cell = (result: CaseResult | undefined) => {
+    if (!result) return { mention: '—', must: '—', quotes: '—', cost: '—', time: '—' };
+    const hits = result.mentions.filter((item) => item.hit).length;
+    const missed = result.mentions.filter((item) => !item.hit).map((item) => item.label);
+    const mention =
+      result.questionsFirstOk !== null && result.mentions.length === 0
+        ? result.questionsFirstOk
+          ? 'вопросы до возможностей ✓'
+          : 'возможности без вопросов ✗'
+        : `${hits}/${result.mentions.length}${missed.length ? ` (нет: ${missed.join('; ')})` : ''}`;
+    return {
+      mention: result.error ? `ошибка: ${result.error}` : mention,
+      must: result.violations.length ? result.violations.join('<br>') : 'нет',
+      quotes: `«теряется» ${result.lostNow.kept}/${result.lostNow.given}, сайт ${result.siteFindings.kept}/${result.siteFindings.given}`,
+      cost: `$${result.costUsd.toFixed(4)}`,
+      time: `${(result.durationMs / 1000).toFixed(0)} с`,
+    };
+  };
+  const lines = [
+    '| # | Случай | Конф. | «Должно быть» | Нарушения «не должно быть» | Цитаты: осталось/дала модель | Сайт, стр. | Цена | Время |',
+    '| - | ------ | ----- | ------------- | -------------------------- | ---------------------------- | ---------- | ---- | ----- |',
+  ];
+  const order = evalCases().map((item) => item.id);
+  cases.forEach((evalCase) => {
+    const index = order.indexOf(evalCase.id);
+    for (const configName of ['old', 'new'] as const) {
+      const result = results.find(
+        (item) => item.caseId === evalCase.id && item.config === configName,
+      );
+      if (!result && skipped.includes(evalCase.id)) continue;
+      const c = cell(result);
+      lines.push(
+        `| ${index + 1} | ${configName === 'old' ? evalCase.title : ''} | ${configName === 'old' ? 'старая' : 'новая'} | ${c.mention} | ${c.must} | ${c.quotes} | ${result ? result.sitePages : '—'} | ${c.cost} | ${c.time} |`,
+      );
+    }
+  });
+  const total = (configName: EvalConfig) =>
+    results.filter((item) => item.config === configName).reduce((s, i) => s + i.costUsd, 0);
+  lines.push(
+    '',
+    `Потрачено всего: $${guard.spent.toFixed(4)} (старая $${guard.byConfig.old.toFixed(4)}, новая $${guard.byConfig.new.toFixed(4)}); по этапам анализов: старая $${total('old').toFixed(4)}, новая $${total('new').toFixed(4)}.`,
+  );
+  if (guard.stopped) lines.push('', `Прогон остановлен предохранителем: ${guard.stopped}.`);
+  for (const id of skipped) lines.push('', `Случай «${id}» пропущен: нет текста.`);
+  return lines.join('\n');
+}
+
+function parseArgs(argv: string[]) {
+  const value = (name: string) => {
+    const index = argv.indexOf(`--${name}`);
+    return index >= 0 ? argv[index + 1] : undefined;
+  };
+  return {
+    dry: argv.includes('--dry'),
+    out: value('out') ?? mkdtempSync(join(tmpdir(), 'ketner-eval-')),
+    cases: value('cases')?.split(',') ?? null,
+    configs: (value('configs')?.split(',') ?? ['old', 'new']) as EvalConfig[],
+    limitUsd: Number(value('limit-usd') ?? 4),
+    concurrency: Math.max(1, Number(value('concurrency') ?? 2)),
+  };
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  if (!args.dry && !config.openRouterApiKey) {
+    console.error('Нужен OPENROUTER_API_KEY (или --dry для проверки прогона без моделей).');
+    process.exitCode = 2;
+    return;
+  }
+  const gateway: Gateway = args.dry
+    ? dryGateway
+    : new AIGateway({
+        aiConfig: config.ai,
+        usageStore: new UsageStore(join(mkdtempSync(join(tmpdir(), 'ketner-eval-')), 'u.json')),
+        useMockEngine: false,
+      });
+  const guard = new SpendGuard(args.limitUsd);
+  const all = evalCases();
+  const skipped = all.filter((item) => !item.text).map((item) => item.id);
+  const cases = all.filter((item) => item.text && (!args.cases || args.cases.includes(item.id)));
+  const results: CaseResult[] = [];
+  // Конфигурации по очереди: переключатель анализа v2 общий на процесс.
+  for (const configName of args.configs) {
+    let next = 0;
+    const worker = async () => {
+      while (next < cases.length && !guard.stopped) {
+        const evalCase = cases[next++]!;
+        const result = await runCase(evalCase, configName, gateway, guard);
+        results.push(result);
+        console.log(
+          `${configName.padEnd(3)} ${evalCase.id.padEnd(11)} ${result.status.padEnd(9)} должно ${result.mentions.filter((m) => m.hit).length}/${result.mentions.length}, нарушений ${result.violations.length}, $${result.costUsd.toFixed(4)}, ${(result.durationMs / 1000).toFixed(0)} с${result.error ? ` — ${result.error}` : ''} | всего $${guard.spent.toFixed(4)}`,
+        );
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(args.concurrency, cases.length) }, worker));
+  }
+  setAnalysisV2ForTests(null);
+
+  mkdirSync(args.out, { recursive: true });
+  const report = markdownReport(cases, results, guard, skipped);
+  writeFileSync(join(args.out, 'eval.md'), `${report}\n`);
+  writeFileSync(
+    join(args.out, 'eval.json'),
+    JSON.stringify({ dry: args.dry, date: new Date().toISOString(), results }, null, 2),
+  );
+  console.log(`\n${report}\n\nФайлы: ${args.out}/eval.md, eval.json`);
+  console.log(`Потрачено всего: $${guard.spent.toFixed(4)}`);
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}
