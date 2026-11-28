@@ -1,4 +1,13 @@
-import { CALENDAR, CRM, EMAIL, MESSENGERS, SCHEDULE, SHEET, SITE_AGENT } from './needs.js';
+import {
+  CALENDAR,
+  CRM,
+  EMAIL,
+  FOLLOW_UPS,
+  MESSENGERS,
+  SCHEDULE,
+  SHEET,
+  SITE_AGENT,
+} from './needs.js';
 import type { Playbook } from './types.js';
 
 export const B2B_SERVICES: Playbook = {
@@ -83,7 +92,7 @@ export const B2B_SERVICES: Playbook = {
       dataNeeded: [
         { ru: 'список встреч и отправленных КП', en: 'list of meetings and proposals sent' },
       ],
-      needs: [SCHEDULE, EMAIL, CRM],
+      needs: [FOLLOW_UPS, EMAIL, CRM],
     },
     {
       id: 'b2b_site_agent',

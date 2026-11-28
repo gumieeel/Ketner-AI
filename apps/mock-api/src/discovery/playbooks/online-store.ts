@@ -1,4 +1,4 @@
-import { MESSENGERS, ORDERS, SCHEDULE, SHEET, SITE_AGENT } from './needs.js';
+import { FOLLOW_UPS, MESSENGERS, ORDERS, SHEET, SITE_AGENT } from './needs.js';
 import type { Playbook } from './types.js';
 
 export const ONLINE_STORE: Playbook = {
@@ -85,7 +85,7 @@ export const ONLINE_STORE: Playbook = {
       ],
       result: { ru: 'Часть корзин превращается в заказы', en: 'Some carts become orders' },
       dataNeeded: [{ ru: 'брошенные корзины с контактами', en: 'abandoned carts with contacts' }],
-      needs: [SCHEDULE, MESSENGERS, ORDERS],
+      needs: [FOLLOW_UPS, MESSENGERS, ORDERS],
     },
     {
       id: 'store_repeat',
@@ -101,7 +101,7 @@ export const ONLINE_STORE: Playbook = {
       ],
       result: { ru: 'Больше отзывов и повторных заказов', en: 'More reviews and repeat orders' },
       dataNeeded: [{ ru: 'история заказов', en: 'order history' }],
-      needs: [SCHEDULE, MESSENGERS, ORDERS],
+      needs: [FOLLOW_UPS, MESSENGERS, ORDERS],
     },
   ],
 };

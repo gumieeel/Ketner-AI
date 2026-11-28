@@ -1,4 +1,4 @@
-import { CALENDAR, MESSENGERS, ORDERS, SCHEDULE, SITE_AGENT } from './needs.js';
+import { CALENDAR, FOLLOW_UPS, MESSENGERS, ORDERS, SITE_AGENT } from './needs.js';
 import type { Playbook } from './types.js';
 
 export const FOOD: Playbook = {
@@ -91,7 +91,7 @@ export const FOOD: Playbook = {
       ],
       result: { ru: 'Больше отзывов и повторных визитов', en: 'More reviews and repeat visits' },
       dataNeeded: [{ ru: 'контакты гостей', en: 'guest contacts' }],
-      needs: [SCHEDULE, MESSENGERS],
+      needs: [FOLLOW_UPS, MESSENGERS],
     },
   ],
 };

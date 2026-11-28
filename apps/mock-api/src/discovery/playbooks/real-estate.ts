@@ -1,4 +1,4 @@
-import { CALENDAR, CRM, MESSENGERS, SCHEDULE, SITE_AGENT } from './needs.js';
+import { CALENDAR, CRM, FOLLOW_UPS, MESSENGERS, SITE_AGENT } from './needs.js';
 import type { Playbook } from './types.js';
 
 export const REAL_ESTATE: Playbook = {
@@ -66,7 +66,7 @@ export const REAL_ESTATE: Playbook = {
       ],
       result: { ru: 'Показы без переписки', en: 'Viewings without back-and-forth' },
       dataNeeded: [{ ru: 'расписание агентов', en: 'agents’ schedule' }],
-      needs: [MESSENGERS, CALENDAR, SCHEDULE],
+      needs: [MESSENGERS, CALENDAR, FOLLOW_UPS],
     },
     {
       id: 'realty_followup',
@@ -85,7 +85,7 @@ export const REAL_ESTATE: Playbook = {
       ],
       result: { ru: 'Клиенты не теряются', en: 'Clients are not lost' },
       dataNeeded: [{ ru: 'база клиентов', en: 'client base' }],
-      needs: [SCHEDULE, MESSENGERS, CRM],
+      needs: [FOLLOW_UPS, MESSENGERS, CRM],
     },
   ],
 };

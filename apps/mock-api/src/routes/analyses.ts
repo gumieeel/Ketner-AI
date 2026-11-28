@@ -63,6 +63,7 @@ import {
   accountTiers as defaultAccountTiers,
   type AccountTiers,
 } from '../billing/account-tiers.js';
+import { waitlistCapabilityOf, type WaitlistStore } from '../discovery/waitlist.js';
 import { RECIPES } from '../discovery/analysis-map.js';
 import { siteReview } from '../discovery/site-facts.js';
 import { analysisV2PilotFor } from '../discovery/pilot.js';
@@ -87,6 +88,8 @@ export interface AnalysesRouterDeps {
   now?: () => Date;
   /** Готовый сервис (тесты). */
   service?: DiscoveryService;
+  /** Лист ожидания «Хочу это»: флаг `wanted` у возможностей «скоро». */
+  waitlist?: WaitlistStore;
 }
 
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{8,100}$/;
@@ -180,7 +183,11 @@ function reviewOf(
 export function publicAnalysis(
   analysis: Analysis,
   opportunities: Opportunity[] = [],
-  options: { teamIds?: ReadonlySet<string> } = {},
+  options: {
+    teamIds?: ReadonlySet<string>;
+    /** Возможности листа ожидания, которые отметил этот аккаунт. */
+    wanted?: ReadonlySet<string>;
+  } = {},
 ) {
   const stage = (name: 'context' | 'discovery') => {
     const run = analysis.stages[name];
@@ -234,18 +241,25 @@ export function publicAnalysis(
       [...opportunities]
         .sort((a, b) => a.priority - b.priority)
         // У возможностей до этапа A области и рецепта нет — отдаём null, а не пропуск поля.
-        .map(({ ownerId: _owner, analysisId: _analysis, ...item }) => ({
-          ...item,
-          area: item.area ?? null,
-          // Рецепт, который сейчас недоступен (личный помощник при закрытом чате), не предлагается и
-          // в анализах, сохранённых раньше.
-          recipe: item.recipe && RECIPES[item.recipe].available ? item.recipe : null,
-          launch: launchOf(item, options.teamIds?.has(item.id) ?? false),
-          lostNow: item.lostNow ?? null,
-          flow: item.flow ?? null,
-          valueRank: item.valueRank ?? null,
-          valueReason: item.valueReason ?? '',
-        })),
+        .map(({ ownerId: _owner, analysisId: _analysis, ...item }) => {
+          const launch = launchOf(item, options.teamIds?.has(item.id) ?? false);
+          // «Хочу это» — только у «скоро» и только для возможности из листа ожидания (4.2).
+          const waitlist = launch === 'soon' ? waitlistCapabilityOf(item.requires) : null;
+          return {
+            ...item,
+            area: item.area ?? null,
+            // Рецепт, который сейчас недоступен (личный помощник при закрытом чате), не предлагается и
+            // в анализах, сохранённых раньше.
+            recipe: item.recipe && RECIPES[item.recipe].available ? item.recipe : null,
+            launch,
+            waitlist,
+            wanted: waitlist !== null && (options.wanted?.has(waitlist) ?? false),
+            lostNow: item.lostNow ?? null,
+            flow: item.flow ?? null,
+            valueRank: item.valueRank ?? null,
+            valueReason: item.valueReason ?? '',
+          };
+        }),
     ),
     cost: {
       /** Списано с кредитов пользователя (0 у бесплатного анализа). */
@@ -307,6 +321,9 @@ export function createAnalysesRouter(deps: AnalysesRouterDeps): Router {
    * почти не промахивается, поэтому опрос статуса и общий IP мобильного оператора не страдают.
    * false — ответ 429 уже отправлен.
    */
+  /** Отметки «Хочу это» аккаунта; у гостя их нет. */
+  const wantedOf = (caller: DiscoveryCaller): ReadonlySet<string> =>
+    caller.guest || !deps.waitlist ? new Set() : deps.waitlist.wantedBy(caller.userId);
   const missKey = (caller: DiscoveryCaller) =>
     caller.guest && caller.ipHash ? `miss:${caller.ipHash}` : null;
   const allowGuestRead = (
@@ -631,6 +648,7 @@ export function createAnalysesRouter(deps: AnalysesRouterDeps): Router {
     response.json({
       analysis: publicAnalysis(found.analysis, found.opportunities, {
         teamIds: await teamIdsOf(found.analysis, found.opportunities),
+        wanted: wantedOf(resolved.caller),
       }),
       paidTier: paidTierOf(resolved.caller),
       // Цена обновления анализа при изменении ответов — до запуска, как у моделей чата.
@@ -686,6 +704,7 @@ export function createAnalysesRouter(deps: AnalysesRouterDeps): Router {
     response.json({
       analysis: publicAnalysis(result.analysis, list, {
         teamIds: await teamIdsOf(result.analysis, list),
+        wanted: wantedOf(resolved.caller),
       }),
       paidTier: paidTierOf(resolved.caller),
     });

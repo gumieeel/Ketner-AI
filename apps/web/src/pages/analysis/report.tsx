@@ -4,6 +4,7 @@ import {
   BoltIcon,
   BookmarkIcon,
   ChartIcon,
+  CheckIcon,
   ChevronDownIcon,
   ClockIcon,
   EditIcon,
@@ -20,8 +21,11 @@ import { Button } from '@/components/ui/button';
 import { buttonClasses } from '@/components/ui/button-classes';
 import {
   createPlan,
+  joinWaitlist,
+  leaveWaitlist,
   setAnalysisSaved,
   type PlansSummary,
+  type WaitlistCapability,
   type AnalysisView,
   type FeasibilityItem,
   type FeasibilityStatus,
@@ -204,6 +208,8 @@ export function Report({
         moreActions={actions.details}
         paidTier={paidTier}
         siteUrl={analysis.source?.ok ? analysis.source.url : null}
+        analysisId={analysis.id}
+        guest={analysis.guest}
       />
     );
   };
@@ -262,6 +268,8 @@ export function Report({
                       moreActions={actions.details}
                       paidTier={paidTier}
                       siteUrl={analysis.source?.ok ? analysis.source.url : null}
+                      analysisId={analysis.id}
+                      guest={analysis.guest}
                     />
                   );
                 })}
@@ -641,6 +649,85 @@ function GroupSection({
   );
 }
 
+/**
+ * «Хочу это» у возможности «скоро» (docs/ANALYSIS_V2.md, 4.3): отметка в листе ожидания. Без
+ * обещаний письма или срока. Гость сначала входит и возвращается к отчёту.
+ */
+function WaitlistBox({
+  capability,
+  wanted: initial,
+  analysisId,
+  opportunityId,
+  guest,
+}: {
+  capability: WaitlistCapability;
+  wanted: boolean;
+  analysisId: string;
+  opportunityId: string;
+  guest: boolean;
+}) {
+  const { t } = useTranslation();
+  const [wanted, setWanted] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const toggle = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      if (wanted) await leaveWaitlist(capability);
+      else await joinWaitlist(capability, analysisId, opportunityId);
+      setWanted(!wanted);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div data-testid="waitlist" className="mt-3 flex flex-col gap-1">
+      {guest ? (
+        <Link
+          to={`/login?redirect=${encodeURIComponent(`/analyses/${analysisId}`)}`}
+          className={buttonClasses({ variant: 'outline', size: 'sm', className: 'self-start' })}
+        >
+          {t('analysis.waitlist.loginToWant')}
+        </Link>
+      ) : wanted ? (
+        <>
+          <p className="flex items-center gap-1.5 text-[14px] font-medium text-text">
+            <CheckIcon aria-hidden="true" className="size-4 text-accent" />
+            {t('analysis.waitlist.inList')}
+          </p>
+          <p className="text-[13px] leading-5 text-muted">{t('analysis.waitlist.note')}</p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void toggle()}
+            className="self-start text-[13px] text-subtle underline underline-offset-4 hover:text-text"
+          >
+            {t('analysis.waitlist.leave')}
+          </button>
+        </>
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          className="self-start"
+          disabled={busy}
+          onClick={() => void toggle()}
+        >
+          {t('analysis.waitlist.want')}
+        </Button>
+      )}
+      {failed ? (
+        <p role="alert" className="text-[13px] text-danger">
+          {t('analysis.waitlist.failed')}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** «Сейчас теряется»: со ссылкой на страницу сайта или пометкой «по вашим словам». */
 function LostNowLine({
   lost,
@@ -687,8 +774,13 @@ function OpportunityCard({
   featured = false,
   paidTier = false,
   siteUrl = null,
+  analysisId,
+  guest = false,
 }: {
   item: OpportunityView;
+  /** Для «Хочу это»: анализ, из которого отметка, и вход для гостя. */
+  analysisId: string;
+  guest?: boolean;
   /** Адрес сайта — для ссылки «что теряется» на страницу. */
   siteUrl?: string | null;
   /** Есть ли платный тариф — для блока «С командой Ketner». */
@@ -800,6 +892,15 @@ function OpportunityCard({
               </div>
             ) : null}
             {status === 'team' ? <TeamBox paidTier={paidTier} /> : null}
+            {status === 'soon' && item.waitlist ? (
+              <WaitlistBox
+                capability={item.waitlist}
+                wanted={item.wanted ?? false}
+                analysisId={analysisId}
+                opportunityId={item.id}
+                guest={guest}
+              />
+            ) : null}
           </div>
         </div>
 

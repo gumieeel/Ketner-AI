@@ -29,6 +29,7 @@ import { RegistrationsPanel } from './admin/registrations-panel';
 import { Link } from 'react-router-dom';
 import { AdminTierCard, type AdminTierInfo } from './admin/tier-card';
 import { FreeBudgetPanel } from './admin/free-budget';
+import { DemandPanel } from './admin/demand-panel';
 
 interface AdminCredits {
   /** Остаток, кредиты. */
@@ -885,6 +886,9 @@ export function AdminPage() {
 
       {/* Регистрации: по времени, способу входа и источнику */}
       <RegistrationsPanel getHeaders={getHeaders} reloadToken={reloadToken} />
+
+      {/* Спрос: «Хочу это» у возможностей «скоро» (анализ v2, B4) */}
+      <DemandPanel getHeaders={getHeaders} reloadToken={reloadToken} />
 
       {/* Phase 4: Метрики шлюза (Cache Hit Rate, Latency, TTFT, Источники и Тарифы) */}
       {metrics && (

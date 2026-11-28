@@ -1,4 +1,4 @@
-import { CALENDAR, CRM, MESSENGERS, SCHEDULE, SITE_AGENT } from './needs.js';
+import { CALENDAR, CRM, FOLLOW_UPS, MESSENGERS, SITE_AGENT } from './needs.js';
 import type { Playbook } from './types.js';
 
 export const BEAUTY: Playbook = {
@@ -49,7 +49,7 @@ export const BEAUTY: Playbook = {
       ],
       result: { ru: 'Меньше пустых окон', en: 'Fewer empty slots' },
       dataNeeded: [{ ru: 'записи с контактами', en: 'appointments with contacts' }],
-      needs: [SCHEDULE, MESSENGERS, CALENDAR],
+      needs: [FOLLOW_UPS, MESSENGERS, CALENDAR],
     },
     {
       id: 'beauty_rebook',
@@ -69,7 +69,7 @@ export const BEAUTY: Playbook = {
       ],
       result: { ru: 'Клиенты возвращаются регулярно', en: 'Clients come back regularly' },
       dataNeeded: [{ ru: 'история визитов', en: 'visit history' }],
-      needs: [SCHEDULE, MESSENGERS, CRM],
+      needs: [FOLLOW_UPS, MESSENGERS, CRM],
     },
     {
       id: 'beauty_questions',
@@ -108,7 +108,7 @@ export const BEAUTY: Playbook = {
       ],
       result: { ru: 'Часть клиентов возвращается', en: 'Some clients come back' },
       dataNeeded: [{ ru: 'база клиентов с датами визитов', en: 'client base with visit dates' }],
-      needs: [SCHEDULE, MESSENGERS, CRM],
+      needs: [FOLLOW_UPS, MESSENGERS, CRM],
     },
   ],
 };
