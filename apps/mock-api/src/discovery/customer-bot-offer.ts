@@ -115,6 +115,8 @@ export function customerBotOffer(
             'собирает контакт',
           ],
           result: 'Заявка приходит владельцу на почту или в Telegram',
+          event: 'message.received',
+          actions: ['reply.send_in_session', 'lead.create', 'owner.notify'],
         }
       : {
           trigger: 'A customer opens the agent by link, QR code or site button',
@@ -124,6 +126,8 @@ export function customerBotOffer(
             'collects a contact',
           ],
           result: 'The request reaches the owner by email or Telegram',
+          event: 'message.received',
+          actions: ['reply.send_in_session', 'lead.create', 'owner.notify'],
         },
     valueRank: null,
     valueReason: '',

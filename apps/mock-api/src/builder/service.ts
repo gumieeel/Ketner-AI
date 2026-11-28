@@ -11,7 +11,7 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
-import { newBotAutomations } from './automations.js';
+import { newBotAutomations, templatesFromFlow } from './automations.js';
 import type { AIGateway } from '../ai/gateway.js';
 import { AUTO_PREMIUM_MODEL_ID } from '../ai/auto-router.js';
 import {
@@ -586,6 +586,7 @@ export class BuilderService {
       restrictions: draft.restrictions,
       language,
     };
+    const fromAnalysis = templatesFromFlow(opportunity.flow);
     const bot: BotSettings | null = isBot
       ? {
           slug: await this.freeSlug(draft.name),
@@ -600,8 +601,9 @@ export class BuilderService {
           dailyCapCredits: DEFAULT_BOT_DAILY_CAP,
           corrections: [],
           // Каталог автоматизаций: у новых ботов заявка → таблица и заявка → менеджер (письмо и
-          // Telegram) включены.
-          automations: newBotAutomations(),
+          // Telegram) включены; шаблоны из «Как будет работать» анализа — тоже (если доступны).
+          automations: newBotAutomations(fromAnalysis),
+          ...(fromAnalysis.length > 0 ? { automationsFromAnalysis: fromAnalysis } : {}),
         }
       : null;
     const template = isBot ? TEMPLATES.customer_bot : TEMPLATES.personal_assistant;

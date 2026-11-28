@@ -22,6 +22,7 @@ import {
   type ApprovalRequirement,
   type RiskLevel,
 } from '../platform/risk.js';
+import type { FlowAction, FlowEvent } from '../discovery/flow-vocabulary.js';
 import type { Language } from '../types.js';
 import type { BotSettings, LeadNotifySettings } from './types.js';
 
@@ -180,9 +181,38 @@ export interface ResolvedAutomations {
   daily_lead_summary: StoredAutomation;
 }
 
-/** Новые боты: заявка → таблица (когда таблица подключена) и заявка → менеджер, оба канала. */
-export function newBotAutomations(): BotAutomations {
-  return {
+/**
+ * Шаблоны, которые описывает «Как будет работать» возможности анализа (docs/ANALYSIS_V2.md, 3.4):
+ * все шаги шаблона есть в `flow.actions`, и событие совпадает. Шаблон «по заявке» подходит, если
+ * в процессе создаётся заявка (`lead.create`) или событие — сама заявка или форма на сайте.
+ * Недоступные шаблоны тоже возвращаются: мастер показывает, что анализ их предлагал.
+ */
+export function templatesFromFlow(
+  flow: { event?: FlowEvent | null; actions?: readonly FlowAction[] } | null | undefined,
+): AutomationTemplateId[] {
+  const actions: readonly string[] = flow?.actions ?? [];
+  if (!flow || actions.length === 0) return [];
+  const leadEvent =
+    actions.includes('lead.create') ||
+    flow.event === 'lead.created' ||
+    flow.event === 'form.submitted';
+  return AUTOMATION_TEMPLATE_IDS.filter((id) => {
+    const template = AUTOMATION_TEMPLATES[id];
+    const eventMatches =
+      template.event === 'lead.created' ? leadEvent : flow.event === template.event;
+    return eventMatches && template.actions.every((action) => actions.includes(action));
+  });
+}
+
+/**
+ * Новые боты: заявка → таблица (когда таблица подключена) и заявка → менеджер, оба канала. Шаблоны
+ * из анализа (`fromAnalysis`) включаются, если доступны; выключать то, чего в анализе нет, не нужно:
+ * без «заявка → менеджер» владелец не узнал бы о заявках.
+ */
+export function newBotAutomations(
+  fromAnalysis: readonly AutomationTemplateId[] = [],
+): BotAutomations {
+  const automations: BotAutomations = {
     lead_to_sheet: { enabled: true, version: AUTOMATION_TEMPLATES.lead_to_sheet.version },
     lead_to_manager: {
       enabled: true,
@@ -190,6 +220,12 @@ export function newBotAutomations(): BotAutomations {
       options: { email: true, telegram: true },
     },
   };
+  for (const id of fromAnalysis) {
+    const template = AUTOMATION_TEMPLATES[id];
+    if (!automationAvailable(template) || automations[id]?.enabled) continue;
+    automations[id] = { enabled: true, version: template.version };
+  }
+  return automations;
 }
 
 /** Боты до шага «заявка → менеджер» (нет ни `automations`, ни `leadNotify`): только письмо. */
@@ -321,7 +357,9 @@ export function leadNotifyChannels(
 }
 
 /** Каталог с состоянием переключателей бота — для кабинета и будущего мастера. */
-export function automationsView(bot: Pick<BotSettings, 'automations' | 'leadNotify'>) {
+export function automationsView(
+  bot: Pick<BotSettings, 'automations' | 'leadNotify' | 'automationsFromAnalysis'>,
+) {
   const resolved = automationsOf(bot);
   return AUTOMATION_TEMPLATE_IDS.map((id) => {
     const template = AUTOMATION_TEMPLATES[id];
@@ -336,6 +374,8 @@ export function automationsView(bot: Pick<BotSettings, 'automations' | 'leadNoti
       risk: automationRisk(template),
       approval: automationApproval(template),
       connections: template.connections,
+      /** Анализ предлагал этот шаблон в «Как будет работать». */
+      fromAnalysis: bot.automationsFromAnalysis?.includes(id) ?? false,
     };
   });
 }

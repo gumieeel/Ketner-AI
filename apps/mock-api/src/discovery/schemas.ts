@@ -9,6 +9,7 @@
  */
 
 import { z } from 'zod';
+import { isFlowAction, isFlowEvent } from './flow-vocabulary.js';
 import { PLATFORM_LIMITS } from '../services/discovery-limits.js';
 import { AREA_IDS, RECIPE_IDS } from './analysis-map.js';
 import { findSiteUrl } from './site-url.js';
@@ -72,6 +73,18 @@ export const flowSchema = z.object({
   trigger: requiredText(200),
   steps: list(requiredText(160), 6),
   result: requiredText(200),
+  /** Событие из словаря (flow-vocabulary.ts); неизвестное — null, текст шага остаётся. */
+  event: z
+    .unknown()
+    .optional()
+    .transform((value) => (isFlowEvent(value) ? value : null)),
+  /** Действия из словаря по порядку; неизвестные отбрасываются. */
+  actions: z
+    .unknown()
+    .optional()
+    .transform((value) =>
+      Array.isArray(value) ? [...new Set(value.filter(isFlowAction))].slice(0, 8) : [],
+    ),
 });
 export type Flow = z.infer<typeof flowSchema>;
 
