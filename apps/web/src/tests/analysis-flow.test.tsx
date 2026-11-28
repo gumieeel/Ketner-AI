@@ -429,9 +429,7 @@ describe('анализ задачи: начало, вопросы, резуль�
     });
     renderRoute('/analyses/new');
     expect(
-      await screen.findByText(
-        'Бесплатные анализы на сегодня закончились — их число в сутки ограничено.',
-      ),
+      await screen.findByText('Лимит бесплатных анализов на сегодня исчерпан. Приходите завтра.'),
     ).toBeInTheDocument();
     expect(screen.getByText(/Новые станут доступны .*после \d\d:\d\d\./)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Начать анализ' })).toBeNull();
@@ -1181,7 +1179,7 @@ describe('анализ задачи: начало, вопросы, резуль�
     installDiscoveryApi({
       view: analysis({
         ...READY_PATCH,
-        pilot: true,
+        showModel: true,
         coverage,
         opportunities,
         stages: {
@@ -1194,7 +1192,7 @@ describe('анализ задачи: начало, вопросы, резуль�
     });
     const { unmount } = renderRoute('/analyses/a1');
     expect(
-      await screen.findByText('Пилот: возможности искала модель Claude Sonnet 5.5'),
+      await screen.findByText('Для администратора: возможности искала модель Claude Sonnet 5.5'),
     ).toBeVisible();
     const crm = screen.getByRole('heading', { name: 'Заявки сразу в CRM' }).closest('li')!;
     expect(within(crm).getByText('Скоро')).toBeVisible();
@@ -1205,6 +1203,6 @@ describe('анализ задачи: начало, вопросы, резуль�
     installDiscoveryApi({ view: analysis({ ...READY_PATCH, coverage, opportunities }) });
     renderRoute('/analyses/a1');
     await screen.findByRole('heading', { name: 'Заявки сразу в CRM' });
-    expect(screen.queryByTestId('pilot-model')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('discovery-model')).not.toBeInTheDocument();
   });
 });

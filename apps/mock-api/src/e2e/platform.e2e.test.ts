@@ -276,11 +276,9 @@ test('сквозной путь: главная → анализ → вопро�
     ],
   );
   assert.deepEqual(report.analysis.cost, { chargedCredits: 0, sponsored: true });
-  // Бесплатные вызовы — GPT-6 Luna, без подмены.
-  assert.ok(
-    calls.every((model) => model === 'openai/gpt-6-luna'),
-    calls.join(','),
-  );
+  // Бесплатный анализ без подмены: разбор — GPT-6 Luna, поиск возможностей — Claude Sonnet 5.5
+  // (анализ v2 у всех, B7).
+  assert.deepEqual(calls, ['openai/gpt-6-luna', 'anthropic/claude-sonnet-5.5'], calls.join(','));
   const byTitle = (title: string) =>
     report.analysis.opportunities.find((item) => item.title === title)!.id;
 

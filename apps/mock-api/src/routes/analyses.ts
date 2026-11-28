@@ -66,7 +66,7 @@ import {
 import { waitlistCapabilityOf, type WaitlistStore } from '../discovery/waitlist.js';
 import { RECIPES } from '../discovery/analysis-map.js';
 import { siteReview } from '../discovery/site-facts.js';
-import { analysisV2PilotFor } from '../discovery/pilot.js';
+import { isAdminUser } from '../services/vip.js';
 
 export interface AnalysesRouterDeps {
   ai: AiConfig;
@@ -187,6 +187,8 @@ export function publicAnalysis(
     teamIds?: ReadonlySet<string>;
     /** Возможности листа ожидания, которые отметил этот аккаунт. */
     wanted?: ReadonlySet<string>;
+    /** Смотрит администратор: показать модель поиска возможностей. */
+    showModel?: boolean;
   } = {},
 ) {
   const stage = (name: 'context' | 'discovery') => {
@@ -205,8 +207,8 @@ export function publicAnalysis(
     id: analysis.id,
     status: analysis.status,
     mode: analysis.mode,
-    /** Аккаунт в пилоте анализа v2: отчёт показывает, какая модель искала возможности. */
-    pilot: analysisV2PilotFor(analysis.ownerId),
+    /** Строка «какая модель искала возможности» — только администраторам (B7). */
+    showModel: options.showModel ?? false,
     language: analysis.language,
     guest: analysis.guest,
     inputText: analysis.inputText,
@@ -649,6 +651,7 @@ export function createAnalysesRouter(deps: AnalysesRouterDeps): Router {
       analysis: publicAnalysis(found.analysis, found.opportunities, {
         teamIds: await teamIdsOf(found.analysis, found.opportunities),
         wanted: wantedOf(resolved.caller),
+        showModel: isAdminUser(request.user),
       }),
       paidTier: paidTierOf(resolved.caller),
       // Цена обновления анализа при изменении ответов — до запуска, как у моделей чата.
@@ -705,6 +708,7 @@ export function createAnalysesRouter(deps: AnalysesRouterDeps): Router {
       analysis: publicAnalysis(result.analysis, list, {
         teamIds: await teamIdsOf(result.analysis, list),
         wanted: wantedOf(resolved.caller),
+        showModel: isAdminUser(request.user),
       }),
       paidTier: paidTierOf(resolved.caller),
     });

@@ -222,7 +222,8 @@ export const config = {
   botPlatformRuntime: parseBotPlatformRuntime(optionalEnv('BOT_PLATFORM_RUNTIME')),
   /** Бюджет и сутки бесплатных анализов (docs/discovery-models.md, раздел 3). */
   discovery: {
-    freeDailyUsd: readNumber('DISCOVERY_FREE_DAILY_USD', 5),
+    // Решение владельца 4 (docs/ANALYSIS_V2.md, 5.3): $3 в сутки; переменная окружения перекрывает.
+    freeDailyUsd: readNumber('DISCOVERY_FREE_DAILY_USD', 3),
     budgetTimeZone: optionalEnv('DISCOVERY_BUDGET_TZ') || 'UTC',
   },
 

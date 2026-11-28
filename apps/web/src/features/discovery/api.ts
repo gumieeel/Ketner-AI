@@ -174,8 +174,8 @@ export interface AnalysisView {
   id: string;
   status: AnalysisStatus;
   mode: AnalysisMode;
-  /** Аккаунт в пилоте анализа v2 (сервер); у старого сервера поля нет. */
-  pilot?: boolean;
+  /** Смотрит администратор: показать модель поиска возможностей (сервер, B7). */
+  showModel?: boolean;
   language: Language;
   guest: boolean;
   inputText: string;

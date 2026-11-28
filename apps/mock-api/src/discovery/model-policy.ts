@@ -52,8 +52,8 @@ const EFFORT: Readonly<Record<AnalysisMode, ReasoningEffort>> = {
 };
 
 /**
- * Пилот анализа v2 (product-switches.ts, `ANALYSIS_V2_PILOT_ACCOUNTS`): поиск возможностей — Claude
- * Sonnet 5.5, effort medium, при любом режиме. Остальные этапы — как у режима. Подмены модели нет:
+ * Анализ v2 (pilot.ts, `ANALYSIS_V2_ENABLED`): поиск возможностей — Claude Sonnet 5.5, effort
+ * medium, при любом режиме и у всех. Остальные этапы — как у режима. Подмены модели нет:
  * шлюз вызывается со `strictModel`.
  */
 export const PILOT_DISCOVERY = {
@@ -63,7 +63,7 @@ export const PILOT_DISCOVERY = {
 } as const;
 
 export interface PolicyOptions {
-  /** Аккаунт в пилоте анализа v2. */
+  /** Анализ v2 (pilot.ts): поиск возможностей на Sonnet. */
   pilot?: boolean;
 }
 
