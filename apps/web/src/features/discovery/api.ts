@@ -115,7 +115,14 @@ export interface OpportunityView {
     evidence: string;
   } | null;
   /** Как будет работать: событие → шаги → результат. */
-  flow?: { trigger: string; steps: string[]; result: string } | null;
+  flow?: {
+    trigger: string;
+    steps: string[];
+    result: string;
+    /** Событие и шаги из словаря автоматизаций (docs/ANALYSIS_V2.md, 3.4); у старых анализов нет. */
+    event?: string | null;
+    actions?: string[];
+  } | null;
   /** Место по ценности для этого бизнеса (1 — главное) и почему. */
   valueRank?: number | null;
   valueReason?: string;

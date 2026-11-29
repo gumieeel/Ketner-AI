@@ -526,6 +526,9 @@ function AutomationsList({
                     {!item.available ? (
                       <Badge tone="neutral">{t('wizard.automation.soon')}</Badge>
                     ) : null}
+                    {item.fromAnalysis ? (
+                      <Badge tone="brand">{t('wizard.automation.fromAnalysis')}</Badge>
+                    ) : null}
                   </span>
                   <span className="text-[14px] leading-6 text-muted">
                     {t(`wizard.automation.${item.id}.description` as TranslationKey)}

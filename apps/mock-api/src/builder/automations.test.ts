@@ -14,8 +14,10 @@ import {
   automationsView,
   leadNotifyChannels,
   newBotAutomations,
+  templatesFromFlow,
   type AutomationTemplate,
 } from './automations.js';
+import { flowSchema } from '../discovery/schemas.js';
 
 test('каталог: три шаблона из BUILDER_V1 4.1, у каждого версия, событие, шаги из словаря risk.ts', () => {
   assert.deepEqual(
@@ -237,4 +239,73 @@ test('обзор: каталог с состоянием, риском, одоб
     ],
   );
   assert.deepEqual(view[1]!.options, { email: true, telegram: true });
+});
+
+test('«Как будет работать» → шаблоны (ANALYSIS_V2 3.4): все шаги шаблона в flow и то же событие', () => {
+  // Заявка с сайта → таблица и менеджер.
+  assert.deepEqual(
+    templatesFromFlow({
+      event: 'form.submitted',
+      actions: ['lead.create', 'sheet.append_row', 'owner.notify'],
+    }),
+    ['lead_to_sheet', 'lead_to_manager'],
+  );
+  // Разговор с клиентом, где создаётся заявка, — событие «заявка» по lead.create.
+  assert.deepEqual(
+    templatesFromFlow({
+      event: 'message.received',
+      actions: ['reply.send_in_session', 'lead.create', 'owner.notify'],
+    }),
+    ['lead_to_manager'],
+  );
+  // Ежедневное уведомление — сводка (недоступна, но анализ её предлагал).
+  assert.deepEqual(templatesFromFlow({ event: 'schedule.daily', actions: ['owner.notify'] }), [
+    'daily_lead_summary',
+  ]);
+  // Без заявки уведомление о заявке не подходит; действия «скоро» шаблонов не дают.
+  assert.deepEqual(
+    templatesFromFlow({ event: 'message.received', actions: ['reply.send_in_session'] }),
+    [],
+  );
+  assert.deepEqual(
+    templatesFromFlow({ event: 'booking.created', actions: ['calendar.book', 'message.followup'] }),
+    [],
+  );
+  // Старые анализы: без словаря — ничего.
+  assert.deepEqual(templatesFromFlow(null), []);
+  assert.deepEqual(templatesFromFlow({}), []);
+});
+
+test('новый бот из анализа: доступные шаблоны включены, недоступные — нет; ничего не выключается', () => {
+  const fromAnalysis = templatesFromFlow({ event: 'schedule.daily', actions: ['owner.notify'] });
+  const automations = newBotAutomations(fromAnalysis);
+  // Сводке нужен планировщик — не включается, даже если её предлагал анализ.
+  assert.equal(automations.daily_lead_summary, undefined);
+  // Заявка → менеджер и → таблица остаются включёнными, хотя в этом процессе их нет.
+  assert.equal(automations.lead_to_manager?.enabled, true);
+  assert.equal(automations.lead_to_sheet?.enabled, true);
+  const view = automationsView({ automations, automationsFromAnalysis: fromAnalysis });
+  assert.deepEqual(
+    view.map((item) => [item.id, item.enabled, item.fromAnalysis]),
+    [
+      ['lead_to_sheet', true, false],
+      ['lead_to_manager', true, false],
+      ['daily_lead_summary', false, true],
+    ],
+  );
+});
+
+test('flow модели: событие и действия только из словаря; старый flow без них — null и []', () => {
+  const parsed = flowSchema.parse({
+    trigger: 'Заявка с сайта',
+    steps: ['агент уточняет', 'заявка уходит менеджеру'],
+    result: 'Ответ за минуту',
+    event: 'order.paid',
+    actions: ['lead.create', 'payment.refund', 'owner.notify', 'lead.create', 7],
+  });
+  assert.equal(parsed.event, null);
+  assert.deepEqual(parsed.actions, ['lead.create', 'owner.notify']);
+  const old = flowSchema.parse({ trigger: 'a', steps: ['b'], result: 'c' });
+  assert.equal(old.event, null);
+  assert.deepEqual(old.actions, []);
 });

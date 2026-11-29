@@ -136,6 +136,17 @@ async function setup(
     opportunity('o-no', 'alice', 'not_supported'),
     { ...opportunity('o-bot', 'alice', 'ready'), recipe: 'customer_bot' },
     { ...opportunity('o-bot-2', 'alice', 'ready'), recipe: 'customer_bot' },
+    {
+      ...opportunity('o-bot-flow', 'alice', 'ready'),
+      recipe: 'customer_bot',
+      flow: {
+        trigger: 'Заявка с формы на сайте',
+        steps: ['агент уточняет детали', 'заявка уходит в таблицу и менеджеру'],
+        result: 'Ответ за минуту',
+        event: 'form.submitted',
+        actions: ['lead.create', 'sheet.append_row', 'owner.notify'],
+      },
+    },
   ]);
   // Бесплатный лимит создания и проверки (P2): черновики и прогоны платит он, а не баланс.
   const counters = new MemoryCounterStore();
@@ -435,6 +446,30 @@ test('бот из возможности: шаг «заявка → менедж
     lead_to_sheet: { enabled: true, version: 1 },
     lead_to_manager: { enabled: true, version: 1, options: { email: true, telegram: true } },
   });
+});
+
+test('бот из возможности с «Как будет работать»: шаблоны из анализа включены и помечены', async () => {
+  const { service, store } = await setup();
+  const created = await service.createFromOpportunity(alice, {
+    analysisId: 'an-1',
+    opportunityId: 'o-bot-flow',
+    confirm: true,
+  });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const saved = await store.getSolution('alice', created.solution.id);
+  assert.deepEqual(saved?.bot?.automationsFromAnalysis, ['lead_to_sheet', 'lead_to_manager']);
+  assert.equal(saved?.bot?.automations?.lead_to_sheet?.enabled, true);
+  assert.equal(saved?.bot?.automations?.lead_to_manager?.enabled, true);
+  // Без flow — пометок нет (тест выше: o-bot).
+  const plain = await service.createFromOpportunity(alice, {
+    analysisId: 'an-1',
+    opportunityId: 'o-bot',
+    confirm: true,
+  });
+  if (!plain.ok) return assert.fail('черновик не создан');
+  const savedPlain = await store.getSolution('alice', plain.solution.id);
+  assert.equal(savedPlain?.bot?.automationsFromAnalysis, undefined);
 });
 
 /** ИИ-агент для клиентов из возможности, прошедший тесты: готов к запуску. */

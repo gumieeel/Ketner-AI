@@ -6,7 +6,7 @@
  */
 
 import type { Language } from '../types.js';
-import type { BotAutomations } from './automations.js';
+import type { AutomationTemplateId, BotAutomations } from './automations.js';
 
 export type AssistantTone = 'friendly' | 'neutral' | 'formal' | 'concise';
 
@@ -66,6 +66,11 @@ export interface BotSettings {
    * каталога: состояние выводится из `leadNotify` и значений по умолчанию.
    */
   automations?: BotAutomations;
+  /**
+   * Шаблоны, которые предлагал анализ («Как будет работать», docs/ANALYSIS_V2.md, 3.4): бот создан
+   * из возможности. Только для подписи «По анализу» в мастере; переключатели — в `automations`.
+   */
+  automationsFromAnalysis?: AutomationTemplateId[];
   /**
    * Старое поле шага «заявка → менеджер» (PR #80). Читается, пока нет `automations`; при первой
    * записи настроек переносится в `automations.lead_to_manager`. Нет и его — письмо да, Telegram нет.
