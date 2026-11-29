@@ -586,6 +586,67 @@ test('анализ v2: находки по сайту и «что теряетс
   assert.ok(!review.some((item) => item.text === 'Придумано моделью'));
 });
 
+test('карточка агента «заявка → таблица» без рецепта — «сейчас»; «неизвестно…» не показывается', async () => {
+  const opportunity = (title: string, extra: Record<string, unknown>) => ({
+    title,
+    area: 'clients',
+    problem: 'Заказы переносят вручную',
+    solution: 'Агент отвечает',
+    requires: ['text_generation'],
+    effort: 'low',
+    impact: { taskId: 't1', automationShare: 'medium', benefit: 'Быстрее' },
+    ...extra,
+  });
+  const discovery = JSON.stringify({
+    summary: 'Итог',
+    opportunities: [
+      opportunity('Заказы из агента — в Google Таблицу', {
+        recipe: null,
+        requires: ['customer_bot_page', 'spreadsheets_sync'],
+        solution:
+          'Покупатель оформляет заказ у агента, заказ записывается строкой в Google Таблицу.',
+        lostNow: {
+          text: 'Неизвестно, теряются ли заказы из-за ручного переноса',
+          source: 'description',
+          page: null,
+          evidence: 'заказы записываем в таблицу',
+        },
+      }),
+      opportunity('Ответы в WhatsApp', {
+        requires: ['customer_bot_page', 'spreadsheets_sync', 'messengers'],
+        solution: 'Агент отвечает в WhatsApp и записывает заказ в таблицу.',
+      }),
+      opportunity('Черновики ответов', {}),
+    ],
+  });
+  const { service } = setup(undefined, { context: CONTEXT, discovery });
+  const created = await service.create({
+    caller: { ...caller, userId: 'guest_plan00011', ipHash: 'ip-plan-11' },
+    email: null,
+    text: 'Магазин одежды: заказы записываем в таблицу вручную.',
+    language: 'ru',
+    idempotencyKey: null,
+  });
+  if (!created.ok) return assert.fail('не создан');
+  await service.whenIdle();
+  const view = await service.get('guest_plan00011', created.analysis.id);
+  assert.ok(view);
+  const api = publicAnalysis(view.analysis, view.opportunities);
+  const launch = Object.fromEntries(
+    (api.opportunities as Array<{ title: string; launch: string; lostNow: unknown }>).map(
+      (item) => [item.title, item.launch],
+    ),
+  );
+  assert.equal(launch['Заказы из агента — в Google Таблицу'], 'now');
+  // Мессенджера у Ketner нет — та же карточка с WhatsApp остаётся «скоро».
+  assert.equal(launch['Ответы в WhatsApp'], 'soon');
+  const sheet = view.opportunities.find(
+    (item) => item.title === 'Заказы из агента — в Google Таблицу',
+  )!;
+  assert.equal(sheet.recipe, 'customer_bot');
+  assert.equal(sheet.lostNow, null, '«неизвестно…» — не потеря');
+});
+
 test('анализ до v2 (без оценки ценности): групп нет, отчёт показывает прежний список', async () => {
   const { service } = setup();
   const created = await service.create({

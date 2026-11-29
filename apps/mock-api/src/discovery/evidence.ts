@@ -58,6 +58,36 @@ export function verifySiteFindings(
   });
 }
 
+/**
+ * «Сейчас теряется» — только настоящая потеря (сравнение моделей B5b, 29.11.2026): строка вида
+ * «неизвестно, теряются ли…», «процесс не описан», «объём потерь не указан» — это пересказ того,
+ * чего нет в данных, а не потеря; цитата проходит проверку, но человеку она ничего не говорит.
+ */
+const NOT_A_LOSS = [
+  /(?:^|[^а-яё])(?:неизвестн|не\s+известн|неясн|не\s+ясн|не\s+описан|не\s+указан|не\s+уточн|не\s+подтвержд|не\s+сообщ|не\s+назван|нет\s+(?:сведений|данных|информации)|нужно\s+(?:подтвердить|уточнить))/i,
+  /\b(?:unknown|unclear|not\s+(?:known|described|specified|stated|clear|confirmed|mentioned|given)|no\s+(?:data|information|details)|needs?\s+(?:to\s+be\s+)?confirm)/i,
+];
+
+/** Основы слов (первые 5 букв): «принимают» и «принимаем» — одно слово. */
+const words = (value: string) =>
+  normalizeQuote(value)
+    .split(/[^a-zа-я0-9]+/i)
+    .filter((word) => word.length >= 4)
+    .map((word) => word.slice(0, 5));
+
+/**
+ * Текст — потеря, а не пересказ: без «неизвестно / не описано / не указано» и не повтор цитаты о
+ * бизнесе (почти все слова текста есть в цитате — значит, он только описывает, как всё устроено).
+ */
+export function isLossText(text: string, evidence: string): boolean {
+  if (NOT_A_LOSS.some((pattern) => pattern.test(text))) return false;
+  const own = words(text);
+  if (own.length === 0) return false;
+  const quoted = new Set(words(evidence));
+  const shared = own.filter((word) => quoted.has(word)).length;
+  return shared / own.length < 0.8;
+}
+
 export interface EvidenceSources {
   site: SiteText | null;
   description: string;
@@ -65,11 +95,13 @@ export interface EvidenceSources {
 }
 
 /**
- * «Что теряется сейчас» — только с проверенной цитатой. Для сайта страница уточняется: если она не
- * названа или названа неверно, берётся та, где цитата есть. Нет цитаты нигде — null.
+ * «Что теряется сейчас» — только настоящая потеря (isLossText) и с проверенной цитатой. Для сайта
+ * страница уточняется: если она не названа или названа неверно, берётся та, где цитата есть. Нет
+ * цитаты нигде — null.
  */
 export function verifyLostNow(lostNow: LostNow | null, sources: EvidenceSources): LostNow | null {
   if (!lostNow) return null;
+  if (!isLossText(lostNow.text, lostNow.evidence)) return null;
   if (lostNow.source === 'description') {
     return contains(sources.description, lostNow.evidence) ? { ...lostNow, page: null } : null;
   }
