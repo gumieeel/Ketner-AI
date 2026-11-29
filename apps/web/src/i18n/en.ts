@@ -101,6 +101,9 @@ export const en: Record<TranslationKey, string> = {
   'pricing.tier.solutions.one': '{count} active solution',
   'pricing.tier.solutions.few': '{count} active solutions',
   'pricing.tier.solutions.many': '{count} active solutions',
+  'pricing.tier.analyses.one': '{count} business analysis a day with a full plan',
+  'pricing.tier.analyses.few': '{count} business analyses a day with a full plan',
+  'pricing.tier.analyses.many': '{count} business analyses a day with a full plan',
   'pricing.tier.requests': 'Up to {count} requests a month',
   'pricing.tier.servicesLater': 'Connections to external services (up to {count}) — coming later',
   'pricing.terms.serviceTextLater':
@@ -1694,17 +1697,6 @@ export const en: Record<TranslationKey, string> = {
     'Model {model}. One such analysis a day; it does not use the free allowance.',
   'analysis.new.start': 'Start analysis',
   'analysis.new.starting': 'Starting…',
-  'analysis.new.otherOptions': 'Other options',
-  'analysis.new.paidTitle': 'Extended analysis',
-  'analysis.new.paidNote': 'Model {model}. Included in the free allowance.',
-  'analysis.new.deepTitle': 'Deep analysis',
-  'analysis.new.deepNote':
-    'Model {model} — works through complex tasks in more detail. Included in the free allowance.',
-  'analysis.new.priceHint':
-    'The final amount depends on the size of the analysis. Never more than the cap.',
-  'analysis.new.runPaid': 'Run the analysis',
-  'analysis.new.runDeep': 'Run deep analysis',
-  'analysis.new.loginToRun': 'Sign in and run',
   'analysis.new.free.daily_limit': 'Today’s free analysis has already been used.',
   'analysis.new.free.ip_limit':
     'Many free analyses were already started from this connection today. Sign in or try tomorrow.',
@@ -1713,10 +1705,6 @@ export const en: Record<TranslationKey, string> = {
   'analysis.new.free.budget_exhausted':
     "Today's limit of free analyses is used up. Come back tomorrow.",
   'analysis.new.resetsAt': 'New ones will be available {time}.',
-  'analysis.new.confirmTitle': 'Run deep analysis?',
-  'analysis.new.confirmText':
-    'Model {model}. A deep analysis is included in the free allowance but uses noticeably more of it than a regular one.',
-  'analysis.new.confirm': 'Run',
   'analysis.new.cancel': 'Cancel',
 
   'analysis.error.login': 'Sign in',
@@ -1892,6 +1880,18 @@ export const en: Record<TranslationKey, string> = {
   'analysis.waitlist.leave': 'Remove from the list',
   'analysis.waitlist.loginToWant': 'Sign in to mark «I want this»',
   'analysis.waitlist.failed': 'Something went wrong. Try again.',
+  'analysis.new.loginForMore': 'Sign in: a paid plan includes more analyses a day',
+  'analysis.new.moreOnTier': 'More analyses a day and a full plan come with a paid plan',
+  'analysis.new.tierTitle': 'Analysis on the {tier} plan',
+  'analysis.new.tierNote':
+    '{used} of {perDay} started today. {model} looks for opportunities; the plan is full.',
+  'analysis.new.tierDaily': 'Analyses on your plan are used up for today. New ones at {time}.',
+  'analysis.new.tierMonth':
+    'Analyses on your plan are used up for this month; they renew on the 1st.',
+  'analysis.plan.fullOnTier': 'A full plan comes with a paid plan',
+  'analysis.plan.fullOnTierNote': 'Without a paid plan, an analysis includes one short plan.',
+  'analysis.plan.makeFull': 'Write a full plan',
+  'analysis.plan.fullIncluded': 'Included in your plan.',
   'analysis.launch.now': 'Launches now',
   'analysis.launch.soon': 'Coming soon',
   'analysis.feasibility.ready': 'Can be done now',
@@ -1945,8 +1945,6 @@ export const en: Record<TranslationKey, string> = {
 
   'analysis.plan.makeFree': 'Write a brief plan — free',
   'analysis.plan.freeNote': 'Free for one opportunity of this analysis',
-  'analysis.plan.makePaid': 'Write a detailed plan',
-  'analysis.plan.paidNote': 'A detailed plan is {price}.',
   'analysis.plan.loginToMake': 'Sign in and write a plan',
   'analysis.plan.open': 'Open plan',
   'analysis.plan.openGenerating': 'Plan in progress — open',
@@ -2629,6 +2627,9 @@ export const en: Record<TranslationKey, string> = {
   'gallery.study.progress': 'Progress by topic and what to review',
   'gallery.formats':
     'Formats: {formats}. Text is extracted in your browser; scans without text (OCR) are not supported yet.',
+  'tier.included': 'included in your plan',
+  'analysis.result.tier': 'Your plan',
+  'analysis.result.tierNote': 'The analysis is included in your plan',
   'allowance.included': 'included in the free allowance',
   'allowance.month': "This month's free allowance: {percent}% used",
   'allowance.exhausted': "This month's free allowance is used up; it renews on the 1st",

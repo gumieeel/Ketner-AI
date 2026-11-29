@@ -43,9 +43,10 @@ interface ApiBody {
 }
 
 interface OfferBody {
-  free: { available: boolean; model?: string };
-  paid: { model: string };
-  deep: { model: string; confirmationRequired: boolean };
+  free: { available: boolean; model?: string } | null;
+  tier: unknown;
+  paid?: unknown;
+  deep?: unknown;
 }
 
 const TEXT = 'Веду интернет-магазин, отвечаю покупателям на однотипные вопросы каждый день.';
@@ -142,12 +143,13 @@ test('гость проходит анализ целиком; чужой гос
     const guest = 'guest_httpflow01';
     const offer = await fetch(`${app.base}/api/analyses/offer`, { headers: guestHeaders(guest) });
     const offered = (await offer.json()) as OfferBody;
-    assert.equal(offered.free.available, true);
-    // Анализ v2 (B7): возможности ищет Sonnet при любом режиме; подпись — модель поиска.
-    assert.equal(offered.free.model, 'Claude Sonnet 5.5');
-    assert.equal(offered.paid.model, 'Claude Sonnet 5.5');
-    assert.equal(offered.deep.model, 'Claude Sonnet 5.5');
-    assert.equal(offered.deep.confirmationRequired, true);
+    assert.equal(offered.free?.available, true);
+    // Анализ v2 (B7): возможности ищет Sonnet; подпись — модель поиска.
+    assert.equal(offered.free?.model, 'Claude Sonnet 5.5');
+    // Анализ одного вида (B6): выбора «за кредиты» и «глубокий» больше нет.
+    assert.equal(offered.tier, null);
+    assert.equal(offered.paid, undefined);
+    assert.equal(offered.deep, undefined);
 
     const created = await post(app.base, '/api/analyses', { text: TEXT }, guestHeaders(guest));
     assert.equal(created.status, 202);
@@ -299,20 +301,21 @@ test('проверка запроса: гостевой id, длина текс�
     const third = await post(app.base, '/api/analyses', { text: TEXT }, guestHeaders(guest));
     assert.equal(third.json.error.code, 'free_unavailable');
     assert.equal(third.json.error.details.reason, 'daily_limit');
-    assert.equal(third.json.error.details.paid.model, 'Claude Sonnet 5.5');
+    // Анализ одного вида (B6): вместо «за кредиты» — больше анализов на тарифе.
+    assert.equal(third.json.error.details.paid, undefined);
     await post(app.base, '/api/analyses', { text: TEXT }, guestHeaders(guest));
     const throttled = await post(app.base, '/api/analyses', { text: TEXT }, guestHeaders(guest));
     assert.equal(throttled.status, 429);
 
-    // Анализ за кредиты гостю — только после входа.
+    // Режим из запроса не действует (B6): гость с 'paid' получает обычный бесплатный анализ.
     const paid = await post(
       app.base,
       '/api/analyses',
       { text: TEXT, mode: 'paid' },
       guestHeaders('guest_paidtry01'),
     );
-    assert.equal(paid.status, 401);
-    assert.equal(paid.json.error.code, 'login_required');
+    assert.equal(paid.status, 202);
+    assert.equal(paid.json.analysis.mode, 'free');
     await app.service.whenIdle();
   } finally {
     app.close();

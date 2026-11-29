@@ -120,6 +120,12 @@ function TiersSection() {
               </li>
               <li>{t('pricing.tier.requests', { count: number(tier.monthlyRequests) })}</li>
               <li>
+                {t(
+                  `pricing.tier.analyses.${pluralForm(tier.analysesPerDay, language)}` as TranslationKey,
+                  { count: number(tier.analysesPerDay) },
+                )}
+              </li>
+              <li>
                 {tier.externalServices === 0
                   ? t('pricing.tier.noServices')
                   : EXTERNAL_SERVICES_LIVE
