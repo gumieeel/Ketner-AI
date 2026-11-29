@@ -1,10 +1,10 @@
 /**
- * Пилот анализа v2 (B6-pilot, docs/ANALYSIS_V2.md): для аккаунтов из пилота поиск возможностей —
- * Claude Sonnet 5.5 (effort medium) с промптом v2; остальные — без изменений.
+ * Анализ v2 (B7, docs/ANALYSIS_V2.md): поиск возможностей — Claude Sonnet 5.5 (effort medium) с
+ * промптом v2 у всех; переключатель в pilot.ts, по умолчанию включён.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analysisV2PilotFor, setAnalysisV2PilotForTests } from './pilot.js';
+import { ANALYSIS_V2_ENABLED, analysisV2Enabled, setAnalysisV2ForTests } from './pilot.js';
 import { estimateStages, PILOT_DISCOVERY, stagePolicy } from './model-policy.js';
 import { discoverySystemPrompt } from './prompts.js';
 
@@ -61,13 +61,34 @@ test('промпт пилота: процесс вместо чат-бота, п
   }
 });
 
-test('список пилота: владелец в коде, гостей нет, список подменяется только в тестах', (t) => {
-  t.after(() => setAnalysisV2PilotForTests(null));
-  assert.equal(analysisV2PilotFor('c4b78d88-6aee-4183-bd19-33a40e9ffece'), true);
-  assert.equal(analysisV2PilotFor('someone-else'), false);
-  assert.equal(analysisV2PilotFor(null), false);
-  assert.equal(analysisV2PilotFor('guest_abc'), false);
-  setAnalysisV2PilotForTests(['user-x']);
-  assert.equal(analysisV2PilotFor('user-x'), true);
-  assert.equal(analysisV2PilotFor('c4b78d88-6aee-4183-bd19-33a40e9ffece'), false);
+test('переключатель: по умолчанию включён для всех; выключается только в коде (в тестах — подменой)', (t) => {
+  t.after(() => setAnalysisV2ForTests(null));
+  assert.equal(ANALYSIS_V2_ENABLED, true);
+  assert.equal(analysisV2Enabled(), true);
+  setAnalysisV2ForTests(false);
+  assert.equal(analysisV2Enabled(), false);
+});
+
+test('сравнение моделей: другая модель поиска при правилах v2 — только для поиска и только с v2', () => {
+  const luna = { modelId: 'ketner-mini', reasoningEffort: 'medium' as const };
+  const discovery = stagePolicy('free', 'discovery', 'ru', undefined, {
+    pilot: true,
+    discoveryModel: luna,
+  });
+  assert.equal(discovery.modelId, 'ketner-mini');
+  assert.equal(discovery.reasoningEffort, 'medium');
+  assert.ok(
+    discovery.capUsd < stagePolicy('free', 'discovery', 'ru', undefined, { pilot: true }).capUsd,
+  );
+  // Разбор и план — как у режима; без v2 подмена не действует.
+  assert.deepEqual(
+    stagePolicy('free', 'context', 'ru', undefined, { pilot: true, discoveryModel: luna }),
+    stagePolicy('free', 'context', 'ru'),
+  );
+  assert.equal(
+    stagePolicy('free', 'discovery', 'ru', undefined, {
+      discoveryModel: { modelId: 'claude-sonnet-5.5', reasoningEffort: 'high' },
+    }).modelId,
+    'ketner-mini',
+  );
 });

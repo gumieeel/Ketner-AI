@@ -52,6 +52,7 @@ import {
   stagePolicy,
   type AnalysisMode,
   type CostEstimate,
+  type PolicyOptions,
   type StageName,
 } from './model-policy.js';
 import {
@@ -93,7 +94,7 @@ import { playbookFor, playbookForPrompt } from './playbooks/index.js';
 import { customerChannelsIn, withoutCustomerChannels } from './channel-guard.js';
 import { productSwitch } from '../product-switches.js';
 import type { CapabilityId } from './capabilities.js';
-import { analysisV2PilotFor } from './pilot.js';
+import { analysisV2Enabled } from './pilot.js';
 import type {
   Analysis,
   AnswerRecord,
@@ -139,6 +140,8 @@ export interface DiscoveryServiceDeps {
    * смет (pricing/service.ts). Нет — каталог по умолчанию.
    */
   workCatalog?: (language: Language) => Promise<string>;
+  /** Только для сравнения моделей (scripts/eval-discovery.ts): модель поиска при анализе v2. */
+  discoveryModel?: PolicyOptions['discoveryModel'];
 }
 
 export type ServiceError = {
@@ -201,9 +204,23 @@ export class DiscoveryService {
     return estimateStages(mode, ANALYSIS_STAGES, language, this.registry, this.pilotOf(ownerId));
   }
 
-  /** Пилот анализа v2: поиск возможностей на Sonnet и промпт v2 (product-switches.ts). */
-  private pilotOf(ownerId: string | null | undefined): { pilot: boolean } {
-    return { pilot: analysisV2PilotFor(ownerId) };
+  /**
+   * Анализ v2 (pilot.ts): поиск возможностей на Sonnet и промпт v2 — у всех, пока включён
+   * переключатель. Аргумент оставлен, чтобы вызовы не зависели от того, как решается «кому».
+   */
+  private pilotOf(_ownerId?: string | null): PolicyOptions {
+    return {
+      pilot: analysisV2Enabled(),
+      ...(this.deps.discoveryModel ? { discoveryModel: this.deps.discoveryModel } : {}),
+    };
+  }
+
+  /** Модель, которая ищет возможности в этом режиме (с анализом v2 — Sonnet), для подписей. */
+  private searchModel(mode: AnalysisMode, language: Language): string {
+    return realModelName(
+      stagePolicy(mode, 'discovery', language, this.registry, this.pilotOf()).modelId,
+      this.registry,
+    );
   }
 
   /** Модели и цены для страницы анализа: что будет, если запустить сейчас. */
@@ -212,21 +229,16 @@ export class DiscoveryService {
     const free = await this.freeAvailability(caller, null);
     return {
       free: free.ok
-        ? { available: true as const, model: realModelName('ketner-mini', this.registry) }
+        ? { available: true as const, model: this.searchModel('free', language) }
         : { available: false as const, reason: free.reason, resetsAt: this.resetsAt() },
+      // Модель, которая ищет возможности: с анализом v2 — Sonnet при любом режиме.
       paid: {
-        model: realModelName(
-          stagePolicy('paid', 'context', language, this.registry).modelId,
-          this.registry,
-        ),
+        model: this.searchModel('paid', language),
         ...this.quote('paid', language, caller.userId),
         loginRequired: caller.guest,
       },
       deep: {
-        model: realModelName(
-          stagePolicy('deep', 'context', language, this.registry).modelId,
-          this.registry,
-        ),
+        model: this.searchModel('deep', language),
         ...this.quote('deep', language, caller.userId),
         loginRequired: caller.guest,
         confirmationRequired:
@@ -307,10 +319,11 @@ export class DiscoveryService {
         'Бесплатный анализ недоступен для временных почтовых адресов.',
         'The free analysis is not available for temporary email addresses.',
       ),
+      // Общий суточный бюджет бесплатных анализов (5.3): без технических слов, без подмены модели.
       budget_exhausted: text(
         language,
-        'Бесплатные анализы на сегодня закончились — их число в сутки ограничено.',
-        'Free analyses for today have run out — their number per day is limited.',
+        'Лимит бесплатных анализов на сегодня исчерпан. Приходите завтра.',
+        "Today's limit of free analyses is used up. Come back tomorrow.",
       ),
     };
     return {
@@ -323,10 +336,7 @@ export class DiscoveryService {
         resetsAt: this.resetsAt(),
         loginRequired: caller.guest,
         paid: {
-          model: realModelName(
-            stagePolicy('paid', 'context', language, this.registry).modelId,
-            this.registry,
-          ),
+          model: this.searchModel('paid', language),
           typicalCredits: paid.typicalCredits,
           maxCredits: paid.maxCredits,
         },

@@ -1702,7 +1702,7 @@ export const ru = {
   'analysis.new.free.disposable_email':
     'Бесплатный анализ недоступен для временных почтовых адресов.',
   'analysis.new.free.budget_exhausted':
-    'Бесплатные анализы на сегодня закончились — их число в сутки ограничено.',
+    'Лимит бесплатных анализов на сегодня исчерпан. Приходите завтра.',
   'analysis.new.resetsAt': 'Новые станут доступны {time}.',
   'analysis.new.confirmTitle': 'Запустить глубокий анализ?',
   'analysis.new.confirmText':
@@ -1837,7 +1837,7 @@ export const ru = {
   'analysis.result.duration': 'Время анализа',
   'analysis.result.minSec': '{min} мин {sec} сек',
   'analysis.result.sec': '{sec} сек',
-  'analysis.result.pilotModel': 'Пилот: возможности искала модель {model}',
+  'analysis.result.discoveryModel': 'Для администратора: возможности искала модель {model}',
   'analysis.result.summaryTitle': 'Краткое резюме',
   'analysis.result.savingTitle': 'Потенциальная экономия времени',
   'analysis.result.savingNote': 'по числам из вашего описания',

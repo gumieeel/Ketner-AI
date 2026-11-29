@@ -143,8 +143,9 @@ test('гость проходит анализ целиком; чужой гос
     const offer = await fetch(`${app.base}/api/analyses/offer`, { headers: guestHeaders(guest) });
     const offered = (await offer.json()) as OfferBody;
     assert.equal(offered.free.available, true);
-    assert.equal(offered.free.model, 'GPT-6 Luna');
-    assert.equal(offered.paid.model, 'MiMo-V2.6 Pro');
+    // Анализ v2 (B7): возможности ищет Sonnet при любом режиме; подпись — модель поиска.
+    assert.equal(offered.free.model, 'Claude Sonnet 5.5');
+    assert.equal(offered.paid.model, 'Claude Sonnet 5.5');
     assert.equal(offered.deep.model, 'Claude Sonnet 5.5');
     assert.equal(offered.deep.confirmationRequired, true);
 
@@ -198,6 +199,8 @@ test('гость проходит анализ целиком; чужой гос
     const done = await fetch(`${app.base}/api/analyses/${id}`, { headers: guestHeaders(guest) });
     const report = ((await done.json()) as ApiBody).analysis;
     assert.equal(report.status, 'ready');
+    // Модель поиска возможностей — только администраторам (B7): гостю строки нет.
+    assert.equal(report.showModel, false);
     assert.deepEqual(
       report.opportunities.map((item: { feasibilityStatus: string }) => item.feasibilityStatus),
       ['ready', 'needs_setup', 'not_supported'],
@@ -209,7 +212,7 @@ test('гость проходит анализ целиком; чужой гос
         await fetch(`${app.base}/api/analyses/${id}`, { headers: guestHeaders(guest) })
       ).json()) as ApiBody
     ).rerun as { model: string; loginRequired: boolean } | null;
-    assert.equal(rerunQuote?.model, 'GPT-6 Luna');
+    assert.equal(rerunQuote?.model, 'Claude Sonnet 5.5');
     assert.equal(rerunQuote?.loginRequired, true);
     const same = await post(
       app.base,
@@ -296,7 +299,7 @@ test('проверка запроса: гостевой id, длина текс�
     const third = await post(app.base, '/api/analyses', { text: TEXT }, guestHeaders(guest));
     assert.equal(third.json.error.code, 'free_unavailable');
     assert.equal(third.json.error.details.reason, 'daily_limit');
-    assert.equal(third.json.error.details.paid.model, 'MiMo-V2.6 Pro');
+    assert.equal(third.json.error.details.paid.model, 'Claude Sonnet 5.5');
     await post(app.base, '/api/analyses', { text: TEXT }, guestHeaders(guest));
     const throttled = await post(app.base, '/api/analyses', { text: TEXT }, guestHeaders(guest));
     assert.equal(throttled.status, 429);

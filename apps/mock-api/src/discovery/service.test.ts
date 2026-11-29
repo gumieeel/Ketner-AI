@@ -13,7 +13,14 @@ import { MemoryDiscoveryStore } from './store.js';
 import { BuildAllowance } from '../billing/build-allowance.js';
 import { MemoryCounterStore } from '../billing/cost-counters.js';
 import { setProductSwitchForTests } from '../product-switches.js';
-import { setAnalysisV2PilotForTests } from './pilot.js';
+import { analysisV2Enabled, setAnalysisV2ForTests } from './pilot.js';
+
+/** Политика этапов, как у сервиса: анализ v2 (B7) — поиск возможностей на Sonnet. */
+const V2 = {
+  get pilot() {
+    return analysisV2Enabled();
+  },
+};
 
 // Возможности «API» и «GitHub» живут в закрытых разделах (product-switches.ts); здесь проверяется
 // механика «нужна настройка», поэтому разделы открыты для этого файла.
@@ -291,11 +298,12 @@ test('бесплатный сценарий гостя: разбор → воп�
   // Чисел в описании нет — польза словами.
   assert.ok(ordered.every((item) => item.impact.kind === 'qualitative'));
   assert.equal(chargedCredits(view!.analysis), 0);
-  // Все вызовы — бесплатные (sponsored), на GPT-6 Luna, без подмены модели.
-  assert.ok(
-    requests.every(
-      (request) => request.task?.billing === 'sponsored' && request.modelId === 'ketner-mini',
-    ),
+  // Все вызовы — бесплатные (sponsored), без подмены модели: разбор на GPT-6 Luna, поиск
+  // возможностей — на Claude Sonnet 5.5 (анализ v2, B7).
+  assert.ok(requests.every((request) => request.task?.billing === 'sponsored'));
+  assert.deepEqual(
+    [...new Set(requests.map((request) => `${request.task?.id.split(':')[1]}:${request.modelId}`))],
+    ['context:ketner-mini', 'discovery:claude-sonnet-5.5'],
   );
   assert.ok(requests.every((request) => request.strictModel === true));
   // План ещё не запускался: его резерв держится.
@@ -338,7 +346,7 @@ test('один бесплатный анализ в сутки: второй —
     typicalCredits: number;
     maxCredits: number;
   };
-  assert.equal(paid.model, 'MiMo-V2.6 Pro');
+  assert.equal(paid.model, 'Claude Sonnet 5.5');
   assert.ok(paid.typicalCredits > 0 && paid.maxCredits >= paid.typicalCredits);
   assert.match(String(second.details?.resetsAt), /T00:00:00\.000Z$/);
 });
@@ -366,30 +374,35 @@ test('защита от множества аккаунтов: не больше
   if (!disposable.ok) assert.equal(disposable.details?.reason, 'disposable_email');
 });
 
-test('бюджет $5 исчерпан: новые бесплатные анализы не стартуют, параллельные запросы не превышают лимит', async () => {
+test('бюджет исчерпан: новые бесплатные анализы не стартуют, параллельные запросы не превышают лимит', async () => {
   const capOfScenario = ['context', 'discovery', 'plan'].reduce(
-    (sum, stage) => sum + stagePolicy('free', stage as 'context', 'ru').capUsd,
+    (sum, stage) => sum + stagePolicy('free', stage as 'context', 'ru', undefined, V2).capUsd,
     0,
   );
   // Бюджет ровно на 3 сценария по потолку.
-  const { service, budget } = setup({ freeDailyUsd: Math.round(capOfScenario * 3.5 * 1e6) / 1e6 });
+  const { service, budget, requests } = setup({
+    freeDailyUsd: Math.round(capOfScenario * 3.5 * 1e6) / 1e6,
+  });
   const results = await Promise.all(Array.from({ length: 10 }, () => create(service, guest())));
   assert.equal(results.filter((item) => item.ok).length, 3);
   const refused = results.find((item) => !item.ok);
   assert.ok(refused && !refused.ok && refused.details?.reason === 'budget_exhausted');
   assert.match(
     refused && !refused.ok ? refused.message : '',
-    /Бесплатные анализы на сегодня закончились/,
+    /^Лимит бесплатных анализов на сегодня исчерпан\. Приходите завтра\.$/,
   );
   const day = await budget.day(service.today());
   assert.ok(day && day.spentUsd + day.reservedUsd <= day.limitUsd);
   await service.whenIdle();
+  // Отказ — без вызова модели: ни дешёвой подмены, ни частичного анализа.
+  const started = new Set(requests.map((request) => request.task?.id.split(':')[0]));
+  assert.equal(started.size, 3);
 });
 
 test('бюджет сбрасывается со сменой суток', async () => {
   let now = new Date('2026-10-30T23:50:00.000Z');
   const capOfScenario = ['context', 'discovery', 'plan'].reduce(
-    (sum, stage) => sum + stagePolicy('free', stage as 'context', 'ru').capUsd,
+    (sum, stage) => sum + stagePolicy('free', stage as 'context', 'ru', undefined, V2).capUsd,
     0,
   );
   const { service } = setup({
@@ -421,7 +434,8 @@ test('анализ сверх бесплатного: гостю — вход, �
     script: { context: CONTEXT_NO_QUESTIONS, costUsd: 0.0044 },
   });
   const caller = account('rich');
-  const created = await create(rich.service, caller, { mode: 'paid' });
+  // Поиск возможностей на Sonnet (B7): потолок выше порога подтверждения — запуск с согласием.
+  const created = await create(rich.service, caller, { mode: 'paid', confirm: true });
   assert.equal(created.ok, true);
   if (!created.ok) return;
   await rich.service.whenIdle();
@@ -432,11 +446,16 @@ test('анализ сверх бесплатного: гостю — вход, �
   assert.equal((await rich.allowance.status(caller.userId)).month.spentCredits, 9);
   assert.ok(
     rich.requests.every(
-      (request) =>
-        request.task?.billing === 'user' &&
-        request.funding === 'allowance' &&
-        request.modelId === 'ketner-pro',
+      (request) => request.task?.billing === 'user' && request.funding === 'allowance',
     ),
+  );
+  // Разбор — модель режима; поиск возможностей — Sonnet (анализ v2 у всех, B7).
+  assert.deepEqual(
+    rich.requests.map((request) => [request.task?.id.split(':')[1], request.modelId]),
+    [
+      ['context', 'ketner-pro'],
+      ['discovery', 'claude-sonnet-5.5'],
+    ],
   );
   // Бесплатный бюджет не тронут.
   assert.equal(await rich.budget.day(rich.service.today()), null);
@@ -524,7 +543,7 @@ test('повтор запроса с тем же Idempotency-Key возвращ�
   assert.equal(second.analysis.id, first.analysis.id);
   const day = await budget.day(service.today());
   const once = ['context', 'discovery', 'plan'].reduce(
-    (sum, stage) => sum + stagePolicy('free', stage as 'context', 'ru').capUsd,
+    (sum, stage) => sum + stagePolicy('free', stage as 'context', 'ru', undefined, V2).capUsd,
     0,
   );
   assert.ok(day && Math.abs(day.spentUsd + day.reservedUsd - once) < 0.0001 + 0.002 * 2);
@@ -620,7 +639,7 @@ test('после отчёта: те же ответы — модель не вы
     assert.equal(unconfirmed.code, 'confirmation_required');
     const quote = service.rerunQuote(before!.analysis, caller);
     assert.equal(unconfirmed.details?.maxCredits, quote.maxCredits);
-    assert.equal(quote.model, 'GPT-6 Luna');
+    assert.equal(quote.model, 'Claude Sonnet 5.5');
   }
   assert.equal(requests.length, calls);
 
@@ -635,7 +654,7 @@ test('после отчёта: те же ответы — модель не вы
   assert.equal(requests.length, calls + 1);
   const last = requests.at(-1);
   assert.equal(last?.task?.billing, 'user');
-  assert.equal(last?.modelId, 'ketner-mini');
+  assert.equal(last?.modelId, 'claude-sonnet-5.5');
   assert.equal(last?.task?.id, `${id}:discovery:2`);
   assert.match(last?.messages[0].content ?? '', /В 1С/);
   assert.deepEqual(await budget.day(service.today()), budgetBefore, 'бюджет бесплатных не тронут');
@@ -720,13 +739,17 @@ test('изменить ответы после отчёта: гостю — вх
   assert.deepEqual(flaky.service.retryQuote(failedView!.analysis, owner), {
     stage: 'discovery',
     sponsored: false,
-    model: 'GPT-6 Luna',
+    model: 'Claude Sonnet 5.5',
     ...(({ typicalCredits, maxCredits }) => ({ typicalCredits, maxCredits }))(
       flaky.service.rerunQuote(failedView!.analysis, owner),
     ),
     loginRequired: false,
   });
-  const retried = await flaky.service.retry(owner, analysis.analysis.id);
+  // Поиск на Sonnet (B7) дороже порога подтверждения: без согласия — отказ, с согласием — повтор.
+  const unconfirmed = await flaky.service.retry(owner, analysis.analysis.id);
+  assert.equal(unconfirmed.ok, false);
+  if (!unconfirmed.ok) assert.equal(unconfirmed.code, 'confirmation_required');
+  const retried = await flaky.service.retry(owner, analysis.analysis.id, true);
   assert.equal(retried.ok, true);
   await flaky.service.whenIdle();
   assert.equal((await flaky.budget.forAnalysis(analysis.analysis.id)).length, reservationsBefore);
@@ -1223,9 +1246,8 @@ test('поиск возможностей получает отраслевой 
   assert.match(await run({}), /«Малый бизнес»/);
 });
 
-test('пилот анализа v2: поиск возможностей на Sonnet без подмены и с резервом его потолка; остальные — как раньше', async (t) => {
-  t.after(() => setAnalysisV2PilotForTests(null));
-  setAnalysisV2PilotForTests(['pilot-owner']);
+test('анализ v2 у всех: поиск возможностей на Sonnet без подмены и с резервом его потолка; выключатель — как раньше', async (t) => {
+  t.after(() => setAnalysisV2ForTests(null));
   const pilotCap = stagePolicy('free', 'discovery', 'ru', undefined, { pilot: true }).capUsd;
   const currentCap = stagePolicy('free', 'discovery', 'ru').capUsd;
 
@@ -1244,8 +1266,8 @@ test('пилот анализа v2: поиск возможностей на Son
     return { discovery, context, reserved, view };
   };
 
-  // Пилот: Sonnet, effort medium, strictModel, промпт v2; разбор — прежняя модель.
-  const pilot = await run(account('pilot-owner', { plan: 'free' }));
+  // Любой аккаунт: Sonnet, effort medium, strictModel, промпт v2; разбор — прежняя модель.
+  const pilot = await run(account('any-owner', { plan: 'free' }));
   assert.equal(pilot.view?.analysis.status, 'ready');
   assert.deepEqual(
     pilot.discovery.map((r) => [r.modelId, r.strictModel, r.task?.reasoningEffort]),
@@ -1256,7 +1278,15 @@ test('пилот анализа v2: поиск возможностей на Son
   assert.equal(pilot.reserved?.capUsd, pilotCap);
   assert.equal(pilot.view?.analysis.stages.discovery?.model?.id, 'claude-sonnet-5.5');
 
-  // Не в пилоте: всё как раньше.
+  // Гость — тоже Sonnet.
+  const asGuest = await run(guest());
+  assert.deepEqual(
+    asGuest.discovery.map((r) => r.modelId),
+    ['claude-sonnet-5.5'],
+  );
+
+  // Переключатель выключен: всё как раньше.
+  setAnalysisV2ForTests(false);
   const other = await run(account('other-owner', { plan: 'free' }));
   assert.deepEqual(
     other.discovery.map((r) => [r.modelId, r.task?.reasoningEffort]),
@@ -1265,8 +1295,10 @@ test('пилот анализа v2: поиск возможностей на Son
   assert.match(other.discovery[0]!.task?.systemPrompt ?? '', /простых в старте/);
   assert.equal(other.reserved?.capUsd, currentCap);
 
+  setAnalysisV2ForTests(null);
+
   // Sonnet недоступен: этап не удался, другой моделью он не вызывается.
-  const failed = await run(account('pilot-owner', { plan: 'free' }), { failDiscovery: 5 });
+  const failed = await run(account('any-owner', { plan: 'free' }), { failDiscovery: 5 });
   assert.equal(failed.view?.analysis.status, 'failed');
   assert.ok(failed.discovery.length >= 1);
   assert.ok(
@@ -1275,9 +1307,7 @@ test('пилот анализа v2: поиск возможностей на Son
   );
 });
 
-test('пилот: ценная автоматизация, которой Ketner пока не умеет, — честная возможность без рецепта и запуска', async (t) => {
-  t.after(() => setAnalysisV2PilotForTests(null));
-  setAnalysisV2PilotForTests(['pilot-owner']);
+test('анализ v2: ценная автоматизация, которой Ketner пока не умеет, — честная возможность без рецепта и запуска', async () => {
   const soon = JSON.parse(DISCOVERY) as { opportunities: Array<Record<string, unknown>> };
   soon.opportunities.push({
     title: 'Заявки сразу в CRM',

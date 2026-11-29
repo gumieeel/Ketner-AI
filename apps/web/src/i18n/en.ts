@@ -1711,7 +1711,7 @@ export const en: Record<TranslationKey, string> = {
   'analysis.new.free.disposable_email':
     'The free analysis is not available for temporary email addresses.',
   'analysis.new.free.budget_exhausted':
-    'Free analyses for today have run out — their number per day is limited.',
+    "Today's limit of free analyses is used up. Come back tomorrow.",
   'analysis.new.resetsAt': 'New ones will be available {time}.',
   'analysis.new.confirmTitle': 'Run deep analysis?',
   'analysis.new.confirmText':
@@ -1846,7 +1846,7 @@ export const en: Record<TranslationKey, string> = {
   'analysis.result.duration': 'Analysis time',
   'analysis.result.minSec': '{min} min {sec} s',
   'analysis.result.sec': '{sec} s',
-  'analysis.result.pilotModel': 'Pilot: opportunities found by {model}',
+  'analysis.result.discoveryModel': 'Admin only: opportunities found by {model}',
   'analysis.result.summaryTitle': 'Summary',
   'analysis.result.savingTitle': 'Potential time saved',
   'analysis.result.savingNote': 'based on the numbers you gave',
