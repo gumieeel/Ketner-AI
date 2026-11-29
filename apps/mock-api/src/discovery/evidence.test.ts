@@ -131,6 +131,21 @@ test('«Сейчас теряется» — только потеря: «неи�
   ]) {
     assert.equal(isLossText(text, 'Orders come via WhatsApp'), false, text);
   }
+  // «Не указано» с последствием — настоящая потеря и остаётся; без последствия и сомнение — нет
+  // (проверка ревьюера на #107).
+  for (const [text, loss] of [
+    ['На сайте не указаны цены — часть клиентов уходит, не дождавшись ответа', true],
+    ['Время ответа на заявку не указано, клиенты ждут и пишут конкурентам', true],
+    ['Неизвестно, теряются ли заявки', false],
+    ['Процесс обработки заявок не описан', false],
+    ['Prices are not stated on the site, so some customers leave without an answer', true],
+    ['Response time is not specified; customers wait and write to competitors', true],
+    ['It is unknown whether requests are lost', false],
+    ['The request handling process is not described', false],
+  ] as const) {
+    assert.equal(isLossText(text, 'Работаем с 9:00 до 18:00'), loss, text);
+  }
+
   // Только описание бизнеса — повтор цитаты — тоже не потеря.
   assert.equal(
     lost(

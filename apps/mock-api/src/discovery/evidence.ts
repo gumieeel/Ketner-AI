@@ -62,11 +62,32 @@ export function verifySiteFindings(
  * «Сейчас теряется» — только настоящая потеря (сравнение моделей B5b, 29.11.2026): строка вида
  * «неизвестно, теряются ли…», «процесс не описан», «объём потерь не указан» — это пересказ того,
  * чего нет в данных, а не потеря; цитата проходит проверку, но человеку она ничего не говорит.
+ *
+ * Сомнение в самой потере («неизвестно, теряются ли…», «не подтверждено») — строка не показывается.
  */
-const NOT_A_LOSS = [
-  /(?:^|[^а-яё])(?:неизвестн|не\s+известн|неясн|не\s+ясн|не\s+описан|не\s+указан|не\s+уточн|не\s+подтвержд|не\s+сообщ|не\s+назван|нет\s+(?:сведений|данных|информации)|нужно\s+(?:подтвердить|уточнить))/i,
-  /\b(?:unknown|unclear|not\s+(?:known|described|specified|stated|clear|confirmed|mentioned|given)|no\s+(?:data|information|details)|needs?\s+(?:to\s+be\s+)?confirm)/i,
+const UNKNOWN_LOSS = [
+  /(?:^|[^а-яё])(?:неизвестн|не\s+известн|неясн|не\s+ясн|не\s+подтвержд|нет\s+сведений|нужно\s+(?:подтвердить|уточнить))/i,
+  /\b(?:unknown|unclear|not\s+(?:known|clear|confirmed)|whether|needs?\s+(?:to\s+be\s+)?confirm)/i,
 ];
+
+/**
+ * «Не указано / не описано»: само по себе — пересказ того, чего нет в данных. Но «на сайте не указаны
+ * цены — клиенты уходят» — настоящая потеря, часто самая сильная находка: такая строка остаётся, если
+ * называет последствие (LOSS_CONSEQUENCE).
+ */
+const NOT_STATED = [
+  /(?:^|[^а-яё])(?:не\s+описан|не\s+указан|не\s+уточн|не\s+сообщ|не\s+назван|нет\s+(?:данных|информации))/i,
+  /\b(?:not\s+(?:described|specified|stated|mentioned|given|listed|shown)|no\s+(?:data|information|details))/i,
+];
+
+/** Последствие для бизнеса: клиенты уходят, ждут, пишут конкурентам, заявки теряются… */
+const LOSS_CONSEQUENCE = [
+  /(?:^|[^а-яё])(?:уход|уйд|теряю|теряе|теряет|теряют|теряются|жд[уеёа]т|ждать|ожида|пропуск|пропуска|без\s+ответа|звон|конкурент|отказ)/i,
+  /\b(?:leav(?:e|es|ing)|los(?:e|es|ing)|wait(?:s|ing)?|miss(?:es|ed|ing)?|unanswered|competitors?)\b/i,
+];
+
+const matches = (patterns: readonly RegExp[], text: string) =>
+  patterns.some((pattern) => pattern.test(text));
 
 /** Основы слов (первые 5 букв): «принимают» и «принимаем» — одно слово. */
 const words = (value: string) =>
@@ -76,11 +97,15 @@ const words = (value: string) =>
     .map((word) => word.slice(0, 5));
 
 /**
- * Текст — потеря, а не пересказ: без «неизвестно / не описано / не указано» и не повтор цитаты о
- * бизнесе (почти все слова текста есть в цитате — значит, он только описывает, как всё устроено).
+ * Текст — потеря, а не пересказ:
+ * - без сомнения в самой потере («неизвестно, теряются ли…»);
+ * - «не указано / не описано» — только вместе с последствием («…клиенты уходят»);
+ * - не повтор цитаты о бизнесе (почти все слова текста есть в цитате — он только описывает, как всё
+ *   устроено).
  */
 export function isLossText(text: string, evidence: string): boolean {
-  if (NOT_A_LOSS.some((pattern) => pattern.test(text))) return false;
+  if (matches(UNKNOWN_LOSS, text)) return false;
+  if (matches(NOT_STATED, text) && !matches(LOSS_CONSEQUENCE, text)) return false;
   const own = words(text);
   if (own.length === 0) return false;
   const quoted = new Set(words(evidence));
