@@ -107,6 +107,7 @@ import type {
   StageRun,
 } from './types.js';
 import { customerBotOffer, unsupportedMessagingChannels } from './customer-bot-offer.js';
+import { withLeadTemplates } from './lead-templates.js';
 
 /** Кто делает запрос: личность только из сессии или гостевого id (routes/analyses.ts). */
 export interface DiscoveryCaller extends TaskCaller {
@@ -1937,14 +1938,15 @@ export class DiscoveryService {
             item.requires,
           ) === 'customer_bot',
       );
+    // Агент для клиентов с «заявка → таблица / менеджер» — готовая автоматизация (lead-templates.ts).
+    const guarded = output.opportunities.map((item) =>
+      withLeadTemplates(this.guardOpportunity(item, user, analysis.language)),
+    );
     const serverBot =
-      channels.length > 0 && !offersBot(output.opportunities)
+      channels.length > 0 && !offersBot(guarded)
         ? customerBotOffer(analysis.language, channels)
         : null;
-    const drafts = [
-      ...output.opportunities.map((item) => this.guardOpportunity(item, user, analysis.language)),
-      ...(serverBot ? [serverBot] : []),
-    ];
+    const drafts = [...guarded, ...(serverBot ? [serverBot] : [])];
     const evidence = {
       site: analysis.source?.ok ? analysis.source : null,
       description: analysis.inputText,
