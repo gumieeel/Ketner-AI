@@ -65,6 +65,11 @@ export const PILOT_DISCOVERY = {
 export interface PolicyOptions {
   /** Анализ v2 (pilot.ts): поиск возможностей на Sonnet. */
   pilot?: boolean;
+  /**
+   * Только для сравнения моделей (scripts/eval-discovery.ts): другая модель поиска возможностей
+   * при правилах анализа v2. На сервере не задаётся.
+   */
+  discoveryModel?: { modelId: string; reasoningEffort: ReasoningEffort };
 }
 
 /** Попыток на этап: первая и один повтор при ответе, не прошедшем схему. */
@@ -133,7 +138,8 @@ export function stagePolicy(
   options: PolicyOptions = {},
 ): StagePolicy {
   const pilot = Boolean(options.pilot) && stage === 'discovery';
-  const modelId = pilot ? PILOT_DISCOVERY.modelId : MODEL_BY_MODE[mode];
+  const override = pilot ? options.discoveryModel : undefined;
+  const modelId = pilot ? (override?.modelId ?? PILOT_DISCOVERY.modelId) : MODEL_BY_MODE[mode];
   const model = registry.resolve(modelId);
   const maxOutputTokens = Math.min(
     pilot ? PILOT_DISCOVERY.maxOutputTokens : OUTPUT_TOKENS[mode][stage],
@@ -152,7 +158,9 @@ export function stagePolicy(
   return {
     modelId,
     maxOutputTokens,
-    reasoningEffort: pilot ? PILOT_DISCOVERY.reasoningEffort : EFFORT[mode],
+    reasoningEffort: pilot
+      ? (override?.reasoningEffort ?? PILOT_DISCOVERY.reasoningEffort)
+      : EFFORT[mode],
     capUsd: round6(capUsd),
     typicalUsd: round6(typicalUsd),
   };

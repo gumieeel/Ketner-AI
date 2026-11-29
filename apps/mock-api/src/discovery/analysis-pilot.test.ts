@@ -68,3 +68,27 @@ test('переключатель: по умолчанию включён для 
   setAnalysisV2ForTests(false);
   assert.equal(analysisV2Enabled(), false);
 });
+
+test('сравнение моделей: другая модель поиска при правилах v2 — только для поиска и только с v2', () => {
+  const luna = { modelId: 'ketner-mini', reasoningEffort: 'medium' as const };
+  const discovery = stagePolicy('free', 'discovery', 'ru', undefined, {
+    pilot: true,
+    discoveryModel: luna,
+  });
+  assert.equal(discovery.modelId, 'ketner-mini');
+  assert.equal(discovery.reasoningEffort, 'medium');
+  assert.ok(
+    discovery.capUsd < stagePolicy('free', 'discovery', 'ru', undefined, { pilot: true }).capUsd,
+  );
+  // Разбор и план — как у режима; без v2 подмена не действует.
+  assert.deepEqual(
+    stagePolicy('free', 'context', 'ru', undefined, { pilot: true, discoveryModel: luna }),
+    stagePolicy('free', 'context', 'ru'),
+  );
+  assert.equal(
+    stagePolicy('free', 'discovery', 'ru', undefined, {
+      discoveryModel: { modelId: 'claude-sonnet-5.5', reasoningEffort: 'high' },
+    }).modelId,
+    'ketner-mini',
+  );
+});

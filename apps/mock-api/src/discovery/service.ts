@@ -52,6 +52,7 @@ import {
   stagePolicy,
   type AnalysisMode,
   type CostEstimate,
+  type PolicyOptions,
   type StageName,
 } from './model-policy.js';
 import {
@@ -139,6 +140,8 @@ export interface DiscoveryServiceDeps {
    * смет (pricing/service.ts). Нет — каталог по умолчанию.
    */
   workCatalog?: (language: Language) => Promise<string>;
+  /** Только для сравнения моделей (scripts/eval-discovery.ts): модель поиска при анализе v2. */
+  discoveryModel?: PolicyOptions['discoveryModel'];
 }
 
 export type ServiceError = {
@@ -205,8 +208,11 @@ export class DiscoveryService {
    * Анализ v2 (pilot.ts): поиск возможностей на Sonnet и промпт v2 — у всех, пока включён
    * переключатель. Аргумент оставлен, чтобы вызовы не зависели от того, как решается «кому».
    */
-  private pilotOf(_ownerId?: string | null): { pilot: boolean } {
-    return { pilot: analysisV2Enabled() };
+  private pilotOf(_ownerId?: string | null): PolicyOptions {
+    return {
+      pilot: analysisV2Enabled(),
+      ...(this.deps.discoveryModel ? { discoveryModel: this.deps.discoveryModel } : {}),
+    };
   }
 
   /** Модель, которая ищет возможности в этом режиме (с анализом v2 — Sonnet), для подписей. */

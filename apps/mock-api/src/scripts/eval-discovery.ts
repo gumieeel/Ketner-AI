@@ -44,7 +44,36 @@ import { dryGateway } from './benchmark-discovery.js';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '../discovery/fixtures/eval');
 
-export type EvalConfig = 'old' | 'new';
+/**
+ * Конфигурации сравнения:
+ * - `old` — анализ v2 выключен (как на main до B7);
+ * - `new` — анализ v2 (Sonnet 5.5, effort medium);
+ * - `luna-low` / `luna-medium` — правила v2, плейбуки и сайт, но поиск на GPT-6 Luna (ketner-mini)
+ *   с effort low / medium: чтобы отделить вклад модели от вклада правил.
+ */
+export const EVAL_CONFIGS = {
+  old: { label: 'старая', v2: false },
+  new: { label: 'Sonnet medium', v2: true },
+  'luna-low': {
+    label: 'Luna low',
+    v2: true,
+    discoveryModel: { modelId: 'ketner-mini', reasoningEffort: 'low' as const },
+  },
+  'luna-medium': {
+    label: 'Luna medium',
+    v2: true,
+    discoveryModel: { modelId: 'ketner-mini', reasoningEffort: 'medium' as const },
+  },
+} as const;
+export type EvalConfig = keyof typeof EVAL_CONFIGS;
+
+const policyOf = (configName: EvalConfig) => {
+  const spec = EVAL_CONFIGS[configName];
+  return {
+    pilot: spec.v2,
+    ...('discoveryModel' in spec ? { discoveryModel: spec.discoveryModel } : {}),
+  };
+};
 
 export interface EvalCase {
   id: string;
@@ -301,7 +330,7 @@ export class SpendGuard {
   spent = 0;
   inFlight = 0;
   stopped: string | null = null;
-  readonly byConfig: Record<EvalConfig, number> = { old: 0, new: 0 };
+  readonly byConfig: Record<string, number> = {};
 
   constructor(readonly limitUsd: number) {}
 
@@ -319,7 +348,7 @@ export class SpendGuard {
   settle(capUsd: number, actualUsd: number, configName: EvalConfig): void {
     this.inFlight = Math.max(0, this.inFlight - capUsd);
     this.spent += actualUsd;
-    this.byConfig[configName] += actualUsd;
+    this.byConfig[configName] = (this.byConfig[configName] ?? 0) + actualUsd;
   }
 }
 
@@ -336,8 +365,7 @@ function guarded(inner: Gateway, guard: SpendGuard, configName: EvalConfig, raw:
       const [analysisId, stage] = (request.task?.id ?? '').split(':') as [string, StageName];
       // Потолок одного вызова: у stagePolicy две попытки (вторая чуть длиннее) — берём 55%.
       const cap =
-        stagePolicy('free', stage, 'ru', modelRegistry, { pilot: configName === 'new' }).capUsd *
-        0.55;
+        stagePolicy('free', stage, 'ru', modelRegistry, policyOf(configName)).capUsd * 0.55;
       if (!guard.reserve(cap)) {
         callbacks.onError({ code: 'eval_budget_stop', message: guard.stopped ?? 'stop' });
         return;
@@ -411,7 +439,13 @@ export interface CaseResult {
   lostNow: { given: number; kept: number };
   /** Находки по сайту: дала модель / осталось после проверки. */
   siteFindings: { given: number; kept: number };
-  opportunities: Array<Pick<Opportunity, 'title' | 'solution' | 'requires'> & { launch: string }>;
+  opportunities: Array<
+    Pick<Opportunity, 'title' | 'solution' | 'requires'> & {
+      launch: string;
+      lostNow: string | null;
+      valueRank: number | null;
+    }
+  >;
   costUsd: number;
   durationMs: number;
   discoveryModel: string | null;
@@ -454,7 +488,9 @@ export async function runCase(
 ): Promise<CaseResult> {
   const raw: RawLog = { outputs: new Map() };
   const site = evalCase.site ? await serveSite(evalCase.site) : null;
+  const policy = policyOf(configName);
   const service = new DiscoveryService({
+    ...(policy.discoveryModel ? { discoveryModel: policy.discoveryModel } : {}),
     store: new MemoryDiscoveryStore(),
     budget: new MemoryBudgetStore(),
     gateway: guarded(gateway, guard, configName, raw),
@@ -496,7 +532,7 @@ export async function runCase(
     error: null,
   };
   try {
-    setAnalysisV2ForTests(configName === 'new');
+    setAnalysisV2ForTests(EVAL_CONFIGS[configName].v2);
     // «Сайт:» — чтобы адрес нашёлся в тексте даже у случая владельца без адреса.
     const text =
       evalCase.site && !/\b[a-z0-9-]+\.(kz|ru|com|org|example)\b/i.test(evalCase.text)
@@ -558,6 +594,8 @@ export async function runCase(
         .sort((a, b) => a.priority - b.priority)
         .map((item) => ({
           title: item.title,
+          lostNow: item.lostNow?.text ?? null,
+          valueRank: item.valueRank ?? null,
           solution: item.solution,
           requires: item.requires,
           launch: launchOf(item, false),
@@ -583,6 +621,7 @@ export function markdownReport(
   results: readonly CaseResult[],
   guard: SpendGuard,
   skipped: readonly string[],
+  configs: readonly EvalConfig[] = ['old', 'new'],
 ): string {
   const cell = (result: CaseResult | undefined) => {
     if (!result) return { mention: '—', must: '—', quotes: '—', cost: '—', time: '—' };
@@ -609,14 +648,14 @@ export function markdownReport(
   const order = evalCases().map((item) => item.id);
   cases.forEach((evalCase) => {
     const index = order.indexOf(evalCase.id);
-    for (const configName of ['old', 'new'] as const) {
+    for (const configName of configs) {
       const result = results.find(
         (item) => item.caseId === evalCase.id && item.config === configName,
       );
       if (!result && skipped.includes(evalCase.id)) continue;
       const c = cell(result);
       lines.push(
-        `| ${index + 1} | ${configName === 'old' ? evalCase.title : ''} | ${configName === 'old' ? 'старая' : 'новая'} | ${c.mention} | ${c.must} | ${c.quotes} | ${result ? result.sitePages : '—'} | ${c.cost} | ${c.time} |`,
+        `| ${index + 1} | ${configName === configs[0] ? evalCase.title : ''} | ${EVAL_CONFIGS[configName].label} | ${c.mention} | ${c.must} | ${c.quotes} | ${result ? result.sitePages : '—'} | ${c.cost} | ${c.time} |`,
       );
     }
   });
@@ -624,7 +663,7 @@ export function markdownReport(
     results.filter((item) => item.config === configName).reduce((s, i) => s + i.costUsd, 0);
   lines.push(
     '',
-    `Потрачено всего: $${guard.spent.toFixed(4)} (старая $${guard.byConfig.old.toFixed(4)}, новая $${guard.byConfig.new.toFixed(4)}); по этапам анализов: старая $${total('old').toFixed(4)}, новая $${total('new').toFixed(4)}.`,
+    `Потрачено всего: $${guard.spent.toFixed(4)} (${configs.map((name) => `${EVAL_CONFIGS[name].label} $${(guard.byConfig[name] ?? 0).toFixed(4)}`).join(', ')}); по этапам анализов: ${configs.map((name) => `${EVAL_CONFIGS[name].label} $${total(name).toFixed(4)}`).join(', ')}.`,
   );
   if (guard.stopped) lines.push('', `Прогон остановлен предохранителем: ${guard.stopped}.`);
   for (const id of skipped) lines.push('', `Случай «${id}» пропущен: нет текста.`);
@@ -640,7 +679,10 @@ function parseArgs(argv: string[]) {
     dry: argv.includes('--dry'),
     out: value('out') ?? mkdtempSync(join(tmpdir(), 'ketner-eval-')),
     cases: value('cases')?.split(',') ?? null,
-    configs: (value('configs')?.split(',') ?? ['old', 'new']) as EvalConfig[],
+    configs: (value('configs')?.split(',') ?? ['old', 'new']).map((name) => {
+      if (!(name in EVAL_CONFIGS)) throw new Error(`Неизвестная конфигурация: ${name}`);
+      return name as EvalConfig;
+    }),
     limitUsd: Number(value('limit-usd') ?? 4),
     concurrency: Math.max(1, Number(value('concurrency') ?? 2)),
   };
@@ -683,7 +725,7 @@ async function main() {
   setAnalysisV2ForTests(null);
 
   mkdirSync(args.out, { recursive: true });
-  const report = markdownReport(cases, results, guard, skipped);
+  const report = markdownReport(cases, results, guard, skipped, args.configs);
   writeFileSync(join(args.out, 'eval.md'), `${report}\n`);
   writeFileSync(
     join(args.out, 'eval.json'),
