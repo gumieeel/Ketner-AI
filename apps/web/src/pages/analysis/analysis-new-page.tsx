@@ -2,15 +2,12 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { buttonClasses } from '@/components/ui/button-classes';
-import { Modal } from '@/components/ui/modal';
 import { useAuth } from '@/features/auth/auth-store';
 import {
   createAnalysis,
   DiscoveryApiError,
   fetchOffer,
-  type AnalysisMode,
   type Offer,
-  type PaidOffer,
 } from '@/features/discovery/api';
 import { clearDraft, forgetStartKey, readDraft, startKey } from '@/features/discovery/draft';
 import { resetTimeText } from '@/features/discovery/format';
@@ -19,7 +16,10 @@ import { siteFeatures } from '@/lib/features';
 import { NotFoundPage } from '@/pages/not-found-page';
 import { ErrorNotice } from './error-notice';
 
-/** Начало анализа: описание с главной, что доступно сейчас и сколько стоит. */
+/**
+ * Начало анализа: описание с главной и что доступно сейчас. Анализ одного вида (B6): без тарифа —
+ * бесплатный, один в сутки; на тарифе — сколько анализов в сутки даёт тариф. Выбора режима нет.
+ */
 export function AnalysisNewPage() {
   const translator = useTranslation();
   const { t, language } = translator;
@@ -28,9 +28,8 @@ export function AnalysisNewPage() {
   const [draft] = useState(readDraft);
   const [offer, setOffer] = useState<Offer | null>(null);
   const [offerFailed, setOfferFailed] = useState(false);
-  const [starting, setStarting] = useState<AnalysisMode | null>(null);
+  const [starting, setStarting] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [confirmDeep, setConfirmDeep] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -57,25 +56,24 @@ export function AnalysisNewPage() {
     );
   }
 
-  const start = async (mode: AnalysisMode, confirm = false) => {
-    setStarting(mode);
+  const start = async () => {
+    setStarting(true);
     setError(null);
     try {
       const analysis = await createAnalysis(
-        { text: draft.text, language, ...(mode === 'free' ? {} : { mode }), confirm },
-        startKey(draft.text, mode),
+        { text: draft.text, language },
+        startKey(draft.text, 'free'),
       );
       clearDraft();
       forgetStartKey();
       navigate(`/analyses/${analysis.id}`, { replace: true });
     } catch (caught) {
-      setStarting(null);
-      if (caught instanceof DiscoveryApiError && caught.code === 'confirmation_required') {
-        setConfirmDeep(true);
-        return;
-      }
-      if (caught instanceof DiscoveryApiError && caught.code === 'free_unavailable') {
-        // Пока человек читал страницу, бесплатный анализ стал недоступен — показываем почему.
+      setStarting(false);
+      if (
+        caught instanceof DiscoveryApiError &&
+        ['free_unavailable', 'tier_daily_limit', 'tier_analyses_exhausted'].includes(caught.code)
+      ) {
+        // Пока человек читал страницу, анализ стал недоступен — показываем почему.
         fetchOffer(language).then(setOffer, () => undefined);
       }
       // Отказ — новая попытка с новым ключом (сервер не создал анализ).
@@ -86,6 +84,7 @@ export function AnalysisNewPage() {
 
   const loginHref = `/login?redirect=${encodeURIComponent('/analyses/new')}`;
   const free = offer?.free;
+  const tier = offer?.tier;
 
   return (
     <Shell title={t('analysis.new.title')} lead={t('analysis.new.lead')}>
@@ -113,12 +112,8 @@ export function AnalysisNewPage() {
             <p className="mt-1 text-[14px] leading-6 text-muted">
               {t('analysis.new.freeNote', { model: free.model })}
             </p>
-            <Button
-              className="mt-4 max-sm:w-full"
-              disabled={starting !== null}
-              onClick={() => void start('free')}
-            >
-              {starting === 'free' ? t('analysis.new.starting') : t('analysis.new.start')}
+            <Button className="mt-4 max-sm:w-full" disabled={starting} onClick={() => void start()}>
+              {starting ? t('analysis.new.starting') : t('analysis.new.start')}
             </Button>
           </section>
         ) : null}
@@ -129,122 +124,62 @@ export function AnalysisNewPage() {
             <p className="text-muted">
               {t('analysis.new.resetsAt', { time: resetTimeText(language, free.resetsAt) })}
             </p>
+            {/* Больше анализов в сутки — на тарифе; гостю сначала вход. */}
+            <p className="mt-2">
+              {offer?.loginRequired ? (
+                <Link to={loginHref} className="text-accent underline-offset-4 hover:underline">
+                  {t('analysis.new.loginForMore')}
+                </Link>
+              ) : (
+                <Link to="/pricing" className="text-accent underline-offset-4 hover:underline">
+                  {t('analysis.new.moreOnTier')}
+                </Link>
+              )}
+            </p>
           </div>
+        ) : null}
+
+        {tier ? (
+          <section
+            className={
+              tier.available
+                ? 'rounded-xl border border-accent/30 bg-accent-soft/40 px-5 py-4'
+                : 'rounded-xl border border-warning/25 bg-warning-soft px-5 py-4'
+            }
+          >
+            <h2 className="text-[16px] font-medium text-text">
+              {t('analysis.new.tierTitle', { tier: tier.name })}
+            </h2>
+            <p className="mt-1 text-[14px] leading-6 text-muted">
+              {t('analysis.new.tierNote', {
+                used: tier.usedToday,
+                perDay: tier.perDay,
+                model: tier.model,
+              })}
+            </p>
+            {tier.available ? (
+              <Button
+                className="mt-4 max-sm:w-full"
+                disabled={starting}
+                onClick={() => void start()}
+              >
+                {starting ? t('analysis.new.starting') : t('analysis.new.start')}
+              </Button>
+            ) : (
+              <p className="mt-2 text-[14px] leading-6 text-text">
+                {tier.reason === 'daily'
+                  ? t('analysis.new.tierDaily', {
+                      time: resetTimeText(language, tier.resetsAt),
+                    })
+                  : t('analysis.new.tierMonth')}
+              </p>
+            )}
+          </section>
         ) : null}
 
         {error ? <ErrorNotice error={error} redirect="/analyses/new" /> : null}
-
-        {offer ? (
-          <PaidOptions
-            offer={offer}
-            collapsed={offer.free.available}
-            starting={starting}
-            loginHref={loginHref}
-            onStart={(mode) => {
-              if (mode === 'deep' && offer.deep.confirmationRequired) setConfirmDeep(true);
-              else void start(mode);
-            }}
-          />
-        ) : null}
       </div>
-
-      {confirmDeep && offer ? (
-        <Modal labelledBy="confirm-deep-title" size="sm" onClose={() => setConfirmDeep(false)}>
-          <div className="flex flex-col gap-4 p-6">
-            <h2 id="confirm-deep-title" className="text-[18px] font-medium text-text">
-              {t('analysis.new.confirmTitle')}
-            </h2>
-            <p className="text-[14px] leading-6 text-muted">
-              {t('analysis.new.confirmText', { model: offer.deep.model })}
-            </p>
-            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-              <Button variant="outline" onClick={() => setConfirmDeep(false)}>
-                {t('analysis.new.cancel')}
-              </Button>
-              <Button
-                onClick={() => {
-                  setConfirmDeep(false);
-                  void start('deep', true);
-                }}
-              >
-                {t('analysis.new.confirm')}
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      ) : null}
     </Shell>
-  );
-}
-
-function PaidOptions({
-  offer,
-  collapsed,
-  starting,
-  loginHref,
-  onStart,
-}: {
-  offer: Offer;
-  collapsed: boolean;
-  starting: AnalysisMode | null;
-  loginHref: string;
-  onStart: (mode: 'paid' | 'deep') => void;
-}) {
-  const translator = useTranslation();
-  const { t } = translator;
-  const option = (mode: 'paid' | 'deep', item: PaidOffer) => (
-    <div
-      key={mode}
-      className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
-    >
-      <div className="min-w-0">
-        <h3 className="text-[15px] font-medium text-text">
-          {t(mode === 'paid' ? 'analysis.new.paidTitle' : 'analysis.new.deepTitle')}
-        </h3>
-        <p className="text-[14px] leading-6 text-muted">
-          {t(mode === 'paid' ? 'analysis.new.paidNote' : 'analysis.new.deepNote', {
-            model: item.model,
-          })}
-        </p>
-      </div>
-      {item.loginRequired ? (
-        <Link
-          to={loginHref}
-          className={buttonClasses({ variant: 'outline', size: 'md', className: 'shrink-0' })}
-        >
-          {t('analysis.new.loginToRun')}
-        </Link>
-      ) : (
-        <Button
-          variant={collapsed ? 'outline' : 'primary'}
-          className="shrink-0"
-          disabled={starting !== null}
-          onClick={() => onStart(mode)}
-        >
-          {starting === mode
-            ? t('analysis.new.starting')
-            : t(mode === 'paid' ? 'analysis.new.runPaid' : 'analysis.new.runDeep')}
-        </Button>
-      )}
-    </div>
-  );
-  const items = (
-    <>
-      <div className="divide-y divide-stroke">
-        {option('paid', offer.paid)}
-        {option('deep', offer.deep)}
-      </div>
-      <p className="pt-1 text-[13px] leading-5 text-subtle">{t('analysis.new.priceHint')}</p>
-    </>
-  );
-  if (!collapsed) return <section className="px-1">{items}</section>;
-  return (
-    <details className="group rounded-xl border border-stroke px-5 py-3">
-      <summary className="cursor-pointer list-none text-[14px] font-medium text-muted marker:hidden hover:text-text">
-        {t('analysis.new.otherOptions')}
-      </summary>
-      <div className="mt-1">{items}</div>
-    </details>
   );
 }
 

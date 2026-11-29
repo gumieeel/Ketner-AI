@@ -99,6 +99,9 @@ export const ru = {
   'pricing.tier.solutions.one': '{count} активное решение',
   'pricing.tier.solutions.few': '{count} активных решения',
   'pricing.tier.solutions.many': '{count} активных решений',
+  'pricing.tier.analyses.one': '{count} анализ бизнеса в сутки с полным планом',
+  'pricing.tier.analyses.few': '{count} анализа бизнеса в сутки с полным планом',
+  'pricing.tier.analyses.many': '{count} анализов бизнеса в сутки с полным планом',
   'pricing.tier.requests': 'До {count} обращений в месяц',
   'pricing.tier.servicesLater': 'Подключения к внешним сервисам (до {count}) — появятся позже',
   'pricing.terms.serviceTextLater':
@@ -1686,16 +1689,6 @@ export const ru = {
     'Модель {model}. Один такой анализ в сутки, бесплатный лимит не расходуется.',
   'analysis.new.start': 'Начать анализ',
   'analysis.new.starting': 'Запускаем…',
-  'analysis.new.otherOptions': 'Другие варианты',
-  'analysis.new.paidTitle': 'Расширенный анализ',
-  'analysis.new.paidNote': 'Модель {model}. Входит в бесплатный лимит.',
-  'analysis.new.deepTitle': 'Глубокий анализ',
-  'analysis.new.deepNote':
-    'Модель {model} — подробнее разбирает сложные задачи. Входит в бесплатный лимит.',
-  'analysis.new.priceHint': 'Итоговая сумма зависит от объёма анализа. Больше потолка не спишется.',
-  'analysis.new.runPaid': 'Запустить анализ',
-  'analysis.new.runDeep': 'Запустить глубокий анализ',
-  'analysis.new.loginToRun': 'Войти и запустить',
   'analysis.new.free.daily_limit': 'Бесплатный анализ на сегодня уже использован.',
   'analysis.new.free.ip_limit':
     'С этого подключения сегодня уже запускали много бесплатных анализов. Войдите в аккаунт или попробуйте завтра.',
@@ -1704,10 +1697,6 @@ export const ru = {
   'analysis.new.free.budget_exhausted':
     'Лимит бесплатных анализов на сегодня исчерпан. Приходите завтра.',
   'analysis.new.resetsAt': 'Новые станут доступны {time}.',
-  'analysis.new.confirmTitle': 'Запустить глубокий анализ?',
-  'analysis.new.confirmText':
-    'Модель {model}. Глубокий анализ входит в бесплатный лимит, но расходует его заметно больше обычного.',
-  'analysis.new.confirm': 'Запустить',
   'analysis.new.cancel': 'Отмена',
 
   'analysis.error.login': 'Войти',
@@ -1884,6 +1873,17 @@ export const ru = {
   'analysis.waitlist.leave': 'Убрать из списка',
   'analysis.waitlist.loginToWant': 'Войти, чтобы отметить «Хочу это»',
   'analysis.waitlist.failed': 'Не получилось. Попробуйте ещё раз.',
+  'analysis.new.loginForMore': 'Войдите — на тарифе анализов в сутки больше',
+  'analysis.new.moreOnTier': 'Больше анализов в сутки и полный план — на тарифе',
+  'analysis.new.tierTitle': 'Анализ по тарифу {tier}',
+  'analysis.new.tierNote':
+    'Сегодня запущено {used} из {perDay}. Возможности ищет модель {model}, план — полный.',
+  'analysis.new.tierDaily': 'Анализы по тарифу на сегодня закончились. Новые — {time}.',
+  'analysis.new.tierMonth': 'На этот месяц анализы по тарифу закончились, обновятся 1-го.',
+  'analysis.plan.fullOnTier': 'Полный план — на тарифе',
+  'analysis.plan.fullOnTierNote': 'Без тарифа к анализу входит один краткий план.',
+  'analysis.plan.makeFull': 'Составить полный план',
+  'analysis.plan.fullIncluded': 'Входит в тариф.',
   'analysis.launch.now': 'Запускается сейчас',
   'analysis.launch.soon': 'Скоро',
   'analysis.feasibility.ready': 'Можно сделать сейчас',
@@ -1936,8 +1936,6 @@ export const ru = {
 
   'analysis.plan.makeFree': 'Составить краткий план — бесплатно',
   'analysis.plan.freeNote': 'Бесплатно для одной возможности этого анализа',
-  'analysis.plan.makePaid': 'Составить подробный план',
-  'analysis.plan.paidNote': 'Подробный план {price}.',
   'analysis.plan.loginToMake': 'Войти и составить план',
   'analysis.plan.open': 'Открыть план',
   'analysis.plan.openGenerating': 'План составляется — открыть',
@@ -2608,6 +2606,9 @@ export const ru = {
   'gallery.study.progress': 'Прогресс по темам и что повторить',
   'gallery.formats':
     'Форматы: {formats}. Текст извлекается в браузере; сканы без текста (OCR) пока не поддерживаются.',
+  'tier.included': 'входит в тариф',
+  'analysis.result.tier': 'По тарифу',
+  'analysis.result.tierNote': 'Анализ входит в тариф',
   'allowance.included': 'входит в бесплатный лимит',
   'allowance.month': 'Бесплатный лимит месяца: использовано {percent}%',
   'allowance.exhausted': 'Бесплатный лимит на этот месяц исчерпан, обновится 1-го',

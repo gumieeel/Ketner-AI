@@ -12,6 +12,8 @@ export interface TierFacts {
   monthlyRequests: number;
   externalServices: number;
   integrationHelp: { kind: 'widget_install' } | { kind: 'hours'; hoursPerMonth: number };
+  /** Анализов бизнеса в сутки с полным планом (ANALYSIS_V2 5.5). */
+  analysesPerDay: number;
 }
 
 export const TIERS = planFacts.tiers.items as TierFacts[];

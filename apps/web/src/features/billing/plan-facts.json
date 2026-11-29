@@ -303,26 +303,6 @@
     },
     "prices": {
       "freeModel": "GPT-6 Luna",
-      "analysisPaid": {
-        "model": "MiMo-V2.6 Pro",
-        "typicalCredits": 10,
-        "maxCredits": 46
-      },
-      "analysisDeep": {
-        "model": "Claude Sonnet 5.5",
-        "typicalCredits": 91,
-        "maxCredits": 418
-      },
-      "planPaid": {
-        "model": "MiMo-V2.6 Pro",
-        "typicalCredits": 5,
-        "maxCredits": 15
-      },
-      "planDeep": {
-        "model": "Claude Sonnet 5.5",
-        "typicalCredits": 48,
-        "maxCredits": 158
-      },
       "assistantDraft": {
         "model": "MiMo-V2.6 Pro",
         "typicalCredits": 4,
@@ -344,7 +324,8 @@
         "externalServices": 1,
         "integrationHelp": {
           "kind": "widget_install"
-        }
+        },
+        "analysesPerDay": 3
       },
       {
         "id": "growth",
@@ -356,7 +337,8 @@
         "integrationHelp": {
           "kind": "hours",
           "hoursPerMonth": 2
-        }
+        },
+        "analysesPerDay": 5
       },
       {
         "id": "business",
@@ -368,7 +350,8 @@
         "integrationHelp": {
           "kind": "hours",
           "hoursPerMonth": 4
-        }
+        },
+        "analysesPerDay": 10
       },
       {
         "id": "scale",
@@ -380,7 +363,8 @@
         "integrationHelp": {
           "kind": "hours",
           "hoursPerMonth": 4
-        }
+        },
+        "analysesPerDay": 20
       }
     ]
   }

@@ -48,6 +48,14 @@ describe('страница «Тарифы»', () => {
     );
   });
 
+  it('анализов бизнеса в сутки по тарифу — из plan-facts.json, с правильным склонением (B6)', async () => {
+    renderRoute('/pricing');
+    expect(await screen.findByText('3 анализа бизнеса в сутки с полным планом')).toBeVisible();
+    expect(screen.getByText('5 анализов бизнеса в сутки с полным планом')).toBeVisible();
+    expect(screen.getByText('10 анализов бизнеса в сутки с полным планом')).toBeVisible();
+    expect(screen.getByText('20 анализов бизнеса в сутки с полным планом')).toBeVisible();
+  });
+
   it('бесплатно — анализ, создание и проверка; правила объёма — из каталога тарифов', () => {
     renderRoute('/pricing');
     const free = screen.getByRole('heading', { level: 2, name: 'Бесплатно' }).closest('section')!;

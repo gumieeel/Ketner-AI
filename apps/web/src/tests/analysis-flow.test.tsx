@@ -219,14 +219,8 @@ const FREE_PLANS: PlansSummary = {
 
 const FREE_OFFER: Offer = {
   free: { available: true, model: 'GPT-6 Luna' },
-  paid: { model: 'MiMo-V2.6 Pro', typicalCredits: 9, maxCredits: 27, loginRequired: true },
-  deep: {
-    model: 'Claude Sonnet 5.5',
-    typicalCredits: 79,
-    maxCredits: 322,
-    loginRequired: true,
-    confirmationRequired: true,
-  },
+  tier: null,
+  loginRequired: true,
 };
 
 interface Call {
@@ -393,16 +387,10 @@ describe('анализ задачи: начало, вопросы, резуль�
         'Модель GPT-6 Luna. Один такой анализ в сутки, бесплатный лимит не расходуется.',
       ),
     ).toBeInTheDocument();
-    // Расширенный анализ: настоящие имена моделей, без цены в кредитах — входит в бесплатный лимит;
-    // гостю — через вход.
-    expect(
-      screen.getByText('Модель MiMo-V2.6 Pro. Входит в бесплатный лимит.'),
-    ).toBeInTheDocument();
+    // Анализ одного вида (B6): выбора «за кредиты» и «глубокий» нет.
     expect(screen.queryByText(/кредит/)).toBeNull();
-    expect(screen.getAllByRole('link', { name: 'Войти и запустить' })[0]).toHaveAttribute(
-      'href',
-      '/login?redirect=%2Fanalyses%2Fnew',
-    );
+    expect(screen.queryByText(/Глубокий|расширенный/i)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Войти и запустить' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Начать анализ' }));
     expect(await screen.findByRole('heading', { name: 'Пара уточнений' })).toBeInTheDocument();
@@ -415,7 +403,7 @@ describe('анализ задачи: начало, вопросы, резуль�
     expect(readDraft()).toBeNull();
   });
 
-  it('бесплатный анализ недоступен: причина, время сброса и расширенный анализ', async () => {
+  it('бесплатный анализ недоступен: причина, время сброса; гостю — вход, аккаунту — тариф', async () => {
     saveDraft('Веду интернет-магазин, отвечаю покупателям вручную.');
     installDiscoveryApi({
       offer: {
@@ -433,7 +421,78 @@ describe('анализ задачи: начало, вопросы, резуль�
     ).toBeInTheDocument();
     expect(screen.getByText(/Новые станут доступны .*после \d\d:\d\d\./)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Начать анализ' })).toBeNull();
-    expect(screen.getAllByRole('link', { name: 'Войти и запустить' })).toHaveLength(2);
+    expect(
+      screen.getByRole('link', { name: 'Войдите — на тарифе анализов в сутки больше' }),
+    ).toHaveAttribute('href', '/login?redirect=%2Fanalyses%2Fnew');
+  });
+
+  it('аккаунт без тарифа, бесплатный на сегодня использован: ссылка на тарифы', async () => {
+    saveDraft('Веду интернет-магазин, отвечаю покупателям вручную.');
+    installDiscoveryApi({
+      offer: {
+        free: {
+          available: false,
+          reason: 'daily_limit',
+          resetsAt: new Date(Date.now() + 3_600_000).toISOString(),
+        },
+        tier: null,
+        loginRequired: false,
+      },
+    });
+    renderRoute('/analyses/new');
+    expect(
+      await screen.findByRole('link', {
+        name: 'Больше анализов в сутки и полный план — на тарифе',
+      }),
+    ).toHaveAttribute('href', '/pricing');
+  });
+
+  it('анализ по тарифу: сколько в сутки и сколько запущено; исчерпано — без кнопки', async () => {
+    saveDraft('Веду интернет-магазин, отвечаю покупателям вручную.');
+    const tier = {
+      id: 'start' as const,
+      name: 'Start',
+      perDay: 3,
+      usedToday: 1,
+      model: 'Claude Sonnet 5.5',
+    };
+    const first = installDiscoveryApi({
+      offer: { free: null, tier: { ...tier, available: true } },
+    });
+    const view = renderRoute('/analyses/new');
+    expect(await screen.findByRole('heading', { name: 'Анализ по тарифу Start' })).toBeVisible();
+    expect(
+      screen.getByText(
+        'Сегодня запущено 1 из 3. Возможности ищет модель Claude Sonnet 5.5, план — полный.',
+      ),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Начать анализ' }));
+    await screen.findByRole('heading', { name: 'Пара уточнений' });
+    const create = first.calls.find(
+      (call) => call.method === 'POST' && call.path === '/api/analyses',
+    );
+    expect(create?.body).not.toHaveProperty('mode');
+    expect(create?.body).not.toHaveProperty('confirm', true);
+    view.unmount();
+
+    saveDraft('Веду интернет-магазин, отвечаю покупателям вручную.');
+    installDiscoveryApi({
+      offer: {
+        free: null,
+        tier: {
+          ...tier,
+          usedToday: 3,
+          available: false,
+          reason: 'month',
+          resetsAt: '2026-12-01T00:00:00.000Z',
+        },
+      },
+    });
+    renderRoute('/analyses/new');
+    expect(
+      await screen.findByText('На этот месяц анализы по тарифу закончились, обновятся 1-го.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Начать анализ' })).toBeNull();
   });
 
   it('вопросы по одному, как в разговоре: реплика, цель вопроса, прогресс; черновик на сервере', async () => {
@@ -912,11 +971,11 @@ describe('анализ задачи: начало, вопросы, резуль�
     expect(await screen.findByText('Сделано 1 из 2')).toBeVisible();
   });
 
-  it('бесплатный план использован: следующий — из бесплатного лимита с согласием; гостю — вход', async () => {
+  it('полный план: по тарифу — входит, без тарифа — ссылка на тарифы, гостю — вход', async () => {
     const paidPlans: PlansSummary = {
       offer: {
         free: { available: false, usedFor: 'o9' },
-        paid: { ...FREE_PLANS.offer.paid, loginRequired: false },
+        paid: { ...FREE_PLANS.offer.paid, loginRequired: false, included: true },
       },
       items: [],
     };
@@ -927,11 +986,32 @@ describe('анализ задачи: начало, вопросы, резуль�
     const first = renderRoute('/analyses/a1');
     await screen.findByRole('heading', { name: 'Возможности для вас' });
     const card = screen.getByRole('heading', { name: 'Черновики ответов' }).closest('li')!;
-    expect(within(card).getByText('Подробный план входит в бесплатный лимит.')).toBeVisible();
-    fireEvent.click(within(card).getByRole('button', { name: 'Составить подробный план' }));
+    expect(within(card).getByText('Входит в тариф.')).toBeVisible();
+    fireEvent.click(within(card).getByRole('button', { name: 'Составить полный план' }));
     await screen.findByRole('heading', { level: 1, name: 'План: Черновики ответов' });
     expect(api.calls.find((call) => call.path.endsWith('/plan'))?.body).toEqual({ confirm: true });
     first.unmount();
+
+    // Без тарифа: краткий план использован — полный план на тарифе, цены в кредитах нет.
+    const noTier = installDiscoveryApi({
+      view: analysis({ ...READY_PATCH, guest: false }),
+      plans: {
+        ...paidPlans,
+        offer: {
+          ...paidPlans.offer,
+          paid: { ...FREE_PLANS.offer.paid, loginRequired: false, tierRequired: true },
+        },
+      },
+    });
+    const second = renderRoute('/analyses/a1');
+    await screen.findByRole('heading', { name: 'Возможности для вас' });
+    const noTierCard = screen.getByRole('heading', { name: 'Черновики ответов' }).closest('li')!;
+    expect(
+      within(noTierCard).getByRole('link', { name: 'Полный план — на тарифе' }),
+    ).toHaveAttribute('href', '/pricing');
+    expect(within(noTierCard).queryByRole('button', { name: /план/ })).toBeNull();
+    expect(noTier.calls.some((call) => call.path.endsWith('/plan'))).toBe(false);
+    second.unmount();
 
     installDiscoveryApi({
       view: analysis(READY_PATCH),

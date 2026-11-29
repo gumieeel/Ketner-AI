@@ -86,7 +86,7 @@ function AnalysisScreen({ id }: { id: string }) {
           <ArrowLeftIcon className="size-4" />
           {t('analysis.result.back')}
         </Link>
-        <ResultHeader analysis={analysis} />
+        <ResultHeader analysis={analysis} paidTier={load.paidTier ?? false} />
         <Report
           analysis={analysis}
           plans={load.plans}
@@ -106,7 +106,12 @@ function AnalysisScreen({ id }: { id: string }) {
           </details>
           <ModelsNote analysis={analysis} />
           {analysis.questions.length > 0 ? (
-            <AnswersSection analysis={analysis} quote={load.rerun} onDone={refresh} />
+            <AnswersSection
+              analysis={analysis}
+              quote={load.rerun}
+              onDone={refresh}
+              paidTier={load.paidTier ?? false}
+            />
           ) : null}
         </Report>
       </section>
@@ -148,7 +153,12 @@ function AnalysisScreen({ id }: { id: string }) {
       ) : null}
 
       {analysis.status === 'failed' ? (
-        <FailedStage analysis={analysis} quote={load.retry} onDone={refresh} />
+        <FailedStage
+          analysis={analysis}
+          quote={load.retry}
+          onDone={refresh}
+          paidTier={load.paidTier ?? false}
+        />
       ) : null}
     </Shell>
   );
@@ -167,7 +177,7 @@ function analysisDurationMs(analysis: AnalysisView): number | null {
 }
 
 /** Заголовок готового анализа: итог и карточка «Потрачено» / «Время анализа». */
-function ResultHeader({ analysis }: { analysis: AnalysisView }) {
+function ResultHeader({ analysis, paidTier }: { analysis: AnalysisView; paidTier: boolean }) {
   const translator = useTranslation();
   const { t } = translator;
   const duration = analysisDurationMs(analysis);
@@ -202,10 +212,18 @@ function ResultHeader({ analysis }: { analysis: AnalysisView }) {
           <div>
             <dt className="text-[13px] text-subtle">{t('analysis.result.spent')}</dt>
             <dd className="mt-1 text-[20px] font-medium text-text">
-              {free ? t('analysis.result.free') : t('analysis.result.allowance')}
+              {free
+                ? t('analysis.result.free')
+                : paidTier
+                  ? t('analysis.result.tier')
+                  : t('analysis.result.allowance')}
             </dd>
             <dd className="mt-1 text-[12px] leading-4 text-subtle">
-              {free ? t('analysis.result.freeNote') : t('analysis.result.allowanceNote')}
+              {free
+                ? t('analysis.result.freeNote')
+                : paidTier
+                  ? t('analysis.result.tierNote')
+                  : t('analysis.result.allowanceNote')}
             </dd>
           </div>
         </div>
@@ -323,10 +341,13 @@ function FailedStage({
   analysis,
   quote,
   onDone,
+  paidTier,
 }: {
   analysis: AnalysisView;
   quote: RetryQuote | null;
   onDone: () => Promise<void>;
+  /** Аккаунт на тарифе: повтор и обновление входят в тариф (B6). */
+  paidTier: boolean;
 }) {
   const translator = useTranslation();
   const { t } = translator;
@@ -352,7 +373,7 @@ function FailedStage({
           ? t('analysis.failed.retryFree')
           : quote
             ? t('analysis.failed.retryPaid', {
-                price: t('allowance.included'),
+                price: paidTier ? t('tier.included') : t('allowance.included'),
                 model: quote.model,
               })
             : null}
@@ -397,10 +418,13 @@ function AnswersSection({
   analysis,
   quote,
   onDone,
+  paidTier,
 }: {
   analysis: AnalysisView;
   quote: RerunQuote | null;
   onDone: () => Promise<void>;
+  /** Аккаунт на тарифе: повтор и обновление входят в тариф (B6). */
+  paidTier: boolean;
 }) {
   const translator = useTranslation();
   const { t } = translator;
@@ -465,7 +489,7 @@ function AnswersSection({
                 ) : quote ? (
                   <p className="text-[14px] leading-6 text-muted" aria-live="polite">
                     {t('analysis.answers.rerunPrice', {
-                      price: t('allowance.included'),
+                      price: paidTier ? t('tier.included') : t('allowance.included'),
                       model: quote.model,
                     })}
                   </p>

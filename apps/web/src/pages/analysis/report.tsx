@@ -1079,6 +1079,17 @@ function PlanAction({
         >
           {t('analysis.plan.loginToMake')}
         </Link>
+      ) : paid.tierRequired ? (
+        // Полный план — на тарифе (B6): без тарифа к анализу входит один краткий план.
+        <>
+          <Link
+            to="/pricing"
+            className={buttonClasses({ variant: 'outline', size: 'sm', className: ACTION_WRAP })}
+          >
+            {t('analysis.plan.fullOnTier')}
+          </Link>
+          <p className="text-[13px] text-subtle">{t('analysis.plan.fullOnTierNote')}</p>
+        </>
       ) : (
         <>
           <Button
@@ -1089,13 +1100,9 @@ function PlanAction({
             disabled={busy}
             onClick={() => start(true)}
           >
-            {t('analysis.plan.makePaid')}
+            {t('analysis.plan.makeFull')}
           </Button>
-          <p className="text-[13px] text-subtle">
-            {t('analysis.plan.paidNote', {
-              price: t('allowance.included'),
-            })}
-          </p>
+          <p className="text-[13px] text-subtle">{t('analysis.plan.fullIncluded')}</p>
         </>
       )}
       {error ? <ErrorNotice error={error} redirect={base} /> : null}
