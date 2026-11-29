@@ -203,6 +203,7 @@ function server(
     solution?: SolutionDetails;
     launch?: Partial<LaunchStatus>;
     sheetConnected?: boolean;
+    automations?: AutomationView[];
   } = {},
 ) {
   let current = options.solution ?? details();
@@ -215,7 +216,7 @@ function server(
     canLaunch: true,
     ...options.launch,
   };
-  let bot = overview();
+  let bot = overview(options.automations);
   return stubFetch((call) => {
     if (call.path === '/api/integrations/google') {
       return json(200, {
@@ -441,6 +442,24 @@ describe('мастер решения: шаги 1–2', () => {
     expect(screen.getByTestId('automations-live')).toHaveTextContent(
       'Агент уже работает: изменения здесь сразу действуют на него.',
     );
+  });
+
+  it('шаг 2: шаблоны из «Как будет работать» анализа — с пометкой «По анализу»', async () => {
+    server({
+      automations: AUTOMATIONS.map((item) =>
+        item.id === 'lead_to_sheet' || item.id === 'daily_lead_summary'
+          ? { ...item, fromAnalysis: true }
+          : item,
+      ),
+    });
+    renderRoute('/solutions/b1/setup');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Автоматизации' }));
+    const row = (id: string) => document.querySelector(`[data-automation="${id}"]`) as HTMLElement;
+    expect(within(row('lead_to_sheet')).getByText('По анализу')).toBeVisible();
+    // Недоступный шаблон из анализа — с пометкой, но не включается.
+    expect(within(row('daily_lead_summary')).getByText('По анализу')).toBeVisible();
+    expect(within(row('daily_lead_summary')).getByRole('checkbox')).toBeDisabled();
+    expect(within(row('lead_to_manager')).queryByText('По анализу')).toBeNull();
   });
 
   it('шаг 2: у черновика предупреждения о работающем агенте нет', async () => {

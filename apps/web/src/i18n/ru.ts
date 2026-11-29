@@ -2426,6 +2426,7 @@ export const ru = {
   'wizard.automation.soon': 'скоро',
   'wizard.automation.needsService':
     'Нужна Google Таблица — её подключают на шаге «Подключения» или на странице бота.',
+  'wizard.automation.fromAnalysis': 'По анализу',
   'wizard.automation.lead_to_sheet.title': 'Заявка → таблица',
   'wizard.automation.lead_to_sheet.description':
     'Каждая новая заявка — строкой в вашей Google Таблице.',

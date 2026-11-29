@@ -547,6 +547,8 @@ export interface AutomationView {
     kind: 'external_service' | 'account';
     optional?: boolean;
   }>;
+  /** Анализ предлагал этот шаблон в «Как будет работать»; у старого сервера поля нет. */
+  fromAnalysis?: boolean;
 }
 
 export type AutomationsPatch = Partial<

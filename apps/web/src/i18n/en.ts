@@ -2443,6 +2443,7 @@ export const en: Record<TranslationKey, string> = {
   'wizard.automation.soon': 'soon',
   'wizard.automation.needsService':
     'Needs a Google Sheet: connect it at the Connections step or on the bot page.',
+  'wizard.automation.fromAnalysis': 'From the analysis',
   'wizard.automation.lead_to_sheet.title': 'Request → spreadsheet',
   'wizard.automation.lead_to_sheet.description':
     'Each new request becomes a row in your Google Sheet.',
