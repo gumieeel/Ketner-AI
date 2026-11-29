@@ -1126,8 +1126,13 @@ function useBuilderSummary(): BuilderSummary {
   useEffect(() => {
     if (status !== 'authenticated') return;
     let alive = true;
-    Promise.all([listSolutions(), fetchDraftQuote()]).then(
-      ([solutions, quote]) => alive && setData({ solutions, quote }),
+    // Порознь: без цены черновика (сбой) отчёт всё равно знает о помощниках — «Открыть» ведёт к ним.
+    listSolutions().then(
+      (solutions) => alive && setData((data) => ({ ...data, solutions })),
+      () => undefined,
+    );
+    fetchDraftQuote().then(
+      (quote) => alive && setData((data) => ({ ...data, quote })),
       () => undefined,
     );
     return () => {

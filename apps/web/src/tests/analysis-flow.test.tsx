@@ -795,6 +795,93 @@ describe('анализ задачи: начало, вопросы, резуль�
     expect(posted[0]).toMatchObject({ analysisId: 'a1', opportunityId: draftsCard!.id });
   });
 
+  it('агент для клиентов в отчёте ведёт в мастер: новый — на шаг 1, черновик — на шаг 2, работающий — в кабинет', async () => {
+    useAuth.setState({
+      status: 'authenticated',
+      token: 'mock-token',
+      user: { id: 'u1', email: 'owner@example.com', name: 'Owner', plan: 'credits' } as never,
+    });
+    const [draftsCard] = READY_PATCH.opportunities ?? [];
+    installDiscoveryApi({
+      view: analysis({
+        ...READY_PATCH,
+        opportunities: [
+          { ...draftsCard!, area: 'clients', recipe: 'customer_bot' },
+          {
+            ...draftsCard!,
+            id: 'op-draft',
+            title: 'Запись через бота',
+            area: 'clients',
+            recipe: 'customer_bot',
+          },
+          {
+            ...draftsCard!,
+            id: 'op-active',
+            title: 'Ответы ночью',
+            area: 'clients',
+            recipe: 'customer_bot',
+          },
+        ],
+      }),
+    });
+    const discoveryFetch = globalThis.fetch;
+    const posted: string[] = [];
+    const reply = (status: number, body: unknown) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const path = new URL(String(input), 'http://localhost').pathname;
+      if (path === '/api/solutions') {
+        return reply(200, {
+          solutions: [
+            {
+              id: 's-draft',
+              status: 'draft',
+              source: { analysisId: 'a1', opportunityId: 'op-draft' },
+            },
+            {
+              id: 's-live',
+              status: 'active',
+              source: { analysisId: 'a1', opportunityId: 'op-active' },
+            },
+          ],
+        });
+      }
+      if (path === '/api/solutions/draft-quote') {
+        return reply(503, { error: { code: 'unavailable', message: '' } });
+      }
+      if (path.startsWith('/api/solutions/')) posted.push(path);
+      return discoveryFetch(input, init);
+    });
+    renderRoute('/analyses/a1');
+
+    // Новая возможность: ссылка на шаг 1, модель не вызывается до «Создать» в мастере.
+    const main = (await screen.findByText('Рекомендуем начать')).closest('li')!;
+    expect(
+      await within(main).findByRole('link', { name: 'Приступить к автоматизации' }),
+    ).toHaveAttribute('href', `/solutions/new?analysis=a1&opportunity=${draftsCard!.id}`);
+    expect(within(main).queryByRole('button', { name: /приступить/i })).toBeNull();
+    expect(within(main).queryByText(/Модель подготовит настройки/)).not.toBeInTheDocument();
+
+    // Остальные карточки: кнопка — под «Подробнее».
+    const MORE = /Подробнее/;
+    const draft = screen.getByRole('heading', { name: 'Запись через бота' }).closest('li')!;
+    fireEvent.click(within(draft).getByRole('button', { name: MORE }));
+    expect(await within(draft).findByRole('link', { name: 'Открыть помощника' })).toHaveAttribute(
+      'href',
+      '/solutions/s-draft/setup',
+    );
+    const live = screen.getByRole('heading', { name: 'Ответы ночью' }).closest('li')!;
+    fireEvent.click(within(live).getByRole('button', { name: MORE }));
+    expect(await within(live).findByRole('link', { name: 'Открыть помощника' })).toHaveAttribute(
+      'href',
+      '/solutions/s-live',
+    );
+    expect(posted).toEqual([]);
+  });
+
   it('результат: возможности со статусом реализуемости, цена; правка ответов — только при изменении и с ценой', async () => {
     const api = installDiscoveryApi({
       view: analysis({ ...READY_PATCH, guest: false }),
