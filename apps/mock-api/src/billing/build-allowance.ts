@@ -9,7 +9,12 @@
  * - Перезапуск посреди шага оставляет резерв по потолку: перерасхода нет (раздел 4.1).
  */
 
-import { NO_TIER_BUILD_ALLOWANCE, tierById, type TierId } from '../services/tiers.js';
+import {
+  NO_TIER_BUILD_ALLOWANCE,
+  TIER_ANALYSIS_BUDGET_SHARE,
+  tierById,
+  type TierId,
+} from '../services/tiers.js';
 import { MemoryCounterStore, type CounterLimit, type CounterStore } from './cost-counters.js';
 import {
   runStructuredTask,
@@ -23,7 +28,11 @@ export const SERVICE_FREE_BUILD_DAILY_USD = 3;
 /** Внутренние кредиты в доллары себестоимости: 1 кредит = $0.001. */
 const usd = (credits: number): number => credits / 1000;
 
-export type AllowanceScope = 'month' | 'day' | 'service';
+/**
+ * `analyses` — месячный счётчик анализов по тарифу (ANALYSIS_V2 5.5): отдельно от лимита на создание
+ * и проверку, не больше доли цены тарифа (TIER_ANALYSIS_BUDGET_SHARE).
+ */
+export type AllowanceScope = 'month' | 'day' | 'service' | 'analyses';
 
 export interface AllowanceTicket {
   userId: string;
@@ -106,10 +115,66 @@ export class BuildAllowance {
     ];
   }
 
+  /** Тариф аккаунта (P3): без тарифа — null. */
+  tierOf(userId: string): TierId | null {
+    return this.deps.tierOf?.(userId) ?? null;
+  }
+
+  /** Месячный счётчик анализов по тарифу; без тарифа — null. */
+  private analysisLimit(
+    userId: string,
+    at: Date,
+  ): (CounterLimit & { scope: AllowanceScope }) | null {
+    const tier = this.tierOf(userId);
+    if (!tier) return null;
+    return {
+      scope: 'analyses',
+      key: `analyses:${userId}:${monthOf(at)}`,
+      limitUsd: Math.round(tierById(tier).priceUsd * TIER_ANALYSIS_BUDGET_SHARE * 1e6) / 1e6,
+    };
+  }
+
+  /**
+   * Резерв потолка этапа анализа или плана по тарифу — из месячного счётчика анализов, не из лимита
+   * на создание. Без тарифа — отказ (так не вызывается: у такого аккаунта бесплатный анализ).
+   */
+  async reserveAnalysis(userId: string, capUsd: number): Promise<AllowanceReservation> {
+    const at = this.now();
+    const limit = this.analysisLimit(userId, at);
+    if (!limit) {
+      return {
+        ok: false,
+        code: 'build_allowance_exhausted',
+        scope: 'analyses',
+        resetsAt: nextMonth(at),
+      };
+    }
+    return this.reserveOn(userId, [limit], capUsd, at);
+  }
+
+  /** Потрачено и можно на анализы по тарифу в этом месяце; без тарифа — null. */
+  async analysisStatus(
+    userId: string,
+  ): Promise<{ spentUsd: number; limitUsd: number; resetsAt: string } | null> {
+    const at = this.now();
+    const limit = this.analysisLimit(userId, at);
+    if (!limit) return null;
+    const spent = await this.deps.counters().spent([limit.key]);
+    return { spentUsd: spent[limit.key] ?? 0, limitUsd: limit.limitUsd, resetsAt: nextMonth(at) };
+  }
+
   /** Резерв потолка шага. Отказ — с причиной и датой, когда лимит обновится. */
   async reserve(userId: string, capUsd: number): Promise<AllowanceReservation> {
     const at = this.now();
-    const limits = this.limits(userId, at);
+    return this.reserveOn(userId, this.limits(userId, at), capUsd, at);
+  }
+
+  private async reserveOn(
+    userId: string,
+    limits: Array<CounterLimit & { scope: AllowanceScope }>,
+    capUsd: number,
+    at: Date,
+  ): Promise<AllowanceReservation> {
     const cap = Math.max(0, capUsd);
     try {
       const ok = await this.deps.counters().reserve(limits, cap);
@@ -125,7 +190,8 @@ export class BuildAllowance {
         ok: false,
         code: 'build_allowance_exhausted',
         scope: blocking.scope,
-        resetsAt: blocking.scope === 'month' ? nextMonth(at) : nextDay(at),
+        resetsAt:
+          blocking.scope === 'month' || blocking.scope === 'analyses' ? nextMonth(at) : nextDay(at),
       };
     } catch (error) {
       this.deps.log?.('[allowance] резерв не записан', error);
@@ -236,6 +302,17 @@ export function allowanceRefusal(
     month: 'long',
     timeZone: 'UTC',
   }).format(date);
+  if (refusal.scope === 'analyses') {
+    return {
+      status: 402,
+      code: 'tier_analyses_exhausted',
+      message:
+        language === 'en'
+          ? 'Analyses included in your plan are used up for this month; they renew on the 1st.'
+          : 'На этот месяц анализы по тарифу закончились, обновятся 1-го.',
+      details: { scope: refusal.scope, resetsAt: refusal.resetsAt },
+    };
+  }
   // Тексты для клиента без сумм в кредитах (задача 0b): месяц — «обновится 1-го», сутки — завтра.
   const message =
     language === 'en'
@@ -284,8 +361,13 @@ export function allowanceOver(
 export async function runAllowanceTask<T>(
   allowance: BuildAllowance,
   input: StructuredTaskInput<T>,
+  /** `analyses` — этап анализа или плана по тарифу: месячный счётчик анализов (ANALYSIS_V2 5.5). */
+  counter: 'build' | 'analyses' = 'build',
 ): Promise<StructuredTaskResult<T>> {
-  const reservation = await allowance.reserve(input.caller.userId, input.policy.capUsd);
+  const reservation =
+    counter === 'analyses'
+      ? await allowance.reserveAnalysis(input.caller.userId, input.policy.capUsd)
+      : await allowance.reserve(input.caller.userId, input.policy.capUsd);
   if (!reservation.ok) {
     const refusal = allowanceRefusal(input.language, reservation);
     return {

@@ -14,6 +14,7 @@ import { BuildAllowance } from '../billing/build-allowance.js';
 import { MemoryCounterStore } from '../billing/cost-counters.js';
 import { setProductSwitchForTests } from '../product-switches.js';
 import { analysisV2Enabled, setAnalysisV2ForTests } from './pilot.js';
+import type { TierId } from '../services/tiers.js';
 
 /** Политика этапов, как у сервиса: анализ v2 (B7) — поиск возможностей на Sonnet. */
 const V2 = {
@@ -172,7 +173,16 @@ function fakeGateway(script: Script) {
 }
 
 function setup(
-  options: { script?: Script; freeDailyUsd?: number; exhausted?: string[]; now?: () => Date } = {},
+  options: {
+    script?: Script;
+    freeDailyUsd?: number;
+    exhausted?: string[];
+    now?: () => Date;
+    /** Тарифы аккаунтов (B6): анализы по тарифу. */
+    tiers?: Record<string, TierId>;
+    /** Уже потрачено на анализы по тарифу в этом месяце, $ (месячный предохранитель). */
+    analysesSpent?: Record<string, number>;
+  } = {},
 ) {
   const store = new MemoryDiscoveryStore();
   const budget = new MemoryBudgetStore();
@@ -181,11 +191,15 @@ function setup(
   const counters = new MemoryCounterStore();
   const allowance = new BuildAllowance({
     counters: () => counters,
+    tierOf: (userId) => options.tiers?.[userId] ?? null,
     ...(options.now ? { now: options.now } : {}),
   });
   const month = (options.now?.() ?? new Date()).toISOString().slice(0, 7);
   for (const userId of options.exhausted ?? []) {
     void counters.reserve([{ key: `acct:${userId}:${month}`, limitUsd: 1e9 }], 1.5);
+  }
+  for (const [userId, spent] of Object.entries(options.analysesSpent ?? {})) {
+    void counters.reserve([{ key: `analyses:${userId}:${month}`, limitUsd: 1e9 }], spent);
   }
   const service = new DiscoveryService({
     store,
@@ -330,7 +344,7 @@ test('без вопросов поиск возможностей идёт ср�
   }
 });
 
-test('один бесплатный анализ в сутки: второй — понятный отказ с ценой анализа за кредиты', async () => {
+test('один бесплатный анализ в сутки: второй — понятный отказ; больше — на тарифе, без цены в кредитах', async () => {
   const { service } = setup();
   const caller = guest();
   assert.equal((await create(service, caller)).ok, true);
@@ -341,13 +355,10 @@ test('один бесплатный анализ в сутки: второй —
   assert.equal(second.code, 'free_unavailable');
   assert.equal(second.details?.reason, 'daily_limit');
   assert.equal(second.details?.loginRequired, true);
-  const paid = second.details?.paid as {
-    model: string;
-    typicalCredits: number;
-    maxCredits: number;
-  };
-  assert.equal(paid.model, 'Claude Sonnet 5.5');
-  assert.ok(paid.typicalCredits > 0 && paid.maxCredits >= paid.typicalCredits);
+  // Гостю — вход; аккаунту без тарифа — тариф. Цены «за кредиты» нет (B6).
+  assert.equal(second.details?.paid, undefined);
+  assert.equal(second.details?.tierRequired, false);
+  assert.match(second.message, /на тарифе анализов в сутки больше/);
   assert.match(String(second.details?.resetsAt), /T00:00:00\.000Z$/);
 });
 
@@ -417,66 +428,74 @@ test('бюджет сбрасывается со сменой суток', async
   await service.whenIdle();
 });
 
-test('анализ сверх бесплатного: гостю — вход, лимит исчерпан — отказ с суммой, иначе платит бесплатный лимит по факту', async () => {
-  const poor = setup({ exhausted: ['poor'] });
-  const asGuest = await create(poor.service, guest(), { mode: 'paid' });
-  assert.equal(asGuest.ok, false);
-  if (!asGuest.ok) assert.equal(asGuest.code, 'login_required');
-  const noMoney = await create(poor.service, account('poor'), { mode: 'paid' });
-  assert.equal(noMoney.ok, false);
-  if (!noMoney.ok) {
-    assert.equal(noMoney.status, 402);
-    assert.equal(noMoney.code, 'build_allowance_exhausted');
-    assert.ok(Number(noMoney.details?.maxCredits) > 0);
-  }
+test('анализ одного вида (B6): режим из запроса не действует; без тарифа — бесплатный, один в сутки', async () => {
+  const { service, requests, budget } = setup({ script: { context: CONTEXT_NO_QUESTIONS } });
+  // Старый сайт ещё может прислать 'paid' или 'deep' — сервер всё равно решает сам.
+  const asGuest = await create(service, guest(), { mode: 'paid' });
+  assert.equal(asGuest.ok, true);
+  if (asGuest.ok) assert.equal(asGuest.analysis.mode, 'free');
+  const caller = account('no-tier');
+  const first = await create(service, caller, { mode: 'deep' });
+  assert.equal(first.ok, true);
+  if (first.ok) assert.equal(first.analysis.mode, 'free');
+  await service.whenIdle();
+  assert.ok(requests.every((request) => request.task?.billing === 'sponsored'));
+  assert.notEqual(await budget.day(service.today()), null);
+  const second = await create(service, caller, { mode: 'paid', confirm: true });
+  assert.equal(second.ok, false);
+  if (!second.ok) assert.equal(second.details?.reason, 'daily_limit');
+});
 
-  const rich = setup({
+test('анализ по тарифу (B6): Start — 3 в сутки, без подтверждения, из месячного счётчика анализов', async () => {
+  const { service, requests, budget, allowance } = setup({
     script: { context: CONTEXT_NO_QUESTIONS, costUsd: 0.0044 },
+    tiers: { owner: 'start' },
   });
-  const caller = account('rich');
-  // Поиск возможностей на Sonnet (B7): потолок выше порога подтверждения — запуск с согласием.
-  const created = await create(rich.service, caller, { mode: 'paid', confirm: true });
-  assert.equal(created.ok, true);
-  if (!created.ok) return;
-  await rich.service.whenIdle();
-  const view = await rich.service.get(caller.userId, created.analysis.id);
-  assert.equal(view?.analysis.status, 'ready');
-  // Баланс не списан; бесплатный лимит получил факт: два вызова по 0.0044 → 8.8 кредита (≈ 9).
-  assert.equal(chargedCredits(view!.analysis), 0);
-  assert.equal((await rich.allowance.status(caller.userId)).month.spentCredits, 9);
+  const caller = account('owner');
+  for (let index = 0; index < 3; index += 1) {
+    const created = await create(service, caller);
+    assert.equal(created.ok, true, `анализ ${index + 1}`);
+    if (created.ok) assert.equal(created.analysis.mode, 'paid');
+  }
+  await service.whenIdle();
+  const fourth = await create(service, caller);
+  assert.equal(fourth.ok, false);
+  if (!fourth.ok) {
+    assert.equal(fourth.code, 'tier_daily_limit');
+    assert.match(fourth.message, /3 анализов по тарифу Start/);
+  }
+  // Платит тариф: счётчик анализов, а не лимит на создание и не общий бюджет бесплатных.
   assert.ok(
-    rich.requests.every(
+    requests.every(
       (request) => request.task?.billing === 'user' && request.funding === 'allowance',
     ),
   );
-  // Разбор — модель режима; поиск возможностей — Sonnet (анализ v2 у всех, B7).
+  const status = await allowance.analysisStatus('owner');
+  assert.equal(status?.limitUsd, 5);
+  assert.ok((status?.spentUsd ?? 0) > 0);
+  assert.equal((await allowance.status('owner')).month.spentCredits, 0);
+  assert.equal(await budget.day(service.today()), null);
+  // Разбор — GPT-6 Luna, поиск возможностей — Sonnet; подмены модели нет.
   assert.deepEqual(
-    rich.requests.map((request) => [request.task?.id.split(':')[1], request.modelId]),
-    [
-      ['context', 'ketner-pro'],
-      ['discovery', 'claude-sonnet-5.5'],
-    ],
+    [...new Set(requests.map((request) => `${request.task?.id.split(':')[1]}:${request.modelId}`))],
+    ['context:ketner-mini', 'discovery:claude-sonnet-5.5'],
   );
-  // Бесплатный бюджет не тронут.
-  assert.equal(await rich.budget.day(rich.service.today()), null);
 });
 
-test('«Глубокий анализ» на Claude Sonnet 5.5 — только с подтверждением суммы', async () => {
+test('анализ по тарифу (B6): месячный предохранитель — 50% цены тарифа; дальше отказ без списаний', async () => {
   const { service, requests } = setup({
     script: { context: CONTEXT_NO_QUESTIONS },
+    tiers: { spender: 'start' },
+    analysesSpent: { spender: 4.9 },
   });
-  const caller = account('deep-user');
-  const unconfirmed = await create(service, caller, { mode: 'deep' });
-  assert.equal(unconfirmed.ok, false);
-  if (!unconfirmed.ok) {
-    assert.equal(unconfirmed.code, 'confirmation_required');
-    assert.ok(Number(unconfirmed.details?.maxCredits) > 50);
+  const refused = await create(service, account('spender'));
+  assert.equal(refused.ok, false);
+  if (!refused.ok) {
+    assert.equal(refused.status, 402);
+    assert.equal(refused.code, 'tier_analyses_exhausted');
+    assert.match(refused.message, /На этот месяц анализы по тарифу закончились/);
   }
-  const confirmed = await create(service, caller, { mode: 'deep', confirm: true });
-  assert.equal(confirmed.ok, true);
-  await service.whenIdle();
-  assert.ok(requests.every((request) => request.modelId === 'claude-sonnet-5.5'));
-  assert.ok(requests.every((request) => request.task?.reasoningEffort === 'medium'));
+  assert.equal(requests.length, 0);
 });
 
 test('этап упал: статус failed с причиной, повтор берёт новый резерв и доводит анализ', async () => {
@@ -763,8 +782,33 @@ test('изменить ответы после отчёта: гостю — вх
 test('бюджет меньше одного сценария: предложение сразу говорит, что бесплатного анализа нет', async () => {
   const { service } = setup({ freeDailyUsd: 0.001 });
   const offer = await service.offer(guest(), 'ru');
-  assert.equal(offer.free.available, false);
-  if (!offer.free.available) assert.equal(offer.free.reason, 'budget_exhausted');
+  assert.equal(offer.tier, null);
+  assert.equal(offer.free?.available, false);
+  if (offer.free && !offer.free.available) assert.equal(offer.free.reason, 'budget_exhausted');
+});
+
+test('предложение по тарифу (B6): сколько в сутки, сколько запущено; сутки или месяц исчерпаны — почему', async () => {
+  const { service } = setup({
+    script: { context: CONTEXT_NO_QUESTIONS },
+    tiers: { owner: 'start', spent: 'growth' },
+    analysesSpent: { spent: 14.4 },
+  });
+  const owner = account('owner');
+  const fresh = await service.offer(owner, 'ru');
+  assert.equal(fresh.free, null);
+  assert.deepEqual(
+    { ...fresh.tier, model: undefined },
+    { id: 'start', name: 'Start', perDay: 3, usedToday: 0, model: undefined, available: true },
+  );
+  for (let index = 0; index < 3; index += 1) assert.equal((await create(service, owner)).ok, true);
+  await service.whenIdle();
+  const used = await service.offer(owner, 'ru');
+  assert.equal(used.tier?.usedToday, 3);
+  assert.equal(used.tier?.available, false);
+  if (used.tier && !used.tier.available) assert.equal(used.tier.reason, 'daily');
+  const month = await service.offer(account('spent'), 'ru');
+  assert.equal(month.tier?.available, false);
+  if (month.tier && !month.tier.available) assert.equal(month.tier.reason, 'month');
 });
 
 test('«Сохранить анализ» — только в аккаунте; удаление стирает анализ, но не обнуляет лимит', async () => {
@@ -904,42 +948,56 @@ test('бесплатный анализ: один краткий план бес
   assert.equal(asGuest.ok, false);
   if (!asGuest.ok) assert.equal(asGuest.code, 'login_required');
 
-  // В аккаунте — без согласия только цена; с согласием — полный план MiMo-V2.6 Pro за кредиты.
+  // В аккаунте без тарифа — полный план требует тариф (B6): цены в кредитах нет, модель не вызывается.
   const user = account('user-planner');
   await service.claimGuest(user.userId, visitor.userId, id);
   const after = await service.get(user.userId, id);
   const offer = service.planOffer(after!.analysis, user);
   assert.equal(offer.free.available, false);
-  assert.equal(offer.paid.model, 'MiMo-V2.6 Pro');
-  const unconfirmed = await service.createPlan({
-    caller: user,
-    analysisId: id,
-    opportunityId: script,
-  });
-  assert.equal(unconfirmed.ok, false);
-  if (!unconfirmed.ok) {
-    assert.equal(unconfirmed.code, 'confirmation_required');
-    assert.equal(unconfirmed.details?.maxCredits, offer.paid.maxCredits);
-  }
-  assert.equal(requests.length, calls + 1);
-  const paid = await service.createPlan({
+  assert.equal(offer.paid.tierRequired, true);
+  assert.equal(offer.paid.included, false);
+  const noTier = await service.createPlan({
     caller: user,
     analysisId: id,
     opportunityId: script,
     confirm: true,
   });
-  assert.equal(paid.ok && paid.created, true);
-  await service.whenIdle();
-  assert.equal(requests.at(-1)?.task?.billing, 'user');
-  assert.equal(requests.at(-1)?.modelId, 'ketner-pro');
-  if (paid.ok) {
-    const full = await service.getPlan(user.userId, paid.plan.id);
-    assert.equal(full?.kind, 'full');
-    // P2: полный план платит бесплатный лимит, баланс не списан.
-    assert.equal(full?.run.creditsUsd, 0);
-    assert.equal(requests.at(-1)?.funding, 'allowance');
+  assert.equal(noTier.ok, false);
+  if (!noTier.ok) {
+    assert.equal(noTier.code, 'tier_required');
+    assert.match(noTier.message, /Полный план — на тарифе/);
   }
-  assert.equal((await service.plansOf(user.userId, id)).length, 2);
+  assert.equal(requests.length, calls + 1);
+  assert.equal((await service.plansOf(user.userId, id)).length, 1);
+});
+
+test('план по тарифу (B6): всегда полный, входит в тариф — без подтверждения, GPT-6 Luna', async () => {
+  const { service, requests, allowance } = setup({ tiers: { 'tier-planner': 'growth' } });
+  const owner = account('tier-planner');
+  const { id, view, byTitle } = await readyAnalysis(service, owner);
+  assert.equal(view.analysis.mode, 'paid');
+  const offer = service.planOffer(view.analysis, owner);
+  assert.equal(offer.free.available, false);
+  assert.equal(offer.paid.included, true);
+  assert.equal(offer.paid.confirmationRequired, false);
+  const spentBefore = (await allowance.analysisStatus('tier-planner'))!.spentUsd;
+  const created = await service.createPlan({
+    caller: owner,
+    analysisId: id,
+    opportunityId: byTitle('Черновики ответов'),
+  });
+  assert.equal(created.ok && created.created, true);
+  await service.whenIdle();
+  const call = requests.at(-1)!;
+  assert.equal(call.modelId, 'ketner-mini');
+  assert.equal(call.task?.billing, 'user');
+  assert.equal(call.funding, 'allowance');
+  assert.equal(call.task?.maxOutputTokens, 4000, 'полный план');
+  if (created.ok) {
+    const plan = await service.getPlan(owner.userId, created.plan.id);
+    assert.equal(plan?.kind, 'full');
+  }
+  assert.ok((await allowance.analysisStatus('tier-planner'))!.spentUsd > spentBefore);
 });
 
 test('статус шага плана сохраняется; чужой план и чужой шаг недоступны', async () => {

@@ -217,12 +217,27 @@ export interface PaidOffer {
 export type FreeUnavailableReason =
   'daily_limit' | 'ip_limit' | 'disposable_email' | 'budget_exhausted';
 
+/** Анализ по тарифу (B6): сколько в сутки и сколько уже запущено; исчерпано — почему. */
+export type TierOffer = {
+  id: 'start' | 'growth' | 'business' | 'scale';
+  name: string;
+  perDay: number;
+  usedToday: number;
+  model: string;
+} & ({ available: true } | { available: false; reason: 'daily' | 'month'; resetsAt: string });
+
+/**
+ * Что будет, если запустить анализ сейчас (анализ одного вида, B6): без тарифа — бесплатный, с
+ * тарифом — по тарифу. Выбора «за кредиты» или «глубокий» нет.
+ */
 export interface Offer {
   free:
     | { available: true; model: string }
-    | { available: false; reason: FreeUnavailableReason; resetsAt: string };
-  paid: PaidOffer;
-  deep: PaidOffer & { confirmationRequired: boolean };
+    | { available: false; reason: FreeUnavailableReason; resetsAt: string }
+    | null;
+  tier: TierOffer | null;
+  /** Гостю: больше анализов — после входа и на тарифе. */
+  loginRequired?: boolean;
 }
 
 /** Ошибка API анализа: код, текст сервера и подробности отказа (цена, причина, время сброса). */
@@ -333,7 +348,13 @@ export interface PlanView {
 export interface PlansSummary {
   offer: {
     free: { available: true; model: string } | { available: false; usedFor: string | null };
-    paid: PaidOffer & { confirmationRequired: boolean };
+    paid: PaidOffer & {
+      confirmationRequired: boolean;
+      /** Полный план входит в тариф (B6). */
+      included?: boolean;
+      /** Полный план — на тарифе: без тарифа к анализу входит один краткий план. */
+      tierRequired?: boolean;
+    };
   };
   items: Array<{
     id: string;

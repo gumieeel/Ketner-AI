@@ -95,6 +95,7 @@ import { customerChannelsIn, withoutCustomerChannels } from './channel-guard.js'
 import { productSwitch } from '../product-switches.js';
 import type { CapabilityId } from './capabilities.js';
 import { analysisV2Enabled } from './pilot.js';
+import { tierById } from '../services/tiers.js';
 import type {
   Analysis,
   AnswerRecord,
@@ -186,9 +187,11 @@ export class DiscoveryService {
    * резерв потолка, вызов без списания баланса, расчёт по факту; бесплатный — бюджет анализов.
    */
   private task<T>(input: StructuredTaskInput<T>): Promise<StructuredTaskResult<T>> {
-    return input.billing === 'user'
-      ? runAllowanceTask(this.allowance, input)
-      : runStructuredTask(input);
+    if (input.billing !== 'user') return runStructuredTask(input);
+    // Анализ и план по тарифу — из месячного счётчика анализов (ANALYSIS_V2 5.5), не из лимита на
+    // создание и проверку.
+    const counter = this.allowance.tierOf(input.caller.userId) ? 'analyses' : 'build';
+    return runAllowanceTask(this.allowance, input, counter);
   }
 
   /** Сутки бюджета и квот сейчас. */
@@ -223,27 +226,52 @@ export class DiscoveryService {
     );
   }
 
-  /** Модели и цены для страницы анализа: что будет, если запустить сейчас. */
+  /**
+   * Что будет, если запустить анализ сейчас (анализ одного вида, B6): без тарифа — бесплатный
+   * (доступен ли и почему нет), с тарифом — по тарифу: сколько в сутки, сколько уже запущено и не
+   * исчерпан ли месячный предохранитель. Цен в кредитах нет.
+   */
   async offer(caller: DiscoveryCaller, language: Language) {
     await this.deps.budget.expire(this.now().toISOString());
+    const model = this.searchModel('free', language);
+    const tier = caller.guest ? null : this.allowance.tierOf(caller.userId);
+    if (tier) {
+      const { name, analysesPerDay } = tierById(tier);
+      const usedToday = await this.deps.store.count({
+        ownerId: caller.userId,
+        budgetDay: this.today(),
+        mode: 'paid',
+      });
+      const month = await this.allowance.analysisStatus(caller.userId).catch(() => null);
+      const need = this.quote('paid', language, caller.userId).maxUsd;
+      const monthLeft = !month || month.spentUsd + need <= month.limitUsd + 1e-9;
+      const reason = usedToday >= analysesPerDay ? 'daily' : monthLeft ? null : 'month';
+      return {
+        free: null,
+        tier: {
+          id: tier,
+          name,
+          perDay: analysesPerDay,
+          usedToday,
+          model,
+          ...(reason
+            ? {
+                available: false as const,
+                reason,
+                resetsAt: reason === 'daily' ? this.resetsAt() : month!.resetsAt,
+              }
+            : { available: true as const }),
+        },
+      };
+    }
     const free = await this.freeAvailability(caller, null);
     return {
       free: free.ok
-        ? { available: true as const, model: this.searchModel('free', language) }
+        ? { available: true as const, model }
         : { available: false as const, reason: free.reason, resetsAt: this.resetsAt() },
-      // Модель, которая ищет возможности: с анализом v2 — Sonnet при любом режиме.
-      paid: {
-        model: this.searchModel('paid', language),
-        ...this.quote('paid', language, caller.userId),
-        loginRequired: caller.guest,
-      },
-      deep: {
-        model: this.searchModel('deep', language),
-        ...this.quote('deep', language, caller.userId),
-        loginRequired: caller.guest,
-        confirmationRequired:
-          this.quote('deep', language, caller.userId).maxCredits > CONFIRM_ABOVE_CREDITS,
-      },
+      tier: null,
+      // Больше анализов в сутки — на тарифе (гостю сначала вход).
+      loginRequired: caller.guest,
     };
   }
 
@@ -302,12 +330,11 @@ export class DiscoveryService {
     caller: DiscoveryCaller,
     language: Language,
   ): ServiceError {
-    const paid = this.quote('paid', language, caller.userId);
     const messages: Record<typeof reason, string> = {
       daily_limit: text(
         language,
-        'Бесплатный анализ на сегодня уже использован. Следующий — после сброса суток.',
-        'Today’s free analysis has already been used. The next one is available after the daily reset.',
+        'Бесплатный анализ на сегодня уже использован. Следующий — завтра; на тарифе анализов в сутки больше.',
+        'Today’s free analysis has already been used. The next one is tomorrow; a paid plan includes more analyses a day.',
       ),
       ip_limit: text(
         language,
@@ -335,11 +362,8 @@ export class DiscoveryService {
         reason,
         resetsAt: this.resetsAt(),
         loginRequired: caller.guest,
-        paid: {
-          model: this.searchModel('paid', language),
-          typicalCredits: paid.typicalCredits,
-          maxCredits: paid.maxCredits,
-        },
+        // Анализ одного вида (B6): больше анализов — на тарифе, а не «за кредиты».
+        tierRequired: !caller.guest,
       },
     };
   }
@@ -378,7 +402,32 @@ export class DiscoveryService {
       };
     }
 
-    const mode: AnalysisMode = input.mode ?? 'free';
+    // Анализ одного вида (ANALYSIS_V2, решение 2): режим выбирает сервер. Без тарифа — бесплатный
+    // (общий бюджет, 1 в сутки, краткий план); с тарифом — по тарифу (месячный счётчик анализов,
+    // число в сутки по тарифу, полный план). Хранится как 'paid' — без новой миграции.
+    const tier = caller.guest ? null : this.allowance.tierOf(caller.userId);
+    const mode: AnalysisMode = tier ? 'paid' : 'free';
+    if (tier) {
+      const perDay = tierById(tier).analysesPerDay;
+      const used = await this.deps.store.count({
+        ownerId: caller.userId,
+        budgetDay: day,
+        mode: 'paid',
+      });
+      if (used >= perDay) {
+        return {
+          ok: false,
+          status: 429,
+          code: 'tier_daily_limit',
+          message: text(
+            language,
+            `Сегодня запущено ${perDay} анализов по тарифу ${tierById(tier).name} — это предел на сутки. Приходите завтра.`,
+            `${perDay} analyses on the ${tierById(tier).name} plan were started today — that is the daily limit. Come back tomorrow.`,
+          ),
+          details: { resetsAt: this.resetsAt(), perDay },
+        };
+      }
+    }
     const id = randomUUID();
     let reservations: ReservationRequest[] = [];
 
@@ -397,7 +446,7 @@ export class DiscoveryService {
       const reserved = await this.deps.budget.reserve(day, this.deps.freeDailyUsd, reservations);
       if (!reserved) return this.freeUnavailable('budget_exhausted', caller, language);
     } else {
-      const check = await this.checkPaid(caller, mode, ANALYSIS_STAGES, language, input.confirm);
+      const check = await this.checkPaid(caller, mode, ANALYSIS_STAGES, language, true);
       if (!check.ok) return check;
     }
 
@@ -485,6 +534,26 @@ export class DiscoveryService {
       this.registry,
       this.pilotOf(caller.userId),
     );
+    // По тарифу: месячный счётчик анализов, без подтверждения суммы — анализы входят в тариф.
+    if (this.allowance.tierOf(caller.userId)) {
+      const status = await this.allowance.analysisStatus(caller.userId).catch(() => null);
+      if (status && status.spentUsd + estimate.maxUsd > status.limitUsd + 1e-9) {
+        const refusal = allowanceRefusal(language, {
+          ok: false,
+          code: 'build_allowance_exhausted',
+          scope: 'analyses',
+          resetsAt: status.resetsAt,
+        });
+        return {
+          ok: false,
+          status: refusal.status,
+          code: refusal.code,
+          message: refusal.message,
+          ...(refusal.details ? { details: refusal.details } : {}),
+        };
+      }
+      return { ok: true };
+    }
     // Платный анализ платит бесплатный лимит: до запуска — проверка, что на анализ его хватает.
     const allowance = await this.allowance.status(caller.userId).catch(() => null);
     const left = (scope: { spentCredits: number; limitCredits: number } | null | undefined) =>
@@ -1013,23 +1082,27 @@ export class DiscoveryService {
    * MiMo-V2.6 Pro, у «Глубокого анализа» — Claude Sonnet 5.5.
    */
   planOffer(analysis: Analysis, caller: DiscoveryCaller) {
+    const tier = caller.guest ? null : this.allowance.tierOf(caller.userId);
     const ledger = analysis.stages.plan;
     const mode = paidPlanMode(analysis);
     const estimate = estimateStages(mode, ['plan'], analysis.language, this.registry);
     return {
       free:
-        analysis.mode === 'free' && ledger?.status === 'pending'
+        !tier && analysis.mode === 'free' && ledger?.status === 'pending'
           ? { available: true as const, model: realModelName(MODEL_BY_MODE.free, this.registry) }
           : {
               available: false as const,
               usedFor: analysis.mode === 'free' ? (ledger?.opportunityId ?? null) : null,
             },
+      // Полный план (B6): входит в тариф; без тарифа — требование тарифа, без цены в кредитах.
       paid: {
         model: realModelName(MODEL_BY_MODE[mode], this.registry),
         typicalCredits: estimate.typicalCredits,
         maxCredits: estimate.maxCredits,
         loginRequired: caller.guest,
-        confirmationRequired: estimate.maxCredits > CONFIRM_ABOVE_CREDITS,
+        included: tier !== null,
+        tierRequired: !caller.guest && tier === null,
+        confirmationRequired: false,
       },
     };
   }
@@ -1094,7 +1167,10 @@ export class DiscoveryService {
     if (existing) return { ok: true, plan: existing, created: false };
 
     const id = randomUUID();
-    const useFree = analysis.mode === 'free' && analysis.stages.plan?.status === 'pending';
+    const planTier = caller.guest ? null : this.allowance.tierOf(caller.userId);
+    // С тарифом план всегда полный (ANALYSIS_V2 5.5); без тарифа — один краткий бесплатный.
+    const useFree =
+      !planTier && analysis.mode === 'free' && analysis.stages.plan?.status === 'pending';
     const mode: AnalysisMode = useFree ? 'free' : paidPlanMode(analysis);
     let reservationId: string | undefined;
 
@@ -1148,10 +1224,10 @@ export class DiscoveryService {
         return this.paidPlanConfirmation(analysis, caller);
       }
     } else {
-      // План за кредиты — всегда с явным согласием: сайт показывает цену и передаёт `confirm`.
       if (caller.guest)
         return (await this.checkPaid(caller, mode, ['plan'], language, true)) as ServiceError;
-      if (!input.confirm) return this.paidPlanConfirmation(analysis, caller);
+      // Полный план — по тарифу (ANALYSIS_V2 5.5): без тарифа краткий план один на анализ.
+      if (!planTier) return this.tierRequiredForPlan(language);
       const check = await this.checkPaid(caller, mode, ['plan'], language, true);
       if (!check.ok) return check;
     }
@@ -1222,6 +1298,20 @@ export class DiscoveryService {
         typicalCredits: paid.typicalCredits,
         maxCredits: paid.maxCredits,
       },
+    };
+  }
+
+  /** Полный план без тарифа: требование тарифа, без цены в кредитах. */
+  private tierRequiredForPlan(language: Language): ServiceError {
+    return {
+      ok: false,
+      status: 402,
+      code: 'tier_required',
+      message: text(
+        language,
+        'Полный план — на тарифе. Без тарифа к анализу входит один краткий план.',
+        'A full plan comes with a paid plan. Without one, an analysis includes one short plan.',
+      ),
     };
   }
 

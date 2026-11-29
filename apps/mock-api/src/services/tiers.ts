@@ -25,6 +25,11 @@ export interface Tier {
   integrationHelp: IntegrationHelp;
   /** Бесплатный лимит на создание и проверку в месяц, во внутренних кредитах (раздел 4, предложение). */
   buildAllowanceCredits: number;
+  /**
+   * Анализов бизнеса в сутки с полным планом (решение владельца 27.11.2026, docs/ANALYSIS_V2.md,
+   * 5.5). Платит тариф, а не общий бюджет бесплатных анализов.
+   */
+  analysesPerDay: number;
 }
 
 export const TIERS: readonly Tier[] = [
@@ -37,6 +42,7 @@ export const TIERS: readonly Tier[] = [
     externalServices: 1,
     integrationHelp: { kind: 'widget_install' },
     buildAllowanceCredits: 2_000,
+    analysesPerDay: 3,
   },
   {
     id: 'growth',
@@ -47,6 +53,7 @@ export const TIERS: readonly Tier[] = [
     externalServices: 2,
     integrationHelp: { kind: 'hours', hoursPerMonth: 2 },
     buildAllowanceCredits: 4_000,
+    analysesPerDay: 5,
   },
   {
     id: 'business',
@@ -57,6 +64,7 @@ export const TIERS: readonly Tier[] = [
     externalServices: 5,
     integrationHelp: { kind: 'hours', hoursPerMonth: 4 },
     buildAllowanceCredits: 8_000,
+    analysesPerDay: 10,
   },
   {
     id: 'scale',
@@ -67,6 +75,7 @@ export const TIERS: readonly Tier[] = [
     externalServices: 15,
     integrationHelp: { kind: 'hours', hoursPerMonth: 4 },
     buildAllowanceCredits: 15_000,
+    analysesPerDay: 20,
   },
 ];
 
@@ -76,6 +85,14 @@ export const GRACE_RATE = 0.1;
 export const WARN_RATE = 0.8;
 /** Пробный период тарифа: место есть, выключен (раздел 9). */
 export const SUBSCRIPTION_TRIAL_DAYS = 0;
+
+/** Анализов в сутки без тарифа: один, с кратким планом, за счёт общего бюджета (ANALYSIS_V2 5.5). */
+export const NO_TIER_ANALYSES_PER_DAY = 1;
+/**
+ * Месячный предохранитель анализов по тарифу (ANALYSIS_V2 5.5): себестоимость анализов и планов
+ * за месяц — не больше этой доли цены тарифа.
+ */
+export const TIER_ANALYSIS_BUDGET_SHARE = 0.5;
 
 /** Бесплатный лимит на создание и проверку у аккаунта без тарифа (раздел 4, предложение). */
 export const NO_TIER_BUILD_ALLOWANCE = { monthlyCredits: 1_500, dailyCredits: 500 } as const;

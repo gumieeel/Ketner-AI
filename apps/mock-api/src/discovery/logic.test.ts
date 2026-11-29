@@ -185,17 +185,22 @@ test('лимиты: подсеть IPv6 /64, адреса хранятся хе�
   assert.equal(isYoungAccount('2026-10-01T00:00:00Z', now), false);
 });
 
-test('цены этапов: бесплатный сценарий дешевле платного, «Глубокий анализ» требует подтверждения', () => {
+test('анализ одного вида (B6): разбор и план — GPT-6 Luna low в любом режиме; план по тарифу длиннее', () => {
   const free = estimateStages('free', ['context', 'discovery', 'plan'], 'ru');
-  const paid = estimateStages('paid', ['context', 'discovery'], 'ru');
-  const deep = estimateStages('deep', ['context', 'discovery'], 'ru');
-  assert.ok(free.maxUsd < 0.02, `потолок бесплатного сценария ${free.maxUsd}`);
-  assert.ok(paid.typicalCredits >= 5 && paid.typicalCredits <= 15, `≈ ${paid.typicalCredits}`);
-  assert.ok(deep.maxCredits > 50);
-  // Модели этапов: GPT-6 Luna, MiMo-V2.6 Pro, Claude Sonnet 5.5.
-  assert.equal(stagePolicy('free', 'context', 'ru').modelId, 'ketner-mini');
-  assert.equal(stagePolicy('paid', 'context', 'ru').modelId, 'ketner-pro');
-  assert.equal(stagePolicy('deep', 'context', 'ru').modelId, 'claude-sonnet-5.5');
+  assert.ok(free.maxUsd < 0.02, `потолок без поиска на Sonnet ${free.maxUsd}`);
+  for (const mode of ['free', 'paid', 'deep'] as const) {
+    for (const stage of ['context', 'plan'] as const) {
+      const policy = stagePolicy(mode, stage, 'ru');
+      assert.equal(policy.modelId, 'ketner-mini', `${mode} ${stage}`);
+      assert.equal(policy.reasoningEffort, 'low', `${mode} ${stage}`);
+    }
+  }
+  // Полный план (по тарифу) — выше потолок ответа, чем у краткого.
+  assert.ok(
+    stagePolicy('paid', 'plan', 'ru').maxOutputTokens >
+      stagePolicy('free', 'plan', 'ru').maxOutputTokens,
+  );
+  assert.deepEqual(stagePolicy('deep', 'plan', 'ru'), stagePolicy('paid', 'plan', 'ru'));
 });
 
 /** Поддельный шлюз: ответы по очереди. */

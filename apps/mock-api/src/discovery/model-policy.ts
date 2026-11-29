@@ -29,26 +29,34 @@ import { PLAYBOOK_PROMPT_MAX_CHARS } from './playbooks/index.js';
 export type AnalysisMode = 'free' | 'paid' | 'deep';
 export type StageName = 'context' | 'discovery' | 'plan';
 
-/** Служебные id каталога; пользователю показывается настоящее имя модели (model-disclosure.ts). */
+/**
+ * Служебные id каталога; пользователю показывается настоящее имя модели (model-disclosure.ts).
+ *
+ * Анализ одного вида (docs/ANALYSIS_V2.md, 5.1, B6): разбор и план — GPT-6 Luna (effort low),
+ * поиск возможностей — Claude Sonnet 5.5 (PILOT_DISCOVERY, pilot.ts). Режимы `paid` и `deep`
+ * остались только как значение в базе: `paid` — анализ по тарифу, `deep` — старые анализы; модели у
+ * них те же. Разница режимов — кто платит и какой план: без тарифа краткий, по тарифу полный.
+ */
 export const MODEL_BY_MODE: Readonly<Record<AnalysisMode, string>> = {
   free: 'ketner-mini', // GPT-6 Luna
-  paid: 'ketner-pro', // MiMo-V2.6 Pro
-  deep: 'claude-sonnet-5.5',
+  paid: 'ketner-mini',
+  deep: 'ketner-mini',
 };
 
 const OUTPUT_TOKENS: Readonly<Record<AnalysisMode, Readonly<Record<StageName, number>>>> = {
   // Поиск возможностей отвечает ещё и работами по внедрению для сметы (pricing/), поэтому
   // потолок ответа выше, чем до сметы (было 4 000 / 4 000 / 8 000).
   // Поиск возможностей: 6 500 — с полями анализа v2 (lostNow, flow, valueRank) ответ длиннее.
+  // План по тарифу — полный (PLAN_STEPS.full), поэтому потолок ответа плана выше.
   free: { context: 2_500, discovery: 6_500, plan: 2_000 },
   paid: { context: 2_500, discovery: 6_500, plan: 4_000 },
-  deep: { context: 4_000, discovery: 9_500, plan: 6_000 },
+  deep: { context: 2_500, discovery: 6_500, plan: 4_000 },
 };
 
 const EFFORT: Readonly<Record<AnalysisMode, ReasoningEffort>> = {
   free: 'low',
   paid: 'low',
-  deep: 'medium',
+  deep: 'low',
 };
 
 /**

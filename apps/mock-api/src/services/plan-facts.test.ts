@@ -11,7 +11,6 @@ import { TRIAL_DAYS, typicalRequestCredits } from './credits.js';
 import { PLAN_ENTITLEMENTS, TRIAL_CREDITS } from './entitlement.js';
 import { packListStars } from './margin.js';
 import { draftQuote } from '../builder/service.js';
-import { ANALYSIS_STAGES, estimateStages, type AnalysisMode } from '../discovery/model-policy.js';
 import { realModelName } from '../discovery/service.js';
 import { PLATFORM_LIMITS } from './discovery-limits.js';
 import { GRACE_RATE, TIERS, WARN_RATE } from './tiers.js';
@@ -174,58 +173,16 @@ test('лимиты и цены платформы решений на сайте
   const facts = JSON.parse(readFileSync(factsPath, 'utf8')) as Facts;
   assert.deepEqual(facts.platform.limits, PLATFORM_LIMITS, 'лимиты: services/discovery-limits.ts');
 
-  const quote = (
-    mode: AnalysisMode,
-    stages: readonly ('context' | 'discovery' | 'plan')[],
-    modelId: string,
-  ) => {
-    const estimate = estimateStages(mode, stages, 'ru');
-    return {
-      model: realModelName(modelId),
-      typicalCredits: estimate.typicalCredits,
-      maxCredits: estimate.maxCredits,
-    };
-  };
+  // Цен «анализ / план за кредиты» на сайте нет (B6): анализ одного вида, полный план — по тарифу.
   const draft = draftQuote('ru');
   assert.deepEqual(facts.platform.prices, {
     freeModel: realModelName('ketner-mini'),
-    analysisPaid: quote('paid', ANALYSIS_STAGES, 'ketner-pro'),
-    analysisDeep: quote('deep', ANALYSIS_STAGES, 'claude-sonnet-5.5'),
-    planPaid: quote('paid', ['plan'], 'ketner-pro'),
-    planDeep: quote('deep', ['plan'], 'claude-sonnet-5.5'),
     assistantDraft: {
       model: draft.model,
       typicalCredits: draft.typicalCredits,
       maxCredits: draft.maxCredits,
     },
   });
-});
-
-test('цена планов на сайте не зависит от включения учебного помощника', (t) => {
-  if (!existsSync(factsPath)) {
-    t.skip('исходники сайта недоступны в этом окружении');
-    return;
-  }
-  const facts = JSON.parse(readFileSync(factsPath, 'utf8')) as Facts;
-  t.after(() => setRolloutForTests(null));
-  for (const studyAssistant of [false, true]) {
-    setRolloutForTests({ studyAssistant });
-    for (const [key, mode, modelId] of [
-      ['planPaid', 'paid', 'ketner-pro'],
-      ['planDeep', 'deep', 'claude-sonnet-5.5'],
-    ] as const) {
-      const estimate = estimateStages(mode, ['plan'], 'ru');
-      assert.deepEqual(
-        facts.platform.prices[key],
-        {
-          model: realModelName(modelId),
-          typicalCredits: estimate.typicalCredits,
-          maxCredits: estimate.maxCredits,
-        },
-        `${key}, учебный помощник ${studyAssistant ? 'включён' : 'выключен'}`,
-      );
-    }
-  }
 });
 
 test('прежней подписки «Автоматизации» ($15) на сайте нет', (t) => {
@@ -258,6 +215,7 @@ test('тарифы на сайте совпадают с services/tiers.ts', (t)
       monthlyRequests: tier.monthlyRequests,
       externalServices: tier.externalServices,
       integrationHelp: tier.integrationHelp,
+      analysesPerDay: tier.analysesPerDay,
     })),
   );
 });

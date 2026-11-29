@@ -1,6 +1,6 @@
 /**
  * Сквозная приёмка платформы решений (этап 9, docs/MIGRATION_PLAN.md):
- * главная → анализ гостя → вопросы → отчёт → краткий план → вход → подробный план за кредиты →
+ * главная → анализ гостя → вопросы → отчёт → краткий план → вход → полный план (без тарифа — нет) →
  * покупка пакета (тестовый режим оплаты) → помощник из возможности → проверка → включение → чат.
  *
  * Всё через HTTP настоящего приложения: настоящий AI Gateway (выбор модели, цена, списание
@@ -329,26 +329,14 @@ test('сквозной путь: главная → анализ → вопро�
   const claimed = await getView(auth);
   assert.equal(claimed.analysis.status, 'ready');
 
-  // 5. Подробный план: без согласия — цена; с согласием — платит бесплатный лимит по факту (P2).
+  // 5. Полный план без тарифа (B6): требование тарифа, без цены в кредитах; модель не вызывается.
   const paidPath = `${base}/api/analyses/${id}/opportunities/${byTitle('Скрипт через API')}/plan`;
-  const unconfirmed = await fetch(paidPath, { method: 'POST', headers: auth, body: '{}' });
-  assert.equal(unconfirmed.status, 409);
-  const quoted = await json<{ error: { details: { maxCredits: number } } }>(unconfirmed);
-  const paid = await fetch(paidPath, { method: 'POST', headers: auth, body: '{"confirm":true}' });
-  assert.equal(paid.status, 202);
-  const paidId = (await json<{ plan: { id: string } }>(paid)).plan.id;
-  const fullPlan = await until(async () => {
-    const body = await json<{
-      plan: { status: string; kind: string; cost: { chargedCredits: number } };
-    }>(await fetch(`${base}/api/analyses/${id}/plans/${paidId}`, { headers: auth }));
-    return body.plan.status === 'ready' ? body.plan : null;
-  }, 'подробный план');
-  assert.equal(fullPlan.kind, 'full');
-  assert.equal(fullPlan.cost.chargedCredits, 0, 'баланс не списан');
-  assert.equal(await allowanceSpent(), 3, 'в лимите — цена провайдера: $0.003 = 3 кредита');
-  assert.ok((await allowanceSpent()) <= quoted.error.details.maxCredits);
+  const callsBefore = calls.length;
+  const noTier = await fetch(paidPath, { method: 'POST', headers: auth, body: '{"confirm":true}' });
+  assert.equal(noTier.status, 402);
+  assert.equal((await json<{ error: { code: string } }>(noTier)).error.code, 'tier_required');
+  assert.equal(calls.length, callsBefore);
   assert.equal((await credits()).balance, TRIAL_CREDITS);
-  assert.equal(calls.at(-1), 'xiaomi/mimo-v2.6-pro');
 
   // 6. Пакет, купленный раньше (пакеты не продаются с 20.11.2026): кредиты добавляются.
   const pack = CREDIT_PACKS[0]!;
