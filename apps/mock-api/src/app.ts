@@ -53,6 +53,7 @@ import type { GoogleOAuthSettings, GooglePickerConfig } from './google/oauth.js'
 import type { GoogleVerifierStore } from './google/verifier-store.js';
 import type { GooglePrefsStore } from './google/prefs.js';
 import type { WaitlistStore } from './discovery/waitlist.js';
+import type { TelegramChannelStore } from './telegram-channel/channel-store.js';
 import type { SheetsDelivery } from './google/delivery.js';
 import type { InvoiceStore } from './store/invoice-store.js';
 import type { BillingService } from './billing/billing-service.js';
@@ -113,6 +114,10 @@ export interface AppDeps {
   googlePrefsStore?: GooglePrefsStore;
   /** Лист ожидания «Хочу это» (анализ v2, B4); в тестах — в памяти. */
   waitlist?: WaitlistStore;
+  /** Каналы Telegram владельцев (docs/TELEGRAM_CHANNEL.md); в тестах — в памяти. */
+  telegramChannelStore?: TelegramChannelStore;
+  /** Запросы к Bot API Telegram для ботов владельцев; в тестах подменяется. */
+  telegramChannelFetch?: typeof fetch;
   /** Счета на оплату; в тестах — временный файл, чтобы не трогать рабочие данные. */
   invoiceStore?: InvoiceStore;
   /** Платежи, подписки и возвраты. */

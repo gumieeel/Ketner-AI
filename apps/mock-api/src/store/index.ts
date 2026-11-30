@@ -6,6 +6,7 @@ import { createGoogleConnectionStore } from '../google/connection-store.js';
 import { createGoogleVerifierStore } from '../google/verifier-store.js';
 import { createGooglePrefsStore } from '../google/prefs.js';
 import { createWaitlistStore } from '../discovery/waitlist.js';
+import { createTelegramChannelStore } from '../telegram-channel/channel-store.js';
 import { accountErasure } from '../platform/account-erasure.js';
 import { registerAccountErasure } from '../platform/account-erasure-setup.js';
 import { createConversationStore } from './conversation-store.js';
@@ -48,10 +49,18 @@ export const googleVerifierStore = createGoogleVerifierStore();
 export const googlePrefsStore = createGooglePrefsStore();
 /** Лист ожидания «Хочу это» (анализ v2, B4): `ketner_docs`, пространство `waitlist`. */
 export const waitlistStore = createWaitlistStore();
+/**
+ * Каналы Telegram владельцев (docs/TELEGRAM_CHANNEL.md): только Postgres (миграция 0017). Токен бота
+ * зашифрован ключом из BETTER_AUTH_SECRET.
+ */
+export const telegramChannelStore = createTelegramChannelStore({
+  secret: config.betterAuthSecret,
+});
 // Удаление аккаунта: очистка Google — первая регистрация (platform/account-erasure.ts).
 registerAccountErasure(accountErasure, {
   google: { store: googleConnectionStore, verifiers: googleVerifierStore, prefs: googlePrefsStore },
   waitlist: waitlistStore,
+  telegramChannels: telegramChannelStore,
 });
 
 /** Хранилище подписок по умолчанию: файл из `config.subscriptionStoreFile`. */

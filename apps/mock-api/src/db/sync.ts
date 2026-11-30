@@ -21,8 +21,10 @@ import {
   waitlistStore,
   supportStore,
   usageStore,
+  telegramChannelStore,
 } from '../store/index.js';
 import { attachGoogleStores } from '../google/db.js';
+import { attachTelegramChannelStore } from '../telegram-channel/db.js';
 import { contactStore } from '../store/contact-store.js';
 import { accountTierStore } from '../billing/account-tiers.js';
 import { widgetInstallStore } from '../store/widget-install-store.js';
@@ -1149,6 +1151,12 @@ export async function initDatabaseSync(): Promise<boolean> {
         });
       } catch (error) {
         console.error('❌ [db] Подключения Google не загружены из PostgreSQL:', error);
+      }
+      // Каналы Telegram — таблица из миграции 0017.
+      try {
+        await attachTelegramChannelStore(codeRunner, telegramChannelStore);
+      } catch (error) {
+        console.error('❌ [db] Каналы Telegram не загружены из PostgreSQL:', error);
       }
     } catch (error) {
       setMigrationState({

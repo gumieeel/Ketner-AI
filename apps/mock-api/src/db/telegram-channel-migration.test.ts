@@ -5,16 +5,22 @@ import { openTestSql } from '../testing/sql.js';
 import { runMigrations } from './migrate.js';
 import { MIGRATIONS } from './migration-list.js';
 
-// Канал Telegram (docs/TELEGRAM_CHANNEL.md): SQL на одобрение владельцу. В migration-list.ts его
-// нет — тест применяет файл предложения поверх 0000–0016 и проверяет схему и откат.
+// Канал Telegram (docs/TELEGRAM_CHANNEL.md): запись 0017 — дословно текст, одобренный владельцем
+// (docs/telegram-channel/0017_telegram_channels.proposal.sql, начиная с раздела «1. Канал»).
 const doc = (name: string) =>
   readFileSync(new URL(`../../../../docs/telegram-channel/${name}`, import.meta.url), 'utf8');
 const proposal = doc('0017_telegram_channels.proposal.sql');
 const rollback = doc('0017_telegram_channels.rollback.sql');
+const MARKER = '-- 1. Канал: один бот Telegram владельца';
 
-test('0017 ещё не в списке миграций: только предложение на одобрение', () => {
-  assert.ok(!MIGRATIONS.some((item) => item.id.startsWith('0017')));
-  assert.ok(!MIGRATIONS.some((item) => item.sql.includes('telegram_channels')));
+test('0017: последняя запись, текст после заголовка дословно совпадает с одобренным', () => {
+  const last = MIGRATIONS.at(-1)!;
+  assert.equal(last.id, '0017_telegram_channels');
+  assert.ok(proposal.includes(MARKER));
+  const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
+  assert.equal(last.sql.slice(last.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);
+  // String.raw: обратные косые черты регулярного выражения формы токена не потерялись.
+  assert.ok(last.sql.includes(String.raw`'^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'`));
 });
 
 test('0017 в Postgres: канал и чаты — что принимается и что отвергается; откат', async (t) => {
@@ -24,7 +30,7 @@ test('0017 в Postgres: канал и чаты — что принимается
     return;
   }
   t.after(() => sql.close());
-  await runMigrations(sql.db, [...MIGRATIONS, { id: '0017_telegram_channels', sql: proposal }]);
+  await runMigrations(sql.db, MIGRATIONS);
   const q = <T = Record<string, unknown>>(text: string, params: unknown[] = []) =>
     sql.runner.query<T>(text, params);
   const rejects = async (label: string, text: string) => {

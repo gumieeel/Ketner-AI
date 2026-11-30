@@ -1,0 +1,188 @@
+/**
+ * Подключение бота Telegram владельца к агенту для клиентов (docs/TELEGRAM_CHANNEL.md, разделы 1, 2,
+ * 8). Выключено переключателем `telegramChannelEnabled()` — все адреса отвечают 503.
+ *
+ * В этом PR — только подключение и отключение: проверка токена через `getMe` и хранение. Вебхук
+ * (`setWebhook` при подключении, `deleteWebhook` при отключении) и приём сообщений — следующий PR:
+ * до него Ketner не трогает вебхук бота, чтобы не снять чужой.
+ *
+ * Токен не попадает ни в ответ, ни в лог: в логе — только id бота и код ошибки.
+ */
+
+import { Router, type Request, type Response } from 'express';
+import { requireAuth } from '../middleware/auth.js';
+import { sendError } from '../middleware/errors.js';
+import type { BuilderStore } from '../builder/store.js';
+import {
+  BOT_TOKEN_FORMAT,
+  TelegramBotApiError,
+  getBotIdentity,
+} from '../telegram-channel/bot-api.js';
+import type { TelegramChannel, TelegramChannelStore } from '../telegram-channel/channel-store.js';
+import { telegramChannelEnabled } from '../telegram-channel/switch.js';
+
+export interface TelegramChannelRouterDeps {
+  store: TelegramChannelStore;
+  /** Решения владельца (нет базы — `null`: подключать не к чему). */
+  solutions: () => Pick<BuilderStore, 'getSolution'> | null;
+  fetchImpl?: typeof fetch;
+  log?: (message: string) => void;
+}
+
+/** Карточка канала: без токена и секрета. */
+function publicChannel(channel: TelegramChannel | undefined) {
+  if (!channel) return { status: 'disconnected' as const, channel: null };
+  return {
+    status: channel.status,
+    channel: {
+      id: channel.id,
+      username: channel.username,
+      link: `https://t.me/${channel.username}`,
+      status: channel.status,
+      lastErrorCode: channel.lastErrorCode,
+      lastOkAt: channel.lastOkAt,
+      connectedAt: channel.connectedAt,
+    },
+  };
+}
+
+export function createTelegramChannelRouter(deps: TelegramChannelRouterDeps): Router {
+  const router = Router();
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const log = deps.log ?? ((message: string) => console.warn(message));
+  const base = '/solutions/:solutionId/channels/telegram';
+
+  router.use(base, (_request, response, next) => {
+    if (telegramChannelEnabled()) {
+      next();
+      return;
+    }
+    response.status(503).json({
+      error: {
+        code: 'feature_unavailable',
+        message: 'Подключение Telegram-бота пока недоступно.',
+        details: { feature: 'telegramChannel' },
+      },
+    });
+  });
+
+  /** Решение владельца, к которому подключается канал: только агент для клиентов. */
+  const ownBot = async (request: Request, response: Response) => {
+    const builder = deps.solutions();
+    if (!builder) {
+      sendError(response, 503, 'storage_unavailable', 'Хранилище решений недоступно.');
+      return null;
+    }
+    const solutionId = String(request.params.solutionId ?? '');
+    const solution = await builder.getSolution(request.user!.id, solutionId);
+    if (!solution) {
+      sendError(response, 404, 'solution_not_found', 'Решение не найдено.');
+      return null;
+    }
+    if (solution.type !== 'customer_bot') {
+      sendError(
+        response,
+        409,
+        'channel_not_supported',
+        'Telegram подключается только к агенту для клиентов.',
+      );
+      return null;
+    }
+    return { builder, solution };
+  };
+
+  router.get(base, requireAuth, async (request: Request, response: Response) => {
+    const own = await ownBot(request, response);
+    if (!own) return;
+    response.json(publicChannel(deps.store.forSolution(own.solution.id)));
+  });
+
+  router.post(base, requireAuth, async (request: Request, response: Response) => {
+    const own = await ownBot(request, response);
+    if (!own) return;
+    const userId = request.user!.id;
+    const body = (request.body ?? {}) as { token?: unknown };
+    const token = typeof body.token === 'string' ? body.token.trim() : '';
+    if (!BOT_TOKEN_FORMAT.test(token)) {
+      sendError(
+        response,
+        400,
+        'invalid_token',
+        'Это не похоже на токен бота. Скопируйте его из @BotFather целиком: 123456789:AA…',
+      );
+      return;
+    }
+
+    let identity;
+    try {
+      identity = await getBotIdentity(token, fetchImpl);
+    } catch (error) {
+      const code = error instanceof TelegramBotApiError ? error.code : 'unknown';
+      if (code === 'unauthorized') {
+        sendError(
+          response,
+          400,
+          'token_rejected',
+          'Telegram не принял токен: он неверный или его сменили в @BotFather.',
+        );
+        return;
+      }
+      log(`[telegram-channel] getMe не удался при подключении: ${code}`);
+      sendError(response, 502, 'telegram_unavailable', 'Telegram не ответил. Попробуйте ещё раз.');
+      return;
+    }
+
+    // Один бот — одно решение: бота держит другой подключённый или сломанный канал — отказ.
+    const holder = deps.store.holderOf(identity.id);
+    if (holder && holder.solutionId !== own.solution.id) {
+      const holderSolution = await own.builder.getSolution(holder.userId, holder.solutionId);
+      if (holderSolution) {
+        sendError(
+          response,
+          409,
+          'bot_taken',
+          `Бот @${identity.username} уже подключён к другому агенту. Отключите его там или создайте нового бота в @BotFather.`,
+        );
+        return;
+      }
+      // Решение удалено (в базе канал ушёл каскадом), а в памяти остался след — убираем его.
+      await deps.store.remove(holder.id);
+    }
+    // У этого решения уже работает другой бот — сначала отключить его.
+    const current = deps.store.forSolution(own.solution.id);
+    if (current && current.status !== 'disconnected' && current.telegramBotId !== identity.id) {
+      sendError(
+        response,
+        409,
+        'channel_exists',
+        `К агенту уже подключён бот @${current.username}. Сначала отключите его.`,
+      );
+      return;
+    }
+
+    const { channel } = await deps.store.connect({
+      userId,
+      solutionId: own.solution.id,
+      telegramBotId: identity.id,
+      username: identity.username,
+      token,
+    });
+    log(`[telegram-channel] подключён бот ${identity.id} (канал ${channel.id})`);
+    response.status(current ? 200 : 201).json(publicChannel(channel));
+  });
+
+  router.delete(base, requireAuth, async (request: Request, response: Response) => {
+    const own = await ownBot(request, response);
+    if (!own) return;
+    const current = deps.store.forSolution(own.solution.id);
+    if (!current || current.status === 'disconnected') {
+      response.json(publicChannel(current));
+      return;
+    }
+    const channel = await deps.store.disconnect(current.id);
+    log(`[telegram-channel] отключён бот ${current.telegramBotId} (канал ${current.id})`);
+    response.json(publicChannel(channel));
+  });
+
+  return router;
+}

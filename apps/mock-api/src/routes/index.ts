@@ -24,7 +24,9 @@ import {
   googleVerifierStore as defaultGoogleVerifierStore,
   googlePrefsStore as defaultGooglePrefsStore,
   waitlistStore as defaultWaitlistStore,
+  telegramChannelStore as defaultTelegramChannelStore,
 } from '../store/index.js';
+import type { TelegramChannelStore } from '../telegram-channel/channel-store.js';
 import type { GithubConnectionStore } from '../github/connection-store.js';
 import type { GithubOAuthSettings } from '../github/oauth.js';
 import type { GoogleConnectionStore } from '../google/connection-store.js';
@@ -39,6 +41,7 @@ import type { UserStore } from '../store/user-store.js';
 import { createApiKeysRouter } from './api-keys.js';
 import { createGithubRouter } from './github.js';
 import { createGoogleIntegrationRouter } from './google-integration.js';
+import { createTelegramChannelRouter } from './telegram-channel.js';
 import { createSheetsDelivery, startSheetsSweep } from '../google/delivery-runtime.js';
 import type { SheetsDelivery } from '../google/delivery.js';
 import { googleOAuthSettings } from '../google/oauth.js';
@@ -129,6 +132,10 @@ export interface ApiDeps {
   googlePrefsStore?: GooglePrefsStore;
   /** Лист ожидания «Хочу это» (анализ v2, B4); в тестах — своё хранилище без базы. */
   waitlist?: WaitlistStore;
+  /** Каналы Telegram владельцев (docs/TELEGRAM_CHANNEL.md); в тестах — в памяти. */
+  telegramChannelStore?: TelegramChannelStore;
+  /** Запросы к Bot API Telegram для ботов владельцев; в тестах подменяется. */
+  telegramChannelFetch?: typeof fetch;
   /** Платежи, подписки и возвраты. */
   billingService?: BillingService;
   ai: AiConfig;
@@ -606,6 +613,15 @@ export function createApiRouter(deps: ApiDeps): Router {
         tierOf: (userId) => activeAccountTiers.tierOf(userId),
         ...(deps.otherExternalServices ? { otherServices: deps.otherExternalServices } : {}),
       },
+    }),
+  );
+  // Канал Telegram для клиентов (docs/TELEGRAM_CHANNEL.md): выключен переключателем
+  // telegram-channel/switch.ts — адреса отвечают 503.
+  router.use(
+    createTelegramChannelRouter({
+      store: deps.telegramChannelStore ?? defaultTelegramChannelStore,
+      solutions: () => platformStores()?.builder ?? null,
+      fetchImpl: deps.telegramChannelFetch,
     }),
   );
   // Чат закрыт (product-switches.ts): диалоги остаются в базе, API отвечает 503.
