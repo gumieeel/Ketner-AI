@@ -2252,18 +2252,18 @@ export const en: Record<TranslationKey, string> = {
   'builder.type.tool': 'Tool',
   'builder.type.workflow': 'Workflow',
   'builder.list.today': 'Today: {replies} replies · {leads} new requests',
-  'builder.list.openPage': 'Bot page',
-  'builder.bot.activate': 'Turn the bot on',
-  'builder.bot.openPage': 'Open the bot page',
+  'builder.list.openPage': 'Agent page',
+  'builder.bot.activate': 'Turn the agent on',
+  'builder.bot.openPage': 'Open the agent page',
   'builder.bot.lead':
-    'The bot answers your customers on its own page and on your website. Replies count towards your plan’s requests; requests from customers are free and come to you by email and Telegram, as set in “New request notifications” below, and into your Google Sheet if it is connected.',
-  'builder.bot.share.title': 'Where the bot lives',
-  'builder.bot.share.link': 'Bot page link',
+    'The agent answers your customers on its own page and on your website. Replies count towards your plan’s requests; requests from customers are free and come to you by email and Telegram, as set in “New request notifications” below, and into your Google Sheet if it is connected.',
+  'builder.bot.share.title': 'Where the agent lives',
+  'builder.bot.share.link': 'Agent page link',
   'builder.bot.share.copyLink': 'Copy link',
   'builder.bot.share.qr': 'QR code — for a shop window, business card or receipt',
   'builder.bot.share.embed': 'Code for your website',
   'builder.bot.share.embedHint':
-    'Paste it before </body>: a chat button with the bot appears in the corner of your site.',
+    'Paste it before </body>: a chat button with the agent appears in the corner of your site.',
   'builder.bot.share.downloadPng': 'Download PNG',
   'builder.bot.share.downloadSvg': 'Download SVG for print',
   'builder.bot.install.title': 'On your website',
@@ -2271,7 +2271,7 @@ export const en: Record<TranslationKey, string> = {
     'No website? The link and QR code above are enough. Have one? Add a chat button: choose what your site is built with.',
   'builder.bot.install.builder': 'What your site is built with',
   'builder.bot.install.linkMethod':
-    'Here a button linking to the bot page works better; no widget code is needed.',
+    'Here a button linking to the agent page works better; no widget code is needed.',
   'builder.bot.install.developer': 'Send to your developer',
   'builder.bot.install.developerHint':
     'The code, where to paste it and how to check it. No account data is included.',
@@ -2280,24 +2280,24 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.install.statusTitle': 'Installation check',
   'builder.bot.install.found': 'The widget was opened on {site}',
   'builder.bot.install.hint':
-    'This is a hint, not proof: the browser reports the site address, and it can be forged. It does not affect how the bot works or what you pay.',
+    'This is a hint, not proof: the browser reports the site address, and it can be forged. It does not affect how the agent works or what you pay.',
   'builder.bot.install.lastSeen': 'last seen {time}',
   'builder.bot.install.notFound':
     'Not found yet. Paste the code and open any page of your site: its address appears here.',
   'builder.bot.install.check': 'Check again',
   'builder.bot.share.copyEmbed': 'Copy code',
   'builder.bot.share.draft':
-    'The page starts working once the bot is on. Before that, try it “as a customer” and run the test cases.',
+    'The page starts working once the agent is on. Before that, try it “as a customer” and run the test cases.',
   'builder.bot.share.paused':
-    'The bot is off: the page opens, but instead of replies it offers to leave a contact.',
+    'The agent is off: the page opens, but instead of replies it offers to leave a contact.',
   'builder.bot.tier.warning':
-    '{percent}% of the {tier} plan requests are used. Another 10% is free, up to {limit}; after that, until {date}, the bot only takes requests.',
+    '{percent}% of the {tier} plan requests are used. Another 10% is free, up to {limit}; after that, until {date}, the agent only takes requests.',
   'builder.bot.tier.grace':
-    'The plan volume is used up; grace requests continue up to {limit}. After that, until {date}, the bot only takes requests.',
+    'The plan volume is used up; grace requests continue up to {limit}. After that, until {date}, the agent only takes requests.',
   'builder.bot.tier.leadsOnly':
-    'The bot only takes requests until {date}: the plan volume and the 10% grace are used up. Answers resume with the new month.',
+    'The agent only takes requests until {date}: the plan volume and the 10% grace are used up. Answers resume with the new month.',
   'builder.bot.tier.noTier':
-    'No plan is assigned: the bot does not answer with AI and takes requests instead.',
+    'No plan is assigned: the agent does not answer with AI and takes requests instead.',
   'builder.bot.tier.contact': 'Write to us',
   'builder.bot.requests': 'Visitor requests this month: {used} of {included}',
   'builder.bot.today.title': 'Today',
@@ -2305,11 +2305,11 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.today.leads': 'New requests',
   'builder.bot.preview.title': 'Try as a customer',
   'builder.bot.preview.lead':
-    'Write to the bot as a customer would. The current settings version answers, even before it is on; nothing is saved. Testing is included in the free allowance.',
+    'Write to the agent as a customer would. The current settings version answers, even before it is on; nothing is saved. Testing is included in the free allowance.',
   'builder.bot.preview.input': 'Customer message',
   'builder.bot.preview.send': 'Send',
   'builder.bot.preview.reset': 'Start over',
-  'builder.bot.preview.empty': 'The bot replies here.',
+  'builder.bot.preview.empty': 'The agent replies here.',
   'builder.bot.offerContact': 'The customer was shown the “Leave a contact” form',
   'builder.bot.leads.title': 'Requests',
   'wizard.title.default': 'Creating a solution',
@@ -2440,7 +2440,7 @@ export const en: Record<TranslationKey, string> = {
     'What to do with a request the agent has taken. Switches are saved right away.',
   'wizard.automation.soon': 'soon',
   'wizard.automation.needsService':
-    'Needs a Google Sheet: connect it at the Connections step or on the bot page.',
+    'Needs a Google Sheet: connect it at the Connections step or on the agent page.',
   'wizard.automation.fromAnalysis': 'From the analysis',
   'wizard.automation.lead_to_sheet.title': 'Request → spreadsheet',
   'wizard.automation.lead_to_sheet.description':
@@ -2457,7 +2457,7 @@ export const en: Record<TranslationKey, string> = {
     'Coming soon: it needs scheduled runs, which Ketner does not have yet.',
   'builder.bot.diagram.title': 'How the agent works',
   'builder.bot.diagram.lead':
-    'The diagram is built from the bot settings and connections and updates by itself. There is nothing to edit by hand.',
+    'The diagram is built from the agent settings and connections and updates by itself. There is nothing to edit by hand.',
   'builder.bot.diagram.label': 'Agent process diagram',
   'builder.bot.diagram.asText': 'Diagram as text',
   'builder.bot.diagram.risk.low': 'low risk',
@@ -2466,21 +2466,21 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.diagram.risk.critical': 'critical risk',
   'builder.bot.notify.title': 'New request notifications',
   'builder.bot.notify.lead':
-    'Ketner tells you about every new request to this bot: the customer’s name, contact and question.',
+    'Ketner tells you about every new request to this agent: the customer’s name, contact and question.',
   'builder.bot.notify.email': 'By email',
   'builder.bot.notify.telegram': 'In Telegram — the Ketner bot',
   'builder.bot.notify.telegramNotLinked':
     'Telegram is not linked to your account, so messages will not arrive there.',
   'builder.bot.notify.link': 'Link it in settings',
   'builder.bot.leads.empty':
-    'No requests yet. When the bot does not know an answer or a customer wants to order, it offers to leave a contact — the request comes here, to your email and to Telegram (if linked), as set in “New request notifications”.',
+    'No requests yet. When the agent does not know an answer or a customer wants to order, it offers to leave a contact — the request comes here, to your email and to Telegram (if linked), as set in “New request notifications”.',
   'builder.bot.leads.markDone': 'Mark as handled',
   'builder.bot.leads.markNew': 'Mark as new',
   'builder.bot.leads.new': 'New',
   'builder.bot.leads.done': 'Handled',
   'google.sheet.title': 'Google Sheet',
   'google.sheet.offer':
-    'Each new request from any of your bots will be added as a row to the "Заявки Ketner" sheet in your Google Drive. Ketner gets access only to files it creates itself or that you choose.',
+    'Each new request from any of your agents will be added as a row to the "Заявки Ketner" sheet in your Google Drive. Ketner gets access only to files it creates itself or that you choose.',
   'google.sheet.connect': 'Save requests to a Google Sheet',
   'google.sheet.connected': 'New requests are saved to your Google Sheet.',
   'google.sheet.connectedAs': 'New requests are saved to your Google Sheet ({email}).',
@@ -2532,18 +2532,18 @@ export const en: Record<TranslationKey, string> = {
   'google.lead.retry': 'Retry',
   'builder.bot.conversations.title': 'Conversations',
   'builder.bot.conversations.lead':
-    'What customers ask and what the bot answers. A poor reply can be corrected — the bot will remember the right one.',
-  'builder.bot.conversations.empty': 'No customer has written to the bot yet.',
+    'What customers ask and what the agent answers. A poor reply can be corrected — the agent will remember the right one.',
+  'builder.bot.conversations.empty': 'No customer has written to the agent yet.',
   'builder.bot.conversations.item': 'Messages: {count} · {date}',
   'builder.bot.conversations.open': 'Show',
   'builder.bot.conversations.close': 'Hide',
   'builder.bot.conversations.client': 'Customer',
-  'builder.bot.conversations.bot': 'Bot',
+  'builder.bot.conversations.bot': 'Agent',
   'builder.bot.fix': 'Correct the reply',
   'builder.bot.fixHint':
-    'How should the bot have answered? It will answer similar questions this way.',
+    'How should the agent have answered? It will answer similar questions this way.',
   'builder.bot.fixSave': 'Save the correction',
-  'builder.bot.settings.title': 'Bot page',
+  'builder.bot.settings.title': 'Agent page',
   'builder.bot.settings.slug': 'Page address',
   'builder.bot.settings.slugHint':
     'Latin letters, digits and hyphens, 3–40 characters. After a change the old link, QR code and website code stop working.',
@@ -2556,17 +2556,17 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.settings.addQuickReply': 'Add a button',
   'builder.bot.settings.corrections': 'Corrected replies',
   'builder.bot.settings.correctionsHint':
-    'A customer question and the right answer: the bot answers similar questions this way. Added with “Correct the reply” in conversations or here.',
+    'A customer question and the right answer: the agent answers similar questions this way. Added with “Correct the reply” in conversations or here.',
   'builder.bot.settings.correctionQuestion': 'Customer question',
   'builder.bot.settings.correctionAnswer': 'Right answer',
   'builder.bot.settings.addCorrection': 'Add a correction',
   'builder.bot.settings.save': 'Save',
   'builder.bot.settings.saved': 'Saved. Applies right away, without a new version.',
   'builder.bot.settings.unsaved': 'There are unsaved changes.',
-  'builder.bot.delete.button': 'Delete bot',
-  'builder.bot.delete.confirmTitle': 'Delete the bot?',
+  'builder.bot.delete.button': 'Delete agent',
+  'builder.bot.delete.confirmTitle': 'Delete the agent?',
   'builder.bot.delete.confirmText':
-    'The bot “{name}” will be deleted with its versions, test cases, conversations and requests. Its page will stop opening.',
+    'The agent “{name}” will be deleted with its versions, test cases, conversations and requests. Its page will stop opening.',
   'botPage.poweredBy': 'Bot powered by Ketner AI',
   'botPage.notFound': 'Bot not found',
   'botPage.notFoundLead': 'The address may have changed or the owner turned the bot off.',
