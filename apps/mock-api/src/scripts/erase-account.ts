@@ -96,7 +96,7 @@ async function main(): Promise<void> {
     process.exit(2);
   }
   const { default: postgres } = await import('postgres');
-  const sql = postgres(url, { max: 2, connect_timeout: 15, onnotice: () => {} });
+  const sql = postgres(url, { max: 2, connect_timeout: 15, onnotice: () => {}, infer: true });
   try {
     const runner: SqlRunner = {
       query: async <T>(text: string, params?: unknown[]) =>

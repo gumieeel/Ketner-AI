@@ -10,6 +10,9 @@ export const QUERY_CLIENT_OPTIONS = {
   idle_timeout: 30, // закрывать неиспользуемые подключения
   connect_timeout: 10,
   onnotice: () => {},
+  // postgres.js 4.x: типы параметров по значениям JS (Date, boolean, Buffer, bigint, массивы), как в
+  // 3.x. Без этого тип решает сервер и в части запросов понадобятся явные приведения — отдельный PR.
+  infer: true,
 } as const;
 
 export function createQueryClient(

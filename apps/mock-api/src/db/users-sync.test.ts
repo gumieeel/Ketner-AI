@@ -26,7 +26,12 @@ async function withDatabase(
   const admin = postgres(url, { onnotice: () => {}, max: 1 });
   const schema = `t_users_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   await admin.unsafe(`CREATE SCHEMA ${schema}`);
-  const sql = postgres(url, { onnotice: () => {}, max: 2, connection: { search_path: schema } });
+  const sql = postgres(url, {
+    onnotice: () => {},
+    max: 2,
+    infer: true,
+    connection: { search_path: schema },
+  });
   try {
     await ensureDatabaseSchema(sql);
     await body(sql);
