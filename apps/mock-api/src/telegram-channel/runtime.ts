@@ -16,7 +16,8 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { BotService } from '../builder/bot-service.js';
+import type { BotService, ChannelReply } from '../builder/bot-service.js';
+import { RateLimiter } from '../middleware/rate-limit.js';
 import { BOT_LIMITS } from '../builder/bot-service.js';
 import type { BotConversation, Solution } from '../builder/types.js';
 import type { Language } from '../types.js';
@@ -27,7 +28,7 @@ import {
 } from '../platform/journal.js';
 import { TelegramBotApiError, sendBotMessage, type ReplyKeyboard } from './bot-api.js';
 import type { TelegramChannel, TelegramChannelStore } from './channel-store.js';
-import type { TelegramChatStore } from './chat-store.js';
+import type { TelegramChat, TelegramChatStore } from './chat-store.js';
 
 export const TELEGRAM_SEND_STEP = 'telegram_send';
 /** Принятое и не взятое дольше этого — его доводит обход (живой обработчик берёт сразу). */
@@ -45,6 +46,8 @@ export interface TelegramChannelRuntimeDeps {
   log?: (message: string) => void;
   /** Ожидание перед повтором после 429 (тесты подменяют). */
   sleep?: (ms: number) => Promise<void>;
+  /** Часы ограничений частоты (тесты сдвигают окно). */
+  now?: () => number;
   /** `false` — после `200` обработка не запускается (тесты: процесс «умер» до обработки). */
   autoProcess?: boolean;
 }
@@ -56,13 +59,40 @@ interface Update {
     message_id?: unknown;
     text?: unknown;
     chat?: { id?: unknown; type?: unknown };
+    from?: { id?: unknown; username?: unknown };
+    /** «Поделиться номером» (`request_contact`): телефон клиента. */
+    contact?: { phone_number?: unknown; user_id?: unknown };
   };
 }
 
 export type ReceiveResult =
-  | { status: 200; outcome: 'ignored' | 'duplicate' | 'accepted' | 'replied_without_model' }
+  | {
+      status: 200;
+      outcome:
+        | 'ignored'
+        | 'duplicate'
+        | 'accepted'
+        | 'replied_without_model'
+        | 'rate_limited'
+        | 'lead_step'
+        | 'lead_created';
+    }
   | { status: 401 }
   | { status: 500 };
+
+/** Ограничения частоты (раздел 5): окно 10 минут. */
+const RATE_WINDOW_MS = 10 * 60_000;
+const PER_CHAT_MESSAGES = 20;
+const PER_CHANNEL_MESSAGES = 600;
+/** Заявок из одного чата в час (как `leadsPerAddress` страницы бота). */
+const LEADS_PER_CHAT_HOUR = 5;
+/** Сколько последних `update_id` без журнала помнить (повтор Telegram после потерянного `200`). */
+const SEEN_UPDATES = 5_000;
+
+/** Кнопка, которая открывает диалог заявки (как постоянная кнопка страницы бота, #37). */
+export const LEAVE_REQUEST = { ru: 'Оставить заявку', en: 'Leave a request' } as const;
+const NO_THANKS = { ru: 'Нет, спасибо', en: 'No, thanks' } as const;
+const SHARE_PHONE = { ru: 'Поделиться номером', en: 'Share my number' } as const;
 
 const text = (language: Language, ru: string, en: string) => (language === 'en' ? en : ru);
 
@@ -73,7 +103,19 @@ export class TelegramChannelRuntime {
   /** Идущие обработки (тесты ждут их). */
   readonly pending = new Set<Promise<void>>();
 
+  private readonly perChat: RateLimiter;
+  private readonly perChannel: RateLimiter;
+  private readonly warned: RateLimiter;
+  private readonly leadsPerChat: RateLimiter;
+  /** Обновления без журнала («/start», не текст, диалог заявки), уже обработанные. */
+  private readonly seen = new Set<string>();
+
   constructor(private readonly deps: TelegramChannelRuntimeDeps) {
+    const now = deps.now ?? Date.now;
+    this.perChat = new RateLimiter(RATE_WINDOW_MS, PER_CHAT_MESSAGES, now);
+    this.perChannel = new RateLimiter(RATE_WINDOW_MS, PER_CHANNEL_MESSAGES, now);
+    this.warned = new RateLimiter(RATE_WINDOW_MS, 1, now);
+    this.leadsPerChat = new RateLimiter(60 * 60_000, LEADS_PER_CHAT_HOUR, now);
     this.fetchImpl = deps.fetchImpl ?? fetch;
     this.log = deps.log ?? ((message) => console.warn(message));
     this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -124,10 +166,80 @@ export class TelegramChannelRuntime {
     if (!solution?.bot || channel.status !== 'connected') {
       return { status: 200, outcome: 'ignored' };
     }
-    const language = solution.bot ? await this.languageOf(bots, solution) : 'ru';
+    const language = await this.languageOf(bots, solution);
+    const bot = solution.bot;
+    const mainKeyboard = [...bot.quickReplies, LEAVE_REQUEST[language]];
+
+    // Ограничения частоты (раздел 5): одно предупреждение за окно, дальше тишина; без модели.
+    const chatKey = `${channel.id}:${chatId}`;
+    if (this.perChat.isLimited(chatKey) || this.perChannel.isLimited(channel.id)) {
+      if (!this.warned.hit(chatKey)) {
+        this.background(
+          this.sendPlain(
+            channel,
+            chatId,
+            text(
+              language,
+              'Слишком много сообщений подряд. Подождите несколько минут.',
+              'Too many messages in a row. Please wait a few minutes.',
+            ),
+          ),
+        );
+      }
+      return { status: 200, outcome: 'rate_limited' };
+    }
+    this.perChat.record(chatKey);
+    this.perChannel.record(channel.id);
+
+    // Повтор Telegram обновления, обработанного без журнала, — второго ответа нет.
+    const seenKey = `${channel.id}:${updateId}`;
+    if (this.seen.has(seenKey)) return { status: 200, outcome: 'duplicate' };
+    const remember = () => {
+      this.seen.add(seenKey);
+      if (this.seen.size > SEEN_UPDATES) this.seen.delete(this.seen.values().next().value!);
+    };
+    const content = typeof message.text === 'string' ? message.text.trim() : '';
+    const known = await this.deps.chats.get(channel.id, chatId);
+
+    // «/start» — новый диалог и приветствие, без модели и без обращения; диалог заявки сбрасывается.
+    if (/^\/start(?:@\w+)?(?:\s|$)/i.test(content)) {
+      const conversation = await bots.newConversation(solution, `tg:${chatId}`);
+      await this.deps.chats.upsert(channel.id, chatId, conversation.id);
+      await this.deps.chats.setLead(channel.id, chatId, null);
+      remember();
+      const greeting =
+        bot.greeting.trim() ||
+        text(language, 'Здравствуйте! Чем помочь?', 'Hello! How can I help?');
+      this.background(this.sendPlain(channel, chatId, greeting, mainKeyboard));
+      return { status: 200, outcome: 'replied_without_model' };
+    }
+
+    // Диалог заявки (раздел 4): вопросы формы — без модели и без обращения.
+    if (known?.leadStep) {
+      const outcome = await this.leadStep(
+        channel,
+        solution,
+        known,
+        message,
+        language,
+        mainKeyboard,
+      );
+      remember();
+      return { status: 200, outcome };
+    }
+    if (content === LEAVE_REQUEST.ru || content === LEAVE_REQUEST.en) {
+      const conversation =
+        (known && (await bots.getConversation(solution, known.conversationId))) ??
+        (await bots.newConversation(solution, `tg:${chatId}`));
+      await this.deps.chats.upsert(channel.id, chatId, conversation.id);
+      await this.startLead(channel, chatId, language);
+      remember();
+      return { status: 200, outcome: 'lead_step' };
+    }
 
     // Не текст (фото, голос, файл, стикер) — вежливо, без модели и без обращения.
-    if (typeof message.text !== 'string' || !message.text.trim()) {
+    if (!content) {
+      remember();
       this.background(
         this.sendPlain(
           channel,
@@ -141,21 +253,8 @@ export class TelegramChannelRuntime {
       );
       return { status: 200, outcome: 'replied_without_model' };
     }
-    const content = message.text.trim();
-
-    // «/start» — новый диалог и приветствие, без модели и без обращения.
-    if (/^\/start(?:@\w+)?(?:\s|$)/i.test(content)) {
-      const conversation = await bots.newConversation(solution, `tg:${chatId}`);
-      await this.deps.chats.upsert(channel.id, chatId, conversation.id);
-      const greeting =
-        solution.bot.greeting.trim() ||
-        text(language, 'Здравствуйте! Чем помочь?', 'Hello! How can I help?');
-      this.background(this.sendPlain(channel, chatId, greeting, solution.bot.quickReplies));
-      return { status: 200, outcome: 'replied_without_model' };
-    }
 
     // Текущий разговор чата (или новый); сообщение клиента — до записи в журнал и `200`.
-    const known = await this.deps.chats.get(channel.id, chatId);
     let conversation: BotConversation | null = known
       ? await bots.getConversation(solution, known.conversationId)
       : null;
@@ -283,18 +382,150 @@ export class TelegramChannelRuntime {
         error: reply.errorCode ? { code: reply.errorCode } : null,
       });
     }
-    await this.deliver(journal, execution, channel, chat.chatId, reply.text, solution);
+    const sent = await this.deliver(journal, execution, channel, chat.chatId, reply, solution);
+    // Нужен человек (модель, режим заявок, выключенный агент): диалог заявки — сразу за ответом.
+    if (sent && reply.offerContact) await this.startLead(channel, chat.chatId, reply.language);
   }
 
-  /** Отправка ответа — шаг журнала `telegram_send` (не больше одной отправки на исполнение). */
+  /** Диалог заявки: первый вопрос — имя. */
+  private async startLead(channel: TelegramChannel, chatId: number, language: Language) {
+    await this.deps.chats.setLead(channel.id, chatId, 'name');
+    this.background(
+      this.sendPlain(
+        channel,
+        chatId,
+        text(
+          language,
+          'Оставьте контакт — вам ответят. Как к вам обращаться?',
+          'Leave your contact and you will get a reply. What is your name?',
+        ),
+        [NO_THANKS[language]],
+      ),
+    );
+  }
+
+  /**
+   * Шаг диалога заявки (раздел 4): имя → телефон или @ник («Поделиться номером» — только свой
+   * номер) → заявка тем же путём, что форма страницы бота. «Нет, спасибо» — ничего не сохраняется.
+   */
+  private async leadStep(
+    channel: TelegramChannel,
+    solution: Solution,
+    chat: TelegramChat,
+    message: NonNullable<Update['message']>,
+    language: Language,
+    mainKeyboard: string[],
+  ): Promise<'lead_step' | 'lead_created'> {
+    const bots = this.deps.bots()!;
+    const reply = (body: string, keyboard: ReplyKeyboard) =>
+      this.background(this.sendPlain(channel, chat.chatId, body, keyboard));
+    const content = typeof message.text === 'string' ? message.text.trim() : '';
+    if (content === NO_THANKS.ru || content === NO_THANKS.en) {
+      await this.deps.chats.setLead(channel.id, chat.chatId, null);
+      reply(
+        text(
+          language,
+          `Хорошо. Если понадобится — нажмите «${LEAVE_REQUEST.ru}».`,
+          `All right. If you need it, tap "${LEAVE_REQUEST.en}".`,
+        ),
+        mainKeyboard,
+      );
+      return 'lead_step';
+    }
+    if (chat.leadStep === 'name') {
+      if (!content) {
+        reply(text(language, 'Напишите, пожалуйста, имя словами.', 'Please type your name.'), [
+          NO_THANKS[language],
+        ]);
+        return 'lead_step';
+      }
+      await this.deps.chats.setLead(
+        channel.id,
+        chat.chatId,
+        'contact',
+        content.slice(0, BOT_LIMITS.leadName),
+      );
+      const username =
+        typeof message.from?.username === 'string' && /^\w{5,32}$/.test(message.from.username)
+          ? `@${message.from.username}`
+          : null;
+      reply(
+        text(
+          language,
+          'Телефон или @ник в Telegram для связи:',
+          'Your phone number or Telegram @username:',
+        ),
+        [
+          { text: SHARE_PHONE[language], requestContact: true },
+          ...(username ? [username] : []),
+          NO_THANKS[language],
+        ],
+      );
+      return 'lead_step';
+    }
+
+    // Шаг «контакт»: номер из «Поделиться номером» (только свой) или текст.
+    const shared = message.contact;
+    const ownPhone =
+      shared &&
+      typeof shared.phone_number === 'string' &&
+      shared.user_id === message.from?.id &&
+      shared.user_id !== undefined
+        ? shared.phone_number
+        : null;
+    const contact = (ownPhone ?? content).slice(0, BOT_LIMITS.leadContact);
+    if (!contact) {
+      reply(
+        text(
+          language,
+          `Напишите телефон или @ник, или нажмите «${SHARE_PHONE.ru}».`,
+          `Type your phone or @username, or tap "${SHARE_PHONE.en}".`,
+        ),
+        [{ text: SHARE_PHONE[language], requestContact: true }, NO_THANKS[language]],
+      );
+      return 'lead_step';
+    }
+    await this.deps.chats.setLead(channel.id, chat.chatId, null);
+    if (this.leadsPerChat.hit(`${channel.id}:${chat.chatId}`)) {
+      reply(
+        text(
+          language,
+          'Заявок отсюда сейчас уже много. Попробуйте, пожалуйста, позже.',
+          'Too many requests from this chat right now. Please try again later.',
+        ),
+        mainKeyboard,
+      );
+      return 'lead_step';
+    }
+    await bots.createChannelLead(solution, chat.conversationId, {
+      name: chat.leadName ?? '',
+      contact,
+      question: await bots.lastQuestion(solution, chat.conversationId),
+    });
+    reply(
+      text(
+        language,
+        'Спасибо! Заявка передана — с вами свяжутся.',
+        'Thank you! Your request has been passed on, and you will be contacted.',
+      ),
+      mainKeyboard,
+    );
+    return 'lead_created';
+  }
+
+  /**
+   * Отправка ответа — шаг журнала `telegram_send` (не больше одной отправки на исполнение). `true` —
+   * ответ доставлен.
+   */
   private async deliver(
     journal: ExecutionJournal,
     execution: QueuedExecution,
     channel: TelegramChannel,
     chatId: number,
-    reply: string,
+    answer: ChannelReply,
     solution: Solution,
-  ): Promise<void> {
+  ): Promise<boolean> {
+    const reply = answer.text;
     const reserved = await journal.reserveEffect(
       execution.id,
       execution.userId,
@@ -302,8 +533,11 @@ export class TelegramChannelRuntime {
       'telegram.send_message',
       `legacy_bot_enablement:${solution.id}`,
     );
-    if (reserved === 'exists') return;
-    const outcome = await this.send(channel, chatId, reply, solution.bot?.quickReplies ?? null);
+    if (reserved === 'exists') return false;
+    const outcome = await this.send(channel, chatId, reply, [
+      ...(solution.bot?.quickReplies ?? []),
+      LEAVE_REQUEST[answer.language],
+    ]);
     await journal.finishEffect(
       execution.id,
       execution.userId,
@@ -311,6 +545,7 @@ export class TelegramChannelRuntime {
       outcome === 'sent' ? 'committed' : 'failed',
       { outcome, chars: reply.length },
     );
+    return outcome === 'sent';
   }
 
   /** Ответ без модели и без журнала («/start», «понимаю только текст»). */

@@ -152,6 +152,22 @@ test('чаты: разговор чата, отметка блокировки, 
   assert.equal(again.blockedAt, null);
   assert.equal(again.conversationId, 'conv-2');
 
+  // Диалог заявки: имя хранится только на шаге «контакт»; новое сообщение шаг не сбрасывает.
+  await chats.setLead(channel.id, 555, 'name');
+  assert.deepEqual(
+    [(await chats.get(channel.id, 555))!.leadStep, (await chats.get(channel.id, 555))!.leadName],
+    ['name', null],
+  );
+  await chats.setLead(channel.id, 555, 'name', 'не сохранится');
+  assert.equal((await chats.get(channel.id, 555))!.leadName, null);
+  await chats.setLead(channel.id, 555, 'contact', 'Анна');
+  await chats.upsert(channel.id, 555, 'conv-2');
+  const step = (await chats.get(channel.id, 555))!;
+  assert.deepEqual([step.leadStep, step.leadName], ['contact', 'Анна']);
+  await chats.setLead(channel.id, 555, null);
+  const cleared = (await chats.get(channel.id, 555))!;
+  assert.deepEqual([cleared.leadStep, cleared.leadName], [null, null]);
+
   // chat.id не живёт дольше разговора.
   await q(`DELETE FROM bot_conversations WHERE id = 'conv-2'`);
   assert.equal(await chats.get(channel.id, 555), null);

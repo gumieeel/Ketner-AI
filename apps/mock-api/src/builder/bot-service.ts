@@ -663,13 +663,44 @@ export class BotService {
     const conversation = input.conversationId
       ? await this.deps.store.getConversation(solution.id, input.conversationId)
       : null;
+    const lead = await this.storeLead(
+      solution,
+      conversation && conversation.visitorId === input.visitorId ? conversation.id : null,
+      input,
+    );
+    return { ok: true, leadId: lead.id };
+  }
+
+  /**
+   * Заявка из канала (Telegram, диалог заявки, docs/TELEGRAM_CHANNEL.md, раздел 4): тот же путь, что
+   * у формы на странице бота — таблица, уведомление менеджеру.
+   */
+  async createChannelLead(
+    solution: Solution,
+    conversationId: string,
+    input: { name: string; contact: string; question: string },
+  ): Promise<BotLead> {
+    return this.storeLead(solution, conversationId, input);
+  }
+
+  /** Последний вопрос клиента в диалоге (для заявки из канала). */
+  async lastQuestion(solution: Solution, conversationId: string): Promise<string> {
+    const history = await this.deps.store.botHistory(solution.id, conversationId, BOT_HISTORY);
+    const last = [...history].reverse().find((item) => item.role === 'user');
+    return last?.content.slice(0, BOT_LIMITS.leadQuestion) ?? '';
+  }
+
+  private async storeLead(
+    solution: Solution,
+    conversationId: string | null,
+    input: { name: string; contact: string; question: string },
+  ): Promise<BotLead> {
     const iso = this.now().toISOString();
     const lead: BotLead = {
       id: randomUUID(),
       solutionId: solution.id,
       ownerId: solution.ownerId,
-      conversationId:
-        conversation && conversation.visitorId === input.visitorId ? conversation.id : null,
+      conversationId,
       name: input.name,
       contact: input.contact,
       question: input.question,
@@ -689,7 +720,7 @@ export class BotService {
         console.error(`[bot] уведомление о заявке ${lead.id} не отправлено`, error);
       });
     }
-    return { ok: true, leadId: lead.id };
+    return lead;
   }
 
   // ─── Владелец ──────────────────────────────────────────────────────────────

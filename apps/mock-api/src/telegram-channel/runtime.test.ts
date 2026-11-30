@@ -48,14 +48,21 @@ function solution(status: Solution['status'] = 'active'): Solution {
 }
 
 async function setup(
-  options: { platform?: boolean; status?: Solution['status']; autoProcess?: boolean } = {},
+  options: {
+    platform?: boolean;
+    status?: Solution['status'];
+    autoProcess?: boolean;
+    reply?: (request: GatewayRequest) => string;
+  } = {},
 ) {
   const store = new MemoryBuilderStore();
   const requests: GatewayRequest[] = [];
   const gateway = {
     async stream(request: GatewayRequest, callbacks: GatewayStreamCallbacks) {
       requests.push(request);
-      callbacks.onDelta(`Ответ на: ${request.messages.at(-1)?.content ?? ''}`);
+      callbacks.onDelta(
+        options.reply?.(request) ?? `Ответ на: ${request.messages.at(-1)?.content ?? ''}`,
+      );
       callbacks.onDone({
         inputTokens: 1,
         outputTokens: 1,
@@ -102,6 +109,7 @@ async function setup(
   });
   const logs: string[] = [];
   const sleeps: number[] = [];
+  const clock = { now: Date.now() };
   const runtime = new TelegramChannelRuntime({
     channels,
     chats,
@@ -112,6 +120,7 @@ async function setup(
     sleep: async (ms) => {
       sleeps.push(ms);
     },
+    now: () => clock.now,
     ...(options.autoProcess === false ? { autoProcess: false } : {}),
   });
   let nextUpdate = 1;
@@ -151,7 +160,13 @@ async function setup(
     executions,
     conversationMessages,
     webhookSecret,
+    clock,
+    leads: async () => t_leads(store),
   };
+}
+
+async function t_leads(store: MemoryBuilderStore) {
+  return store.listLeads(OWNER, 'bot-1', 50);
 }
 
 for (const platform of [false, true]) {
@@ -165,7 +180,11 @@ for (const platform of [false, true]) {
     assert.equal(t.api.sent.length, 1);
     assert.equal(t.api.sent[0]!.chatId, 555);
     assert.equal(t.api.sent[0]!.text, 'Ответ на: Есть доставка?');
-    assert.deepEqual(t.api.sent[0]!.keyboard, ['Доставка', 'Цены'], 'частые вопросы — кнопками');
+    assert.deepEqual(
+      t.api.sent[0]!.keyboard,
+      ['Доставка', 'Цены', 'Оставить заявку'],
+      'частые вопросы — кнопками',
+    );
 
     const messages = await t.conversationMessages();
     assert.deepEqual(
@@ -253,7 +272,7 @@ test('/start — новый диалог и приветствие с кнопк
     outcome: 'replied_without_model',
   });
   assert.equal(t.api.sent.at(-1)!.text, 'Здравствуйте! Чем помочь?');
-  assert.deepEqual(t.api.sent.at(-1)!.keyboard, ['Доставка', 'Цены']);
+  assert.deepEqual(t.api.sent.at(-1)!.keyboard, ['Доставка', 'Цены', 'Оставить заявку']);
   const after = (await t.chats.get(t.channel.id, 555))!.conversationId;
   assert.notEqual(after, before, 'новый диалог');
   assert.equal(t.requests.length, 1, 'модель — только на первый вопрос');
@@ -405,4 +424,129 @@ test('длинное сообщение обрезается до лимита �
   assert.equal(user!.content.length, BOT_LIMITS.message + 1);
   assert.ok(user!.content.endsWith('…'));
   assert.equal(t.executions()[0]!.inputMeta.truncated, true);
+});
+
+test('диалог заявки: «Оставить заявку» → имя → «Поделиться номером» → заявка тем же путём; без модели', async () => {
+  const t = await setup();
+  await t.send(t.message({ text: 'Сколько стоит доставка?' }));
+  const modelCalls = t.requests.length;
+
+  assert.deepEqual(await t.send(t.message({ text: 'Оставить заявку' })), {
+    status: 200,
+    outcome: 'lead_step',
+  });
+  assert.match(t.api.sent.at(-1)!.text, /Как к вам обращаться/);
+  assert.deepEqual(t.api.sent.at(-1)!.keyboard, ['Нет, спасибо']);
+
+  await t.send(t.message({ text: 'Анна', from: { id: 555, username: 'anna_shop' } }));
+  assert.match(t.api.sent.at(-1)!.text, /Телефон или @ник/);
+  assert.deepEqual(t.api.sent.at(-1)!.keyboard, [
+    'Поделиться номером',
+    '@anna_shop',
+    'Нет, спасибо',
+  ]);
+  const askContact = t.api.calls.filter((call) => call.method === 'sendMessage').at(-1)!;
+  const markup = askContact.body.reply_markup as {
+    keyboard: Array<Array<Record<string, unknown>>>;
+  };
+  assert.equal(markup.keyboard[0]![0]!.request_contact, true);
+
+  const created = await t.send(
+    t.message({
+      contact: { phone_number: '+77011234567', user_id: 555 },
+      from: { id: 555 },
+    }),
+  );
+  assert.deepEqual(created, { status: 200, outcome: 'lead_created' });
+  assert.match(t.api.sent.at(-1)!.text, /Заявка передана/);
+  const leads = await t.leads();
+  assert.equal(leads.length, 1);
+  assert.deepEqual(
+    [leads[0]!.name, leads[0]!.contact, leads[0]!.question],
+    ['Анна', '+77011234567', 'Сколько стоит доставка?'],
+  );
+  assert.equal(leads[0]!.conversationId, (await t.chats.get(t.channel.id, 555))!.conversationId);
+  assert.equal((await t.chats.get(t.channel.id, 555))!.leadStep, null);
+  assert.equal(t.requests.length, modelCalls, 'шаги формы — без модели');
+  assert.equal(t.executions().length, 1, 'и без исполнений (не обращения)');
+});
+
+test('диалог заявки: чужой номер не принимается, @ник текстом — да; «Нет, спасибо» ничего не сохраняет', async () => {
+  const t = await setup();
+  await t.send(t.message({ text: 'Оставить заявку' }));
+  await t.send(t.message({ text: 'Нет, спасибо' }));
+  assert.match(t.api.sent.at(-1)!.text, /Хорошо/);
+  assert.equal((await t.chats.get(t.channel.id, 555))!.leadStep, null);
+  assert.equal((await t.leads()).length, 0);
+
+  await t.send(t.message({ text: 'Оставить заявку' }));
+  await t.send(t.message({ text: 'Борис' }));
+  // Контакт другого человека (user_id не совпадает) — не принимается, вопрос повторяется.
+  await t.send(
+    t.message({ contact: { phone_number: '+70000000000', user_id: 999 }, from: { id: 555 } }),
+  );
+  assert.match(t.api.sent.at(-1)!.text, /Напишите телефон или @ник/);
+  assert.equal((await t.leads()).length, 0);
+  await t.send(t.message({ text: '@boris_k' }));
+  const [lead] = await t.leads();
+  assert.deepEqual([lead!.name, lead!.contact], ['Борис', '@boris_k']);
+});
+
+test('модель предлагает контакт (режим заявок, выключенный агент): диалог заявки начинается сам', async () => {
+  const t = await setup({ status: 'paused' });
+  await t.send(t.message({ text: 'Вы работаете?' }));
+  assert.match(t.api.sent[0]!.text, /Оставьте имя и телефон/);
+  assert.match(t.api.sent[1]!.text, /Как к вам обращаться/);
+  assert.equal((await t.chats.get(t.channel.id, 555))!.leadStep, 'name');
+  await t.send(t.message({ text: 'Вера' }));
+  await t.send(t.message({ text: '+77010000000' }));
+  assert.equal((await t.leads()).length, 1, 'клиент не теряется и у выключенного агента');
+});
+
+test('повтор Telegram шага формы (тот же update_id) — второго ответа и второй заявки нет', async () => {
+  const t = await setup();
+  await t.send(t.message({ text: 'Оставить заявку' }));
+  await t.send(t.message({ text: 'Анна' }));
+  const contact = t.message({ text: '+77011112233' });
+  await t.send(contact);
+  const sent = t.api.sent.length;
+  assert.deepEqual(await t.send(contact), { status: 200, outcome: 'duplicate' });
+  assert.equal(t.api.sent.length, sent);
+  assert.equal((await t.leads()).length, 1);
+});
+
+test('частота: 21-е сообщение за 10 минут — одно предупреждение, дальше тишина; новое окно — снова отвечает', async () => {
+  const t = await setup();
+  for (let index = 0; index < 20; index += 1) await t.send(t.message({ text: `Вопрос ${index}` }));
+  assert.equal(t.api.sent.length, 20);
+  const modelCalls = t.requests.length;
+
+  assert.deepEqual(await t.send(t.message({ text: 'Ещё' })), {
+    status: 200,
+    outcome: 'rate_limited',
+  });
+  assert.match(t.api.sent.at(-1)!.text, /Слишком много сообщений подряд/);
+  await t.send(t.message({ text: 'И ещё' }));
+  assert.equal(t.api.sent.length, 21, 'после предупреждения — тишина');
+  assert.equal(t.requests.length, modelCalls, 'модель не вызывается');
+  assert.equal(t.executions().length, 20, 'и обращений нет');
+
+  // Другой чат того же бота отвечает как обычно.
+  await t.send(t.message({ text: 'Привет' }, { id: 777, type: 'private' }));
+  assert.equal(t.api.sent.at(-1)!.chatId, 777);
+
+  t.clock.now += 10 * 60_000 + 1;
+  await t.send(t.message({ text: 'Снова вопрос' }));
+  assert.equal(t.api.sent.at(-1)!.text, 'Ответ на: Снова вопрос');
+});
+
+test('частота: заявок из одного чата не больше 5 в час', async () => {
+  const t = await setup();
+  for (let index = 0; index < 6; index += 1) {
+    await t.send(t.message({ text: 'Оставить заявку' }));
+    await t.send(t.message({ text: `Имя ${index}` }));
+    await t.send(t.message({ text: `+7701000000${index}` }));
+  }
+  assert.equal((await t.leads()).length, 5);
+  assert.match(t.api.sent.at(-1)!.text, /Заявок отсюда сейчас уже много/);
 });
