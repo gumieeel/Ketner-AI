@@ -9,7 +9,8 @@ import test from 'node:test';
  * 1. Устаревшая 57P01: запрос оборван `pg_terminate_backend`; в 3.x он получает CONNECTION_CLOSED, а
  *    следующий запрос на новом соединении — ту же FATAL 57P01 ещё раз (со стеком прежнего запроса).
  * 2. Зависание: простаивающее соединение убито в момент отправки запроса; в 3.x следующий запрос
- *    получает ECONNRESET, а запрос после него не завершается (больше 70 с в опыте #96).
+ *    получает ошибку обрыва, а запрос после него не завершается (больше 70 с в опыте #96) или
+ *    получает устаревшую 57P01 — зависит от того, как сложится гонка.
  *
  * Оба — на пуле из одного соединения (`max: 1`): так их видно каждый раз. Нужен настоящий Postgres
  * (TEST_DATABASE_URL): в PGlite нечего обрывать.
@@ -91,16 +92,17 @@ test('postgres.js 3.4.9: оба воспроизведения повторяю�
   const stale = await killMidQuery(postgres, admin);
   assert.deepEqual(stale, { killed: 'CONNECTION_CLOSED', next1: '57P01', next2: 'ok' });
 
-  // Гонка «запрос в момент обрыва»: в опыте зависание — 9 раз из 10; три попытки.
+  // Гонка «запрос в момент обрыва»: после обрыва 3.x не приходит в себя и ко второму запросу — он
+  // зависает (локально 9 раз из 10) или получает ту же устаревшую 57P01 (так на CI). Пять попыток.
   const attempts = [];
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
     const result = await killIdleWhileSending(postgres, admin);
     attempts.push(result);
-    if (result.next2 === 'TIMEOUT') break;
+    if (result.next2 === 'TIMEOUT' || result.next2 === '57P01') break;
   }
   assert.ok(
-    attempts.some((item) => item.next1 === 'ECONNRESET' && item.next2 === 'TIMEOUT'),
-    `зависание не воспроизвелось: ${JSON.stringify(attempts)}`,
+    attempts.some((item) => item.next2 === 'TIMEOUT' || item.next2 === '57P01'),
+    `второй запрос после обрыва ни разу не сбоил: ${JSON.stringify(attempts)}`,
   );
 });
 
