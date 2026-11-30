@@ -127,7 +127,25 @@ export interface BotServiceDeps {
 }
 
 /** Ответ модели в общем виде: у прежнего пути `offerContact` нет, у платформы — признак эскалации. */
-type BotAnswer = Awaited<ReturnType<BuilderService['answer']>> & { offerContact?: boolean };
+type BotAnswer = Awaited<ReturnType<BuilderService['answer']>> & {
+  offerContact?: boolean;
+  /** Исполнение записал и закрыл путь платформы (builder/bot-agent.ts). */
+  journaled?: boolean;
+};
+
+/** Ответ канала (Telegram): текст для клиента и что записать в принятое исполнение. */
+export interface ChannelReply {
+  text: string;
+  offerContact: boolean;
+  /** Модель вызывалась — обращение засчитывается (если исполнение закрывает обработчик). */
+  modelCalled: boolean;
+  /** Исполнение уже закрыл путь платформы. */
+  journaled: boolean;
+  costUsd: number;
+  creditsUsd: number;
+  errorCode: string | null;
+  language: Language;
+}
 
 export type BotError = {
   ok: false;
@@ -242,23 +260,8 @@ export class BotService {
         ? await this.deps.store.getConversation(solution.id, input.conversationId)
         : null;
     if (!conversation || conversation.visitorId !== input.visitorId) {
-      const iso = this.now().toISOString();
-      conversation = {
-        id: randomUUID(),
-        solutionId: solution.id,
-        ownerId: solution.ownerId,
-        visitorId: input.visitorId,
-        messageCount: 0,
-        createdAt: iso,
-        updatedAt: iso,
-      };
-      await this.deps.store.createConversation(conversation);
+      conversation = await this.newConversation(solution, input.visitorId);
     }
-    const history = await this.deps.store.botHistory(solution.id, conversation.id, BOT_HISTORY);
-    // Была ли уже форма заявки и оставлена ли заявка: показывать форму решает сервер
-    // (builder/contact-policy.ts), модель только говорит, что нужен человек.
-    const contactState = await this.deps.store.contactState(solution.id, conversation.id);
-    const contact = (wantsOffer: boolean) => decideContact(wantsOffer, contactState, input.content);
     const userMessage = await this.save(solution, conversation, {
       role: 'user',
       content: input.content,
@@ -267,11 +270,171 @@ export class BotService {
       creditsUsd: 0,
       status: 'complete',
     });
+    const reply = await this.respond(solution, config, owner, conversation, userMessage, {
+      triggerKind: 'public_page',
+      triggerRef: `conversation:${conversation.id}`,
+      idempotencyKey: `bot_message:${userMessage.id}`,
+    });
+    return { ok: true, conversationId: conversation.id, message: publicBotMessage(reply.saved) };
+  }
+
+  /** Новый диалог посетителя (страница бота: id браузера; Telegram: `tg:<chat.id>`). */
+  async newConversation(solution: Solution, visitorId: string): Promise<BotConversation> {
+    const iso = this.now().toISOString();
+    const conversation: BotConversation = {
+      id: randomUUID(),
+      solutionId: solution.id,
+      ownerId: solution.ownerId,
+      visitorId,
+      messageCount: 0,
+      createdAt: iso,
+      updatedAt: iso,
+    };
+    await this.deps.store.createConversation(conversation);
+    return conversation;
+  }
+
+  /** Сообщение клиента в диалоге канала (Telegram) — сохраняется до ответа `200` источнику. */
+  async saveChannelMessage(
+    solution: Solution,
+    conversation: BotConversation,
+    content: string,
+    id: string,
+  ): Promise<BotMessage> {
+    return this.save(
+      solution,
+      conversation,
+      {
+        role: 'user',
+        content,
+        model: null,
+        offerContact: false,
+        creditsUsd: 0,
+        status: 'complete',
+      },
+      id,
+    );
+  }
+
+  /** Сообщение диалога по id (обработчик канала после перезапуска). */
+  async findMessage(
+    solution: Solution,
+    conversationId: string,
+    messageId: string,
+  ): Promise<BotMessage | null> {
+    const history = await this.deps.store.botHistory(solution.id, conversationId, 100);
+    return history.find((item) => item.id === messageId) ?? null;
+  }
+
+  /** Язык включённой версии агента (тексты канала без модели). */
+  async channelLanguage(solution: Solution): Promise<Language | null> {
+    return (await this.activeConfig(solution))?.language ?? null;
+  }
+
+  async getConversation(solution: Solution, conversationId: string) {
+    return this.deps.store.getConversation(solution.id, conversationId);
+  }
+
+  /** Решение для канала: агент для клиентов, не черновик (выключенный — тоже, он принимает заявки). */
+  async channelBot(solutionId: string, ownerId: string): Promise<Solution | null> {
+    const solution = await this.deps.store.getSolution(ownerId, solutionId);
+    if (!solution || solution.type !== 'customer_bot' || !solution.bot) return null;
+    if (solution.status === 'draft' || solution.activeVersion === null) return null;
+    return solution;
+  }
+
+  /**
+   * Ответ канала (Telegram, docs/TELEGRAM_CHANNEL.md, раздел 3) на уже сохранённое сообщение
+   * клиента — в исполнении, которое обработчик принял до `200` и взял (`claim`). Та же логика, что у
+   * страницы бота: суточный потолок, тариф и счётчик, форма заявки, ответ модели.
+   *
+   * `journaled` — исполнение закрыл путь платформы; иначе его закрывает обработчик (`modelCalled` —
+   * засчитать обращение).
+   */
+  async channelReply(input: {
+    solution: Solution;
+    conversation: BotConversation;
+    userMessage: BotMessage;
+    executionId: string;
+    triggerRef: string;
+  }): Promise<ChannelReply> {
+    const { solution, conversation, userMessage } = input;
+    const config = await this.activeConfig(solution);
+    const language = config?.language ?? 'ru';
+    const owner = this.deps.owner(solution.ownerId);
+    if (solution.status !== 'active' || !config || !owner) {
+      return {
+        text: text(
+          language,
+          'Сейчас бот не отвечает. Оставьте имя и телефон — вам перезвонят.',
+          'The bot is not answering right now. Leave your name and phone number and you will get a call back.',
+        ),
+        offerContact: true,
+        modelCalled: false,
+        journaled: false,
+        costUsd: 0,
+        creditsUsd: 0,
+        errorCode: null,
+        language,
+      };
+    }
+    const reply = await this.respond(
+      solution,
+      config,
+      owner,
+      conversation,
+      userMessage,
+      { triggerKind: 'channel_event', triggerRef: input.triggerRef },
+      input.executionId,
+    );
+    return {
+      text: reply.saved.content,
+      offerContact: reply.saved.offerContact,
+      modelCalled: reply.modelCalled,
+      journaled: reply.journaled,
+      costUsd: reply.costUsd,
+      creditsUsd: reply.saved.creditsUsd,
+      errorCode: reply.errorCode,
+      language,
+    };
+  }
+
+  /**
+   * Общая часть ответа посетителю (страница бота и каналы): потолок, тариф, форма заявки, модель.
+   * Сообщение посетителя уже сохранено; история — без него.
+   */
+  private async respond(
+    solution: Solution,
+    config: AssistantConfig,
+    owner: BotOwner,
+    conversation: BotConversation,
+    userMessage: BotMessage,
+    trigger: Pick<BotAgentInput, 'triggerKind' | 'triggerRef' | 'idempotencyKey'>,
+    runningExecutionId?: string,
+  ): Promise<{
+    saved: BotMessage;
+    modelCalled: boolean;
+    journaled: boolean;
+    costUsd: number;
+    errorCode: string | null;
+  }> {
+    const bot = solution.bot!;
+    const language = config.language;
+    const history = (
+      await this.deps.store.botHistory(solution.id, conversation.id, BOT_HISTORY + 1)
+    )
+      .filter((item) => item.id !== userMessage.id)
+      .slice(-BOT_HISTORY);
+    // Была ли уже форма заявки и оставлена ли заявка: показывать форму решает сервер
+    // (builder/contact-policy.ts), модель только говорит, что нужен человек.
+    const contactState = await this.deps.store.contactState(solution.id, conversation.id);
+    const contact = (wantsOffer: boolean) =>
+      decideContact(wantsOffer, contactState, userMessage.content);
 
     // До вызова модели: суточный потолок бота (по стоимости ответов), тариф и счётчик обращений (P3).
     // Тарифы выключены — решение только в лог «как было бы», а ответ оплачивает баланс, как раньше.
     const usage = await this.deps.store.botUsageSince(solution.id, dayStart(this.now()));
-    const overCap = toCredits(usage.creditsUsd) >= solution.bot.dailyCapCredits;
+    const overCap = toCredits(usage.creditsUsd) >= bot.dailyCapCredits;
     const tierUsage = this.deps.tierUsage;
     // Счётчик не прочитан (журнал недоступен): пока тарифы выключены — ответ как раньше; включены —
     // форма заявки без вызова модели (посетитель не видит ошибку, деньги не тратятся).
@@ -314,7 +477,7 @@ export class BotService {
         creditsUsd: 0,
         status: 'complete',
       });
-      return { ok: true, conversationId: conversation.id, message: publicBotMessage(saved) };
+      return { saved, modelCalled: false, journaled: false, costUsd: 0, errorCode: null };
     }
 
     const caller: BuilderCaller = {
@@ -329,7 +492,7 @@ export class BotService {
       ...history
         .filter((item) => item.status === 'complete')
         .map((item) => ({ role: item.role, content: item.content })),
-      { role: 'user' as const, content: input.content },
+      { role: 'user' as const, content: userMessage.content },
     ];
     const answer = await this.answerBot(
       solution,
@@ -338,13 +501,10 @@ export class BotService {
       caller,
       `bot:${conversation.id}`,
       dialog,
-      {
-        triggerKind: 'public_page',
-        triggerRef: `conversation:${conversation.id}`,
-        idempotencyKey: `bot_message:${userMessage.id}`,
-      },
+      trigger,
       tierFunded ? 'tier' : undefined,
       contactState,
+      runningExecutionId,
     );
     // На тарифе баланс не списывается; суточный потолок бота считается по стоимости ответа.
     const replyCostUsd = tierFunded ? answer.costUsd : answer.creditsUsd;
@@ -372,7 +532,13 @@ export class BotService {
         creditsUsd: replyCostUsd,
         status: 'error',
       });
-      return { ok: true, conversationId: conversation.id, message: publicBotMessage(saved) };
+      return {
+        saved,
+        modelCalled: answer.model !== null,
+        journaled: answer.journaled === true,
+        costUsd: answer.costUsd,
+        errorCode: answer.error?.code ?? 'empty_reply',
+      };
     }
     const parsed = parseBotReply(answer.text);
     const offer = contact(parsed.offerContact || answer.offerContact === true);
@@ -389,7 +555,13 @@ export class BotService {
     if (tierFunded && decision?.tier) {
       this.alert(owner.userId, decide(decision.tier, decision.used + 1, decision.periodEnd));
     }
-    return { ok: true, conversationId: conversation.id, message: publicBotMessage(saved) };
+    return {
+      saved,
+      modelCalled: true,
+      journaled: answer.journaled === true,
+      costUsd: answer.costUsd,
+      errorCode: null,
+    };
   }
 
   /** Письмо об объёме тарифа — без ожидания: ответ посетителю не ждёт почту и хранилище. */
@@ -414,11 +586,12 @@ export class BotService {
     trigger: Pick<BotAgentInput, 'triggerKind' | 'triggerRef' | 'idempotencyKey'>,
     funding?: BotAgentInput['funding'],
     contactState?: ContactState,
+    runningExecutionId?: string,
   ): Promise<BotAnswer> {
     const platform = this.deps.platform;
     if (platform && solution.bot && platform.enabled(solution.id)) {
       try {
-        return await platform.answer({
+        const answer = await platform.answer({
           caller,
           solutionId: solution.id,
           version,
@@ -431,7 +604,10 @@ export class BotService {
           replyCapUsd: BOT_REPLY_CAP_USD,
           ...(funding ? { funding } : {}),
           ...(contactState ? { contactState } : {}),
+          ...(runningExecutionId ? { runningExecutionId } : {}),
         });
+        // Путь платформы сам закрывает исполнение (в том числе принятое каналом).
+        return { ...answer, journaled: true };
       } catch (error) {
         if (!(error instanceof PlatformUnavailableError)) throw error;
         console.error(`[bot] путь платформы недоступен, ответ прежним путём: ${error.message}`);
@@ -457,9 +633,10 @@ export class BotService {
     solution: Solution,
     conversation: BotConversation,
     message: Omit<BotMessage, 'id' | 'conversationId' | 'solutionId' | 'ownerId' | 'createdAt'>,
+    id: string = randomUUID(),
   ): Promise<BotMessage> {
     const saved: BotMessage = {
-      id: randomUUID(),
+      id,
       conversationId: conversation.id,
       solutionId: solution.id,
       ownerId: solution.ownerId,

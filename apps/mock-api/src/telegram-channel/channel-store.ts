@@ -70,6 +70,13 @@ export interface TelegramChannelStore {
   ): Promise<{ channel: TelegramChannel; webhookSecret: string }>;
   /** Отключение: токен и хеш секрета стираются, статус `disconnected`, строка остаётся. */
   disconnect(id: string, now?: Date): Promise<TelegramChannel | undefined>;
+  /** Удачная отправка клиенту: время последнего ответа на карточке (раздел 9). */
+  markOk(id: string, now?: Date): Promise<void>;
+  /**
+   * Токен больше не действует (401 на отправке, раздел 8): `token_invalid` с кодом. Токен остаётся —
+   * «подключить снова» на карточке. Отключённый канал не трогается. `true` — статус изменился сейчас.
+   */
+  markTokenInvalid(id: string, code: string, now?: Date): Promise<boolean>;
   /** Удаление строки (удаление аккаунта или решения); чаты удаляет каскад базы. */
   remove(id: string): Promise<boolean>;
   loadExternal(records: StoredTelegramChannel[]): void;
@@ -168,6 +175,27 @@ export function createTelegramChannelStore(options: { secret: string }): Telegra
         status: 'disconnected',
         updatedAt: now.toISOString(),
       });
+    },
+
+    async markOk(id, now = new Date()) {
+      const record = byId.get(id);
+      if (!record || record.status !== 'connected') return;
+      const at = now.toISOString();
+      await write({ ...record, lastOkAt: at, updatedAt: at });
+    },
+
+    async markTokenInvalid(id, code, now = new Date()) {
+      const record = byId.get(id);
+      if (!record || record.status !== 'connected') return false;
+      const at = now.toISOString();
+      await write({
+        ...record,
+        status: 'token_invalid',
+        lastErrorCode: /^[a-z0-9_]{1,40}$/.test(code) ? code : 'unknown',
+        lastErrorAt: at,
+        updatedAt: at,
+      });
+      return true;
     },
 
     async remove(id) {

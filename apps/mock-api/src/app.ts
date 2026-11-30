@@ -54,6 +54,8 @@ import type { GoogleVerifierStore } from './google/verifier-store.js';
 import type { GooglePrefsStore } from './google/prefs.js';
 import type { WaitlistStore } from './discovery/waitlist.js';
 import type { TelegramChannelStore } from './telegram-channel/channel-store.js';
+import type { TelegramChatStore } from './telegram-channel/chat-store.js';
+import type { TelegramChannelRuntime } from './telegram-channel/runtime.js';
 import type { SheetsDelivery } from './google/delivery.js';
 import type { InvoiceStore } from './store/invoice-store.js';
 import type { BillingService } from './billing/billing-service.js';
@@ -118,6 +120,12 @@ export interface AppDeps {
   telegramChannelStore?: TelegramChannelStore;
   /** Запросы к Bot API Telegram для ботов владельцев; в тестах подменяется. */
   telegramChannelFetch?: typeof fetch;
+  /** Чаты клиентов в каналах Telegram; в тестах — в памяти. */
+  telegramChatStore?: TelegramChatStore;
+  /** Адрес сайта для вебхуков ботов владельцев; в тестах подменяется. */
+  telegramWebhookBase?: () => string;
+  /** Приём сообщений каналов Telegram (тесты ждут фоновую обработку). */
+  onTelegramRuntime?: (runtime: TelegramChannelRuntime) => void;
   /** Счета на оплату; в тестах — временный файл, чтобы не трогать рабочие данные. */
   invoiceStore?: InvoiceStore;
   /** Платежи, подписки и возвраты. */

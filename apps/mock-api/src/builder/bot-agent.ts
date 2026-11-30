@@ -60,6 +60,11 @@ export interface BotAgentInput {
   triggerRef: string;
   /** Ключ идемпотентности исполнения (например, id сообщения посетителя). */
   idempotencyKey?: string;
+  /**
+   * Исполнение уже записано и взято вызывающим (`running`; канал Telegram: запись до ответа `200`,
+   * затем `claim`): прогон идёт в нём и закрывает его, второго исполнения нет.
+   */
+  runningExecutionId?: string;
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
   maxOutputTokens: number;
   replyCapUsd: number;
@@ -279,25 +284,27 @@ export class BotAgentRuntime {
     const log =
       this.deps.log ?? ((message, details) => console.error(`[bot-agent] ${message}`, details));
 
-    const executionId = `exec_${randomUUID()}`;
+    const executionId = input.runningExecutionId ?? `exec_${randomUUID()}`;
     let started: { duplicate: boolean; executionId: string };
     try {
       const deploymentId = await this.deploymentFor(input, spec);
-      started = await this.deps.journal.start({
-        id: executionId,
-        userId: caller.userId,
-        solutionId: input.solutionId,
-        solutionVersion: input.version,
-        deploymentId,
-        triggerKind: input.triggerKind,
-        triggerRef: input.triggerRef,
-        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
-        inputMeta: {
-          messages: input.messages.length,
-          lastUserChars: input.messages.at(-1)?.content.length ?? 0,
-        },
-        traceId: executionId,
-      });
+      started = input.runningExecutionId
+        ? { duplicate: false, executionId }
+        : await this.deps.journal.start({
+            id: executionId,
+            userId: caller.userId,
+            solutionId: input.solutionId,
+            solutionVersion: input.version,
+            deploymentId,
+            triggerKind: input.triggerKind,
+            triggerRef: input.triggerRef,
+            ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+            inputMeta: {
+              messages: input.messages.length,
+              lastUserChars: input.messages.at(-1)?.content.length ?? 0,
+            },
+            traceId: executionId,
+          });
     } catch (error) {
       throw new PlatformUnavailableError(error);
     }

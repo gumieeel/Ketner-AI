@@ -113,6 +113,21 @@ const iso = (value: Date | string | null | undefined) =>
 const duration = (started: string | null, finished: string | null) =>
   started && finished ? Date.parse(finished) - Date.parse(started) : null;
 
+/**
+ * Принятое, но ещё не начатое исполнение (`queued`): событие канала записано до ответа источнику
+ * (Telegram получает `200` только после записи, docs/TELEGRAM_CHANNEL.md, раздел 3).
+ */
+export interface QueuedExecution {
+  id: string;
+  userId: string;
+  solutionId: string;
+  solutionVersion: number;
+  triggerRef: string;
+  idempotencyKey: string | null;
+  inputMeta: Record<string, unknown>;
+  queuedAt: string;
+}
+
 /** Исполнение, которое reaper закрыл как зависшее. */
 export interface ReapedExecution {
   id: string;
@@ -131,6 +146,26 @@ export interface ExecutionJournal {
   }): Promise<{ deploymentId: string }>;
   /** Новое исполнение; повтор с тем же ключом идемпотентности возвращает `duplicate`. */
   start(input: StartExecution): Promise<{ duplicate: boolean; executionId: string }>;
+  /**
+   * Принятое событие: исполнение в статусе `queued`, без начала прогона. Повтор с тем же ключом
+   * идемпотентности — `duplicate` (второго исполнения нет).
+   */
+  enqueue(input: StartExecution): Promise<{ duplicate: boolean; executionId: string }>;
+  /**
+   * Начало прогона принятого исполнения: `queued` → `running`. Только один вызов получает `true`:
+   * так одно событие не обрабатывается дважды (обработчик и обход после перезапуска).
+   */
+  claim(executionId: string, userId: string, deploymentId: string | null): Promise<boolean>;
+  /** Отмена приёма: удаляет исполнение, только пока оно `queued` (данные события не сохранились). */
+  discard(executionId: string, userId: string): Promise<void>;
+  /** Закрывает непринятое (`queued`) исполнение как отменённое: событие устарело. */
+  cancelQueued(executionId: string, userId: string, reason: string): Promise<void>;
+  /** Принятые и не начатые исполнения вида `triggerKind`, ждущие дольше `olderThanMs`. */
+  listQueued(input: {
+    triggerKind: TriggerKind;
+    olderThanMs: number;
+    limit: number;
+  }): Promise<QueuedExecution[]>;
   event(
     executionId: string,
     userId: string,
@@ -224,7 +259,7 @@ export const REAPED_ERROR = { code: 'reaped_stale_running' } as const;
 // ─── Память ────────────────────────────────────────────────────────────────────────────────
 
 interface MemoryExecution extends StartExecution {
-  status: ExecutionStatus;
+  status: ExecutionStatus | 'queued';
   stopReason: string | null;
   costUsd: number;
   creditsUsd: number;
@@ -305,6 +340,81 @@ export class MemoryExecutionJournal implements ExecutionJournal {
       });
     });
     return { duplicate: false, executionId: input.id };
+  }
+
+  /** Время приёма исполнения `queued` (память): тесты обхода сдвигают его назад. */
+  readonly queuedAt = new Map<string, number>();
+
+  async enqueue(input: StartExecution) {
+    if (input.idempotencyKey) {
+      for (const execution of this.executions.values()) {
+        if (
+          execution.userId === input.userId &&
+          execution.idempotencyKey === input.idempotencyKey
+        ) {
+          return { duplicate: true, executionId: execution.id };
+        }
+      }
+    }
+    await writeJournalSafely(input.inputMeta, async (inputMeta) => {
+      this.queuedAt.set(input.id, Date.now());
+      this.executions.set(input.id, {
+        ...input,
+        inputMeta: inputMeta as Record<string, unknown>,
+        status: 'queued',
+        stopReason: null,
+        costUsd: 0,
+        creditsUsd: 0,
+        outputMeta: {},
+        error: null,
+      });
+    });
+    return { duplicate: false, executionId: input.id };
+  }
+
+  async claim(executionId: string, _userId: string, deploymentId: string | null) {
+    const execution = this.executions.get(executionId);
+    if (!execution || execution.status !== 'queued') return false;
+    execution.status = 'running';
+    if (deploymentId) execution.deploymentId = deploymentId;
+    this.startedAt.set(executionId, Date.now());
+    return true;
+  }
+
+  async discard(executionId: string) {
+    if (this.executions.get(executionId)?.status === 'queued') this.executions.delete(executionId);
+  }
+
+  async cancelQueued(executionId: string, _userId: string, reason: string) {
+    const execution = this.executions.get(executionId);
+    if (!execution || execution.status !== 'queued') return;
+    execution.status = 'cancelled';
+    execution.stopReason = 'cancelled';
+    execution.error = { code: reason };
+    this.finishedAt.set(executionId, Date.now());
+  }
+
+  async listQueued(input: { triggerKind: TriggerKind; olderThanMs: number; limit: number }) {
+    const now = Date.now();
+    return [...this.executions.values()]
+      .filter(
+        (execution) =>
+          execution.status === 'queued' &&
+          execution.triggerKind === input.triggerKind &&
+          now - (this.queuedAt.get(execution.id) ?? now) > input.olderThanMs,
+      )
+      .sort((a, b) => (this.queuedAt.get(a.id) ?? 0) - (this.queuedAt.get(b.id) ?? 0))
+      .slice(0, input.limit)
+      .map((execution) => ({
+        id: execution.id,
+        userId: execution.userId,
+        solutionId: execution.solutionId,
+        solutionVersion: execution.solutionVersion,
+        triggerRef: execution.triggerRef,
+        idempotencyKey: execution.idempotencyKey ?? null,
+        inputMeta: execution.inputMeta,
+        queuedAt: new Date(this.queuedAt.get(execution.id) ?? now).toISOString(),
+      }));
   }
 
   async event(
@@ -556,6 +666,105 @@ export class PostgresExecutionJournal implements ExecutionJournal {
       executionId = rows[0]?.id ?? input.id;
     }
     return { duplicate: !inserted, executionId };
+  }
+
+  async enqueue(input: StartExecution) {
+    let inserted = false;
+    let executionId = input.id;
+    await writeJournalSafely(input.inputMeta, async (inputMeta) => {
+      const rows = await this.sql.query<{ id: string }>(
+        `INSERT INTO executions (id, user_id, solution_id, solution_version, kind, agent_deployment_id, runtime,
+           trigger_kind, trigger_ref, status, idempotency_key, input_meta, trace_id)
+         VALUES ($1, $2, $3, $4, 'agent', $5, 'agent_gateway', $6, $7, 'queued', $8, $9::text::jsonb, $10)
+         ON CONFLICT (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+         RETURNING id`,
+        [
+          input.id,
+          input.userId,
+          input.solutionId,
+          input.solutionVersion,
+          input.deploymentId,
+          input.triggerKind,
+          input.triggerRef,
+          input.idempotencyKey ?? null,
+          JSON.stringify(inputMeta),
+          input.traceId,
+        ],
+      );
+      inserted = rows.length === 1;
+    });
+    if (!inserted && input.idempotencyKey) {
+      const rows = await this.sql.query<{ id: string }>(
+        `SELECT id FROM executions WHERE user_id = $1 AND idempotency_key = $2`,
+        [input.userId, input.idempotencyKey],
+      );
+      executionId = rows[0]?.id ?? input.id;
+    }
+    return { duplicate: !inserted, executionId };
+  }
+
+  async claim(executionId: string, userId: string, deploymentId: string | null) {
+    const rows = await this.sql.query<{ id: string }>(
+      `UPDATE executions
+          SET status = 'running', started_at = now(),
+              agent_deployment_id = coalesce($3, agent_deployment_id),
+              updated_at = now(), version = version + 1
+        WHERE id = $1 AND user_id = $2 AND status = 'queued'
+        RETURNING id`,
+      [executionId, userId, deploymentId],
+    );
+    return rows.length === 1;
+  }
+
+  async discard(executionId: string, userId: string) {
+    await this.sql.query(
+      `DELETE FROM executions WHERE id = $1 AND user_id = $2 AND status = 'queued'`,
+      [executionId, userId],
+    );
+  }
+
+  async cancelQueued(executionId: string, userId: string, reason: string) {
+    await this.sql.query(
+      `UPDATE executions
+          SET status = 'cancelled', stop_reason = 'cancelled', finished_at = now(),
+              error = $3::text::jsonb, updated_at = now(), version = version + 1
+        WHERE id = $1 AND user_id = $2 AND status = 'queued'`,
+      [executionId, userId, JSON.stringify({ code: reason })],
+    );
+  }
+
+  async listQueued(input: { triggerKind: TriggerKind; olderThanMs: number; limit: number }) {
+    const rows = await this.sql.query<{
+      id: string;
+      user_id: string;
+      solution_id: string;
+      solution_version: number | null;
+      trigger_ref: string;
+      idempotency_key: string | null;
+      input_meta: Record<string, unknown> | string;
+      queued_at: Date | string;
+    }>(
+      `SELECT id, user_id, solution_id, solution_version, trigger_ref, idempotency_key, input_meta, queued_at
+         FROM executions
+        WHERE status = 'queued' AND trigger_kind = $1 AND solution_id IS NOT NULL
+          AND queued_at < now() - make_interval(secs => $2::double precision / 1000)
+        ORDER BY queued_at
+        LIMIT $3`,
+      [input.triggerKind, input.olderThanMs, input.limit],
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      solutionId: row.solution_id,
+      solutionVersion: row.solution_version ?? 0,
+      triggerRef: row.trigger_ref,
+      idempotencyKey: row.idempotency_key,
+      inputMeta:
+        typeof row.input_meta === 'string'
+          ? (JSON.parse(row.input_meta) as Record<string, unknown>)
+          : row.input_meta,
+      queuedAt: new Date(row.queued_at).toISOString(),
+    }));
   }
 
   async event(

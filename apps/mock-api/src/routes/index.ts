@@ -25,7 +25,11 @@ import {
   googlePrefsStore as defaultGooglePrefsStore,
   waitlistStore as defaultWaitlistStore,
   telegramChannelStore as defaultTelegramChannelStore,
+  telegramChatStore as defaultTelegramChatStore,
 } from '../store/index.js';
+import { TelegramChannelRuntime, startTelegramChannelSweep } from '../telegram-channel/runtime.js';
+import { telegramChannelEnabled } from '../telegram-channel/switch.js';
+import type { TelegramChatStore } from '../telegram-channel/chat-store.js';
 import type { TelegramChannelStore } from '../telegram-channel/channel-store.js';
 import type { GithubConnectionStore } from '../github/connection-store.js';
 import type { GithubOAuthSettings } from '../github/oauth.js';
@@ -136,6 +140,12 @@ export interface ApiDeps {
   telegramChannelStore?: TelegramChannelStore;
   /** Запросы к Bot API Telegram для ботов владельцев; в тестах подменяется. */
   telegramChannelFetch?: typeof fetch;
+  /** Чаты клиентов в каналах Telegram; в тестах — в памяти. */
+  telegramChatStore?: TelegramChatStore;
+  /** Адрес сайта для вебхуков ботов владельцев; в тестах подменяется. */
+  telegramWebhookBase?: () => string;
+  /** Приём сообщений каналов Telegram этого сервера (тесты ждут фоновую обработку). */
+  onTelegramRuntime?: (runtime: TelegramChannelRuntime) => void;
   /** Платежи, подписки и возвраты. */
   billingService?: BillingService;
   ai: AiConfig;
@@ -615,15 +625,6 @@ export function createApiRouter(deps: ApiDeps): Router {
       },
     }),
   );
-  // Канал Telegram для клиентов (docs/TELEGRAM_CHANNEL.md): выключен переключателем
-  // telegram-channel/switch.ts — адреса отвечают 503.
-  router.use(
-    createTelegramChannelRouter({
-      store: deps.telegramChannelStore ?? defaultTelegramChannelStore,
-      solutions: () => platformStores()?.builder ?? null,
-      fetchImpl: deps.telegramChannelFetch,
-    }),
-  );
   // Чат закрыт (product-switches.ts): диалоги остаются в базе, API отвечает 503.
   router.use('/conversations', requireFeature('chat'));
   router.use(createConversationsRouter(deps.store, deps.userId));
@@ -747,6 +748,27 @@ export function createApiRouter(deps: ApiDeps): Router {
       bots: builderRuntime.bots,
       widgetInstalls: activeWidgetInstalls,
       ...(deps.discoveryEnabled !== undefined ? { enabled: deps.discoveryEnabled } : {}),
+    }),
+  );
+  // Канал Telegram для клиентов (docs/TELEGRAM_CHANNEL.md): выключен переключателем
+  // telegram-channel/switch.ts — адреса кабинета отвечают 503, вебхук — 404, обхода нет.
+  const activeTelegramChannels = deps.telegramChannelStore ?? defaultTelegramChannelStore;
+  const telegramRuntime = new TelegramChannelRuntime({
+    channels: activeTelegramChannels,
+    chats: deps.telegramChatStore ?? defaultTelegramChatStore,
+    bots: builderRuntime.bots,
+    journal: () => platformStores()?.journal ?? null,
+    ...(deps.telegramChannelFetch ? { fetchImpl: deps.telegramChannelFetch } : {}),
+  });
+  deps.onTelegramRuntime?.(telegramRuntime);
+  if (telegramChannelEnabled()) startTelegramChannelSweep(telegramRuntime, platformStores);
+  router.use(
+    createTelegramChannelRouter({
+      store: activeTelegramChannels,
+      solutions: () => platformStores()?.builder ?? null,
+      fetchImpl: deps.telegramChannelFetch,
+      runtime: () => telegramRuntime,
+      ...(deps.telegramWebhookBase ? { webhookBase: deps.telegramWebhookBase } : {}),
     }),
   );
   router.use(
