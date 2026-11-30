@@ -1,6 +1,6 @@
 /**
- * Шифрование токенов внешних сервисов (GitHub, Google), которые хранятся на сервере
- * (docs/STAGE_F_SHEETS.md, раздел 2.2). AES-256-GCM, случайный IV 12 байт, тег аутентичности.
+ * Шифрование токенов внешних сервисов (GitHub, Google, боты Telegram владельцев), которые хранятся
+ * на сервере (docs/STAGE_F_SHEETS.md, раздел 2.2; docs/TELEGRAM_CHANNEL.md, раздел 2). AES-256-GCM, случайный IV 12 байт, тег аутентичности.
  * Формат строки: `v1.<iv>.<tag>.<body>` (base64url) — его же проверяет база
  * (`google_connections_token_format`).
  *
@@ -14,7 +14,7 @@
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 
-export type TokenPurpose = 'github-token' | 'google-token';
+export type TokenPurpose = 'github-token' | 'google-token' | 'telegram-bot-token';
 
 /** Та же форма, что проверяет ограничение базы `google_connections_token_format`. */
 export const SEALED_TOKEN_FORMAT = /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;

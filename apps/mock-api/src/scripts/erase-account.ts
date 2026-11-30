@@ -15,6 +15,8 @@ import type { SqlRunner } from '../code/postgres-driver.js';
 import { config } from '../config.js';
 import { createGoogleConnectionStore } from '../google/connection-store.js';
 import { attachGoogleStores } from '../google/db.js';
+import { createTelegramChannelStore } from '../telegram-channel/channel-store.js';
+import { attachTelegramChannelStore } from '../telegram-channel/db.js';
 import { createGooglePrefsStore } from '../google/prefs.js';
 import { createGoogleVerifierStore } from '../google/verifier-store.js';
 import { createWaitlistStore } from '../discovery/waitlist.js';
@@ -62,11 +64,14 @@ export async function runEraseAccount(
   await attachDocStoreSql(deps.sql, prefs.docs);
   const waitlist = createWaitlistStore();
   await attachDocStoreSql(deps.sql, waitlist.docs);
+  const telegramChannels = createTelegramChannelStore({ secret: deps.secret });
+  await attachTelegramChannelStore(deps.sql, telegramChannels);
 
   const registry = new AccountErasure();
   registerAccountErasure(registry, {
     google: { store: connections, verifiers, prefs, fetchImpl: deps.fetchImpl, log: deps.log },
     waitlist,
+    telegramChannels,
   });
 
   const report = args.confirm

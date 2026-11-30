@@ -9,6 +9,8 @@ import { registerGoogleErasure } from '../google/erasure.js';
 import type { GoogleVerifierStore } from '../google/verifier-store.js';
 import type { GooglePrefsStore } from '../google/prefs.js';
 import { registerWaitlistErasure, type WaitlistStore } from '../discovery/waitlist.js';
+import type { TelegramChannelStore } from '../telegram-channel/channel-store.js';
+import { registerTelegramChannelErasure } from '../telegram-channel/erasure.js';
 import type { AccountErasure } from './account-erasure.js';
 
 export interface AccountErasureDeps {
@@ -21,11 +23,14 @@ export interface AccountErasureDeps {
   };
   /** Лист ожидания «Хочу это» (docs/ANALYSIS_V2.md, 4.1). */
   waitlist?: WaitlistStore;
+  /** Каналы Telegram владельца (docs/TELEGRAM_CHANNEL.md, раздел 7). */
+  telegramChannels?: TelegramChannelStore;
 }
 
 export function registerAccountErasure(registry: AccountErasure, deps: AccountErasureDeps): void {
   registerGoogleErasure(registry, deps.google);
   if (deps.waitlist) registerWaitlistErasure(registry, deps.waitlist);
+  if (deps.telegramChannels) registerTelegramChannelErasure(registry, deps.telegramChannels);
 }
 
 /**
