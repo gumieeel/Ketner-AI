@@ -80,8 +80,8 @@ export const AUTOMATION_TEMPLATES: Readonly<Record<AutomationTemplateId, Automat
     requires: [],
     title: { ru: 'Заявка → таблица', en: 'Lead → spreadsheet' },
     description: {
-      ru: 'Каждая новая заявка бота — строкой в вашей Google Таблице.',
-      en: 'Each new bot lead becomes a row in your Google Sheet.',
+      ru: 'Каждая новая заявка агента — строкой в вашей Google Таблице.',
+      en: 'Each new agent lead becomes a row in your Google Sheet.',
     },
   },
   lead_to_manager: {

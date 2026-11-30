@@ -628,8 +628,8 @@ export class BotService {
       code: 'conflict',
       message: text(
         caller.language,
-        'Бот только что изменился. Обновите страницу.',
-        'The bot has just changed. Reload the page.',
+        'Агент только что изменился. Обновите страницу.',
+        'The agent has just changed. Reload the page.',
       ),
     };
   }

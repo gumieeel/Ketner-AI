@@ -81,14 +81,14 @@ export const INSTALL_GUIDES: readonly InstallGuide[] = [
     steps: {
       ru: [
         'Добавьте на страницу блок «Ссылка».',
-        'Вставьте в него ссылку на страницу бота и подпишите кнопку, например «Задать вопрос».',
-        'Сохраните: по кнопке клиенты попадут в чат с ботом.',
+        'Вставьте в него ссылку на страницу агента и подпишите кнопку, например «Задать вопрос».',
+        'Сохраните: по кнопке клиенты попадут в чат с агентом.',
         'Кнопку чата в углу можно поставить кодом: «Настройки» → «Общие» → «HTML-код», на тарифе Business.',
       ],
       en: [
         'Add a Link block to your page.',
-        'Paste the bot page link into it and name the button, for example “Ask a question”.',
-        'Save: the button takes customers to the chat with the bot.',
+        'Paste the agent page link into it and name the button, for example “Ask a question”.',
+        'Save: the button takes customers to the chat with the agent.',
         'A chat button in the corner needs code: Settings → General → HTML code, on the Business plan.',
       ],
     },
@@ -117,12 +117,12 @@ export const INSTALL_GUIDES: readonly InstallGuide[] = [
     steps: {
       ru: [
         'Google Sites показывает встроенный код только внутри своей рамки, поэтому лучше кнопка.',
-        'Добавьте на страницу кнопку (панель «Вставка») со ссылкой на страницу бота и подпишите её.',
+        'Добавьте на страницу кнопку (панель «Вставка») со ссылкой на страницу агента и подпишите её.',
         'Опубликуйте сайт.',
       ],
       en: [
         'Google Sites shows embedded code only inside its own frame, so a button works better.',
-        'Add a button to the page (Insert panel) with the bot page link and name it.',
+        'Add a button to the page (Insert panel) with the agent page link and name it.',
         'Publish the site.',
       ],
     },
@@ -171,9 +171,9 @@ export function developerMessage(
 ): { subject: string; body: string } {
   if (language === 'en') {
     return {
-      subject: 'Adding the Ketner chat bot to the site',
+      subject: 'Adding the Ketner AI agent chat to the site',
       body: [
-        'Hello! Please add the Ketner chat bot to our site.',
+        'Hello! Please add the Ketner AI agent chat to our site.',
         '',
         '1. Paste this code before </body> on every page (for example, in the shared footer template):',
         embed,
@@ -182,14 +182,14 @@ export function developerMessage(
         '',
         '3. Check: a chat button appears in the bottom right corner of the site. The script sets no cookies and does not read page data.',
         '',
-        `Bot page: ${publicUrl}`,
+        `Agent page: ${publicUrl}`,
       ].join('\n'),
     };
   }
   return {
-    subject: 'Чат-бот Ketner на сайт',
+    subject: 'Чат с ИИ-агентом Ketner на сайт',
     body: [
-      'Здравствуйте! Нужно добавить на наш сайт чат-бота Ketner.',
+      'Здравствуйте! Нужно добавить на наш сайт чат с ИИ-агентом Ketner.',
       '',
       '1. Вставьте этот код перед </body> на всех страницах (например, в общий подвал шаблона):',
       embed,
@@ -198,7 +198,7 @@ export function developerMessage(
       '',
       '3. Проверка: в правом нижнем углу сайта появится кнопка чата. Скрипт не ставит cookie и не читает данные страницы.',
       '',
-      `Страница бота: ${publicUrl}`,
+      `Страница агента: ${publicUrl}`,
     ].join('\n'),
   };
 }

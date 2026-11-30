@@ -1347,7 +1347,7 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
     return value;
   };
   const botNotFound = (response: Response) =>
-    sendError(response, 404, 'not_found', 'Бот не найден');
+    sendError(response, 404, 'not_found', 'Агент не найден');
 
   router.get(
     '/:id/bot',

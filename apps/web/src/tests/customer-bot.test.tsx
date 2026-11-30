@@ -536,7 +536,7 @@ describe('кабинет бота: ссылка, код для сайта, за�
         '<script src="https://ketner.org/widget.js" data-bot="lisa-shop" async></script>',
       ),
     ).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Открыть страницу бота' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Открыть страницу агента' })).toHaveAttribute(
       'href',
       '/b/lisa-shop',
     );
@@ -549,7 +549,7 @@ describe('кабинет бота: ссылка, код для сайта, за�
 
     fireEvent.click(await screen.findByRole('button', { name: /Сообщений: 2/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Исправить ответ' }));
-    fireEvent.change(screen.getByLabelText(/Как бот должен был ответить/), {
+    fireEvent.change(screen.getByLabelText(/Как агент должен был ответить/), {
       target: { value: 'С 9 до 20 каждый день.' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить исправление' }));
@@ -594,7 +594,7 @@ describe('кабинет бота: ссылка, код для сайта, за�
       'HTML-код для вставки внутрь HEAD',
     );
     fireEvent.change(builder, { target: { value: 'taplink' } });
-    expect(screen.getByText(/кнопка со ссылкой на страницу бота/)).toBeVisible();
+    expect(screen.getByText(/кнопка со ссылкой на страницу агента/)).toBeVisible();
     expect(screen.getByRole('list', { name: 'Taplink' })).toHaveTextContent('блок «Ссылка»');
     fireEvent.change(builder, { target: { value: 'shopify' } });
     expect(screen.getByRole('list', { name: 'Shopify' })).toHaveTextContent('layout/theme.liquid');
