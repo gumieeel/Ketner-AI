@@ -76,6 +76,7 @@ async function readOnlyDatabase(): Promise<{ runner: SqlRunner; close: () => Pro
   const sql = postgres(url, {
     max: 2,
     onnotice: () => {},
+    infer: true,
     connection: { default_transaction_read_only: true, application_name: 'measure-bot-paths' },
   });
   const runner: SqlRunner = {

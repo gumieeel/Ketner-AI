@@ -17,9 +17,11 @@ export async function openTestSql(): Promise<{
     const schema = `t_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     await sql.unsafe(`CREATE SCHEMA ${schema}`);
     await sql.unsafe(`SET search_path TO ${schema}`);
+    // Как на сервере (db/connection.ts): типы параметров по значениям JS.
     const scoped = postgres(url, {
       onnotice: () => {},
       max: 4,
+      infer: true,
       connection: { search_path: schema },
     });
     const asRows = <T>(rows: unknown) => rows as T[];
