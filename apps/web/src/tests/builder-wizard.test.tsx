@@ -653,13 +653,13 @@ describe('мастер решения: шаги 1–2', () => {
     expect(screen.queryByRole('navigation', { name: 'Шаги мастера' })).toBeNull();
   });
 
-  it('тексты мастера без обещаний конверсии и продаж; отчёт ведёт в мастер только после включения', () => {
+  it('тексты мастера без обещаний конверсии и продаж; отчёт ведёт в мастер (включено)', () => {
     for (const dict of [ru, en] as Array<Record<string, string>>) {
       for (const [key, value] of Object.entries(dict)) {
         if (!key.startsWith('wizard.')) continue;
         expect(value, key).not.toMatch(/конверси|продаж|conversion|sales|%/i);
       }
     }
-    expect(BUILDER_WIZARD_LIVE).toBe(false);
+    expect(BUILDER_WIZARD_LIVE).toBe(true);
   });
 });

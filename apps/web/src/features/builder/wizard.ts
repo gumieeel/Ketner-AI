@@ -4,11 +4,12 @@
  */
 
 /**
- * Ведёт ли отчёт анализа в мастер. Пока false — кнопки отчёта работают как раньше, а мастер открыт
- * по прямому адресу `/solutions/new?…` и `/solutions/<id>/setup` для проверки. Включить — правкой
- * здесь и ревью.
+ * Ведёт ли отчёт анализа в мастер (включено 29.11.2026, после прохода владельцем по мастеру на сайте).
+ * Кнопка ИИ-агента для клиентов открывает шаг 1, черновик агента — шаг 2; работающий агент и другие
+ * рецепты открываются как раньше. Выключить — правкой здесь и ревью: мастер останется по прямому
+ * адресу `/solutions/new?…`.
  */
-export const BUILDER_WIZARD_LIVE = false;
+export const BUILDER_WIZARD_LIVE = true;
 
 export const WIZARD_STEPS = ['analysis', 'setup', 'connections', 'launch'] as const;
 export type WizardStep = (typeof WIZARD_STEPS)[number];
