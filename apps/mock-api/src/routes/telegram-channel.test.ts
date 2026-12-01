@@ -4,6 +4,7 @@ import { defaultConfig } from '../builder/service.js';
 import type { Solution } from '../builder/types.js';
 import { getDiscoveryStores } from '../discovery/runtime.js';
 import { setTelegramChannelForTests } from '../telegram-channel/switch.js';
+import { fakeTelegramBotApi } from '../testing/fake-telegram-bot-api.js';
 import { readJson, startTestServer, type TestServer } from '../testing/server.js';
 import { signupAndVerify } from '../testing/signup.js';
 import type { AuthSession } from '../types.js';
@@ -18,43 +19,16 @@ const TOKEN_A_NEW = '111111111:BBHdqTcvCH1vGWJxfSeofSAs0K5PALDsawB';
 const TOKEN_B = '222222222:CCHdqTcvCH1vGWJxfSeofSAs0K5PALDsawC';
 const REVOKED = '333333333:DDHdqTcvCH1vGWJxfSeofSAs0K5PALDsawD';
 
-/** Bot API: getMe по токену; все запросы записываются. */
 function fakeTelegram() {
-  const calls: Array<{ token: string; method: string }> = [];
-  let down = false;
-  const bots: Record<string, { id: number; username: string }> = {
+  const api = fakeTelegramBotApi({
     [TOKEN_A]: { id: 111111111, username: 'shop_bot' },
     [TOKEN_A_NEW]: { id: 111111111, username: 'shop_bot' },
     [TOKEN_B]: { id: 222222222, username: 'other_bot' },
-  };
-  const fetchImpl = (async (input: string | URL | Request) => {
-    const match = /\/bot([^/]+)\/(\w+)$/.exec(String(input));
-    const token = match?.[1] ?? '';
-    const method = match?.[2] ?? '';
-    calls.push({ token, method });
-    if (down) throw new TypeError(`fetch failed for ${String(input)}`);
-    const bot = bots[token];
-    if (!bot) {
-      return new Response(
-        JSON.stringify({ ok: false, error_code: 401, description: 'Unauthorized' }),
-        {
-          status: 401,
-        },
-      );
-    }
-    return new Response(
-      JSON.stringify({
-        ok: true,
-        result: { id: bot.id, is_bot: true, username: bot.username, first_name: 'Shop' },
-      }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } },
-    );
-  }) as typeof fetch;
+  });
   return {
-    fetchImpl,
-    calls,
+    ...api,
     setDown(value: boolean) {
-      down = value;
+      api.state.down = value;
     },
   };
 }
@@ -173,11 +147,19 @@ test('подключение: getMe → карточка @бота; токена
   assert.equal(card.channel?.link, 'https://t.me/shop_bot');
   assert.deepEqual(
     telegram.calls.map((item) => item.method),
-    ['getMe'],
-    'вебхук не трогаем',
+    ['getMe', 'setWebhook'],
   );
-
   const stored = server.telegramChannelStore.forSolution(solutionId)!;
+  // Вебхук: адрес канала, свой секрет (он же проходит проверку хранилища), только сообщения.
+  const hook = telegram.webhooks.get(TOKEN_A)!;
+  assert.equal(hook.url, `https://ketner.test/api/telegram/channel/${stored.id}`);
+  assert.equal(server.telegramChannelStore.verifyWebhookSecret(stored.id, hook.secret), true);
+  assert.ok(!text.includes(hook.secret), 'секрета вебхука нет в ответе');
+  const setCall = telegram.calls.find((item) => item.method === 'setWebhook')!;
+  assert.deepEqual(setCall.body.allowed_updates, ['message']);
+  assert.equal(setCall.body.max_connections, 10);
+  assert.equal(setCall.body.drop_pending_updates, true);
+
   assert.equal(server.telegramChannelStore.tokenOf(stored.id), TOKEN_A);
   assert.equal(
     (await readJson<Card>(await call(server, owner, 'GET', solutionId))).status,
@@ -194,6 +176,9 @@ test('подключение: getMe → карточка @бота; токена
   assert.equal(off.status, 200);
   assert.equal((await readJson<Card>(off)).status, 'disconnected');
   assert.equal(server.telegramChannelStore.tokenOf(stored.id), undefined);
+  assert.equal(telegram.calls.at(-1)?.method, 'deleteWebhook', 'вебхук снят');
+  assert.equal(telegram.calls.at(-1)?.body.drop_pending_updates, true);
+  assert.equal(telegram.webhooks.has(TOKEN_A_NEW), false);
 
   const joined = logs.join('\n');
   for (const token of [TOKEN_A, TOKEN_A_NEW]) {
@@ -277,4 +262,69 @@ test('чужое решение — 404; не агент для клиентов
   const guest = await fetch(`${server.baseUrl}/api/solutions/${solutionId}/channels/telegram`);
   assert.equal(guest.status, 401);
   assert.equal(telegram.calls.length, 0);
+});
+
+test('Telegram не принял вебхук: подключение отменено, токен стёрт, понятная причина', async (t) => {
+  const { server, telegram } = await setup(t);
+  const owner = await signup(server, 'hook-fail');
+  const solutionId = await createSolution(owner);
+  telegram.state.rejectWebhook = true;
+  const refused = await call(server, owner, 'POST', solutionId, { token: TOKEN_A });
+  assert.equal(refused.status, 502);
+  assert.equal((await readJson<Refusal>(refused)).error.code, 'webhook_failed');
+  const channel = server.telegramChannelStore.forSolution(solutionId)!;
+  assert.equal(channel.status, 'disconnected');
+  assert.equal(server.telegramChannelStore.tokenOf(channel.id), undefined);
+  assert.equal(server.telegramChannelStore.holderOf(111111111), undefined, 'бот свободен');
+});
+
+test('сломанный канал (вебхук занят другим сервисом): отключение не снимает чужой вебхук', async (t) => {
+  const { server, telegram } = await setup(t);
+  const owner = await signup(server, 'taken');
+  const solutionId = await createSolution(owner);
+  assert.equal((await call(server, owner, 'POST', solutionId, { token: TOKEN_A })).status, 201);
+  const channel = server.telegramChannelStore.forSolution(solutionId)!;
+  await server.telegramChannelStore.markTokenInvalid(channel.id, 'webhook_taken');
+  const before = telegram.calls.length;
+  assert.equal((await call(server, owner, 'DELETE', solutionId)).status, 200);
+  assert.equal(
+    telegram.calls.slice(before).some((item) => item.method === 'deleteWebhook'),
+    false,
+  );
+});
+
+test('вебхук: выключен — 404; чужой секрет — 401; личное сообщение — 200 и запись в журнал', async (t) => {
+  const { server, telegram } = await setup(t);
+  const owner = await signup(server, 'hook');
+  const solutionId = await createSolution(owner);
+  assert.equal((await call(server, owner, 'POST', solutionId, { token: TOKEN_A })).status, 201);
+  const channel = server.telegramChannelStore.forSolution(solutionId)!;
+  const secret = telegram.webhooks.get(TOKEN_A)!.secret;
+  const post = (headers: Record<string, string>, body: unknown) =>
+    fetch(`${server.baseUrl}/api/telegram/channel/${channel.id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+  const update = {
+    update_id: 7,
+    message: { message_id: 1, chat: { id: 4242, type: 'private' }, text: 'Привет' },
+  };
+
+  assert.equal((await post({ 'X-Telegram-Bot-Api-Secret-Token': 'nope' }, update)).status, 401);
+  assert.equal((await post({}, update)).status, 401);
+  const accepted = await post({ 'X-Telegram-Bot-Api-Secret-Token': secret }, update);
+  assert.equal(accepted.status, 200);
+  await server.telegramRuntime()?.idle();
+  const journal = getDiscoveryStores()!.journal!;
+  const recorded = await journal.listExecutions(solutionId, 10);
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0]!.triggerKind, 'channel_event');
+  assert.ok(
+    telegram.calls.some((item) => item.method === 'sendMessage' && item.body.chat_id === 4242),
+    'ответ ушёл в чат клиента',
+  );
+
+  setTelegramChannelForTests(false);
+  assert.equal((await post({ 'X-Telegram-Bot-Api-Secret-Token': secret }, update)).status, 404);
 });

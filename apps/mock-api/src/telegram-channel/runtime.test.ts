@@ -1,0 +1,408 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
+import { BotAgentRuntime } from '../builder/bot-agent.js';
+import { BotService, BOT_LIMITS } from '../builder/bot-service.js';
+import { BuilderService, defaultConfig } from '../builder/service.js';
+import { MemoryBuilderStore } from '../builder/store.js';
+import type { Solution } from '../builder/types.js';
+import { MemoryDiscoveryStore } from '../discovery/store.js';
+import { MemoryExecutionJournal } from '../platform/journal.js';
+import { fakeTelegramBotApi } from '../testing/fake-telegram-bot-api.js';
+import { createTelegramChannelStore } from './channel-store.js';
+import { createMemoryTelegramChatStore } from './chat-store.js';
+import { TELEGRAM_SEND_STEP, TelegramChannelRuntime } from './runtime.js';
+
+/**
+ * Приём сообщений бота владельца (docs/TELEGRAM_CHANNEL.md, разделы 3, 4, 6, 8): запись до `200`,
+ * один ответ на `update_id`, обход после перезапуска, группы — молча, не текст и «/start» — без
+ * модели, 403 — по чату, 401 — токен, обращение засчитывается. Оба пути ответа: прежний и платформы.
+ */
+
+const TOKEN = '111111111:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawA';
+const OWNER = 'owner-1';
+const NOW = new Date();
+
+function solution(status: Solution['status'] = 'active'): Solution {
+  return {
+    id: 'bot-1',
+    ownerId: OWNER,
+    type: 'customer_bot',
+    template: 'customer_bot',
+    bot: {
+      slug: 'lisa-shop',
+      greeting: 'Здравствуйте! Чем помочь?',
+      quickReplies: ['Доставка', 'Цены'],
+      dailyCapCredits: 1000,
+      corrections: [],
+    },
+    status,
+    name: 'Лиса',
+    currentVersion: 1,
+    activeVersion: 1,
+    source: null,
+    createdAt: NOW.toISOString(),
+    updatedAt: NOW.toISOString(),
+    version: 1,
+  };
+}
+
+async function setup(
+  options: { platform?: boolean; status?: Solution['status']; autoProcess?: boolean } = {},
+) {
+  const store = new MemoryBuilderStore();
+  const requests: GatewayRequest[] = [];
+  const gateway = {
+    async stream(request: GatewayRequest, callbacks: GatewayStreamCallbacks) {
+      requests.push(request);
+      callbacks.onDelta(`Ответ на: ${request.messages.at(-1)?.content ?? ''}`);
+      callbacks.onDone({
+        inputTokens: 1,
+        outputTokens: 1,
+        source: 'provider',
+        finishReason: 'stop',
+        canContinue: false,
+        selectedModel: { id: 'ketner-pro', name: 'auto' },
+        costUsd: 0.002,
+        creditsUsd: 0.002,
+      });
+    },
+  };
+  const journal = new MemoryExecutionJournal();
+  const builder = new BuilderService({ store, discovery: new MemoryDiscoveryStore(), gateway });
+  const platformRuntime = new BotAgentRuntime({ gateway, journal });
+  const bots = new BotService({
+    store,
+    builder,
+    balanceUsd: () => 1,
+    owner: (id) => (id === OWNER ? { userId: OWNER, plan: 'free', isVip: false } : null),
+    ...(options.platform
+      ? { platform: { enabled: () => true, answer: (input) => platformRuntime.answer(input) } }
+      : {}),
+  });
+  await store.createSolution(
+    solution(options.status),
+    {
+      solutionId: 'bot-1',
+      number: 1,
+      config: defaultConfig('Лиса', 'ru'),
+      createdAt: NOW.toISOString(),
+    },
+    [],
+  );
+  const channels = createTelegramChannelStore({ secret: 'test-secret' });
+  const chats = createMemoryTelegramChatStore();
+  const api = fakeTelegramBotApi({ [TOKEN]: { id: 111111111, username: 'shop_bot' } });
+  const { channel, webhookSecret } = await channels.connect({
+    userId: OWNER,
+    solutionId: 'bot-1',
+    telegramBotId: 111111111,
+    username: 'shop_bot',
+    token: TOKEN,
+  });
+  const logs: string[] = [];
+  const sleeps: number[] = [];
+  const runtime = new TelegramChannelRuntime({
+    channels,
+    chats,
+    bots: () => bots,
+    journal: () => journal,
+    fetchImpl: api.fetchImpl,
+    log: (line) => logs.push(line),
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    ...(options.autoProcess === false ? { autoProcess: false } : {}),
+  });
+  let nextUpdate = 1;
+  const message = (
+    body: Record<string, unknown>,
+    chat: { id: number; type: string } = { id: 555, type: 'private' },
+    updateId = nextUpdate++,
+  ) => ({
+    update_id: updateId,
+    message: { message_id: updateId, chat, from: { id: chat.id }, ...body },
+  });
+  const send = async (update: unknown, secret: unknown = webhookSecret) => {
+    const result = await runtime.receive(channel.id, secret, update);
+    await runtime.idle();
+    return result;
+  };
+  const executions = () =>
+    [...journal.executions.values()].filter((item) => item.triggerKind === 'channel_event');
+  const conversationMessages = async () => {
+    const chat = await chats.get(channel.id, 555);
+    return chat ? store.botHistory('bot-1', chat.conversationId, 100) : [];
+  };
+  return {
+    store,
+    journal,
+    bots,
+    channels,
+    channel,
+    chats,
+    api,
+    runtime,
+    requests,
+    logs,
+    sleeps,
+    message,
+    send,
+    executions,
+    conversationMessages,
+    webhookSecret,
+  };
+}
+
+for (const platform of [false, true]) {
+  const path = platform ? 'путь платформы' : 'прежний путь';
+
+  test(`${path}: текст клиента — запись до 200, ответ модели в чат, одно исполнение, обращение засчитано`, async () => {
+    const t = await setup({ platform });
+    const result = await t.send(t.message({ text: 'Есть доставка?' }));
+    assert.deepEqual(result, { status: 200, outcome: 'accepted' });
+
+    assert.equal(t.api.sent.length, 1);
+    assert.equal(t.api.sent[0]!.chatId, 555);
+    assert.equal(t.api.sent[0]!.text, 'Ответ на: Есть доставка?');
+    assert.deepEqual(t.api.sent[0]!.keyboard, ['Доставка', 'Цены'], 'частые вопросы — кнопками');
+
+    const messages = await t.conversationMessages();
+    assert.deepEqual(
+      messages.map((item) => [item.role, item.content]),
+      [
+        ['user', 'Есть доставка?'],
+        ['assistant', 'Ответ на: Есть доставка?'],
+      ],
+    );
+    const conversation = await t.store.getConversation('bot-1', messages[0]!.conversationId);
+    assert.equal(conversation?.visitorId, 'tg:555');
+
+    const [execution, ...rest] = t.executions();
+    assert.equal(rest.length, 0, 'одно исполнение на сообщение');
+    assert.equal(execution!.status, 'succeeded');
+    assert.equal(execution!.idempotencyKey, `tg:${t.channel.id}:1`);
+    assert.equal(execution!.triggerRef, `conversation:${messages[0]!.conversationId}`);
+    assert.ok(!JSON.stringify(execution!.inputMeta).includes('доставка'), 'текста в журнале нет');
+    const effect = t.journal.effects.get(`${execution!.id}:${TELEGRAM_SEND_STEP}`);
+    assert.equal(effect?.status, 'committed');
+
+    const counted = await t.journal.countRequests(
+      new Date(Date.now() - 60_000).toISOString(),
+      new Date(Date.now() + 60_000).toISOString(),
+      OWNER,
+    );
+    assert.deepEqual(counted, [{ userId: OWNER, count: 1 }]);
+    assert.ok(t.channels.get(t.channel.id)!.lastOkAt, 'время последнего ответа на карточке');
+  });
+
+  test(`${path}: повтор того же update_id — второго ответа и второго исполнения нет`, async () => {
+    const t = await setup({ platform });
+    const update = t.message({ text: 'Сколько стоит?' });
+    await t.send(update);
+    const modelCalls = t.requests.length;
+    assert.ok(modelCalls >= 1);
+    assert.deepEqual(await t.send(update), { status: 200, outcome: 'duplicate' });
+    assert.equal(t.api.sent.length, 1);
+    assert.equal(t.executions().length, 1);
+    assert.equal(t.requests.length, modelCalls, 'модель второй раз не вызывается');
+    assert.equal((await t.conversationMessages()).length, 2);
+  });
+}
+
+test('чужой или пустой секрет — 401, ничего не сохраняется и не отправляется', async () => {
+  const t = await setup();
+  assert.deepEqual(await t.send(t.message({ text: 'Привет' }), 'wrong'), { status: 401 });
+  assert.deepEqual(await t.send(t.message({ text: 'Привет' }), null), { status: 401 });
+  assert.deepEqual(await t.runtime.receive('tgc_nope', t.webhookSecret, {}), { status: 401 });
+  assert.equal(t.executions().length, 0);
+  assert.equal(t.api.sent.length, 0);
+});
+
+test('группа, супергруппа и канал — молча: ни ответа, ни модели, ни журнала, ни сообщения', async () => {
+  const t = await setup();
+  for (const type of ['group', 'supergroup', 'channel']) {
+    const result = await t.send(t.message({ text: 'Всем привет' }, { id: -1001, type }));
+    assert.deepEqual(result, { status: 200, outcome: 'ignored' });
+  }
+  assert.deepEqual(await t.send({ update_id: 99, edited_message: {} }), {
+    status: 200,
+    outcome: 'ignored',
+  });
+  assert.equal(t.executions().length, 0);
+  assert.equal(t.api.sent.length, 0);
+  assert.equal(t.requests.length, 0);
+});
+
+test('фото, голос, стикер — «понимаю только текст» без модели и без обращения', async () => {
+  const t = await setup();
+  const result = await t.send(t.message({ photo: [{ file_id: 'x' }] }));
+  assert.deepEqual(result, { status: 200, outcome: 'replied_without_model' });
+  assert.equal(t.api.sent.length, 1);
+  assert.match(t.api.sent[0]!.text, /понимаю только текст/);
+  assert.equal(t.requests.length, 0);
+  assert.equal(t.executions().length, 0);
+});
+
+test('/start — новый диалог и приветствие с кнопками, без модели; дальше пишет в этот диалог', async () => {
+  const t = await setup();
+  await t.send(t.message({ text: 'Первый вопрос' }));
+  const before = (await t.chats.get(t.channel.id, 555))!.conversationId;
+  assert.deepEqual(await t.send(t.message({ text: '/start' })), {
+    status: 200,
+    outcome: 'replied_without_model',
+  });
+  assert.equal(t.api.sent.at(-1)!.text, 'Здравствуйте! Чем помочь?');
+  assert.deepEqual(t.api.sent.at(-1)!.keyboard, ['Доставка', 'Цены']);
+  const after = (await t.chats.get(t.channel.id, 555))!.conversationId;
+  assert.notEqual(after, before, 'новый диалог');
+  assert.equal(t.requests.length, 1, 'модель — только на первый вопрос');
+  await t.send(t.message({ text: 'Второй вопрос' }));
+  assert.equal((await t.chats.get(t.channel.id, 555))!.conversationId, after);
+  assert.equal(t.executions().length, 2, '/start — не исполнение');
+});
+
+test('журнал не записал приём — 500, сообщение не сохранено; повтор Telegram — один ответ', async () => {
+  const t = await setup();
+  const enqueue = t.journal.enqueue.bind(t.journal);
+  t.journal.enqueue = async () => {
+    throw Object.assign(new Error('db down'), { code: 'ECONNREFUSED' });
+  };
+  const update = t.message({ text: 'Вы работаете?' });
+  assert.deepEqual(await t.send(update), { status: 500 });
+  assert.equal(t.api.sent.length, 0);
+  assert.equal((await t.conversationMessages()).length, 0, 'сообщения без записи в журнал нет');
+
+  t.journal.enqueue = enqueue;
+  assert.deepEqual(await t.send(update), { status: 200, outcome: 'accepted' });
+  assert.equal(t.api.sent.length, 1);
+  assert.equal(t.executions().length, 1);
+});
+
+test('сообщение не сохранилось — приём отменён (500), повтор Telegram принимается заново', async () => {
+  const t = await setup();
+  const add = t.store.addBotMessage.bind(t.store);
+  t.store.addBotMessage = async () => {
+    throw new Error('store down');
+  };
+  const update = t.message({ text: 'Вы работаете?' });
+  assert.deepEqual(await t.send(update), { status: 500 });
+  assert.equal(t.executions().length, 0, 'принятое исполнение удалено');
+  t.store.addBotMessage = add;
+  assert.deepEqual(await t.send(update), { status: 200, outcome: 'accepted' });
+  assert.equal(t.api.sent.length, 1);
+});
+
+test('процесс «умер» после 200: обход доводит исполнение, клиент получает один ответ; старое — без ответа', async () => {
+  const t = await setup({ autoProcess: false });
+  await t.send(t.message({ text: 'Ответьте, пожалуйста' }));
+  assert.equal(t.api.sent.length, 0, 'обработка не началась');
+  const [execution] = t.executions();
+  assert.equal(execution!.status, 'queued');
+
+  assert.equal(await t.runtime.sweep(), 0, 'свежее принятое обход не трогает');
+  t.journal.queuedAt.set(execution!.id, Date.now() - 2 * 60_000);
+  assert.equal(await t.runtime.sweep(), 1);
+  assert.equal(await t.runtime.sweep(), 0, 'второй обход — ничего');
+  assert.equal(t.api.sent.length, 1);
+  assert.equal(t.api.sent[0]!.text, 'Ответ на: Ответьте, пожалуйста');
+  assert.equal(t.executions()[0]!.status, 'succeeded');
+  // Повторная обработка того же исполнения — ничего (claim только один раз).
+  await t.runtime.process({
+    id: execution!.id,
+    userId: OWNER,
+    solutionId: 'bot-1',
+    solutionVersion: 1,
+    triggerRef: execution!.triggerRef,
+    idempotencyKey: execution!.idempotencyKey ?? null,
+    inputMeta: execution!.inputMeta,
+    queuedAt: new Date().toISOString(),
+  });
+  assert.equal(t.api.sent.length, 1);
+
+  await t.send(t.message({ text: 'Старый вопрос' }));
+  const stale = t.executions().find((item) => item.status === 'queued')!;
+  t.journal.queuedAt.set(stale.id, Date.now() - 25 * 60 * 60 * 1000);
+  await t.runtime.sweep();
+  assert.equal(t.journal.executions.get(stale.id)!.status, 'cancelled');
+  assert.equal(t.api.sent.length, 1, 'событию старше суток не отвечаем');
+});
+
+test('клиент заблокировал бота (403): отметка у чата, канал подключён; новое сообщение снимает её', async () => {
+  const t = await setup();
+  t.api.state.blockedChats.add(555);
+  await t.send(t.message({ text: 'Вопрос' }));
+  assert.equal(t.api.sent.length, 0);
+  assert.ok((await t.chats.get(t.channel.id, 555))!.blockedAt);
+  assert.equal(t.channels.get(t.channel.id)!.status, 'connected');
+  const [execution] = t.executions();
+  assert.equal(
+    t.journal.effects.get(`${execution!.id}:${TELEGRAM_SEND_STEP}`)?.resultMeta.outcome,
+    'forbidden',
+  );
+
+  t.api.state.blockedChats.delete(555);
+  await t.send(t.message({ text: 'Я снова здесь' }));
+  assert.equal((await t.chats.get(t.channel.id, 555))!.blockedAt, null);
+  assert.equal(t.api.sent.length, 1);
+});
+
+test('токен отозван (401): канал token_invalid, дальше сообщения не обрабатываются', async () => {
+  const t = await setup();
+  t.api.state.revoked.add(TOKEN);
+  await t.send(t.message({ text: 'Вопрос' }));
+  const channel = t.channels.get(t.channel.id)!;
+  assert.equal(channel.status, 'token_invalid');
+  assert.equal(channel.lastErrorCode, 'unauthorized');
+  assert.ok(t.logs.some((line) => /токен больше не действует/.test(line)));
+  assert.ok(!t.logs.join('\n').includes(TOKEN));
+  assert.deepEqual(await t.send(t.message({ text: 'Ещё вопрос' })), {
+    status: 200,
+    outcome: 'ignored',
+  });
+  assert.equal(t.executions().length, 1);
+});
+
+test('429: одна повторная отправка после retry_after; сетевая ошибка — без повтора', async () => {
+  const t = await setup();
+  t.api.state.rateLimited = 1;
+  await t.send(t.message({ text: 'Вопрос' }));
+  assert.deepEqual(t.sleeps, [1000]);
+  assert.equal(t.api.sent.length, 1);
+
+  t.api.state.down = true;
+  const before = t.api.calls.length;
+  await t.send(t.message({ text: 'Ещё' }));
+  assert.equal(
+    t.api.calls.slice(before).filter((call) => call.method === 'sendMessage').length,
+    1,
+    'исход неизвестен — второй отправки нет',
+  );
+  const last = t.executions().at(-1)!;
+  assert.equal(
+    t.journal.effects.get(`${last.id}:${TELEGRAM_SEND_STEP}`)?.resultMeta.outcome,
+    'network',
+  );
+});
+
+test('агент выключен: ответ без модели «оставьте имя и телефон», обращение не засчитано', async () => {
+  const t = await setup({ status: 'paused' });
+  await t.send(t.message({ text: 'Вопрос' }));
+  assert.equal(t.requests.length, 0);
+  assert.match(t.api.sent[0]!.text, /Оставьте имя и телефон/);
+  assert.equal(t.executions()[0]!.status, 'succeeded');
+  const counted = await t.journal.countRequests(
+    new Date(Date.now() - 60_000).toISOString(),
+    new Date(Date.now() + 60_000).toISOString(),
+  );
+  assert.deepEqual(counted, []);
+});
+
+test('длинное сообщение обрезается до лимита страницы бота', async () => {
+  const t = await setup();
+  await t.send(t.message({ text: 'а'.repeat(BOT_LIMITS.message + 500) }));
+  const [user] = await t.conversationMessages();
+  assert.equal(user!.content.length, BOT_LIMITS.message + 1);
+  assert.ok(user!.content.endsWith('…'));
+  assert.equal(t.executions()[0]!.inputMeta.truncated, true);
+});

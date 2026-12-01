@@ -1,12 +1,12 @@
 /**
- * Подключение бота Telegram владельца к агенту для клиентов (docs/TELEGRAM_CHANNEL.md, разделы 1, 2,
- * 8). Выключено переключателем `telegramChannelEnabled()` — все адреса отвечают 503.
+ * Бот Telegram владельца как канал агента для клиентов (docs/TELEGRAM_CHANNEL.md, разделы 1–3, 8).
+ * Выключено переключателем `telegramChannelEnabled()`: адреса кабинета отвечают 503, вебхук — 404.
  *
- * В этом PR — только подключение и отключение: проверка токена через `getMe` и хранение. Вебхук
- * (`setWebhook` при подключении, `deleteWebhook` при отключении) и приём сообщений — следующий PR:
- * до него Ketner не трогает вебхук бота, чтобы не снять чужой.
+ * Подключение: `getMe`, хранение, `setWebhook` со своим секретом (не принял — подключение отменяется).
+ * Отключение: `deleteWebhook` — только у подключённого канала (у сломанного вебхук может быть чужим).
+ * Вебхук: `POST /api/telegram/channel/<channelId>` — приём в telegram-channel/runtime.ts.
  *
- * Токен не попадает ни в ответ, ни в лог: в логе — только id бота и код ошибки.
+ * Токен не попадает ни в ответ, ни в лог: в логе — только id бота, канала и код ошибки.
  */
 
 import { Router, type Request, type Response } from 'express';
@@ -16,8 +16,12 @@ import type { BuilderStore } from '../builder/store.js';
 import {
   BOT_TOKEN_FORMAT,
   TelegramBotApiError,
+  deleteBotWebhook,
   getBotIdentity,
+  setBotWebhook,
 } from '../telegram-channel/bot-api.js';
+import type { TelegramChannelRuntime } from '../telegram-channel/runtime.js';
+import { siteUrl } from '../seo/pages.js';
 import type { TelegramChannel, TelegramChannelStore } from '../telegram-channel/channel-store.js';
 import { telegramChannelEnabled } from '../telegram-channel/switch.js';
 
@@ -27,6 +31,15 @@ export interface TelegramChannelRouterDeps {
   solutions: () => Pick<BuilderStore, 'getSolution'> | null;
   fetchImpl?: typeof fetch;
   log?: (message: string) => void;
+  /** Приём сообщений (нет — вебхук отвечает 503, Telegram повторит). */
+  runtime?: () => TelegramChannelRuntime | null;
+  /** Адрес сайта для вебхука; по умолчанию — siteUrl(). */
+  webhookBase?: () => string;
+}
+
+/** Адрес вебхука канала: тот же сервер, что и сайт (`/api/...`). */
+export function channelWebhookUrl(base: string, channelId: string): string {
+  return `${base.replace(/\/+$/, '')}/api/telegram/channel/${channelId}`;
 }
 
 /** Карточка канала: без токена и секрета. */
@@ -51,6 +64,34 @@ export function createTelegramChannelRouter(deps: TelegramChannelRouterDeps): Ro
   const fetchImpl = deps.fetchImpl ?? fetch;
   const log = deps.log ?? ((message: string) => console.warn(message));
   const base = '/solutions/:solutionId/channels/telegram';
+  const webhookBase = deps.webhookBase ?? siteUrl;
+
+  // Вебхук Telegram: без входа, доступ — по секрету канала (заголовок secret_token).
+  router.post('/telegram/channel/:channelId', async (request: Request, response: Response) => {
+    if (!telegramChannelEnabled()) {
+      sendError(response, 404, 'not_found', 'Not found');
+      return;
+    }
+    const runtime = deps.runtime?.() ?? null;
+    if (!runtime) {
+      sendError(response, 503, 'unavailable', 'Unavailable');
+      return;
+    }
+    const result = await runtime.receive(
+      String(request.params.channelId ?? ''),
+      request.headers['x-telegram-bot-api-secret-token'],
+      request.body,
+    );
+    if (result.status === 401) {
+      sendError(response, 401, 'invalid_webhook_secret', 'Invalid webhook secret');
+      return;
+    }
+    if (result.status === 500) {
+      sendError(response, 500, 'not_accepted', 'Not accepted, retry');
+      return;
+    }
+    response.json({ ok: true });
+  });
 
   router.use(base, (_request, response, next) => {
     if (telegramChannelEnabled()) {
@@ -160,13 +201,32 @@ export function createTelegramChannelRouter(deps: TelegramChannelRouterDeps): Ro
       return;
     }
 
-    const { channel } = await deps.store.connect({
+    const { channel, webhookSecret } = await deps.store.connect({
       userId,
       solutionId: own.solution.id,
       telegramBotId: identity.id,
       username: identity.username,
       token,
     });
+    // Вебхук со своим секретом; Telegram не принял — подключение отменяется (токен стирается).
+    try {
+      await setBotWebhook(
+        token,
+        { url: channelWebhookUrl(webhookBase(), channel.id), secretToken: webhookSecret },
+        fetchImpl,
+      );
+    } catch (error) {
+      const code = error instanceof TelegramBotApiError ? error.code : 'unknown';
+      await deps.store.disconnect(channel.id);
+      log(`[telegram-channel] setWebhook не удался для бота ${identity.id}: ${code}`);
+      sendError(
+        response,
+        502,
+        'webhook_failed',
+        'Telegram не принял подключение бота. Попробуйте ещё раз.',
+      );
+      return;
+    }
     log(`[telegram-channel] подключён бот ${identity.id} (канал ${channel.id})`);
     response.status(current ? 200 : 201).json(publicChannel(channel));
   });
@@ -178,6 +238,16 @@ export function createTelegramChannelRouter(deps: TelegramChannelRouterDeps): Ro
     if (!current || current.status === 'disconnected') {
       response.json(publicChannel(current));
       return;
+    }
+    // Вебхук снимается только у подключённого канала: у сломанного (`webhook_taken`) он чужой.
+    const token = current.status === 'connected' ? deps.store.tokenOf(current.id) : undefined;
+    if (token) {
+      await deleteBotWebhook(token, fetchImpl).catch((error: unknown) => {
+        const code = error instanceof TelegramBotApiError ? error.code : 'unknown';
+        log(
+          `[telegram-channel] deleteWebhook не удался для бота ${current.telegramBotId}: ${code}`,
+        );
+      });
     }
     const channel = await deps.store.disconnect(current.id);
     log(`[telegram-channel] отключён бот ${current.telegramBotId} (канал ${current.id})`);

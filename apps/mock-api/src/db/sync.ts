@@ -22,6 +22,7 @@ import {
   supportStore,
   usageStore,
   telegramChannelStore,
+  telegramChatStore,
 } from '../store/index.js';
 import { attachGoogleStores } from '../google/db.js';
 import { attachTelegramChannelStore } from '../telegram-channel/db.js';
@@ -1155,6 +1156,7 @@ export async function initDatabaseSync(): Promise<boolean> {
       // Каналы Telegram — таблица из миграции 0017.
       try {
         await attachTelegramChannelStore(codeRunner, telegramChannelStore);
+        telegramChatStore.attachSql(codeRunner);
       } catch (error) {
         console.error('❌ [db] Каналы Telegram не загружены из PostgreSQL:', error);
       }

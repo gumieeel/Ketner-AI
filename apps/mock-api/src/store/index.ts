@@ -7,6 +7,7 @@ import { createGoogleVerifierStore } from '../google/verifier-store.js';
 import { createGooglePrefsStore } from '../google/prefs.js';
 import { createWaitlistStore } from '../discovery/waitlist.js';
 import { createTelegramChannelStore } from '../telegram-channel/channel-store.js';
+import { createTelegramChatStore } from '../telegram-channel/chat-store.js';
 import { accountErasure } from '../platform/account-erasure.js';
 import { registerAccountErasure } from '../platform/account-erasure-setup.js';
 import { createConversationStore } from './conversation-store.js';
@@ -56,6 +57,8 @@ export const waitlistStore = createWaitlistStore();
 export const telegramChannelStore = createTelegramChannelStore({
   secret: config.betterAuthSecret,
 });
+/** Чаты клиентов в каналах Telegram: Postgres (миграция 0017) после миграций, до того — память. */
+export const telegramChatStore = createTelegramChatStore();
 // Удаление аккаунта: очистка Google — первая регистрация (platform/account-erasure.ts).
 registerAccountErasure(accountErasure, {
   google: { store: googleConnectionStore, verifiers: googleVerifierStore, prefs: googlePrefsStore },

@@ -2,6 +2,11 @@ import {
   createTelegramChannelStore,
   type TelegramChannelStore,
 } from '../telegram-channel/channel-store.js';
+import {
+  createMemoryTelegramChatStore,
+  type TelegramChatStore,
+} from '../telegram-channel/chat-store.js';
+import type { TelegramChannelRuntime } from '../telegram-channel/runtime.js';
 import { CompareVoteStore } from '../store/compare-vote-store.js';
 import { mkdtempSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -62,6 +67,10 @@ export interface TestServer {
   googlePrefsStore: GooglePrefsStore;
   /** Каналы Telegram этого сервера (в памяти). */
   telegramChannelStore: TelegramChannelStore;
+  /** Чаты клиентов в каналах Telegram этого сервера (в памяти). */
+  telegramChatStore: TelegramChatStore;
+  /** Приём сообщений каналов Telegram (тесты ждут фоновую обработку: `idle()`). */
+  telegramRuntime: () => TelegramChannelRuntime | null;
   /** Платежи и кредиты этого сервера. */
   billing: BillingService;
   /** Счета этого сервера: тесты вебхуков и статусов заводят прежние счета напрямую. */
@@ -116,6 +125,8 @@ export async function startTestServer(
   const testGoogleVerifiers = createGoogleVerifierStore();
   const testGooglePrefs = createGooglePrefsStore();
   const testTelegramChannels = createTelegramChannelStore({ secret: 'test-telegram-secret' });
+  const testTelegramChats = createMemoryTelegramChatStore();
+  let testTelegramRuntime: TelegramChannelRuntime | null = null;
   const testGithubStore = createGithubConnectionStore({
     file: join(tempDir, 'github-connections.json'),
     secret: 'test-github-secret',
@@ -176,6 +187,11 @@ export async function startTestServer(
     googleVerifierStore: testGoogleVerifiers,
     googlePrefsStore: testGooglePrefs,
     telegramChannelStore: testTelegramChannels,
+    telegramChatStore: testTelegramChats,
+    telegramWebhookBase: () => 'https://ketner.test',
+    onTelegramRuntime: (runtime: TelegramChannelRuntime) => {
+      testTelegramRuntime = runtime;
+    },
     invoiceStore: testInvoiceStore,
     supportStore: testSupportStore,
     supportBotService: testSupportBotService,
@@ -216,6 +232,8 @@ export async function startTestServer(
     googleVerifierStore: extra.googleVerifierStore ?? testGoogleVerifiers,
     googlePrefsStore: extra.googlePrefsStore ?? testGooglePrefs,
     telegramChannelStore: extra.telegramChannelStore ?? testTelegramChannels,
+    telegramChatStore: extra.telegramChatStore ?? testTelegramChats,
+    telegramRuntime: () => testTelegramRuntime,
     billing: testBilling,
     invoiceStore: testInvoiceStore,
     grantPack,
