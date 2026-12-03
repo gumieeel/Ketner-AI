@@ -13,7 +13,11 @@
  *   (`finish`/`record` меняют только `running`).
  */
 
-import type { ExecutionJournal, ReapedExecution } from './journal.js';
+import {
+  PostgresExecutionJournal,
+  type ExecutionJournal,
+  type ReapedExecution,
+} from './journal.js';
 
 /** Минимальный порог возраста: 10 минут. */
 export const REAPER_MIN_AGE_MS = 10 * 60_000;
@@ -81,4 +85,38 @@ export function startExecutionReaper(
   const timer = setInterval(() => void runOnce(), options.intervalMs ?? 5 * 60_000);
   timer.unref();
   return { stop: () => clearInterval(timer), runOnce };
+}
+
+export type ExecutionReaper = ReturnType<typeof startExecutionReaper>;
+
+/** Запущенные reaper'ы: по одному на журнал в процессе. */
+const reapers = new WeakMap<ExecutionJournal, ExecutionReaper>();
+
+/**
+ * Reaper для журнала сервера: только Postgres (в памяти зависшее исполнение исчезает с процессом) и
+ * не больше одного на журнал — повторный вызов возвращает уже запущенный. Не зависит от флага пути
+ * платформы: исполнения пишут и прежний путь бота, и канал Telegram.
+ */
+export function ensureExecutionReaper(
+  journal: ExecutionJournal,
+  options: ReaperOptions,
+): ExecutionReaper | null {
+  if (!(journal instanceof PostgresExecutionJournal)) return null;
+  const running = reapers.get(journal);
+  if (running) return running;
+  const started = startExecutionReaper(journal, options);
+  const reaper: ExecutionReaper = {
+    ...started,
+    stop: () => {
+      started.stop();
+      reapers.delete(journal);
+    },
+  };
+  reapers.set(journal, reaper);
+  return reaper;
+}
+
+/** Запущенный reaper журнала (проверка в тестах). */
+export function executionReaperFor(journal: ExecutionJournal): ExecutionReaper | undefined {
+  return reapers.get(journal);
 }
