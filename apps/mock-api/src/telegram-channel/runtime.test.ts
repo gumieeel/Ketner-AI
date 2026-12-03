@@ -11,7 +11,7 @@ import { MemoryExecutionJournal } from '../platform/journal.js';
 import { fakeTelegramBotApi } from '../testing/fake-telegram-bot-api.js';
 import { createTelegramChannelStore } from './channel-store.js';
 import { createMemoryTelegramChatStore } from './chat-store.js';
-import { TELEGRAM_SEND_STEP, TelegramChannelRuntime } from './runtime.js';
+import { TELEGRAM_SEND_STEP, TelegramChannelRuntime, looksLikeName } from './runtime.js';
 
 /**
  * Приём сообщений бота владельца (docs/TELEGRAM_CHANNEL.md, разделы 3, 4, 6, 8): запись до `200`,
@@ -549,4 +549,42 @@ test('частота: заявок из одного чата не больше 
   }
   assert.equal((await t.leads()).length, 5);
   assert.match(t.api.sent.at(-1)!.text, /Заявок отсюда сейчас уже много/);
+});
+
+test('диалог начался сам, а клиент задаёт следующий вопрос — это не имя: агент отвечает, заявки нет', async () => {
+  const t = await setup({
+    reply: (request) =>
+      String(request.messages.at(-1)?.content ?? '').includes('заказать')
+        ? 'Уточню у сотрудника.\n[[CONTACT]]'
+        : `Ответ на: ${request.messages.at(-1)?.content ?? ''}`,
+  });
+  await t.send(t.message({ text: 'Хочу заказать торт' }));
+  assert.match(t.api.sent.at(-1)!.text, /Как к вам обращаться/, 'диалог начался сам');
+  assert.equal((await t.chats.get(t.channel.id, 555))!.leadStep, 'name');
+
+  const result = await t.send(t.message({ text: 'а доставка есть?' }));
+  assert.deepEqual(result, { status: 200, outcome: 'accepted' });
+  assert.equal(t.api.sent.at(-1)!.text, 'Ответ на: а доставка есть?');
+  assert.equal((await t.chats.get(t.channel.id, 555))!.leadStep, null, 'диалог закрыт');
+  assert.equal((await t.leads()).length, 0, 'вопрос не стал именем');
+  assert.equal(t.executions().length, 2, 'вопрос — обычное обращение');
+
+  // Имя по-прежнему принимается.
+  await t.send(t.message({ text: 'Оставить заявку' }));
+  await t.send(t.message({ text: 'Анна Петрова' }));
+  assert.equal((await t.chats.get(t.channel.id, 555))!.leadName, 'Анна Петрова');
+});
+
+test('похоже на имя: без «?», не больше 4 слов и 40 знаков', () => {
+  for (const name of ['Анна', 'Иван Петров', 'Мария Ивановна Сидорова', 'ООО Ромашка']) {
+    assert.equal(looksLikeName(name), true, name);
+  }
+  for (const other of [
+    'а доставка есть?',
+    'Сколько стоит?',
+    'Мне нужно узнать про доставку завтра',
+    'Анна-Мария Константинопольская-Задунайская',
+  ]) {
+    assert.equal(looksLikeName(other), false, other);
+  }
 });
