@@ -2569,6 +2569,14 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.conversations.close': 'Hide',
   'builder.bot.conversations.client': 'Customer',
   'builder.bot.conversations.bot': 'Agent',
+  'builder.bot.conversations.delete': 'Delete conversation',
+  'builder.bot.conversations.deleteConfirm':
+    'Delete this conversation for good? Its messages and the requests left in it will be deleted, and for Telegram also the record of the customer’s chat. Copies of requests already sent to your email, Telegram or Google Sheet stay with you. If the customer writes again, a new conversation starts.',
+  'builder.bot.conversations.deleteYes': 'Delete',
+  'builder.bot.conversations.deleteNo': 'Cancel',
+  'builder.bot.conversations.deleted': 'Conversation deleted.',
+  'builder.bot.conversations.deletedWithLeads':
+    'Conversation deleted, along with requests left in it: {count}.',
   'builder.bot.fix': 'Correct the reply',
   'builder.bot.fixHint':
     'How should the agent have answered? It will answer similar questions this way.',

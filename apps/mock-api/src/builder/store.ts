@@ -82,6 +82,17 @@ export interface BuilderStore {
     solutionId: string,
     conversationId: string,
   ): Promise<BotMessage[]>;
+  /**
+   * Удалить разговор владельца: сообщения и заявки из этого разговора — вместе с ним (одной
+   * командой). Чат Telegram (`telegram_chats`) уходит каскадом базы. Нет такого — `null`.
+   * Журнал исполнений не трогается: в нём нет текста, только ссылка `conversation:<id>` и итоги,
+   * по которым считаются обращения тарифа.
+   */
+  deleteConversation(
+    ownerId: string,
+    solutionId: string,
+    conversationId: string,
+  ): Promise<{ leads: number } | null>;
   /** Ответы бота и списанные кредиты начиная с `since` (ISO). */
   botUsageSince(
     solutionId: string,
@@ -369,6 +380,28 @@ export class MemoryBuilderStore implements BuilderStore {
     return this.botMessages
       .filter((item) => item.solutionId === solutionId && item.conversationId === conversationId)
       .map(clone);
+  }
+
+  async deleteConversation(ownerId: string, solutionId: string, conversationId: string) {
+    const conversation = this.conversations.get(conversationId);
+    if (
+      !this.owns(ownerId, solutionId) ||
+      !conversation ||
+      conversation.solutionId !== solutionId ||
+      conversation.ownerId !== ownerId
+    )
+      return null;
+    this.conversations.delete(conversationId);
+    for (let index = this.botMessages.length - 1; index >= 0; index -= 1)
+      if (this.botMessages[index]!.conversationId === conversationId)
+        this.botMessages.splice(index, 1);
+    let leads = 0;
+    for (const [key, item] of this.leads)
+      if (item.solutionId === solutionId && item.conversationId === conversationId) {
+        this.leads.delete(key);
+        leads += 1;
+      }
+    return { leads };
   }
 
   async botUsageSince(solutionId: string, since: string) {
@@ -1079,6 +1112,26 @@ export class PostgresBuilderStore implements BuilderStore {
       [conversationId, solutionId, ownerId],
     );
     return rows.map(toBotMessage);
+  }
+
+  async deleteConversation(ownerId: string, solutionId: string, conversationId: string) {
+    // Одна команда — одна транзакция: разговор (сообщения и чат Telegram — каскадом) и его заявки.
+    const rows = await this.db.query<{ conversations: number | string; leads: number | string }>(
+      `WITH conversation AS (
+         DELETE FROM bot_conversations WHERE id = $1 AND solution_id = $2 AND user_id = $3
+         RETURNING id
+       ), leads AS (
+         DELETE FROM bot_leads
+          WHERE solution_id = $2 AND user_id = $3
+            AND conversation_id IN (SELECT id FROM conversation)
+         RETURNING id
+       )
+       SELECT (SELECT count(*) FROM conversation) AS conversations,
+              (SELECT count(*) FROM leads) AS leads`,
+      [conversationId, solutionId, ownerId],
+    );
+    if (Number(rows[0]?.conversations ?? 0) === 0) return null;
+    return { leads: Number(rows[0]?.leads ?? 0) };
   }
 
   async botUsageSince(solutionId: string, since: string) {

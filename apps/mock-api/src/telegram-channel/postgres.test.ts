@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runMigrations } from '../db/migrate.js';
+import { PostgresBuilderStore } from '../builder/store.js';
 import { MIGRATIONS } from '../db/migration-list.js';
 import { PostgresExecutionJournal, type StartExecution } from '../platform/journal.js';
 import { openTestSql } from '../testing/sql.js';
@@ -171,4 +172,15 @@ test('чаты: разговор чата, отметка блокировки, 
   // chat.id не живёт дольше разговора.
   await q(`DELETE FROM bot_conversations WHERE id = 'conv-2'`);
   assert.equal(await chats.get(channel.id, 555), null);
+
+  // «Удалить разговор» в кабинете: строка чата уходит той же командой (каскад), заявка из разговора —
+  // тоже; forgetConversation после этого ничего не ломает.
+  await chats.upsert(channel.id, 556, 'conv-1');
+  await q(`INSERT INTO bot_leads (id, solution_id, user_id, conversation_id, name, contact, status)
+           VALUES ('lead-1', 'sol-c', 'u-c', 'conv-1', 'Анна', '+77000000000', 'new')`);
+  const builder = new PostgresBuilderStore(sql.runner);
+  assert.deepEqual(await builder.deleteConversation('u-c', 'sol-c', 'conv-1'), { leads: 1 });
+  assert.equal(await chats.get(channel.id, 556), null);
+  assert.equal((await q(`SELECT id FROM bot_leads WHERE id = 'lead-1'`)).length, 0);
+  await chats.forgetConversation('conv-1');
 });

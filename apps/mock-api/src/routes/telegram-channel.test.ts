@@ -406,3 +406,49 @@ test('«Подключить снова»: вебхук занят — тот ж
   const after = server.telegramChannelStore.get(channel.id)!;
   assert.deepEqual([after.status, after.lastErrorCode], ['token_invalid', 'unauthorized']);
 });
+
+test('«Удалить разговор» в кабинете: чат Telegram забыт, следующее сообщение — новый разговор', async (t) => {
+  const { server, telegram } = await setup(t);
+  const owner = await signup(server, 'forget');
+  const solutionId = await createSolution(owner);
+  assert.equal((await call(server, owner, 'POST', solutionId, { token: TOKEN_A })).status, 201);
+  const channel = server.telegramChannelStore.forSolution(solutionId)!;
+  const secret = telegram.webhooks.get(TOKEN_A)!.secret;
+  const send = async (updateId: number, text: string) => {
+    const response = await fetch(`${server.baseUrl}/api/telegram/channel/${channel.id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': secret },
+      body: JSON.stringify({
+        update_id: updateId,
+        message: { message_id: updateId, chat: { id: 7070, type: 'private' }, text },
+      }),
+    });
+    assert.equal(response.status, 200);
+    await server.telegramRuntime()?.idle();
+  };
+  const owned = (path: string, method = 'GET') =>
+    fetch(`${server.baseUrl}/api/solutions/${solutionId}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${owner.token}` },
+    });
+
+  await send(1, 'Есть доставка?');
+  const first = (await server.telegramChatStore.get(channel.id, 7070))!.conversationId;
+  const removed = await owned(`/conversations/${first}`, 'DELETE');
+  assert.equal(removed.status, 200);
+  assert.deepEqual(await removed.json(), { deleted: true, leads: 0 });
+  assert.equal(await server.telegramChatStore.get(channel.id, 7070), null);
+  assert.equal(await server.telegramChatStore.byConversation(first), null);
+  assert.equal((await owned(`/conversations/${first}`)).status, 404);
+
+  await send(2, 'А самовывоз?');
+  const second = (await server.telegramChatStore.get(channel.id, 7070))!.conversationId;
+  assert.notEqual(second, first);
+  const list = (await (await owned('/conversations')).json()) as {
+    conversations: Array<{ id: string }>;
+  };
+  assert.deepEqual(
+    list.conversations.map((item) => item.id),
+    [second],
+  );
+});

@@ -446,3 +446,105 @@ test('отметка виджета: сбой после ответа 204 не �
   });
   assert.equal(again.status, 204);
 });
+
+test('«Удалить разговор»: только владелец; сообщения и заявки из разговора уходят, остальное — нет', async () => {
+  const app = await start();
+  try {
+    const owner = await signup(app.base, 'delete-owner@example.com');
+    const now = new Date().toISOString();
+    await app.builderStore.createSolution(
+      {
+        id: 'del-bot',
+        ownerId: owner.userId,
+        type: 'customer_bot',
+        template: 'customer_bot',
+        bot: {
+          slug: 'del-shop',
+          greeting: 'Здравствуйте!',
+          quickReplies: [],
+          dailyCapCredits: 1000,
+          corrections: [],
+        },
+        status: 'active',
+        name: 'Лиса',
+        currentVersion: 1,
+        activeVersion: 1,
+        source: null,
+        createdAt: now,
+        updatedAt: now,
+        version: 1,
+      },
+      { solutionId: 'del-bot', number: 1, config: defaultConfig('Лиса', 'ru'), createdAt: now },
+      [],
+    );
+    const say = async (visitorId: string, content: string, conversationId?: string) =>
+      (await (
+        await fetch(`${app.base}/api/b/del-shop/messages`, {
+          method: 'POST',
+          headers: json,
+          body: JSON.stringify({
+            visitorId,
+            content,
+            ...(conversationId ? { conversationId } : {}),
+          }),
+        })
+      ).json()) as { conversationId: string };
+    const leave = async (visitorId: string, conversationId: string | null, name: string) => {
+      const response = await fetch(`${app.base}/api/b/del-shop/leads`, {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify({
+          visitorId,
+          ...(conversationId ? { conversationId } : {}),
+          name,
+          contact: '+7 700 000 00 00',
+          question: '',
+        }),
+      });
+      assert.equal(response.status, 201);
+    };
+    const first = await say('v_deletevisitor01', 'Есть доставка?');
+    const second = await say('v_deletevisitor02', 'Сколько стоит?');
+    await leave('v_deletevisitor01', first.conversationId, 'Анна');
+    await leave('v_deletevisitor02', second.conversationId, 'Иван');
+    await leave('v_deletevisitor03', null, 'Мария');
+
+    const call = (path: string, method = 'GET', headers = owner.headers) =>
+      fetch(`${app.base}/api/solutions/del-bot${path}`, { method, headers });
+    const stranger = await signup(app.base, 'delete-stranger@example.com');
+    assert.equal(
+      (await call(`/conversations/${first.conversationId}`, 'DELETE', stranger.headers)).status,
+      404,
+    );
+    assert.equal((await call('/conversations/nope', 'DELETE')).status, 404);
+
+    const removed = await call(`/conversations/${first.conversationId}`, 'DELETE');
+    assert.equal(removed.status, 200);
+    assert.deepEqual(await removed.json(), { deleted: true, leads: 1 });
+    assert.equal((await call(`/conversations/${first.conversationId}`)).status, 404);
+    assert.equal((await call(`/conversations/${first.conversationId}`, 'DELETE')).status, 404);
+    const conversations = (await (await call('/conversations')).json()) as {
+      conversations: Array<{ id: string }>;
+    };
+    assert.deepEqual(
+      conversations.conversations.map((item) => item.id),
+      [second.conversationId],
+    );
+    const leads = (await (await call('/leads')).json()) as { leads: Array<{ name: string }> };
+    assert.deepEqual(leads.leads.map((item) => item.name).sort(), ['Иван', 'Мария']);
+
+    // Посетитель удалённого разговора: история — 404, новое сообщение начинает новый разговор.
+    assert.equal(
+      (
+        await fetch(
+          `${app.base}/api/b/del-shop/conversations/${first.conversationId}?visitorId=v_deletevisitor01`,
+        )
+      ).status,
+      404,
+    );
+    const again = await say('v_deletevisitor01', 'А самовывоз?', first.conversationId);
+    assert.notEqual(again.conversationId, first.conversationId);
+  } finally {
+    app.close();
+  }
+});

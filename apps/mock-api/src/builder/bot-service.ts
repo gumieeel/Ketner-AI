@@ -111,6 +111,11 @@ export interface BotServiceDeps {
   /** Привязан ли Telegram владельца (кабинет: подсказка у переключателя «в Telegram»). */
   telegramLinked?: (userId: string) => boolean;
   /**
+   * Разговор удалён владельцем: забыть чат Telegram этого разговора (без базы каскада нет).
+   * Следующее сообщение клиента начнёт новый разговор.
+   */
+  onConversationDeleted?: (conversationId: string) => Promise<void>;
+  /**
    * Состояние Google Таблицы владельца для схемы (builder/diagram.ts): подключение и тариф. Нет
    * функции — «не подключена».
    */
@@ -913,6 +918,17 @@ export class BotService {
     if (!(await this.ownBot(ownerId, id))) return null;
     const messages = await this.deps.store.listBotMessages(ownerId, id, conversationId);
     return messages.length > 0 ? messages : null;
+  }
+
+  /**
+   * «Удалить разговор» в кабинете: сообщения, заявки из разговора и чат Telegram. Копии заявок,
+   * уже отправленные владельцу (почта, Telegram, Google Таблица), остаются у него.
+   */
+  async deleteConversation(ownerId: string, id: string, conversationId: string) {
+    if (!(await this.ownBot(ownerId, id))) return null;
+    const removed = await this.deps.store.deleteConversation(ownerId, id, conversationId);
+    if (removed) await this.deps.onConversationDeleted?.(conversationId);
+    return removed;
   }
 
   async leads(ownerId: string, id: string) {

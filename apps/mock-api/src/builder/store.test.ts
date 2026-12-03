@@ -362,6 +362,53 @@ async function botContract(store: BuilderStore): Promise<void> {
   assert.equal((await store.setLeadStatus('alice', 'b1', 'l1', 'done', NOW))?.status, 'done');
   assert.equal(await store.countNewLeads('alice', 'b1'), 0);
 
+  // «Удалить разговор»: сообщения и заявки из него — вместе с ним; другие разговоры и заявки
+  // без разговора остаются. Чужой владелец, чужой бот, неизвестный id — null, ничего не удалено.
+  await store.createConversation({
+    id: 'c2',
+    solutionId: 'b1',
+    ownerId: 'alice',
+    visitorId: 'v_visitor000002',
+    messageCount: 0,
+    createdAt: NOW,
+    updatedAt: NOW,
+  });
+  await store.addBotMessage(botMessage('m5', 'c2', 'user', '2026-10-31T10:00:05.000Z'));
+  for (const [id, conversationId] of [
+    ['l2', 'c2'],
+    ['l3', null],
+  ] as const) {
+    await store.createLead({
+      id,
+      solutionId: 'b1',
+      ownerId: 'alice',
+      conversationId,
+      name: 'Иван',
+      contact: '@ivan',
+      question: '',
+      status: 'new',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+  }
+  assert.equal(await store.deleteConversation('bob', 'b1', 'c2'), null);
+  assert.equal(await store.deleteConversation('alice', 'other', 'c2'), null);
+  assert.equal(await store.deleteConversation('alice', 'b1', 'nope'), null);
+  assert.ok(await store.getConversation('b1', 'c2'));
+  assert.deepEqual(await store.deleteConversation('alice', 'b1', 'c2'), { leads: 1 });
+  assert.equal(await store.getConversation('b1', 'c2'), null);
+  assert.deepEqual(await store.listBotMessages('alice', 'b1', 'c2'), []);
+  assert.deepEqual((await store.listLeads('alice', 'b1', 10)).map((item) => item.id).sort(), [
+    'l1',
+    'l3',
+  ]);
+  assert.deepEqual(
+    (await store.listConversations('alice', 'b1', 10)).map((item) => item.id),
+    ['c1'],
+  );
+  assert.equal((await store.listBotMessages('alice', 'b1', 'c1')).length, 4);
+  assert.equal(await store.deleteConversation('alice', 'b1', 'c2'), null);
+
   // Удаление бота — с диалогами и заявками; адрес освобождается.
   assert.equal(await store.deleteSolution('alice', 'b1'), true);
   assert.equal(await store.getConversation('b1', 'c1'), null);
