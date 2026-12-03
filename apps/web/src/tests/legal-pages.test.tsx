@@ -83,7 +83,7 @@ describe('правовые страницы и контакты', () => {
   });
 
   it.each([
-    ['/privacy', 'Privacy Policy', 'November 23, 2026'],
+    ['/privacy', 'Privacy Policy', 'December 3, 2026'],
     ['/terms', 'Terms of Service and Public Offer', 'November 20, 2026'],
     ['/payment-terms', 'Payments and Refunds', 'November 20, 2026'],
   ])('%s на английском: заголовок, дата редакции и навигация переведены', (path, title, date) => {
@@ -182,6 +182,36 @@ describe('правовые страницы и контакты', () => {
         (section) => section.items ?? [],
       );
       expect(items.join(' ')).toMatch(pattern);
+    }
+  });
+
+  it('политика: канал Telegram бота владельца — что хранится, кто контролёр, как удаляется', () => {
+    for (const [language, patterns] of [
+      [
+        'ru',
+        [
+          /Канал Telegram вашего агента — .*идентификатор чата клиента, его сообщения.*имя.*телефон.*@username/,
+          /владелец бизнеса, который подключил бота \(в терминах GDPR — контролёр\); Ketner обрабатывает их по его поручению/,
+          /Telegram — канал вашего бота/,
+          /Идентификатор чата клиента удаляется вместе с разговором.*агентом или аккаунтом/,
+          /за ваши данные из этой переписки отвечает этот бизнес/,
+        ],
+      ],
+      [
+        'en',
+        [
+          /Your agent’s Telegram channel — .*numeric chat ID, their messages.*name.*phone number.*@username/,
+          /The business owner who connected the bot is responsible for this data \(under the GDPR, the controller\); Ketner processes it on their behalf/,
+          /Telegram — your bot’s channel/,
+          /chat ID is deleted together with the conversation.*agent or the account/,
+          /that business is responsible for your data from that conversation/,
+        ],
+      ],
+    ] as const) {
+      const text = getLegalDocument('privacy', language)
+        .sections.flatMap((section) => [...(section.paragraphs ?? []), ...(section.items ?? [])])
+        .join(' ');
+      for (const pattern of patterns) expect(text).toMatch(pattern);
     }
   });
 
