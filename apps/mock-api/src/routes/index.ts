@@ -28,7 +28,10 @@ import {
   telegramChatStore as defaultTelegramChatStore,
 } from '../store/index.js';
 import { TelegramChannelRuntime, startTelegramChannelSweep } from '../telegram-channel/runtime.js';
-import { telegramChannelEnabled } from '../telegram-channel/switch.js';
+import {
+  telegramChannelEnabledFor,
+  telegramChannelEnabledForAnyone,
+} from '../telegram-channel/switch.js';
 import type { TelegramChatStore } from '../telegram-channel/chat-store.js';
 import type { TelegramChannelStore } from '../telegram-channel/channel-store.js';
 import type { GithubConnectionStore } from '../github/connection-store.js';
@@ -758,10 +761,11 @@ export function createApiRouter(deps: ApiDeps): Router {
     chats: deps.telegramChatStore ?? defaultTelegramChatStore,
     bots: builderRuntime.bots,
     journal: () => platformStores()?.journal ?? null,
+    enabledFor: telegramChannelEnabledFor,
     ...(deps.telegramChannelFetch ? { fetchImpl: deps.telegramChannelFetch } : {}),
   });
   deps.onTelegramRuntime?.(telegramRuntime);
-  if (telegramChannelEnabled()) startTelegramChannelSweep(telegramRuntime, platformStores);
+  if (telegramChannelEnabledForAnyone()) startTelegramChannelSweep(telegramRuntime, platformStores);
   router.use(
     createTelegramChannelRouter({
       store: activeTelegramChannels,

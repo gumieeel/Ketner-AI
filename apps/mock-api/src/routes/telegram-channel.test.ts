@@ -3,7 +3,10 @@ import test from 'node:test';
 import { defaultConfig } from '../builder/service.js';
 import type { Solution } from '../builder/types.js';
 import { getDiscoveryStores } from '../discovery/runtime.js';
-import { setTelegramChannelForTests } from '../telegram-channel/switch.js';
+import {
+  setTelegramChannelForTests,
+  setTelegramChannelPilotForTests,
+} from '../telegram-channel/switch.js';
 import { fakeTelegramBotApi } from '../testing/fake-telegram-bot-api.js';
 import { readJson, startTestServer, type TestServer } from '../testing/server.js';
 import { signupAndVerify } from '../testing/signup.js';
@@ -327,4 +330,39 @@ test('вебхук: выключен — 404; чужой секрет — 401; �
 
   setTelegramChannelForTests(false);
   assert.equal((await post({ 'X-Telegram-Bot-Api-Secret-Token': secret }, update)).status, 404);
+});
+
+test('пилот: канал только у аккаунтов из списка — кабинет и вебхук; остальным 503 и 404', async (t) => {
+  const { server, telegram } = await setup(t, false);
+  const owner = await signup(server, 'pilot');
+  const other = await signup(server, 'not-pilot');
+  const solutionId = await createSolution(owner);
+  const otherSolution = await createSolution(other);
+  setTelegramChannelPilotForTests([owner.user.id]);
+  t.after(() => setTelegramChannelPilotForTests(null));
+
+  assert.equal((await call(server, owner, 'GET', solutionId)).status, 200);
+  assert.equal((await call(server, owner, 'POST', solutionId, { token: TOKEN_A })).status, 201);
+  const refused = await call(server, other, 'POST', otherSolution, { token: TOKEN_B });
+  assert.equal(refused.status, 503);
+  assert.equal((await readJson<Refusal>(refused)).error.code, 'feature_unavailable');
+
+  const channel = server.telegramChannelStore.forSolution(solutionId)!;
+  const secret = telegram.webhooks.get(TOKEN_A)!.secret;
+  const post = () =>
+    fetch(`${server.baseUrl}/api/telegram/channel/${channel.id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': secret },
+      body: JSON.stringify({
+        update_id: 1,
+        message: { message_id: 1, chat: { id: 9, type: 'private' }, text: 'Привет' },
+      }),
+    });
+  assert.equal((await post()).status, 200, 'вебхук бота из пилота принимается');
+  await server.telegramRuntime()?.idle();
+
+  // Аккаунт убран из пилота — его бот снова «не существует».
+  setTelegramChannelPilotForTests([]);
+  assert.equal((await post()).status, 404);
+  assert.equal((await call(server, owner, 'GET', solutionId)).status, 503);
 });

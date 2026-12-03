@@ -50,6 +50,8 @@ export interface TelegramChannelRuntimeDeps {
   now?: () => number;
   /** `false` — после `200` обработка не запускается (тесты: процесс «умер» до обработки). */
   autoProcess?: boolean;
+  /** Канал открыт аккаунту (пилот или для всех); обход не трогает чужие исполнения. По умолчанию — да. */
+  enabledFor?: (userId: string) => boolean;
 }
 
 /** Обновление Telegram — только нужные поля; остальное не читается. */
@@ -224,8 +226,11 @@ export class TelegramChannelRuntime {
         language,
         mainKeyboard,
       );
-      remember();
-      return { status: 200, outcome };
+      // Не имя, а вопрос: диалог заявки закрыт, сообщение — обычный вопрос (ниже, через журнал).
+      if (outcome !== 'not_a_name') {
+        remember();
+        return { status: 200, outcome };
+      }
     }
     if (content === LEAVE_REQUEST.ru || content === LEAVE_REQUEST.en) {
       const conversation =
@@ -415,7 +420,7 @@ export class TelegramChannelRuntime {
     message: NonNullable<Update['message']>,
     language: Language,
     mainKeyboard: string[],
-  ): Promise<'lead_step' | 'lead_created'> {
+  ): Promise<'lead_step' | 'lead_created' | 'not_a_name'> {
     const bots = this.deps.bots()!;
     const reply = (body: string, keyboard: ReplyKeyboard) =>
       this.background(this.sendPlain(channel, chat.chatId, body, keyboard));
@@ -433,6 +438,12 @@ export class TelegramChannelRuntime {
       return 'lead_step';
     }
     if (chat.leadStep === 'name') {
+      // Диалог мог начаться сам (модель предложила контакт), а клиент просто задаёт следующий вопрос
+      // («а доставка есть?»): это не имя — диалог закрывается, на вопрос отвечает агент.
+      if (content && !looksLikeName(content)) {
+        await this.deps.chats.setLead(channel.id, chat.chatId, null);
+        return 'not_a_name';
+      }
       if (!content) {
         reply(text(language, 'Напишите, пожалуйста, имя словами.', 'Please type your name.'), [
           NO_THANKS[language],
@@ -613,6 +624,7 @@ export class TelegramChannelRuntime {
     let handled = 0;
     for (const execution of queued) {
       if (!execution.idempotencyKey?.startsWith('tg:')) continue;
+      if (this.deps.enabledFor && !this.deps.enabledFor(execution.userId)) continue;
       if (Date.now() - Date.parse(execution.queuedAt) > STALE_EVENT_MS) {
         await journal.cancelQueued(execution.id, execution.userId, 'stale_event');
         continue;
@@ -624,6 +636,15 @@ export class TelegramChannelRuntime {
     }
     return handled;
   }
+}
+
+/**
+ * Похоже ли на имя в ответ на «Как к вам обращаться?»: без «?», не больше 4 слов и 40 знаков.
+ * Иначе это вопрос или рассказ — его обрабатывает агент.
+ */
+export function looksLikeName(content: string): boolean {
+  const text = content.trim();
+  return !text.includes('?') && text.length <= 40 && text.split(/\s+/).length <= 4;
 }
 
 /** Только код ошибки: ни текста Telegram, ни адреса (в нём токен). */

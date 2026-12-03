@@ -1,6 +1,7 @@
 /**
  * Бот Telegram владельца как канал агента для клиентов (docs/TELEGRAM_CHANNEL.md, разделы 1–3, 8).
- * Выключено переключателем `telegramChannelEnabled()`: адреса кабинета отвечают 503, вебхук — 404.
+ * Открыто для аккаунтов пилота (`telegram-channel/switch.ts`) или всем по переключателю; для остальных
+ * адреса кабинета отвечают 503, вебхук их ботов — 404.
  *
  * Подключение: `getMe`, хранение, `setWebhook` со своим секретом (не принял — подключение отменяется).
  * Отключение: `deleteWebhook` — только у подключённого канала (у сломанного вебхук может быть чужим).
@@ -23,7 +24,10 @@ import {
 import type { TelegramChannelRuntime } from '../telegram-channel/runtime.js';
 import { siteUrl } from '../seo/pages.js';
 import type { TelegramChannel, TelegramChannelStore } from '../telegram-channel/channel-store.js';
-import { telegramChannelEnabled } from '../telegram-channel/switch.js';
+import {
+  telegramChannelEnabledFor,
+  telegramChannelEnabledForAnyone,
+} from '../telegram-channel/switch.js';
 
 export interface TelegramChannelRouterDeps {
   store: TelegramChannelStore;
@@ -68,7 +72,12 @@ export function createTelegramChannelRouter(deps: TelegramChannelRouterDeps): Ro
 
   // Вебхук Telegram: без входа, доступ — по секрету канала (заголовок secret_token).
   router.post('/telegram/channel/:channelId', async (request: Request, response: Response) => {
-    if (!telegramChannelEnabled()) {
+    // Канал открыт владельцу бота (пилот или для всех); иначе — как будто адреса нет.
+    const channel = deps.store.get(String(request.params.channelId ?? ''));
+    if (
+      !telegramChannelEnabledForAnyone() ||
+      (channel && !telegramChannelEnabledFor(channel.userId))
+    ) {
       sendError(response, 404, 'not_found', 'Not found');
       return;
     }
@@ -93,8 +102,8 @@ export function createTelegramChannelRouter(deps: TelegramChannelRouterDeps): Ro
     response.json({ ok: true });
   });
 
-  router.use(base, (_request, response, next) => {
-    if (telegramChannelEnabled()) {
+  router.use(base, requireAuth, (request, response, next) => {
+    if (telegramChannelEnabledFor(request.user?.id)) {
       next();
       return;
     }
