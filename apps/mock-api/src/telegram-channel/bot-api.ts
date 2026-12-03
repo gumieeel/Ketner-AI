@@ -171,3 +171,12 @@ export async function sendBotMessage(
   );
   return { messageId: typeof result.message_id === 'number' ? result.message_id : null };
 }
+
+/** Куда сейчас смотрит вебхук бота (суточная проверка, раздел 8). Пустая строка — вебхука нет. */
+export async function getBotWebhookInfo(
+  token: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ url: string }> {
+  const result = await call<{ url?: unknown }>(token, 'getWebhookInfo', {}, fetchImpl);
+  return { url: typeof result.url === 'string' ? result.url : '' };
+}

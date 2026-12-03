@@ -366,3 +366,43 @@ test('пилот: канал только у аккаунтов из списк�
   assert.equal((await post()).status, 404);
   assert.equal((await call(server, owner, 'GET', solutionId)).status, 503);
 });
+
+test('«Подключить снова»: вебхук занят — тот же токен, новый секрет, канал снова работает', async (t) => {
+  const { server, telegram } = await setup(t);
+  const owner = await signup(server, 'rehook');
+  const solutionId = await createSolution(owner);
+  assert.equal((await call(server, owner, 'POST', solutionId, { token: TOKEN_A })).status, 201);
+  const channel = server.telegramChannelStore.forSolution(solutionId)!;
+  const oldSecret = telegram.webhooks.get(TOKEN_A)!.secret;
+
+  // Работающему каналу «подключить снова» не нужно.
+  const rehook = (session: AuthSession) =>
+    fetch(`${server.baseUrl}/api/solutions/${solutionId}/channels/telegram/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` },
+      body: '{}',
+    });
+  const notNeeded = await rehook(owner);
+  assert.equal(notNeeded.status, 409);
+  assert.equal((await readJson<Refusal>(notNeeded)).error.code, 'nothing_to_reconnect');
+
+  telegram.webhooks.set(TOKEN_A, { url: 'https://other.example/hook', secret: 'other' });
+  await server.telegramChannelStore.markTokenInvalid(channel.id, 'webhook_taken');
+  const back = await rehook(owner);
+  assert.equal(back.status, 200);
+  assert.equal((await readJson<Card>(back)).status, 'connected');
+  const hook = telegram.webhooks.get(TOKEN_A)!;
+  assert.equal(hook.url, `https://ketner.test/api/telegram/channel/${channel.id}`);
+  assert.notEqual(hook.secret, oldSecret, 'новый секрет');
+  assert.equal(server.telegramChannelStore.verifyWebhookSecret(channel.id, hook.secret), true);
+  assert.equal(server.telegramChannelStore.verifyWebhookSecret(channel.id, oldSecret), false);
+
+  // Токен тем временем отозвали — понятный отказ, канал остаётся сломанным с кодом unauthorized.
+  await server.telegramChannelStore.markTokenInvalid(channel.id, 'webhook_removed');
+  telegram.state.revoked.add(TOKEN_A);
+  const rejected = await rehook(owner);
+  assert.equal(rejected.status, 400);
+  assert.equal((await readJson<Refusal>(rejected)).error.code, 'token_rejected');
+  const after = server.telegramChannelStore.get(channel.id)!;
+  assert.deepEqual([after.status, after.lastErrorCode], ['token_invalid', 'unauthorized']);
+});
