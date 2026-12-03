@@ -133,8 +133,10 @@ export async function deleteBotWebhook(
   await call<boolean>(token, 'deleteWebhook', { drop_pending_updates: true }, fetchImpl);
 }
 
-/** Кнопки под полем ввода (частые вопросы); `null` — без клавиатуры. */
-export type ReplyKeyboard = string[] | null;
+/** Кнопка под полем ввода: текст или «поделиться номером» (`request_contact`). */
+export type KeyboardButton = string | { text: string; requestContact: true };
+/** Кнопки под полем ввода (частые вопросы, диалог заявки); `null` — без клавиатуры. */
+export type ReplyKeyboard = KeyboardButton[] | null;
 
 /**
  * Сообщение клиенту от имени бота владельца. Обычный текст: `parse_mode` не задаётся, экранировать
@@ -145,7 +147,7 @@ export async function sendBotMessage(
   input: { chatId: number; text: string; keyboard?: ReplyKeyboard },
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ messageId: number | null }> {
-  const keyboard = input.keyboard?.filter(Boolean).slice(0, 4) ?? [];
+  const keyboard = (input.keyboard ?? []).filter(Boolean).slice(0, 6);
   const result = await call<{ message_id?: unknown }>(
     token,
     'sendMessage',
@@ -155,7 +157,11 @@ export async function sendBotMessage(
       ...(keyboard.length > 0
         ? {
             reply_markup: {
-              keyboard: keyboard.map((label) => [{ text: label.slice(0, 64) }]),
+              keyboard: keyboard.map((button) =>
+                typeof button === 'string'
+                  ? [{ text: button.slice(0, 64) }]
+                  : [{ text: button.text.slice(0, 64), request_contact: true }],
+              ),
               resize_keyboard: true,
             },
           }
