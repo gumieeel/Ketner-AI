@@ -395,6 +395,8 @@ export class TelegramChannelRuntime {
           steps: reply.modelCalled ? 1 : 0,
           chars: reply.text.length,
           offerContact: reply.offerContact,
+          // На тарифе суточный потолок считает стоимость ответа (platform/bot-spend.ts).
+          funding: reply.funding,
         },
         error: reply.errorCode ? { code: reply.errorCode } : null,
       });

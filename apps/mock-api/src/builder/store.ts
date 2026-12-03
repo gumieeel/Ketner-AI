@@ -93,7 +93,11 @@ export interface BuilderStore {
     solutionId: string,
     conversationId: string,
   ): Promise<{ leads: number } | null>;
-  /** Ответы бота и списанные кредиты начиная с `since` (ISO). */
+  /**
+   * Ответы бота и списанные кредиты начиная с `since` (ISO), по сохранённым сообщениям. Запасной
+   * путь: суточный потолок и «сегодня» считаются по журналу исполнений (platform/bot-spend.ts), а
+   * сюда — только без журнала или когда он не прочитался. Удаление разговора уменьшает эту сумму.
+   */
   botUsageSince(
     solutionId: string,
     since: string,

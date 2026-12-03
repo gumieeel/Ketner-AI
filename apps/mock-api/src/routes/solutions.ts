@@ -232,6 +232,8 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       builder: service,
       balanceUsd,
       owner,
+      // Расход за сегодня и суточный потолок — по журналу (удаление разговора их не меняет).
+      ...(journal ? { journal } : {}),
       ...(deps.tierUsage ? { tierUsage: deps.tierUsage } : {}),
       ...(deps.onLeadCreated ? { onLeadCreated: deps.onLeadCreated } : {}),
       ...(deps.onConversationDeleted ? { onConversationDeleted: deps.onConversationDeleted } : {}),
