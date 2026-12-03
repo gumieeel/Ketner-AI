@@ -48,7 +48,8 @@ import type { UserStore } from '../store/user-store.js';
 import { createApiKeysRouter } from './api-keys.js';
 import { createGithubRouter } from './github.js';
 import { createGoogleIntegrationRouter } from './google-integration.js';
-import { createTelegramChannelRouter } from './telegram-channel.js';
+import { channelWebhookUrl, createTelegramChannelRouter } from './telegram-channel.js';
+import { notifyBrokenChannel } from '../telegram-channel/notices.js';
 import { createSheetsDelivery, startSheetsSweep } from '../google/delivery-runtime.js';
 import type { SheetsDelivery } from '../google/delivery.js';
 import { googleOAuthSettings } from '../google/oauth.js';
@@ -762,6 +763,23 @@ export function createApiRouter(deps: ApiDeps): Router {
     bots: builderRuntime.bots,
     journal: () => platformStores()?.journal ?? null,
     enabledFor: telegramChannelEnabledFor,
+    webhookUrl: (channelId) =>
+      channelWebhookUrl((deps.telegramWebhookBase ?? siteUrl)(), channelId),
+    notifyBroken: (channel, code) =>
+      notifyBrokenChannel(
+        {
+          siteUrl,
+          ownerEmail: (userId) => activeUserStore.findById(userId)?.email ?? null,
+          mailer: ownerMailer(deps),
+          telegram: {
+            canNotify: (userId) => (deps.botService ?? telegramBotService).canNotifyUser(userId),
+            notifyOwner: (userId, text) =>
+              (deps.botService ?? telegramBotService).notifyOwner(userId, text),
+          },
+        },
+        channel,
+        code,
+      ),
     ...(deps.telegramChannelFetch ? { fetchImpl: deps.telegramChannelFetch } : {}),
   });
   deps.onTelegramRuntime?.(telegramRuntime);

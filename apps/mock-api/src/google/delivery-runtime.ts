@@ -86,22 +86,27 @@ function noticeLogText(result: NoticeResult): string {
     : (NOTICE_LOG_TEXT[result] ?? result);
 }
 
+/** Каналы уведомления владельцу: почта и бот Ketner в Telegram. */
+export type OwnerNoticeDeps = Pick<
+  SheetsDeliveryRuntimeDeps,
+  'ownerEmail' | 'mailer' | 'telegram' | 'log'
+>;
+
 /**
- * Письмо и Telegram владельцу о поломке (доступ отозван, таблица пропала). Каналы независимы: сбой
- * письма не мешает Telegram. По строке в логе на каждый канал — канал и итог, без адреса и текста
- * ошибки: «уведомление владельцу <id> (sheet_missing): письмо — отправлено».
+ * Письмо и Telegram владельцу (поломки подключений). Каналы независимы: сбой письма не мешает
+ * Telegram. По строке в логе на каждый канал — `${label}: <канал> — <итог>`, без адреса и текста
+ * ошибки.
  */
-export async function notifyBrokenConnection(
-  deps: Pick<SheetsDeliveryRuntimeDeps, 'siteUrl' | 'ownerEmail' | 'mailer' | 'telegram' | 'log'>,
+export async function sendOwnerNotice(
+  deps: OwnerNoticeDeps,
   userId: string,
-  status: 'reconnect_required' | 'sheet_missing',
+  label: string,
+  message: { subject: string; text: string },
 ): Promise<{ email: NoticeResult; telegram: NoticeResult }> {
-  const log = deps.log ?? ((message: string) => console.warn(message));
-  const { subject, text } = brokenConnectionText(status, `${deps.siteUrl()}/solutions`);
+  const log = deps.log ?? ((line: string) => console.warn(line));
+  const { subject, text } = message;
   const line = (channel: string, result: NoticeResult) =>
-    log(
-      `[sheets] уведомление владельцу ${userId} (${status}): ${channel} — ${noticeLogText(result)}`,
-    );
+    log(`${label}: ${channel} — ${noticeLogText(result)}`);
 
   let email: NoticeResult;
   const address = deps.ownerEmail(userId);
@@ -144,6 +149,23 @@ export async function notifyBrokenConnection(
   }
   line('Telegram', telegram);
   return { email, telegram };
+}
+
+/**
+ * Письмо и Telegram владельцу о поломке (доступ отозван, таблица пропала): строка в логе —
+ * «[sheets] уведомление владельцу <id> (sheet_missing): письмо — отправлено».
+ */
+export async function notifyBrokenConnection(
+  deps: Pick<SheetsDeliveryRuntimeDeps, 'siteUrl' | 'ownerEmail' | 'mailer' | 'telegram' | 'log'>,
+  userId: string,
+  status: 'reconnect_required' | 'sheet_missing',
+): Promise<{ email: NoticeResult; telegram: NoticeResult }> {
+  return sendOwnerNotice(
+    deps,
+    userId,
+    `[sheets] уведомление владельцу ${userId} (${status})`,
+    brokenConnectionText(status, `${deps.siteUrl()}/solutions`),
+  );
 }
 
 export function createSheetsDelivery(deps: SheetsDeliveryRuntimeDeps): SheetsDelivery {

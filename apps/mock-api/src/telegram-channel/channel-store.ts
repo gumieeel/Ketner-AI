@@ -56,6 +56,8 @@ export interface TelegramChannelStore {
   /** Канал, который держит бота: подключённый или сломанный (отключённый бота не держит). */
   holderOf(telegramBotId: number): TelegramChannel | undefined;
   listForUser(userId: string): TelegramChannel[];
+  /** Все каналы (суточная проверка вебхуков). */
+  list(): TelegramChannel[];
   /** Расшифрованный токен; `undefined` — нет канала, отключён или ключ сменился. */
   tokenOf(id: string): string | undefined;
   /** Совпадает ли секрет из заголовка вебхука с сохранённым хешем. */
@@ -119,6 +121,10 @@ export function createTelegramChannelStore(options: { secret: string }): Telegra
         (item) => item.telegramBotId === telegramBotId && item.status !== 'disconnected',
       );
       return record ? toPublic(record) : undefined;
+    },
+
+    list() {
+      return [...byId.values()].map(toPublic);
     },
 
     listForUser(userId) {

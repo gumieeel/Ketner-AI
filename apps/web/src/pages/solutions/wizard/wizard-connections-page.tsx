@@ -15,6 +15,7 @@ import { DiscoveryApiError } from '@/features/discovery/api';
 import { useTranslation } from '@/i18n';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { GoogleSheetCard } from '../google-sheet-card';
+import { TelegramChannelCard } from '../telegram-channel-card';
 import { BuilderGate, Page } from '../shared';
 import { ConnectionCard, ConnectionGroup } from './connection-card';
 import { WizardFrame } from './wizard-frame';
@@ -117,6 +118,7 @@ function ConnectionsStep({
       : { email: false, telegram: false }
     : (overview.settings.leadNotify ?? { email: true, telegram: false });
   const telegramLinked = overview.leadNotify?.telegramLinked ?? false;
+  const [telegramAvailable, setTelegramAvailable] = useState<boolean | null>(null);
   const sites = overview.install?.sites ?? [];
   const draft = solution.status === 'draft';
 
@@ -237,12 +239,16 @@ function ConnectionsStep({
                 : { tone: 'neutral', label: t('wizard.connections.widget.notSeen') }
             }
           />
-          <ConnectionCard
-            id="telegram-channel"
-            title={t('wizard.connections.telegramChannel.title')}
-            description={t('wizard.connections.telegramChannel.description')}
-            state={{ tone: 'neutral', label: t('wizard.connections.later') }}
-          />
+          {/* Канал открыт аккаунту — карточка подключения; закрыт (503) — «Появится позже». */}
+          <TelegramChannelCard solutionId={solution.id} onAvailable={setTelegramAvailable} />
+          {telegramAvailable === false ? (
+            <ConnectionCard
+              id="telegram-channel"
+              title={t('wizard.connections.telegramChannel.title')}
+              description={t('wizard.connections.telegramChannel.description')}
+              state={{ tone: 'neutral', label: t('wizard.connections.later') }}
+            />
+          ) : null}
         </ConnectionGroup>
       </div>
 

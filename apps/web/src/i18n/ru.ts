@@ -2389,6 +2389,37 @@ export const ru = {
     'Код кнопки — на странице агента. Отметка появляется, когда кнопку открывали на сайте.',
   'wizard.connections.widget.seen': 'открывали на сайтах: {count}',
   'wizard.connections.widget.notSeen': 'ещё не открывали',
+  'telegramChannel.title': 'Ваш бот в Telegram',
+  'telegramChannel.lead':
+    'Агент отвечает клиентам в вашем боте Telegram так же, как на странице: те же знания, заявки и автоматизации.',
+  'telegramChannel.step1': 'Откройте @BotFather в Telegram и отправьте /newbot.',
+  'telegramChannel.step2': 'Придумайте имя и адрес бота — адрес заканчивается на bot.',
+  'telegramChannel.step3': 'Скопируйте токен вида 123456789:AA… и вставьте его ниже.',
+  'telegramChannel.step4':
+    'Рекомендуем /setjoingroups → Disable: тогда бота нельзя добавить в группу.',
+  'telegramChannel.tokenLabel': 'Токен бота',
+  'telegramChannel.tokenHint':
+    'Токен хранится зашифрованным и больше нигде не показывается. Никому его не пересылайте.',
+  'telegramChannel.connect': 'Подключить',
+  'telegramChannel.connecting': 'Подключаем…',
+  'telegramChannel.connected': '@{username} отвечает клиентам',
+  'telegramChannel.lastOk': 'Последний ответ: {date}',
+  'telegramChannel.open': 'Открыть @{username}',
+  'telegramChannel.disconnect': 'Отключить',
+  'telegramChannel.unauthorized':
+    'Токен бота @{username} больше не действует: его сменили в @BotFather или бота удалили. Введите новый токен.',
+  'telegramChannel.taken':
+    'Бот @{username} подключён к другому сервису — Ketner не получает сообщения клиентов.',
+  'telegramChannel.removed':
+    'У бота @{username} снят адрес для сообщений — Ketner не получает сообщения клиентов.',
+  'telegramChannel.reconnect': 'Подключить снова',
+  'telegramChannel.newToken': 'Ввести новый токен',
+  'telegramChannel.connectedNotice':
+    'Бот @{username} подключён. Напишите ему в Telegram — ответит ваш агент.',
+  'telegramChannel.disconnectedNotice': 'Бот отключён: Ketner больше не отвечает в нём.',
+  'telegramChannel.reconnectedNotice':
+    'Подключение восстановлено: сообщения снова приходят в Ketner.',
+  'telegramChannel.error': 'Не получилось. Попробуйте ещё раз.',
   'wizard.connections.telegramChannel.title': 'Ваш бот в Telegram',
   'wizard.connections.telegramChannel.description':
     'Агент будет отвечать клиентам в вашем Telegram-боте. Появится позже.',

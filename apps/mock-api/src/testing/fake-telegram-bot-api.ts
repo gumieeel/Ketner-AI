@@ -50,6 +50,8 @@ export function fakeTelegramBotApi(bots: Record<string, FakeBot>) {
         }
         webhooks.set(token, { url: String(body.url), secret: String(body.secret_token) });
         return json(200, { ok: true, result: true });
+      case 'getWebhookInfo':
+        return json(200, { ok: true, result: { url: webhooks.get(token)?.url ?? '' } });
       case 'deleteWebhook':
         webhooks.delete(token);
         return json(200, { ok: true, result: true });

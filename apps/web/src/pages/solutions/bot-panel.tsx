@@ -29,6 +29,7 @@ import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BotLinkAndQr, BotSiteInstall } from './bot-install';
 import { BotPreviewChat } from './bot-preview-chat';
 import { GoogleSheetCard } from './google-sheet-card';
+import { TelegramChannelCard } from './telegram-channel-card';
 import { ProcessDiagram } from './process-diagram';
 import { googleSheetsApi, type LeadDeliveryState } from '@/features/google/api';
 
@@ -169,6 +170,8 @@ function ShareSection({
       {/* Ссылка и QR — первыми: у многих клиентов сайта нет (P10). */}
       <BotLinkAndQr overview={overview} />
       <BotSiteInstall overview={overview} onCheck={onRefresh} />
+      {/* Свой бот в Telegram (пилот: карточки нет, пока канал закрыт для аккаунта). */}
+      <TelegramChannelCard solutionId={details.solution.id} />
 
       <h3 className="mt-8 text-[16px] font-medium text-text">{t('builder.bot.today.title')}</h3>
       <dl className="mt-3 grid grid-cols-2 gap-3">

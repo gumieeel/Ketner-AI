@@ -240,6 +240,64 @@ export function createTelegramChannelRouter(deps: TelegramChannelRouterDeps): Ro
     response.status(current ? 200 : 201).json(publicChannel(channel));
   });
 
+  // «Подключить снова» сломанного канала (раздел 9): тот же токен, новый секрет, вебхук на Ketner.
+  // Нужен, когда вебхук заняли или сняли; токен, который Telegram не принимает, — 400.
+  router.post(`${base}/webhook`, requireAuth, async (request: Request, response: Response) => {
+    const own = await ownBot(request, response);
+    if (!own) return;
+    const current = deps.store.forSolution(own.solution.id);
+    if (!current || current.status !== 'token_invalid') {
+      sendError(response, 409, 'nothing_to_reconnect', 'Бот подключён и работает.');
+      return;
+    }
+    const token = deps.store.tokenOf(current.id);
+    if (!token) {
+      sendError(response, 409, 'token_missing', 'Введите токен бота заново.');
+      return;
+    }
+    const { channel, webhookSecret } = await deps.store.connect({
+      userId: request.user!.id,
+      solutionId: own.solution.id,
+      telegramBotId: current.telegramBotId,
+      username: current.username,
+      token,
+    });
+    try {
+      await setBotWebhook(
+        token,
+        { url: channelWebhookUrl(webhookBase(), channel.id), secretToken: webhookSecret },
+        fetchImpl,
+      );
+    } catch (error) {
+      const code = error instanceof TelegramBotApiError ? error.code : 'unknown';
+      await deps.store.markTokenInvalid(
+        channel.id,
+        code === 'unauthorized' ? 'unauthorized' : (current.lastErrorCode ?? 'webhook_failed'),
+      );
+      log(
+        `[telegram-channel] повторный setWebhook не удался для бота ${current.telegramBotId}: ${code}`,
+      );
+      if (code === 'unauthorized') {
+        sendError(
+          response,
+          400,
+          'token_rejected',
+          'Telegram не принял токен: он неверный или его сменили в @BotFather. Введите новый токен.',
+        );
+        return;
+      }
+      sendError(
+        response,
+        502,
+        'webhook_failed',
+        'Telegram не принял подключение. Попробуйте ещё раз.',
+      );
+      return;
+    }
+    log(`[telegram-channel] вебхук возвращён: бот ${current.telegramBotId} (канал ${channel.id})`);
+    response.json(publicChannel(channel));
+  });
+
   router.delete(base, requireAuth, async (request: Request, response: Response) => {
     const own = await ownBot(request, response);
     if (!own) return;

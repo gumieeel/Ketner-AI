@@ -53,6 +53,7 @@ async function setup(
     status?: Solution['status'];
     autoProcess?: boolean;
     reply?: (request: GatewayRequest) => string;
+    enabledFor?: (userId: string) => boolean;
   } = {},
 ) {
   const store = new MemoryBuilderStore();
@@ -110,7 +111,13 @@ async function setup(
   const logs: string[] = [];
   const sleeps: number[] = [];
   const clock = { now: Date.now() };
+  const notices: Array<{ channelId: string; code: string }> = [];
   const runtime = new TelegramChannelRuntime({
+    notifyBroken: async (broken, code) => {
+      notices.push({ channelId: broken.id, code });
+    },
+    webhookUrl: (id) => `https://ketner.test/api/telegram/channel/${id}`,
+    ...(options.enabledFor ? { enabledFor: options.enabledFor } : {}),
     channels,
     chats,
     bots: () => bots,
@@ -161,6 +168,7 @@ async function setup(
     conversationMessages,
     webhookSecret,
     clock,
+    notices,
     leads: async () => t_leads(store),
   };
 }
@@ -587,4 +595,68 @@ test('похоже на имя: без «?», не больше 4 слов и 40
   ]) {
     assert.equal(looksLikeName(other), false, other);
   }
+});
+
+test('токен отозван (401): одно уведомление владельцу, повторного нет', async () => {
+  const t = await setup();
+  t.api.state.revoked.add(TOKEN);
+  await t.send(t.message({ text: 'Вопрос' }));
+  await t.send(t.message({ text: 'Ещё вопрос' }));
+  assert.deepEqual(t.notices, [{ channelId: t.channel.id, code: 'unauthorized' }]);
+});
+
+test('суточная проверка вебхука: свой адрес — ничего; чужой, пустой, 401 — token_invalid и одно уведомление', async () => {
+  const url = (id: string) => `https://ketner.test/api/telegram/channel/${id}`;
+  // Свой адрес — канал работает, уведомлений нет; повтор в течение суток — без запроса.
+  const ok = await setup();
+  ok.api.webhooks.set(TOKEN, { url: url(ok.channel.id), secret: 'x' });
+  assert.equal(await ok.runtime.checkWebhooks(Date.now()), 0);
+  const calls = ok.api.calls.length;
+  assert.equal(await ok.runtime.checkWebhooks(Date.now() + 60_000), 0);
+  assert.equal(ok.api.calls.length, calls, 'раз в сутки');
+  assert.equal(ok.channels.get(ok.channel.id)!.status, 'connected');
+
+  const cases: Array<[string, (t: Awaited<ReturnType<typeof setup>>) => void]> = [
+    [
+      'webhook_taken',
+      (t) => t.api.webhooks.set(TOKEN, { url: 'https://other.example/hook', secret: 'y' }),
+    ],
+    ['webhook_removed', (t) => t.api.webhooks.delete(TOKEN)],
+    ['unauthorized', (t) => t.api.state.revoked.add(TOKEN)],
+  ];
+  for (const [code, arrange] of cases) {
+    const t = await setup();
+    arrange(t);
+    assert.equal(await t.runtime.checkWebhooks(Date.now()), 1, code);
+    await t.runtime.idle();
+    const channel = t.channels.get(t.channel.id)!;
+    assert.deepEqual([channel.status, channel.lastErrorCode], ['token_invalid', code]);
+    assert.deepEqual(t.notices, [{ channelId: t.channel.id, code }]);
+    // Канал уже сломан — следующая проверка его не трогает и второго уведомления нет.
+    assert.equal(await t.runtime.checkWebhooks(Date.now() + 2 * 24 * 60 * 60 * 1000), 0);
+    assert.equal(t.notices.length, 1);
+  }
+});
+
+test('суточная проверка: сеть недоступна — канал не трогается, проверка повторится; чужие аккаунты не проверяются', async () => {
+  const t = await setup();
+  t.api.state.down = true;
+  assert.equal(await t.runtime.checkWebhooks(Date.now()), 0);
+  assert.equal(t.channels.get(t.channel.id)!.status, 'connected');
+  t.api.state.down = false;
+  t.api.webhooks.delete(TOKEN);
+  assert.equal(
+    await t.runtime.checkWebhooks(Date.now() + 60_000),
+    1,
+    'без суточной паузы после сбоя',
+  );
+
+  const outside = await setup({ enabledFor: () => false });
+  outside.api.webhooks.delete(TOKEN);
+  assert.equal(await outside.runtime.checkWebhooks(Date.now()), 0);
+  assert.equal(
+    outside.api.calls.filter((call) => call.method === 'getWebhookInfo').length,
+    0,
+    'аккаунт вне пилота не проверяется',
+  );
 });

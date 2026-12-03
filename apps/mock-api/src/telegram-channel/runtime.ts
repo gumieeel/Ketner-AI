@@ -26,7 +26,13 @@ import {
   type ExecutionJournal,
   type QueuedExecution,
 } from '../platform/journal.js';
-import { TelegramBotApiError, sendBotMessage, type ReplyKeyboard } from './bot-api.js';
+import {
+  TelegramBotApiError,
+  getBotWebhookInfo,
+  sendBotMessage,
+  type ReplyKeyboard,
+} from './bot-api.js';
+import type { BrokenChannelCode } from './notices.js';
 import type { TelegramChannel, TelegramChannelStore } from './channel-store.js';
 import type { TelegramChat, TelegramChatStore } from './chat-store.js';
 
@@ -35,6 +41,8 @@ export const TELEGRAM_SEND_STEP = 'telegram_send';
 export const SWEEP_AFTER_MS = 60_000;
 /** Принятое событие старше суток закрывается без ответа (раздел 3). */
 export const STALE_EVENT_MS = 24 * 60 * 60 * 1000;
+/** Как часто проверять, что вебхук бота смотрит на Ketner (раздел 8). */
+export const WEBHOOK_CHECK_MS = 24 * 60 * 60 * 1000;
 const MAX_RETRY_AFTER_S = 30;
 
 export interface TelegramChannelRuntimeDeps {
@@ -52,6 +60,10 @@ export interface TelegramChannelRuntimeDeps {
   autoProcess?: boolean;
   /** Канал открыт аккаунту (пилот или для всех); обход не трогает чужие исполнения. По умолчанию — да. */
   enabledFor?: (userId: string) => boolean;
+  /** Письмо и Telegram владельцу: канал сломался (telegram-channel/notices.ts). */
+  notifyBroken?: (channel: TelegramChannel, code: BrokenChannelCode) => Promise<void>;
+  /** Наш адрес вебхука канала (суточная проверка `getWebhookInfo`). */
+  webhookUrl?: (channelId: string) => string;
 }
 
 /** Обновление Telegram — только нужные поля; остальное не читается. */
@@ -599,6 +611,7 @@ export class TelegramChannelRuntime {
         } else if (code === 'unauthorized') {
           if (await this.deps.channels.markTokenInvalid(channel.id, 'unauthorized')) {
             this.log(`[telegram-channel] канал ${channel.id}: токен больше не действует`);
+            this.notify(channel, 'unauthorized');
           }
         } else {
           this.log(`[telegram-channel] канал ${channel.id}: ответ не отправлен (${code})`);
@@ -613,6 +626,56 @@ export class TelegramChannelRuntime {
    * Обход: принятые и не взятые исполнения канала (процесс перезапустился между `200` и обработкой)
    * доводятся; старше суток — закрываются без ответа.
    */
+  /** Уведомление владельцу — в фоне: обработка сообщения его не ждёт. */
+  private notify(channel: TelegramChannel, code: BrokenChannelCode): void {
+    if (!this.deps.notifyBroken) return;
+    this.background(this.deps.notifyBroken(channel, code));
+  }
+
+  /** Когда канал проверялся последний раз (память процесса; после перезапуска — заново). */
+  private readonly webhookCheckedAt = new Map<string, number>();
+
+  /**
+   * Суточная проверка (раздел 8): у подключённых каналов вебхук смотрит на наш адрес. Чужой адрес —
+   * `token_invalid` с кодом `webhook_taken`, пустой — `webhook_removed`, 401 — `unauthorized`; в каждом
+   * случае одно уведомление владельцу. Сеть или Telegram не ответили — попытка в следующий раз.
+   */
+  async checkWebhooks(now: number = Date.now()): Promise<number> {
+    const webhookUrl = this.deps.webhookUrl;
+    if (!webhookUrl) return 0;
+    let broken = 0;
+    for (const channel of this.deps.channels.list()) {
+      if (channel.status !== 'connected') continue;
+      if (this.deps.enabledFor && !this.deps.enabledFor(channel.userId)) continue;
+      const last = this.webhookCheckedAt.get(channel.id);
+      if (last !== undefined && now - last < WEBHOOK_CHECK_MS) continue;
+      const token = this.deps.channels.tokenOf(channel.id);
+      if (!token) continue;
+      let code: BrokenChannelCode | null = null;
+      try {
+        const { url } = await getBotWebhookInfo(token, this.fetchImpl);
+        if (!url) code = 'webhook_removed';
+        else if (url !== webhookUrl(channel.id)) code = 'webhook_taken';
+      } catch (error) {
+        if (errorCode(error) === 'unauthorized') code = 'unauthorized';
+        else {
+          this.log(
+            `[telegram-channel] канал ${channel.id}: проверка вебхука не удалась (${errorCode(error)})`,
+          );
+          continue;
+        }
+      }
+      this.webhookCheckedAt.set(channel.id, now);
+      if (!code) continue;
+      if (await this.deps.channels.markTokenInvalid(channel.id, code)) {
+        this.log(`[telegram-channel] канал ${channel.id}: ${code}`);
+        this.notify(channel, code);
+        broken += 1;
+      }
+    }
+    return broken;
+  }
+
   async sweep(limit = 20): Promise<number> {
     const journal = this.deps.journal();
     if (!journal) return 0;
@@ -668,6 +731,10 @@ export function startTelegramChannelSweep(
 ): void {
   if (sweepTimer) return;
   const run = () => {
+    // Суточная проверка вебхуков — от журнала не зависит.
+    void runtime.checkWebhooks().catch((error: unknown) => {
+      console.error(`[telegram-channel] проверка вебхуков упала: ${errorCode(error)}`);
+    });
     if (!(stores()?.journal instanceof PostgresExecutionJournal)) return;
     void runtime.sweep().catch((error: unknown) => {
       console.error(`[telegram-channel] обход упал: ${errorCode(error)}`);

@@ -2405,6 +2405,36 @@ export const en: Record<TranslationKey, string> = {
     'The button code is on the agent page. A mark appears once the button has been opened on a site.',
   'wizard.connections.widget.seen': 'opened on sites: {count}',
   'wizard.connections.widget.notSeen': 'not opened yet',
+  'telegramChannel.title': 'Your Telegram bot',
+  'telegramChannel.lead':
+    'The agent answers your customers in your Telegram bot just as on its page: the same knowledge, requests and automations.',
+  'telegramChannel.step1': 'Open @BotFather in Telegram and send /newbot.',
+  'telegramChannel.step2': 'Choose a name and a username for the bot — the username ends in bot.',
+  'telegramChannel.step3': 'Copy the token, like 123456789:AA…, and paste it below.',
+  'telegramChannel.step4':
+    'We recommend /setjoingroups → Disable so the bot cannot be added to groups.',
+  'telegramChannel.tokenLabel': 'Bot token',
+  'telegramChannel.tokenHint':
+    'The token is stored encrypted and is not shown anywhere again. Do not share it.',
+  'telegramChannel.connect': 'Connect',
+  'telegramChannel.connecting': 'Connecting…',
+  'telegramChannel.connected': '@{username} answers your customers',
+  'telegramChannel.lastOk': 'Last reply: {date}',
+  'telegramChannel.open': 'Open @{username}',
+  'telegramChannel.disconnect': 'Disconnect',
+  'telegramChannel.unauthorized':
+    'The token of @{username} no longer works: it was changed in @BotFather or the bot was deleted. Enter a new token.',
+  'telegramChannel.taken':
+    '@{username} is connected to another service — Ketner does not receive customer messages.',
+  'telegramChannel.removed':
+    'The message address of @{username} was removed — Ketner does not receive customer messages.',
+  'telegramChannel.reconnect': 'Connect again',
+  'telegramChannel.newToken': 'Enter a new token',
+  'telegramChannel.connectedNotice':
+    '@{username} is connected. Write to it in Telegram — your agent will answer.',
+  'telegramChannel.disconnectedNotice': 'The bot is disconnected: Ketner no longer answers in it.',
+  'telegramChannel.reconnectedNotice': 'Connection restored: messages reach Ketner again.',
+  'telegramChannel.error': 'Something went wrong. Please try again.',
   'wizard.connections.telegramChannel.title': 'Your Telegram bot',
   'wizard.connections.telegramChannel.description':
     'The agent will answer customers in your own Telegram bot. Coming later.',
