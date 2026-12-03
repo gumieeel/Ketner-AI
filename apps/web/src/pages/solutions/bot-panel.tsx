@@ -181,7 +181,7 @@ function ShareSection({
       {/* Ссылка и QR — первыми: у многих клиентов сайта нет (P10). */}
       <BotLinkAndQr overview={overview} />
       <BotSiteInstall overview={overview} onCheck={onRefresh} />
-      {/* Свой бот в Telegram (пилот: карточки нет, пока канал закрыт для аккаунта). */}
+      {/* Свой бот в Telegram (канал закрыт для аккаунта — 503 — карточки нет). */}
       <TelegramChannelCard solutionId={details.solution.id} />
 
       <h3 className="mt-8 text-[16px] font-medium text-text">{t('builder.bot.today.title')}</h3>
