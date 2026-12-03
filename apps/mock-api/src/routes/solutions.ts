@@ -23,6 +23,7 @@
  *   GET|PUT /api/solutions/:id/bot                 настройки страницы и расход за сегодня
  *   POST   /api/solutions/:id/bot/preview          проба «как клиент» `{ messages }` (за кредиты)
  *   GET    /api/solutions/:id/conversations        диалоги посетителей; GET …/conversations/:conversationId
+ *   DELETE /api/solutions/:id/conversations/:conversationId  удалить разговор и заявки из него
  *   GET    /api/solutions/:id/leads                заявки; PATCH …/leads/:leadId `{ status }`
  *
  * Чужой помощник — 404.
@@ -143,6 +144,8 @@ export interface SolutionsRouterDeps {
   ownerTelegram?: OwnerTelegram;
   /** Новая заявка бота: запись в Google Таблицу владельца (этап F; выключено переключателем). */
   onLeadCreated?: (lead: BotLead) => Promise<void>;
+  /** Разговор удалён владельцем: забыть чат Telegram этого разговора. */
+  onConversationDeleted?: (conversationId: string) => Promise<void>;
   /** Состояние Google Таблицы владельца для схемы бота (подключение и тариф). */
   googleSheetState?: (userId: string) => ConnectionState;
   /** Общие сервисы Builder и ботов (routes/index.ts создаёт один на оба роутера). */
@@ -231,6 +234,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       owner,
       ...(deps.tierUsage ? { tierUsage: deps.tierUsage } : {}),
       ...(deps.onLeadCreated ? { onLeadCreated: deps.onLeadCreated } : {}),
+      ...(deps.onConversationDeleted ? { onConversationDeleted: deps.onConversationDeleted } : {}),
       ...(ready.counters && (deps.mailer || deps.ownerTelegram)
         ? {
             tierAlerts: tierAlertsFor(ready.counters, owner, {
@@ -1449,6 +1453,26 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
         return;
       }
       response.json({ messages: messages.map(ownerBotMessage) });
+    }),
+  );
+
+  // Удалить разговор: сообщения, заявки из него и чат Telegram (privacy, раздел 9). Без возврата.
+  router.delete(
+    '/:id/conversations/:conversationId',
+    handle(async (_builder, caller, request, response) => {
+      const bots = botsReady(response);
+      if (!bots) return;
+      if (limited(editLimiter, response, caller.userId)) return;
+      const removed = await bots.deleteConversation(
+        caller.userId,
+        String(request.params.id),
+        String(request.params.conversationId),
+      );
+      if (!removed) {
+        sendError(response, 404, 'not_found', 'Диалог не найден');
+        return;
+      }
+      response.json({ deleted: true, leads: removed.leads });
     }),
   );
 

@@ -596,6 +596,21 @@ export async function fetchBotConversation(
   ).messages;
 }
 
+/**
+ * Удалить разговор: сообщения, заявки из него и чат Telegram — без возврата. `leads` — сколько
+ * заявок удалено вместе с ним.
+ */
+export async function deleteBotConversation(
+  id: string,
+  conversationId: string,
+): Promise<{ leads: number }> {
+  const { leads } = await call<{ deleted: true; leads: number }>(
+    `/${enc(id)}/conversations/${enc(conversationId)}`,
+    { method: 'DELETE' },
+  );
+  return { leads };
+}
+
 /** Схема бота только для чтения (сервер: builder/diagram.ts). */
 export interface BotDiagramNode {
   id: string;

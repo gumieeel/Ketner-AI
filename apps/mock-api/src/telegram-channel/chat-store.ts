@@ -36,6 +36,8 @@ export interface TelegramChatStore {
     step: LeadStep | null,
     name?: string | null,
   ): Promise<void>;
+  /** Разговор удалён владельцем: строка чата уходит (в базе это уже сделал каскад). */
+  forgetConversation(conversationId: string): Promise<void>;
 }
 
 export function createMemoryTelegramChatStore(now: () => Date = () => new Date()) {
@@ -74,6 +76,10 @@ export function createMemoryTelegramChatStore(now: () => Date = () => new Date()
     async markBlocked(channelId, chatId) {
       const row = rows.get(key(channelId, chatId));
       if (row) row.blockedAt = now().toISOString();
+    },
+    async forgetConversation(conversationId) {
+      for (const [rowKey, row] of rows)
+        if (row.conversationId === conversationId) rows.delete(rowKey);
     },
   };
   return store;
@@ -129,6 +135,9 @@ export function createPostgresTelegramChatStore(sql: SqlRunner): TelegramChatSto
       );
       return toChat(rows[0]!);
     },
+    async forgetConversation(conversationId) {
+      await sql.query('DELETE FROM telegram_chats WHERE conversation_id = $1', [conversationId]);
+    },
     async markBlocked(channelId, chatId) {
       await sql.query(
         `UPDATE telegram_chats SET blocked_at = now(), updated_at = now()
@@ -157,6 +166,7 @@ export function createTelegramChatStore(): TelegramChatStore & {
     upsert: (channelId, chatId, conversationId) => active.upsert(channelId, chatId, conversationId),
     markBlocked: (channelId, chatId) => active.markBlocked(channelId, chatId),
     setLead: (channelId, chatId, step, name) => active.setLead(channelId, chatId, step, name),
+    forgetConversation: (conversationId) => active.forgetConversation(conversationId),
     attachSql(sql) {
       active = createPostgresTelegramChatStore(sql);
     },

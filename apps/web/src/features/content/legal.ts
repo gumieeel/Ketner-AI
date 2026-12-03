@@ -14,7 +14,7 @@ export const SUPPORT_EMAIL = 'ketner.support@gmail.com';
 /** Дата редакции каждого документа (ISO). Дату для sitemap берёт entry-prerender.tsx. */
 export const LEGAL_UPDATED: Record<LegalPageId, string> = {
   // Тарифы вместо кредитов (задача 0b) — 20.11.2026; политика: почтовый сервис Resend — 23.11.2026,
-  // канал Telegram бота владельца — 03.12.2026.
+  // канал Telegram бота владельца и «Удалить разговор» в кабинете — 03.12.2026.
   privacy: '2026-12-03',
   terms: '2026-11-20',
   // Тарифы вместо пакетов кредитов (задача 0b).
@@ -192,7 +192,7 @@ const RU: Record<LegalPageId, LegalContent> = {
         items: [
           'Аккаунт, история чатов, проекты и картинки хранятся, пока вы пользуетесь Сервисом и пока вы сами их не удалите.',
           'Чат вы удаляете сами в приложении — вместе с его сообщениями и вложениями. Проекты Ketner Code удаляются в разделе «Код», картинки — в разделе «Изображения», API-ключи — в разделе «API».',
-          'Канал Telegram вашего агента: разговоры с клиентами и их заявки хранятся, пока вы не удалите агента или аккаунт. Идентификатор чата клиента удаляется вместе с разговором, к которому он относится, — а значит, и вместе с агентом или аккаунтом. При отключении бота токен стирается сразу, а разговоры и заявки остаются в кабинете. Отдельный разговор в кабинете удалить пока нельзя — напишите на почту поддержки.',
+          'Разговоры агента с клиентами — на сайте и в Telegram — и заявки из них хранятся, пока вы не удалите разговор, агента или аккаунт. Разговор вы удаляете сами в кабинете агента: «Диалоги» → «Удалить разговор». Вместе с ним удаляются его сообщения, заявки, оставленные в нём, и, для Telegram, идентификатор чата клиента. Копии заявок, которые уже пришли вам на почту, в Telegram или в Google Таблицу, остаются у вас — их вы удаляете сами. При отключении бота Telegram его токен стирается сразу, а разговоры и заявки остаются в кабинете.',
           'Полное удаление аккаунта — по запросу на почту поддержки (раздел 10): удаляем аккаунт и связанные с ним чаты, проекты, картинки, API-ключи и привязки, кроме платёжных записей. Кнопки удаления аккаунта в приложении пока нет.',
           'Кэш ответов хранится 24 часа. Обращения в поддержку — пока они нужны для ответа и истории переписки с вами.',
           'Платёжные записи — столько, сколько требуют бухгалтерский и налоговый учёт, закон и возможные споры по платежу, даже после удаления аккаунта.',
@@ -504,7 +504,7 @@ const EN: Record<LegalPageId, LegalContent> = {
         items: [
           'Your account, chat history, projects and pictures are kept while you use the Service and until you delete them yourself.',
           'You delete a chat yourself in the app — together with its messages and attachments. Ketner Code projects are deleted in the Code section, pictures in the Images section, API keys in the API section.',
-          'Your agent’s Telegram channel: conversations with customers and their requests are kept until you delete the agent or your account. The customer’s chat ID is deleted together with the conversation it belongs to — and so also with the agent or the account. When you disconnect the bot, its token is erased at once, while the conversations and requests stay in your dashboard. A single conversation cannot be deleted in the dashboard yet — write to the support email.',
+          'Your agent’s conversations with customers — on the website and in Telegram — and the requests left in them are kept until you delete the conversation, the agent or your account. You delete a conversation yourself in the agent’s dashboard: Conversations → Delete conversation. Its messages, the requests left in it and, for Telegram, the customer’s chat ID are deleted with it. Copies of requests already sent to your email, Telegram or Google Sheet stay with you, and you delete those yourself. When you disconnect a Telegram bot, its token is erased at once, while the conversations and requests stay in your dashboard.',
           'To delete your account entirely, write to the support email (section 10): we delete the account and the chats, projects, pictures, API keys and links tied to it, except payment records. There is no delete-account button in the app yet.',
           'The reply cache is kept for 24 hours. Support requests are kept while they are needed to answer you and keep the history of our correspondence.',
           'Payment records are kept as long as accounting and tax rules, the law and possible payment disputes require, even after the account is deleted.',

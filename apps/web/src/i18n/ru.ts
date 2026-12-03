@@ -2554,6 +2554,13 @@ export const ru = {
   'builder.bot.conversations.close': 'Скрыть',
   'builder.bot.conversations.client': 'Клиент',
   'builder.bot.conversations.bot': 'Агент',
+  'builder.bot.conversations.delete': 'Удалить разговор',
+  'builder.bot.conversations.deleteConfirm':
+    'Удалить разговор без возврата? Удалятся его сообщения и заявки из него, а для Telegram — и запись о чате клиента. Копии заявок, которые уже пришли вам на почту, в Telegram или в Google Таблицу, останутся у вас. Если клиент напишет снова, начнётся новый разговор.',
+  'builder.bot.conversations.deleteYes': 'Удалить',
+  'builder.bot.conversations.deleteNo': 'Отмена',
+  'builder.bot.conversations.deleted': 'Разговор удалён.',
+  'builder.bot.conversations.deletedWithLeads': 'Разговор удалён, заявок из него удалено: {count}.',
   'builder.bot.fix': 'Исправить ответ',
   'builder.bot.fixHint': 'Как агент должен был ответить? На похожие вопросы он будет отвечать так.',
   'builder.bot.fixSave': 'Сохранить исправление',

@@ -562,6 +562,90 @@ describe('кабинет бота: ссылка, код для сайта, за�
     expect(await screen.findByDisplayValue('С 9 до 20 каждый день.')).toBeVisible();
   });
 
+  it('«Удалить разговор»: подтверждение, отмена, удаление — разговора и заявки из него больше нет', async () => {
+    const details = botDetails();
+    let conversations = [
+      {
+        id: 'c1',
+        solutionId: 'b1',
+        messageCount: 1,
+        createdAt: '2026-11-01T10:00:00.000Z',
+        updatedAt: '2026-11-01T10:00:00.000Z',
+      },
+    ];
+    let leads = [
+      {
+        id: 'l1',
+        solutionId: 'b1',
+        conversationId: 'c1',
+        name: 'Анна',
+        contact: '+7 700 000 00 00',
+        question: 'Букет на завтра',
+        status: 'new',
+        createdAt: '2026-11-01T10:00:00.000Z',
+        updatedAt: '2026-11-01T10:00:00.000Z',
+      },
+    ];
+    const calls = stubFetch((call) => {
+      const path = call.path.replace(/^\/api\/solutions/, '');
+      if (path === '/b1') return json(200, details);
+      if (path === '/b1/bot') return json(200, botOverview());
+      if (path === '/b1/leads') return json(200, { leads });
+      if (path === '/b1/conversations') return json(200, { conversations });
+      if (path === '/b1/conversations/c1' && call.method === 'DELETE') {
+        conversations = [];
+        leads = [];
+        return json(200, { deleted: true, leads: 1 });
+      }
+      if (path === '/b1/conversations/c1') {
+        return json(200, {
+          messages: [
+            {
+              id: 'm1',
+              conversationId: 'c1',
+              role: 'user',
+              content: 'Есть доставка?',
+              model: null,
+              offerContact: false,
+              status: 'complete',
+              chargedCredits: 0,
+              createdAt: '2026-11-01T10:00:00.000Z',
+            },
+          ],
+        });
+      }
+      return json(404, { error: { code: 'not_found', message: '' } });
+    });
+    renderRoute('/solutions/b1');
+    expect(await screen.findByText('Букет на завтра')).toBeVisible();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Сообщений: 1/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Удалить разговор' }));
+    const confirm = screen.getByText(/Удалить разговор без возврата\?/);
+    expect(confirm.closest('[role="alert"]')).not.toBeNull();
+    expect(confirm).toHaveTextContent(/Копии заявок.*останутся у вас/);
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить разговор' }));
+    const overviewLoads = calls.filter((call) => call.path === '/api/solutions/b1/bot').length;
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }));
+    expect(await screen.findByText('Разговор удалён, заявок из него удалено: 1.')).toBeVisible();
+    expect(
+      calls.filter(
+        (call) => call.method === 'DELETE' && call.path === '/api/solutions/b1/conversations/c1',
+      ),
+    ).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Сообщений: 1/ })).toBeNull();
+    // Заявки и счётчики загружаются заново: заявки из разговора больше нет.
+    await waitFor(() => expect(screen.queryByText('Букет на завтра')).toBeNull());
+    await waitFor(() =>
+      expect(calls.filter((call) => call.path === '/api/solutions/b1/bot').length).toBeGreaterThan(
+        overviewLoads,
+      ),
+    );
+  });
+
   it('развёртывание: ссылка и QR первыми, шаги под конструктор, письмо разработчику, проверка установки', async () => {
     const details = botDetails();
     let overview: BotOverview = { ...botOverview(), install: { sites: [] } };

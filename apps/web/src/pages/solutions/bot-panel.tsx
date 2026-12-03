@@ -7,6 +7,7 @@ import { Spinner } from '@/components/ui/spinner';
 import {
   BOT_LIMITS,
   fetchBot,
+  deleteBotConversation,
   fetchBotConversation,
   fetchBotDiagram,
   listBotConversations,
@@ -55,6 +56,8 @@ export function BotPanel({ details }: { details: SolutionDetails }) {
   }, [refresh, details.solution.status]);
 
   const [settingsSaved, setSettingsSaved] = useState(false);
+  // Разговор удалён — заявки из него тоже: список заявок и счётчики загружаются заново.
+  const [leadsVersion, setLeadsVersion] = useState(0);
   const save = async (patch: Partial<BotSettings>) => {
     setOverview(await saveBot(id, patch));
   };
@@ -75,8 +78,16 @@ export function BotPanel({ details }: { details: SolutionDetails }) {
       <ShareSection details={details} overview={overview} onRefresh={refresh} />
       <PreviewSection id={id} />
       <DiagramSection id={id} overview={overview} />
-      <LeadsSection id={id} overview={overview} onSave={save} />
-      <ConversationsSection id={id} overview={overview} onSave={save} />
+      <LeadsSection key={leadsVersion} id={id} overview={overview} onSave={save} />
+      <ConversationsSection
+        id={id}
+        overview={overview}
+        onSave={save}
+        onDeleted={() => {
+          setLeadsVersion((value) => value + 1);
+          void refresh();
+        }}
+      />
       {/* Настройки пересобираются после любого сохранения (и исправления из диалога). */}
       <SettingsSection
         key={settingsKey(overview.settings)}
@@ -415,21 +426,46 @@ function ConversationsSection({
   id,
   overview,
   onSave,
+  onDeleted,
 }: {
   id: string;
   overview: BotOverview;
   onSave: (patch: Partial<BotSettings>) => Promise<void>;
+  onDeleted: () => void;
 }) {
   const { t, language } = useTranslation();
   const [items, setItems] = useState<BotConversationView[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [messages, setMessages] = useState<BotMessageView[] | null>(null);
   const [error, setError] = useState<unknown>(null);
+  // «Удалить разговор»: сначала подтверждение, потом запрос; итог — строкой над списком.
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleted, setDeleted] = useState<{ leads: number } | null>(null);
   useEffect(() => {
     listBotConversations(id).then(setItems, setError);
   }, [id]);
 
+  const remove = async (conversationId: string) => {
+    setError(null);
+    setDeleting(true);
+    try {
+      const result = await deleteBotConversation(id, conversationId);
+      setItems((current) => current?.filter((item) => item.id !== conversationId) ?? null);
+      setOpen(null);
+      setConfirming(null);
+      setDeleted(result);
+      onDeleted();
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const show = async (conversationId: string) => {
+    setConfirming(null);
+    setDeleted(null);
     if (open === conversationId) {
       setOpen(null);
       return;
@@ -453,6 +489,13 @@ function ConversationsSection({
           <ErrorNotice error={error} redirect={`/solutions/${id}`} />
         </div>
       ) : null}
+      <p role="status" className="mt-3 text-[14px] text-muted empty:hidden">
+        {deleted
+          ? deleted.leads > 0
+            ? t('builder.bot.conversations.deletedWithLeads', { count: deleted.leads })
+            : t('builder.bot.conversations.deleted')
+          : null}
+      </p>
       {items && items.length === 0 ? (
         <p className="mt-3 text-[14px] text-muted">{t('builder.bot.conversations.empty')}</p>
       ) : null}
@@ -505,6 +548,37 @@ function ConversationsSection({
                         />
                       ))}
                     </ol>
+                  )}
+                  {confirming === item.id ? (
+                    <div role="alert" className="mt-4 rounded-lg bg-warning-soft px-4 py-3">
+                      <p className="text-[14px] leading-6 text-text">
+                        {t('builder.bot.conversations.deleteConfirm')}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-3">
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          disabled={deleting}
+                          onClick={() => void remove(item.id)}
+                        >
+                          {t('builder.bot.conversations.deleteYes')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={deleting}
+                          onClick={() => setConfirming(null)}
+                        >
+                          {t('builder.bot.conversations.deleteNo')}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-4">
+                      <Button size="sm" variant="ghost" onClick={() => setConfirming(item.id)}>
+                        {t('builder.bot.conversations.delete')}
+                      </Button>
+                    </div>
                   )}
                 </div>
               ) : null}

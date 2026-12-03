@@ -713,6 +713,8 @@ export function createApiRouter(deps: ApiDeps): Router {
     ...(deps.builder ? { service: deps.builder } : {}),
     mailer: ownerMailer(deps),
     onLeadCreated: (lead) => sheetsDelivery.onLeadCreated(lead),
+    onConversationDeleted: (conversationId) =>
+      (deps.telegramChatStore ?? defaultTelegramChatStore).forgetConversation(conversationId),
     // Схема бота: Google Таблица подключена, требует действия или на паузе из-за тарифа.
     googleSheetState: (userId) => {
       const connection = activeGoogleStore.get(userId);

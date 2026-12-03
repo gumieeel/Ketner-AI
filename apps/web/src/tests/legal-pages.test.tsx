@@ -193,7 +193,7 @@ describe('правовые страницы и контакты', () => {
           /Канал Telegram вашего агента — .*идентификатор чата клиента, его сообщения.*имя.*телефон.*@username/,
           /владелец бизнеса, который подключил бота \(в терминах GDPR — контролёр\); Ketner обрабатывает их по его поручению/,
           /Telegram — канал вашего бота/,
-          /Идентификатор чата клиента удаляется вместе с разговором.*агентом или аккаунтом/,
+          /Разговор вы удаляете сами в кабинете агента: «Диалоги» → «Удалить разговор».*идентификатор чата клиента/,
           /за ваши данные из этой переписки отвечает этот бизнес/,
         ],
       ],
@@ -203,7 +203,7 @@ describe('правовые страницы и контакты', () => {
           /Your agent’s Telegram channel — .*numeric chat ID, their messages.*name.*phone number.*@username/,
           /The business owner who connected the bot is responsible for this data \(under the GDPR, the controller\); Ketner processes it on their behalf/,
           /Telegram — your bot’s channel/,
-          /chat ID is deleted together with the conversation.*agent or the account/,
+          /You delete a conversation yourself in the agent’s dashboard: Conversations → Delete conversation.*chat ID/,
           /that business is responsible for your data from that conversation/,
         ],
       ],
@@ -212,6 +212,7 @@ describe('правовые страницы и контакты', () => {
         .sections.flatMap((section) => [...(section.paragraphs ?? []), ...(section.items ?? [])])
         .join(' ');
       for (const pattern of patterns) expect(text).toMatch(pattern);
+      expect(text).not.toMatch(/удалить пока нельзя|cannot be deleted in the dashboard yet/);
     }
   });
 
