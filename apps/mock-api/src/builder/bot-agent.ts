@@ -558,6 +558,8 @@ export class BotAgentRuntime {
           chars: answer.text.length,
           offerContact: answer.offerContact,
           finalStep: result.finalStep,
+          // Источник оплаты: на тарифе суточный потолок считает стоимость (platform/bot-spend.ts).
+          funding: input.funding ?? 'balance',
         },
         error: answer.error ? { code: answer.error.code } : null,
       },

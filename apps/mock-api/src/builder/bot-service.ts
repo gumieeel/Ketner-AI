@@ -41,6 +41,7 @@ import { PlatformUnavailableError } from './bot-platform-error.js';
 import { allowanceRefusal } from '../billing/build-allowance.js';
 import type { TierAlerts } from '../billing/tier-alerts.js';
 import { decide, tierEnforced, type TierDecision, type TierUsage } from '../billing/tier-usage.js';
+import type { ExecutionJournal } from '../platform/journal.js';
 
 /** Строка «Обращений в этом месяце: N из M» для панели бота. */
 function requestsView(decision: TierDecision) {
@@ -93,6 +94,13 @@ export interface BotServiceDeps {
    * пишется в лог «как было бы»; ответы оплачивает баланс, как раньше.
    */
   tierUsage?: TierUsage;
+  /**
+   * Журнал исполнений (platform/journal.ts): по нему считаются расход за сегодня и суточный потолок
+   * (platform/bot-spend.ts) — удаление разговора владельцем их не меняет. Прежний путь ответа на
+   * странице бота тоже пишет сюда исполнение. Нет журнала (или он не прочитался) — расход по
+   * сохранённым ответам бота, как раньше.
+   */
+  journal?: ExecutionJournal;
   /**
    * Письма владельцу об объёме тарифа (80% и режим заявок, раз за период). Только при включённых
    * тарифах; ошибка письма ответ посетителю не задерживает.
@@ -149,6 +157,8 @@ export interface ChannelReply {
   costUsd: number;
   creditsUsd: number;
   errorCode: string | null;
+  /** Источник оплаты ответа: на тарифе суточный потолок считает стоимость (platform/bot-spend.ts). */
+  funding: 'tier' | 'balance';
   language: Language;
 }
 
@@ -380,6 +390,7 @@ export class BotService {
         costUsd: 0,
         creditsUsd: 0,
         errorCode: null,
+        funding: 'balance',
         language,
       };
     }
@@ -400,6 +411,7 @@ export class BotService {
       costUsd: reply.costUsd,
       creditsUsd: reply.saved.creditsUsd,
       errorCode: reply.errorCode,
+      funding: reply.funding,
       language,
     };
   }
@@ -422,6 +434,7 @@ export class BotService {
     journaled: boolean;
     costUsd: number;
     errorCode: string | null;
+    funding: 'tier' | 'balance';
   }> {
     const bot = solution.bot!;
     const language = config.language;
@@ -436,9 +449,10 @@ export class BotService {
     const contact = (wantsOffer: boolean) =>
       decideContact(wantsOffer, contactState, userMessage.content);
 
-    // До вызова модели: суточный потолок бота (по стоимости ответов), тариф и счётчик обращений (P3).
-    // Тарифы выключены — решение только в лог «как было бы», а ответ оплачивает баланс, как раньше.
-    const usage = await this.deps.store.botUsageSince(solution.id, dayStart(this.now()));
+    // До вызова модели: суточный потолок бота (по стоимости ответов, из журнала), тариф и счётчик
+    // обращений (P3). Тарифы выключены — решение только в лог «как было бы», а ответ оплачивает
+    // баланс, как раньше.
+    const usage = await this.todayUsage(solution.id);
     const overCap = toCredits(usage.creditsUsd) >= bot.dailyCapCredits;
     const tierUsage = this.deps.tierUsage;
     // Счётчик не прочитан (журнал недоступен): пока тарифы выключены — ответ как раньше; включены —
@@ -454,6 +468,7 @@ export class BotService {
       }
     }
     const tierFunded = decision !== null && tierEnforced();
+    const funding = tierFunded ? ('tier' as const) : ('balance' as const);
     if (decision && !tierFunded) tierUsage!.shadow(owner.userId, decision);
     const blockedByTier = tierUnknown || (tierFunded && decision?.action !== 'answer');
     // Режим заявок: владелец узнаёт об этом письмом (один раз за период).
@@ -482,7 +497,14 @@ export class BotService {
         creditsUsd: 0,
         status: 'complete',
       });
-      return { saved, modelCalled: false, journaled: false, costUsd: 0, errorCode: null };
+      return {
+        saved,
+        modelCalled: false,
+        journaled: false,
+        costUsd: 0,
+        errorCode: null,
+        funding,
+      };
     }
 
     const caller: BuilderCaller = {
@@ -543,6 +565,7 @@ export class BotService {
         journaled: answer.journaled === true,
         costUsd: answer.costUsd,
         errorCode: answer.error?.code ?? 'empty_reply',
+        funding,
       };
     }
     const parsed = parseBotReply(answer.text);
@@ -566,7 +589,30 @@ export class BotService {
       journaled: answer.journaled === true,
       costUsd: answer.costUsd,
       errorCode: null,
+      funding,
     };
+  }
+
+  /**
+   * Ответы и расход бота за сегодня (UTC) — суточный потолок и «сегодня» в кабинете. Из журнала
+   * исполнений (platform/bot-spend.ts): удалённый разговор не уменьшает расход. Журнала нет или он
+   * не прочитался — по сохранённым ответам бота, как до журнала.
+   */
+  private async todayUsage(solutionId: string): Promise<{ replies: number; creditsUsd: number }> {
+    const since = dayStart(this.now());
+    const journal = this.deps.journal;
+    if (journal) {
+      try {
+        const spend = await journal.botSpendSince(solutionId, since);
+        return { replies: spend.replies, creditsUsd: spend.spendUsd };
+      } catch (error) {
+        console.error(
+          '[bot] расход за сегодня не прочитан из журнала, считаю по сообщениям:',
+          error,
+        );
+      }
+    }
+    return this.deps.store.botUsageSince(solutionId, since);
   }
 
   /** Письмо об объёме тарифа — без ожидания: ответ посетителю не ждёт почту и хранилище. */
@@ -618,20 +664,97 @@ export class BotService {
         console.error(`[bot] путь платформы недоступен, ответ прежним путём: ${error.message}`);
       }
     }
-    return this.deps.builder.answer(
-      caller,
-      null,
-      gatewayConversationId,
-      buildBotInstructions(config, solution.bot!, contactState),
-      messages,
-      {
-        solutionId: solution.id,
-        maxOutputTokens: BOT_REPLY_TOKENS,
-        maxChargeUsd: BOT_REPLY_CAP_USD,
-        replaceSystemPrompt: true,
-        ...(funding ? { funding } : {}),
-      },
-    );
+    // Прежний путь тоже оставляет исполнение в журнале (кроме пробы владельца и исполнения, которое
+    // закрывает канал): по журналу считаются суточный потолок и обращения тарифа.
+    const executionId =
+      runningExecutionId === undefined && trigger.triggerKind !== 'manual'
+        ? await this.startLegacyExecution(caller.userId, solution.id, version, trigger, messages)
+        : null;
+    let answer: Awaited<ReturnType<BuilderService['answer']>> | null = null;
+    try {
+      answer = await this.deps.builder.answer(
+        caller,
+        null,
+        gatewayConversationId,
+        buildBotInstructions(config, solution.bot!, contactState),
+        messages,
+        {
+          solutionId: solution.id,
+          maxOutputTokens: BOT_REPLY_TOKENS,
+          maxChargeUsd: BOT_REPLY_CAP_USD,
+          replaceSystemPrompt: true,
+          ...(funding ? { funding } : {}),
+        },
+      );
+    } finally {
+      if (executionId)
+        await this.finishLegacyExecution(executionId, caller.userId, answer, funding);
+    }
+    return { ...answer, journaled: executionId !== null };
+  }
+
+  /**
+   * Исполнение прежнего пути в журнале (как у пути платформы, без снимка спецификации). Журнал не
+   * записался или такое исполнение уже есть — ответ всё равно идёт, без строки журнала.
+   */
+  private async startLegacyExecution(
+    userId: string,
+    solutionId: string,
+    version: number,
+    trigger: Pick<BotAgentInput, 'triggerKind' | 'triggerRef' | 'idempotencyKey'>,
+    messages: Array<{ role: 'user' | 'assistant'; content: string }>,
+  ): Promise<string | null> {
+    const journal = this.deps.journal;
+    if (!journal) return null;
+    const id = `exec_${randomUUID()}`;
+    try {
+      const started = await journal.start({
+        id,
+        userId,
+        solutionId,
+        solutionVersion: version,
+        deploymentId: null,
+        triggerKind: trigger.triggerKind,
+        triggerRef: trigger.triggerRef,
+        ...(trigger.idempotencyKey ? { idempotencyKey: trigger.idempotencyKey } : {}),
+        inputMeta: {
+          messages: messages.length,
+          lastUserChars: messages.at(-1)?.content.length ?? 0,
+        },
+        traceId: id,
+      });
+      return started.duplicate ? null : id;
+    } catch (error) {
+      console.error('[bot] исполнение прежнего пути не записано в журнал:', error);
+      return null;
+    }
+  }
+
+  private async finishLegacyExecution(
+    executionId: string,
+    userId: string,
+    answer: Awaited<ReturnType<BuilderService['answer']>> | null,
+    funding: BotAgentInput['funding'],
+  ): Promise<void> {
+    const failed = !answer || answer.error !== null || !answer.text.trim();
+    try {
+      await this.deps.journal!.finish(executionId, userId, {
+        status: failed ? 'failed' : 'succeeded',
+        stopReason: failed ? 'error' : 'answer',
+        costUsd: answer?.costUsd ?? 0,
+        creditsUsd: answer?.creditsUsd ?? 0,
+        outputMeta: {
+          path: 'legacy',
+          // Модель вызывалась — обращение засчитывается (platform/request-count.ts).
+          steps: answer?.model ? 1 : 0,
+          chars: answer?.text.length ?? 0,
+          funding: funding ?? 'balance',
+        },
+        error: failed ? { code: answer?.error?.code ?? (answer ? 'empty_reply' : 'error') } : null,
+      });
+    } catch (error) {
+      console.error(`[bot] исполнение ${executionId} не закрыто в журнале:`, error);
+    }
   }
 
   private async save(
@@ -738,7 +861,7 @@ export class BotService {
   async overview(ownerId: string, id: string) {
     const solution = await this.ownBot(ownerId, id);
     if (!solution?.bot) return null;
-    const usage = await this.deps.store.botUsageSince(solution.id, dayStart(this.now()));
+    const usage = await this.todayUsage(solution.id);
     return {
       // Шаг «заявка → менеджер»: каналы — из каталога автоматизаций или старого `leadNotify`.
       // Переключатели каталога — отдельным полем, не в `settings`: форма настроек отправляет

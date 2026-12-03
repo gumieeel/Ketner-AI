@@ -17,6 +17,13 @@ import {
   writeJournalSafely,
 } from './secrets.js';
 import { COUNTED_REQUEST_SQL, isCountedRequest, type RequestCount } from './request-count.js';
+import {
+  CAP_SPEND_SQL,
+  CUSTOMER_EXECUTION_SQL,
+  capSpendUsd,
+  isCustomerExecution,
+  type BotSpend,
+} from './bot-spend.js';
 
 export type ExecutionStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'timed_out';
 export type TriggerKind = 'public_page' | 'manual' | 'chat_message' | 'channel_event' | 'webhook';
@@ -210,6 +217,11 @@ export interface ExecutionJournal {
    * включается): по одному аккаунту или по всем, у кого они есть.
    */
   countRequests(since: string, until: string, userId?: string): Promise<RequestCount[]>;
+  /**
+   * Расход и ответы решения с `since` (ISO) — суточный потолок агента для клиентов
+   * (platform/bot-spend.ts). Удаление разговора владельцем на него не влияет.
+   */
+  botSpendSince(solutionId: string, since: string): Promise<BotSpend>;
 }
 
 /** Метаданные пакета после очистки; при срабатывании проверки базы — заглушки. */
@@ -503,6 +515,21 @@ export class MemoryExecutionJournal implements ExecutionJournal {
       counts.set(execution.userId, (counts.get(execution.userId) ?? 0) + 1);
     }
     return [...counts].map(([id, count]) => ({ userId: id, count }));
+  }
+
+  async botSpendSince(solutionId: string, since: string): Promise<BotSpend> {
+    const from = Date.parse(since);
+    let replies = 0;
+    let spendUsd = 0;
+    for (const execution of this.executions.values()) {
+      if (execution.solutionId !== solutionId || !isCustomerExecution(execution)) continue;
+      // Время — как у счётчика обращений: начало исполнения (принятое, но не начатое — без расхода).
+      const at = this.startedAt.get(execution.id);
+      if (at === undefined || at < from) continue;
+      spendUsd += capSpendUsd(execution);
+      if (isCountedRequest(execution)) replies += 1;
+    }
+    return { replies, spendUsd: Math.round(spendUsd * 1e6) / 1e6 };
   }
 
   async listExecutions(solutionId: string, limit: number): Promise<ExecutionSummary[]> {
@@ -967,6 +994,25 @@ export class PostgresExecutionJournal implements ExecutionJournal {
       [since, until, userId ?? null],
     );
     return rows.map((row) => ({ userId: row.user_id, count: Number(row.count) }));
+  }
+
+  async botSpendSince(solutionId: string, since: string): Promise<BotSpend> {
+    // Индекс executions_solution (solution_id, created_at DESC): только строки решения за день.
+    const rows = await this.sql.query<{
+      replies: string | number;
+      spend: string | number | null;
+    }>(
+      `SELECT count(*) FILTER (WHERE ${COUNTED_REQUEST_SQL}) AS replies,
+              sum(${CAP_SPEND_SQL}) AS spend
+         FROM executions
+        WHERE solution_id = $1 AND created_at >= $2::timestamptz
+          AND ${CUSTOMER_EXECUTION_SQL}`,
+      [solutionId, since],
+    );
+    return {
+      replies: Number(rows[0]?.replies ?? 0),
+      spendUsd: Math.round(Number(rows[0]?.spend ?? 0) * 1e6) / 1e6,
+    };
   }
 
   async listExecutions(solutionId: string, limit: number): Promise<ExecutionSummary[]> {

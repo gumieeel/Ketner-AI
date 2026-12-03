@@ -70,6 +70,11 @@ async function setup(
     tierAlerts?: TierAlerts;
     onLeadCreated?: (lead: BotLead) => Promise<void>;
     notifyLead?: (lead: BotLead) => Promise<unknown>;
+    /** Сервис бота читает расход за сегодня из журнала исполнений (как в production). */
+    journal?: boolean;
+    /** Стоимость и списанные кредиты одного ответа модели, $. */
+    costUsd?: number;
+    creditsUsd?: number;
   } = {},
 ) {
   const store = new MemoryBuilderStore();
@@ -87,8 +92,8 @@ async function setup(
         finishReason: 'stop',
         canContinue: false,
         selectedModel: { id: 'ketner-pro', name: 'auto' },
-        costUsd: 0.002,
-        creditsUsd: 0.002,
+        costUsd: options.costUsd ?? 0.002,
+        creditsUsd: options.creditsUsd ?? options.costUsd ?? 0.002,
       });
     },
   };
@@ -100,10 +105,12 @@ async function setup(
     now: () => NOW,
   });
   const leads: BotLead[] = [];
-  const platformRuntime = new BotAgentRuntime({ gateway, journal: new MemoryExecutionJournal() });
+  const journal = new MemoryExecutionJournal();
+  const platformRuntime = new BotAgentRuntime({ gateway, journal });
   const service = new BotService({
     store,
     builder,
+    ...(options.journal ? { journal } : {}),
     balanceUsd: () => balance,
     owner: (id) => (id === OWNER.userId ? OWNER : null),
     ...(options.tierUsage ? { tierUsage: options.tierUsage } : {}),
@@ -133,6 +140,9 @@ async function setup(
     service,
     requests,
     leads,
+    journal,
+    /** Пакет журнала пути платформы пишется после ответа: дождаться записи. */
+    drain: () => platformRuntime.drain(),
     setBalance: (value: number) => {
       balance = value;
     },
@@ -286,6 +296,109 @@ test('деньги владельца: суточный потолок и пус
   assert.equal(capped.ok, true);
   if (capped.ok) assert.equal(capped.message.offerContact, true);
   assert.equal(requests.length, 0, 'потолок достигнут — модель не вызывается');
+});
+
+/** Суточный потолок 50 кредитов у бота. */
+async function capAt50(store: MemoryBuilderStore) {
+  const solution = (await store.getSolution(OWNER.userId, 'bot-1'))!;
+  await store.updateSolution(
+    { ...solution, bot: { ...solution.bot!, dailyCapCredits: 50 } },
+    solution.version,
+  );
+}
+
+test('суточный потолок по журналу: удалённый разговор не уменьшает расход и не открывает потолок', async () => {
+  const { service, requests, store, drain } = await setup({ journal: true, costUsd: 0.025 });
+  await capAt50(store);
+  const first = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Цена?' });
+  assert.ok(first.ok);
+  const second = await service.send('lisa-shop', {
+    visitorId: VISITOR,
+    conversationId: first.conversationId,
+    content: 'А доставка?',
+  });
+  assert.ok(second.ok && !second.message.offerContact);
+  await drain();
+  assert.equal(requests.length, 2);
+  const before = await service.overview(OWNER.userId, 'bot-1');
+  assert.deepEqual(before?.today, { replies: 2, credits: 50, newLeads: 0 });
+
+  // Владелец удаляет сегодняшний разговор: сообщений нет, а расход и потолок — прежние.
+  assert.deepEqual(await service.deleteConversation(OWNER.userId, 'bot-1', first.conversationId), {
+    leads: 0,
+  });
+  assert.deepEqual(
+    await store.botUsageSince('bot-1', '2026-11-01T00:00:00.000Z'),
+    { replies: 0, creditsUsd: 0 },
+    'по сообщениям расход пропал бы вместе с разговором',
+  );
+  assert.deepEqual((await service.overview(OWNER.userId, 'bot-1'))?.today, before?.today);
+  const capped = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Ещё вопрос' });
+  assert.ok(capped.ok && capped.message.offerContact);
+  assert.equal(requests.length, 2, 'потолок достигнут — модель не вызывается');
+  // Заглушка без модели — не ответ и не расход.
+  assert.deepEqual((await service.overview(OWNER.userId, 'bot-1'))?.today, before?.today);
+});
+
+test('суточный потолок по журналу: на тарифе — по стоимости ответа (баланс не списывается)', async (t) => {
+  setTierEnforcedForTests(true);
+  t.after(() => setTierEnforcedForTests(null));
+  const { tiers, usage } = tierUsageWith(() => 0);
+  await tiers.set(OWNER.userId, 'start', 'admin');
+  const { service, requests, store, drain } = await setup({
+    journal: true,
+    tierUsage: usage,
+    balance: 0,
+    costUsd: 0.025,
+    creditsUsd: 0,
+  });
+  await capAt50(store);
+  for (const content of ['Цена?', 'А доставка?']) {
+    const reply = await service.send('lisa-shop', { visitorId: VISITOR, content });
+    assert.ok(reply.ok && !reply.message.offerContact);
+  }
+  await drain();
+  assert.equal(requests[0]?.funding, 'tier');
+  assert.equal((await service.overview(OWNER.userId, 'bot-1'))?.today.credits, 50);
+  const capped = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Ещё вопрос' });
+  assert.ok(capped.ok && capped.message.offerContact);
+  assert.equal(requests.length, 2, 'потолок достигнут — модель не вызывается');
+});
+
+test('журнал: проба владельца в расход не входит; журнал не прочитался — расход по сообщениям', async () => {
+  const { service, journal, drain } = await setup({ journal: true, costUsd: 0.025 });
+  const preview = await service.preview(CALLER, 'bot-1', [{ role: 'user', content: 'Цена?' }]);
+  assert.ok(preview.ok);
+  const sent = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Цена?' });
+  assert.ok(sent.ok);
+  await drain();
+  assert.deepEqual((await service.overview(OWNER.userId, 'bot-1'))?.today, {
+    replies: 1,
+    credits: 25,
+    newLeads: 0,
+  });
+  // Каждый ответ посетителю — одно исполнение `public_page` (и прежним путём, и путём платформы).
+  const visits = [...journal.executions.values()].filter((e) => e.triggerKind === 'public_page');
+  assert.equal(visits.length, 1);
+  assert.equal(visits[0]?.status, 'succeeded');
+  assert.equal(visits[0]?.outputMeta.funding, 'balance');
+
+  journal.botSpendSince = async () => {
+    throw new Error('journal down');
+  };
+  const errors: unknown[] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => errors.push(args);
+  try {
+    assert.deepEqual((await service.overview(OWNER.userId, 'bot-1'))?.today, {
+      replies: 1,
+      credits: 25,
+      newLeads: 0,
+    });
+  } finally {
+    console.error = original;
+  }
+  assert.equal(errors.length, 1);
 });
 
 test('заявка: и у выключенного бота, письмо владельцу, диалог — только свой', async () => {
