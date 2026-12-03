@@ -1,0 +1,103 @@
+{
+  "name": "__KETNER_WORKFLOW_NAME__",
+  "nodes": [
+    {
+      "id": "6f1c1d3e-0001-4c1a-9a00-000000000001",
+      "name": "Заявка из Ketner",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "__KETNER_WEBHOOK_ID__",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "__KETNER_WEBHOOK_PATH__",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "6f1c1d3e-0002-4c1a-9a00-000000000002",
+      "name": "Секрет совпал",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [220, 0],
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.headers['x-ketner-secret'] }}",
+              "operation": "equal",
+              "value2": "__KETNER_WEBHOOK_SECRET__"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "6f1c1d3e-0003-4c1a-9a00-000000000003",
+      "name": "Запись в Notion",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, -100],
+      "onError": "continueRegularOutput",
+      "retryOnFail": false,
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Notion-Version", "value": "2022-06-28" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body.page) }}",
+        "options": {
+          "timeout": 20000,
+          "response": { "response": { "fullResponse": true, "neverError": true } }
+        }
+      },
+      "credentials": {
+        "notionApi": { "id": "__KETNER_CREDENTIAL_ID__", "name": "__KETNER_CREDENTIAL_NAME__" }
+      }
+    },
+    {
+      "id": "6f1c1d3e-0004-4c1a-9a00-000000000004",
+      "name": "Ответ Ketner",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, -100],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: $json.statusCode >= 200 && $json.statusCode < 300, status: $json.statusCode ?? null, ref: ($json.statusCode >= 200 && $json.statusCode < 300) ? ($json.body.id ?? null) : null }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "6f1c1d3e-0005-4c1a-9a00-000000000005",
+      "name": "Чужой запрос",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [440, 120],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, status: null, ref: null, code: 'forbidden' }) }}",
+        "options": { "responseCode": 403 }
+      }
+    }
+  ],
+  "connections": {
+    "Заявка из Ketner": { "main": [[{ "node": "Секрет совпал", "type": "main", "index": 0 }]] },
+    "Секрет совпал": {
+      "main": [
+        [{ "node": "Запись в Notion", "type": "main", "index": 0 }],
+        [{ "node": "Чужой запрос", "type": "main", "index": 0 }]
+      ]
+    },
+    "Запись в Notion": { "main": [[{ "node": "Ответ Ketner", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  }
+}
