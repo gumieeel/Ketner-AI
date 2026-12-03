@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuth } from '@/features/auth/auth-store';
+import { FAQ_ITEMS } from '@/features/content/faq';
 import { CUSTOMER_TELEGRAM_CHANNEL_LIVE, STARTING_PRICE, TIERS } from '@/features/billing/tiers';
 import { RELEASES, ROADMAP } from '@/features/content/changelog';
 import { KNOWN_ISSUES } from '@/features/content/known-issues';
@@ -111,9 +112,19 @@ describe('тексты о продукте', () => {
     expect(ru['analysis.groups.other']).toBe('Что ещё можно сделать');
   });
 
-  it('«Что нового»: последняя запись — внешние сервисы в тарифах', () => {
+  it('«Что нового»: последняя запись — агент в вашем боте Telegram', () => {
     const [latest] = RELEASES;
-    expect(latest?.date).toBe('2026-11-25');
+    expect(latest?.date).toBe('2026-12-03');
+    expect(latest?.title).toBe('Агент отвечает в вашем боте Telegram');
+    const text = latest!.items.map((item) => item.text).join(' ');
+    expect(text).toMatch(/@BotFather/);
+    expect(text).toMatch(/«Ваш бот в Telegram»/);
+    expect(text).toMatch(/внешним сервисом не считается/);
+    expect(text).toMatch(/«Диалоги» → «Удалить разговор»/);
+  });
+
+  it('«Что нового»: внешние сервисы в тарифах (25.11)', () => {
+    const latest = RELEASES.find((item) => item.date === '2026-11-25');
     expect(latest?.title).toBe('Внешние сервисы в тарифах');
     const text = latest!.items.map((item) => item.text).join(' ');
     expect(text).toMatch(/В тарифе Start теперь 1 внешний сервис/);
@@ -124,11 +135,17 @@ describe('тексты о продукте', () => {
     expect(text).toMatch(/после продления заявки допишутся сами/);
   });
 
-  it('канал «ваш бот в Telegram» не сделан — тексты о тарифах называют его «позже»', () => {
+  it('канал «ваш бот в Telegram»: пока не открыт — «позже», открыт — без «позже» (тарифы, FAQ)', () => {
     const texts = [
       ...RELEASES[0]!.items.map((item) => item.text),
       ru['pricing.terms.serviceText'],
       en['pricing.terms.serviceText'],
+      ru['pricing.tiersLead'],
+      en['pricing.tiersLead'],
+      ru['pricing.terms.solutionText'],
+      en['pricing.terms.solutionText'],
+      ...FAQ_ITEMS.flatMap((item) => [item.a.ru, item.a.en]),
+      ...HOME_FAQ.flatMap((item) => [item.a.ru, item.a.en]),
     ];
     for (const text of texts) {
       if (CUSTOMER_TELEGRAM_CHANNEL_LIVE) {
@@ -141,8 +158,24 @@ describe('тексты о продукте', () => {
       const later = text.match(/(?:позже — ваш бот в Telegram|later, your Telegram bot)/g) ?? [];
       expect(later.length).toBe(mentions.length);
     }
-    expect(ru['pricing.terms.serviceText']).toMatch(/позже — ваш бот в Telegram/);
-    expect(en['pricing.terms.serviceText']).toMatch(/later, your Telegram bot/);
+    if (CUSTOMER_TELEGRAM_CHANNEL_LIVE) {
+      expect(ru['pricing.terms.serviceText']).toMatch(
+        /ваш бот в Telegram\) сервисами не считаются/,
+      );
+      expect(en['pricing.terms.serviceText']).toMatch(/your Telegram bot\) are not services/);
+      expect(ru['pricing.tiersLead']).toMatch(/в вашем боте Telegram/);
+      expect(en['pricing.tiersLead']).toMatch(/in your Telegram bot/);
+      const channels = FAQ_ITEMS.find((item) => item.id === 'channels')!;
+      expect(channels.a.ru).toMatch(/@BotFather.*«Ваш бот в Telegram»/);
+      expect(channels.a.en).toMatch(/@BotFather.*“Your Telegram bot”/);
+      expect(channels.a.ru).toMatch(/внешними сервисами не считаются/);
+      const home = HOME_FAQ.find((item) => item.id === 'channels')!;
+      expect(home.a.ru).toMatch(/в вашем боте Telegram.*@BotFather/);
+      expect(home.a.en).toMatch(/in your Telegram bot.*@BotFather/);
+    } else {
+      expect(ru['pricing.terms.serviceText']).toMatch(/позже — ваш бот в Telegram/);
+      expect(en['pricing.terms.serviceText']).toMatch(/later, your Telegram bot/);
+    }
   });
 
   it('«Что нового»: заявки в Google Таблицу (шаг 5b)', () => {

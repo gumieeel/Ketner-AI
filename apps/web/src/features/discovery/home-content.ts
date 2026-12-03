@@ -116,6 +116,14 @@ export const HOME_FAQ: readonly HomeQuestion[] = [
     },
   },
   {
+    id: 'channels',
+    q: { ru: 'Где агент будет отвечать клиентам?', en: 'Where will the agent answer customers?' },
+    a: {
+      ru: 'На своей странице — по ссылке и QR-коду, в кнопке на вашем сайте и в вашем боте Telegram: бота создаёте в @BotFather и подключаете его токеном в кабинете агента. Каналы есть на любом тарифе.',
+      en: 'On its own page by link and QR code, in a button on your website and in your Telegram bot: you create the bot in @BotFather and connect it with its token in the agent’s dashboard. Channels are available on every plan.',
+    },
+  },
+  {
     id: 'unsupported',
     q: {
       ru: 'А если мою задачу нельзя автоматизировать в Ketner?',
