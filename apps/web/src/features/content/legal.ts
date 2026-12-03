@@ -13,8 +13,9 @@ export const SUPPORT_EMAIL = 'ketner.support@gmail.com';
 
 /** Дата редакции каждого документа (ISO). Дату для sitemap берёт entry-prerender.tsx. */
 export const LEGAL_UPDATED: Record<LegalPageId, string> = {
-  // Тарифы вместо кредитов (задача 0b) — 20.11.2026; политика: почтовый сервис Resend — 23.11.2026.
-  privacy: '2026-11-23',
+  // Тарифы вместо кредитов (задача 0b) — 20.11.2026; политика: почтовый сервис Resend — 23.11.2026,
+  // канал Telegram бота владельца — 03.12.2026.
+  privacy: '2026-12-03',
   terms: '2026-11-20',
   // Тарифы вместо пакетов кредитов (задача 0b).
   'payment-terms': '2026-11-20',
@@ -111,6 +112,7 @@ const RU: Record<LegalPageId, LegalContent> = {
           'Данные Telegram, если вы входите через бота или привязываете его: числовой идентификатор чата, имя и @username.',
           'Содержимое работы: ваши сообщения и ответы моделей, вложения, проекты в разделе «Код» и картинки в разделе «Изображения» (подробнее — в разделе 4).',
           'Данные решений: описание бизнеса и ответы в анализе, настройки и материалы помощников и ботов, переписка ботов с вашими клиентами и заявки, которые клиенты оставляют (имя, контакт, вопрос). Данные своих клиентов, которые получают ваши боты, мы обрабатываем по вашему поручению — чтобы бот работал и заявки доходили до вас.',
+          'Канал Telegram вашего агента — если вы подключили к агенту своего бота Telegram: числовой идентификатор чата клиента, его сообщения и ответы агента, а если клиент оставляет заявку — имя, которое он напишет, и контакт: телефон (если он нажмёт «Поделиться номером» или напишет его) или @username. Другие данные профиля Telegram клиента мы не сохраняем. За эти данные отвечает владелец бизнеса, который подключил бота (в терминах GDPR — контролёр); Ketner обрабатывает их по его поручению. Токен вашего бота хранится в зашифрованном виде и стирается, когда вы отключаете бота.',
           'Сведения об использовании: какие модели вы выбирали, число запросов и токенов, стоимость и время запросов — для лимитов, учёта расходов и защиты от злоупотреблений.',
           'Платёжные данные: тариф (или пакет кредитов — для покупок до 20 ноября 2026 г.), сумма, способ и время оплаты, идентификатор счёта у платёжного провайдера (подробнее — в разделе 6).',
           'Технические данные: IP-адрес, тип браузера и устройства, журналы ошибок.',
@@ -177,6 +179,7 @@ const RU: Record<LegalPageId, LegalContent> = {
           'Платёжные провайдеры — по платежам, которые прошли через них: Trybit (криптовалюта) и Telegram (звёзды) — сведения о счёте и пакете по покупкам до 20 ноября 2026 г. и их возвратам.',
           'Хостинг и база данных: Render, Supabase, Cloudflare.',
           'Telegram — если вы привязали его к аккаунту: сообщения вам от бота Ketner о новых заявках ваших ботов (имя, контакт и вопрос клиента), об объёме тарифа и о работе подключённых сервисов. О заявках — если в настройках бота включено «В Telegram».',
+          'Telegram — канал вашего бота, если вы подключили его к агенту: сообщения ваших клиентов вашему боту и ответы агента идут через Telegram (Bot API).',
           'Почтовый сервис Resend — адрес получателя и текст письма: коды входа и регистрации, письма владельцам о заявках ботов (имя, контакт и вопрос клиента) и о работе подключённых сервисов.',
           'Google Ads: на сайте работает тег Google, который получает данные о посещении страниц, а после оплаты на сайте — сумму покупки (без имени и почты).',
           'Google Таблицы — только если вы сами подключите свою таблицу: заявки ваших ботов (дата, бот, имя, контакт, вопрос и ссылка на диалог) записываются в таблицу в вашем Google Диске. Ketner получает доступ только к файлам, которые сам создал или которые вы выбрали (разрешение drive.file), хранит ключ доступа в зашифрованном виде, а отключить таблицу можно в любой момент. Данные из API Google используются по правилам Google API Services User Data Policy, включая требования Limited Use.',
@@ -189,6 +192,7 @@ const RU: Record<LegalPageId, LegalContent> = {
         items: [
           'Аккаунт, история чатов, проекты и картинки хранятся, пока вы пользуетесь Сервисом и пока вы сами их не удалите.',
           'Чат вы удаляете сами в приложении — вместе с его сообщениями и вложениями. Проекты Ketner Code удаляются в разделе «Код», картинки — в разделе «Изображения», API-ключи — в разделе «API».',
+          'Канал Telegram вашего агента: разговоры с клиентами и их заявки хранятся, пока вы не удалите агента или аккаунт. Идентификатор чата клиента удаляется вместе с разговором, к которому он относится, — а значит, и вместе с агентом или аккаунтом. При отключении бота токен стирается сразу, а разговоры и заявки остаются в кабинете. Отдельный разговор в кабинете удалить пока нельзя — напишите на почту поддержки.',
           'Полное удаление аккаунта — по запросу на почту поддержки (раздел 10): удаляем аккаунт и связанные с ним чаты, проекты, картинки, API-ключи и привязки, кроме платёжных записей. Кнопки удаления аккаунта в приложении пока нет.',
           'Кэш ответов хранится 24 часа. Обращения в поддержку — пока они нужны для ответа и истории переписки с вами.',
           'Платёжные записи — столько, сколько требуют бухгалтерский и налоговый учёт, закон и возможные споры по платежу, даже после удаления аккаунта.',
@@ -199,6 +203,7 @@ const RU: Record<LegalPageId, LegalContent> = {
         title: '10. Ваши права',
         paragraphs: [
           `Вы можете запросить доступ к своим данным и их копию, исправление, удаление, ограничение обработки, перенос данных, возразить против обработки и отозвать согласие (например, на уведомления). Напишите на ${SUPPORT_EMAIL} с почты, привязанной к аккаунту, — мы ответим в течение 30 дней.`,
+          'Если вы писали агенту какого-либо бизнеса — на его сайте или его боту в Telegram, — за ваши данные из этой переписки отвечает этот бизнес. С вопросами о них обращайтесь к нему; мы поможем ему выполнить ваш запрос.',
           'Если вы считаете, что мы нарушаем закон о защите данных, вы вправе пожаловаться в надзорный орган по защите данных вашей страны.',
         ],
       },
@@ -419,6 +424,7 @@ const EN: Record<LegalPageId, LegalContent> = {
           'Telegram data, if you sign in through the bot or link it: numeric chat ID, name and @username.',
           'Your content: your messages and the models’ replies, attachments, projects in the Code section and pictures in the Images section (more in section 4).',
           'Solution data: the business description and answers in an analysis, the settings and materials of assistants and bots, your bots’ conversations with your customers and the requests customers leave (name, contact, question). We process your customers’ data that your bots receive on your behalf — so the bot works and requests reach you.',
+          'Your agent’s Telegram channel — if you connected your own Telegram bot to an agent: the customer’s numeric chat ID, their messages and the agent’s replies, and, if the customer leaves a request, the name they type and a contact: a phone number (if they tap “Share my number” or type it) or their @username. We do not keep any other data from the customer’s Telegram profile. The business owner who connected the bot is responsible for this data (under the GDPR, the controller); Ketner processes it on their behalf. Your bot’s token is stored encrypted and erased when you disconnect the bot.',
           'Usage data: which models you chose, the number of requests and tokens, request cost and time — for limits, cost accounting and abuse protection.',
           'Payment data: the plan (or the credit pack, for purchases before November 20, 2026), amount, method and time of payment, the invoice ID at the payment provider (more in section 6).',
           'Technical data: IP address, browser and device type, error logs.',
@@ -485,6 +491,7 @@ const EN: Record<LegalPageId, LegalContent> = {
           'Payment providers, for payments made through them: Trybit (cryptocurrency) and Telegram (Stars) — invoice and pack details for purchases before November 20, 2026 and their refunds.',
           'Hosting and database: Render, Supabase, Cloudflare.',
           'Telegram — if you linked it to your account: messages to you from the Ketner bot about new requests to your bots (the customer’s name, contact and question), about your plan usage and about connected services. Requests are sent there only if “In Telegram” is on in the bot’s settings.',
+          'Telegram — your bot’s channel, if you connected it to an agent: your customers’ messages to your bot and the agent’s replies go through Telegram (the Bot API).',
           'The Resend email service — the recipient address and the email text: sign-in and sign-up codes, emails to owners about bot requests (the customer’s name, contact and question) and about connected services.',
           'Google Ads: the site runs a Google tag that receives data about page visits and, after a payment on the site, the purchase amount (without name or email).',
           'Google Sheets — only if you connect your own sheet: your bots’ requests (date, bot, name, contact, question and a link to the conversation) are written to a sheet in your Google Drive. Ketner gets access only to files it created or that you picked (the drive.file permission), keeps the access key encrypted, and you can disconnect the sheet at any time. Data from Google APIs is used under the Google API Services User Data Policy, including the Limited Use requirements.',
@@ -497,6 +504,7 @@ const EN: Record<LegalPageId, LegalContent> = {
         items: [
           'Your account, chat history, projects and pictures are kept while you use the Service and until you delete them yourself.',
           'You delete a chat yourself in the app — together with its messages and attachments. Ketner Code projects are deleted in the Code section, pictures in the Images section, API keys in the API section.',
+          'Your agent’s Telegram channel: conversations with customers and their requests are kept until you delete the agent or your account. The customer’s chat ID is deleted together with the conversation it belongs to — and so also with the agent or the account. When you disconnect the bot, its token is erased at once, while the conversations and requests stay in your dashboard. A single conversation cannot be deleted in the dashboard yet — write to the support email.',
           'To delete your account entirely, write to the support email (section 10): we delete the account and the chats, projects, pictures, API keys and links tied to it, except payment records. There is no delete-account button in the app yet.',
           'The reply cache is kept for 24 hours. Support requests are kept while they are needed to answer you and keep the history of our correspondence.',
           'Payment records are kept as long as accounting and tax rules, the law and possible payment disputes require, even after the account is deleted.',
@@ -507,6 +515,7 @@ const EN: Record<LegalPageId, LegalContent> = {
         title: '10. Your rights',
         paragraphs: [
           `You can ask for access to your data and a copy of it, correction, deletion, restriction of processing, data portability, object to processing and withdraw consent (for example, to notifications). Write to ${SUPPORT_EMAIL} from the email linked to your account — we will reply within 30 days.`,
+          'If you wrote to an agent of some business — on its website or to its Telegram bot — that business is responsible for your data from that conversation. Contact it with questions about that data; we will help it carry out your request.',
           'If you believe we are breaking data protection law, you have the right to complain to the data protection authority of your country.',
         ],
       },
