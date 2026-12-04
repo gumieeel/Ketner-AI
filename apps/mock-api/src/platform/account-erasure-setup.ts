@@ -14,6 +14,7 @@ import { registerTelegramChannelErasure } from '../telegram-channel/erasure.js';
 import type { IntegrationConnectionStore } from '../n8n/connection-store.js';
 import { registerN8nErasure } from '../n8n/erasure.js';
 import type { NotionConnections } from '../n8n/notion-connections.js';
+import type { AutomationDeploymentStore } from '../n8n/deployment-store.js';
 import type { NotionStateStore } from '../n8n/notion-state-store.js';
 import type { AccountErasure } from './account-erasure.js';
 
@@ -34,6 +35,7 @@ export interface AccountErasureDeps {
     store: IntegrationConnectionStore;
     connections: NotionConnections;
     states?: NotionStateStore;
+    deployments?: AutomationDeploymentStore;
   };
 }
 

@@ -145,6 +145,8 @@ export interface SolutionsRouterDeps {
   onLeadCreated?: (lead: BotLead) => Promise<void>;
   /** Разговор удалён владельцем: забыть чат Telegram этого разговора. */
   onConversationDeleted?: (conversationId: string) => Promise<void>;
+  /** Решение удалено: снять шаблоны n8n у него. */
+  onSolutionDeleted?: (userId: string, solutionId: string) => Promise<void>;
   /** Состояние Google Таблицы владельца для схемы бота (подключение и тариф). */
   googleSheetState?: (userId: string) => ConnectionState;
   /** Общие сервисы Builder и ботов (routes/index.ts создаёт один на оба роутера). */
@@ -196,6 +198,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       allowance,
       // Запуск ИИ-агента для клиентов — при активном тарифе со свободным местом (BUILDER_V1, 8).
       launchTier: { enforced: tierEnforced, tierOf: (userId) => tiers.tierOf(userId) },
+      ...(deps.onSolutionDeleted ? { onSolutionDeleted: deps.onSolutionDeleted } : {}),
     });
     return builder;
   };

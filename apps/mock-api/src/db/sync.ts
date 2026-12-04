@@ -24,6 +24,7 @@ import {
   telegramChannelStore,
   telegramChatStore,
   integrationConnectionStore,
+  automationDeploymentStore,
   notionStateStore,
 } from '../store/index.js';
 import { attachGoogleStores } from '../google/db.js';
@@ -1169,7 +1170,11 @@ export async function initDatabaseSync(): Promise<boolean> {
       // Подключения шаблонов n8n — таблицы из миграции 0018; до её одобрения раздел закрыт.
       if (n8nSchemaInMigrations()) {
         try {
-          await attachIntegrationConnectionStore(codeRunner, integrationConnectionStore);
+          await attachIntegrationConnectionStore(
+            codeRunner,
+            integrationConnectionStore,
+            automationDeploymentStore,
+          );
           await attachDocStoreSql(codeRunner, notionStateStore.docs);
           setN8nPurgeQueue(sqlPurgeQueue(codeRunner));
           startN8nPurgeSweep();

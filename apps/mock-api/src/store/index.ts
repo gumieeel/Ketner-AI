@@ -11,6 +11,9 @@ import { createTelegramChatStore } from '../telegram-channel/chat-store.js';
 import { createIntegrationConnectionStore } from '../n8n/connection-store.js';
 import { createNotionStateStore } from '../n8n/notion-state-store.js';
 import { createNotionConnections } from '../n8n/notion-connections.js';
+import { createAutomationDeploymentStore } from '../n8n/deployment-store.js';
+import { createDeployments } from '../n8n/deployments.js';
+import { getDiscoveryStores } from '../discovery/runtime.js';
 import { notionOAuthSettings } from '../n8n/notion-oauth.js';
 import { n8nAdapter, n8nPurgeQueue } from '../n8n/runtime.js';
 import { accountErasure } from '../platform/account-erasure.js';
@@ -73,11 +76,25 @@ export const integrationConnectionStore = createIntegrationConnectionStore({
 });
 /** Одноразовые nonce подключения Notion: `ketner_docs`, пространство `notion_oauth`. */
 export const notionStateStore = createNotionStateStore();
+/** Шаблоны n8n у агентов (`automation_deployments`, миграция 0018): секреты вебхуков зашифрованы. */
+export const automationDeploymentStore = createAutomationDeploymentStore({
+  secret: config.betterAuthSecret,
+});
 export const notionConnections = createNotionConnections({
   store: integrationConnectionStore,
   n8n: () => n8nAdapter(),
   settings: () => notionOAuthSettings(),
   purge: n8nPurgeQueue,
+  deployments: () => n8nDeployments,
+});
+export const n8nDeployments = createDeployments({
+  deployments: automationDeploymentStore,
+  connections: integrationConnectionStore,
+  n8n: () => n8nAdapter(),
+  purge: n8nPurgeQueue,
+  refresh: (connectionId) => notionConnections.refresh(connectionId),
+  getSolution: async (userId, solutionId) =>
+    (await getDiscoveryStores()?.builder.getSolution(userId, solutionId)) ?? null,
 });
 // Удаление аккаунта: очистка Google — первая регистрация (platform/account-erasure.ts).
 registerAccountErasure(accountErasure, {
@@ -87,6 +104,7 @@ registerAccountErasure(accountErasure, {
   n8n: {
     store: integrationConnectionStore,
     connections: notionConnections,
+    deployments: automationDeploymentStore,
     states: notionStateStore,
   },
 });

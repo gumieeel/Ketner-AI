@@ -78,7 +78,8 @@ CREATE TABLE automation_deployments (
   connection_id text NOT NULL,
   -- Поля шаблона — только данные по схеме шаблона (база, канал, список, число часов). Не логика.
   fields jsonb NOT NULL DEFAULT '{}'::jsonb,
-  -- Копия процесса в n8n и её секрет вебхука. Нет у ещё не созданной (pending) и у снятой (removed).
+  -- Копия процесса в n8n и её вебхук: адрес и секрет одной зашифрованной строкой (метка
+  -- 'n8n-webhook-secret'). Нет у ещё не созданной (pending) и у снятой (removed).
   n8n_workflow_id text UNIQUE CHECK (n8n_workflow_id IS NULL OR n8n_workflow_id ~ '^[A-Za-z0-9_-]{1,64}$'),
   webhook_secret_enc text,
   status text NOT NULL CHECK (status IN ('pending', 'active', 'paused', 'needs_attention', 'removed')),
