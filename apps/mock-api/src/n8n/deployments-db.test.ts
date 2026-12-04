@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import type { BotLead, Solution } from '../builder/types.js';
 import { runMigrations } from '../db/migrate.js';
@@ -19,25 +18,20 @@ import { createNotionConnections } from './notion-connections.js';
 import { exchangeNotionCode } from './notion-oauth.js';
 import { processPurgeQueue } from './purge.js';
 
-// Шаблоны у агентов и их запуски в Postgres поверх предложения 0018 (в migration-list.ts его нет до
-// одобрения владельца): строки проходят проверки схемы, секрет вебхука — только зашифрованным,
+// Шаблоны у агентов и их запуски в Postgres (миграция 0018): строки проходят проверки схемы, секрет вебхука — только зашифрованным,
 // запуски — в журнале 0015/0016 со своим действием и не видны доставке в Таблицу, удаление агента и
 // аккаунта не оставляет строк и копий.
-const proposal = readFileSync(
-  new URL('../../../../docs/n8n/0018_n8n_templates.proposal.sql', import.meta.url),
-  'utf8',
-);
 const SECRET = 'db-test-secret-0123456789abcdef0123';
 const USER = 'u-d';
 
-test('шаблоны n8n у агентов и их запуски в Postgres (предложение 0018)', async (t) => {
+test('шаблоны n8n у агентов и их запуски в Postgres (миграция 0018)', async (t) => {
   const sql = await openTestSql();
   if (!sql) {
     t.skip('нет PGlite и TEST_DATABASE_URL');
     return;
   }
   t.after(() => sql.close());
-  await runMigrations(sql.db, [...MIGRATIONS, { id: '0018_n8n_templates', sql: proposal }]);
+  await runMigrations(sql.db, MIGRATIONS);
   const q = <T = Record<string, unknown>>(text: string, params: unknown[] = []) =>
     sql.runner.query<T>(text, params);
   for (const [id, name] of [

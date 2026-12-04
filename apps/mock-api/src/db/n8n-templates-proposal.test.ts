@@ -5,19 +5,22 @@ import { openTestSql } from '../testing/sql.js';
 import { runMigrations } from './migrate.js';
 import { MIGRATIONS } from './migration-list.js';
 
-// Шаблоны n8n, вариант A (docs/N8N_TEMPLATES.md, раздел 8): SQL на одобрение владельцу. В
-// migration-list.ts его нет — тест применяет файл предложения поверх 0000–0017 и проверяет схему,
-// очередь очистки n8n и откат.
+// Шаблоны n8n, вариант A (docs/N8N_TEMPLATES.md, раздел 8): запись 0018 — дословно текст, одобренный
+// владельцем (docs/n8n/0018_n8n_templates.proposal.sql, начиная с раздела «1.»). Тест применяет список
+// миграций и проверяет схему, очередь очистки n8n и откат.
 const doc = (name: string) =>
   readFileSync(new URL(`../../../../docs/n8n/${name}`, import.meta.url), 'utf8');
 const proposal = doc('0018_n8n_templates.proposal.sql');
 const rollback = doc('0018_n8n_templates.rollback.sql');
 
-test('0018 ещё не в списке миграций: только предложение на одобрение', () => {
-  assert.ok(!MIGRATIONS.some((item) => item.id.startsWith('0018')));
-  for (const table of ['integration_connections', 'automation_deployments', 'n8n_purge_queue']) {
-    assert.ok(!MIGRATIONS.some((item) => item.sql.includes(table)), table);
-  }
+const MARKER = '-- 1. Подключение аккаунта провайдера';
+
+test('0018: последняя запись, текст после заголовка дословно совпадает с одобренным', () => {
+  const last = MIGRATIONS.at(-1)!;
+  assert.equal(last.id, '0018_n8n_templates');
+  assert.ok(proposal.includes(MARKER));
+  const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
+  assert.equal(last.sql.slice(last.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);
 });
 
 test('0018 в Postgres: подключения, шаблоны у агентов, очередь очистки n8n; откат', async (t) => {
@@ -27,7 +30,7 @@ test('0018 в Postgres: подключения, шаблоны у агентов
     return;
   }
   t.after(() => sql.close());
-  await runMigrations(sql.db, [...MIGRATIONS, { id: '0018_n8n_templates', sql: proposal }]);
+  await runMigrations(sql.db, MIGRATIONS);
   const q = <T = Record<string, unknown>>(text: string, params: unknown[] = []) =>
     sql.runner.query<T>(text, params);
   const rejects = async (label: string, text: string) => {
