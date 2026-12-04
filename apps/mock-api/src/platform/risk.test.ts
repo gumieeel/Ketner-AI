@@ -141,6 +141,12 @@ test('максимальный риск набора', () => {
   assert.equal(maxRisk(['critical', 'low']), 'critical');
 });
 
+test('шаблоны n8n: запись заявки в систему владельца — LOW, без одобрения', () => {
+  assert.equal(actionRisk('record.create_external'), 'low');
+  assert.equal(approvalRequirement('record.create_external'), 'none');
+  assert.equal(ACTIONS['record.create_external'].consequences.reach, 'external');
+});
+
 test('этап F: строка заявки в таблицу владельца — LOW, выполняется без одобрения, нужна таблица', () => {
   assert.deepEqual(ACTIONS['sheet.append_row'].consequences, {
     effect: 'write',

@@ -23,6 +23,8 @@ import { createWaitlistStore } from '../discovery/waitlist.js';
 import { attachDocStoreSql } from '../store/doc-store-sql.js';
 import { createIntegrationConnectionStore } from '../n8n/connection-store.js';
 import { attachIntegrationConnectionStore, sqlPurgeQueue } from '../n8n/db.js';
+import { createAutomationDeploymentStore } from '../n8n/deployment-store.js';
+import { createDeployments } from '../n8n/deployments.js';
 import { createNotionConnections } from '../n8n/notion-connections.js';
 import { notionOAuthSettings } from '../n8n/notion-oauth.js';
 import { createNotionStateStore } from '../n8n/notion-state-store.js';
@@ -77,7 +79,8 @@ export async function runEraseAccount(
   let n8n;
   if (n8nSchemaInMigrations()) {
     const store = createIntegrationConnectionStore({ secret: deps.secret });
-    await attachIntegrationConnectionStore(deps.sql, store);
+    const deployments = createAutomationDeploymentStore({ secret: deps.secret });
+    await attachIntegrationConnectionStore(deps.sql, store, deployments);
     const states = createNotionStateStore();
     await attachDocStoreSql(deps.sql, states.docs);
     const purge = sqlPurgeQueue(deps.sql);
@@ -86,10 +89,22 @@ export async function runEraseAccount(
       n8n: () => n8nAdapter(),
       settings: () => notionOAuthSettings(),
       purge: () => purge,
+      // Строки шаблонов удаляются до подключений; агентов скрипт не читает — включать нечего.
+      deployments: () => flows,
       fetchImpl: deps.fetchImpl,
       log: deps.log,
     });
-    n8n = { store, connections, states };
+    const flows = createDeployments({
+      deployments,
+      connections: store,
+      n8n: () => n8nAdapter(),
+      purge: () => purge,
+      refresh: (id) => connections.refresh(id),
+      getSolution: async () => null,
+      fetchImpl: deps.fetchImpl,
+      log: deps.log,
+    });
+    n8n = { store, connections, states, deployments };
   }
 
   const registry = new AccountErasure();

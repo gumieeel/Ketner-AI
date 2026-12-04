@@ -19,6 +19,9 @@ import {
 import type { NotionStateStore } from '../n8n/notion-state-store.js';
 import { n8nConfigFromEnv } from '../n8n/adapter.js';
 import { n8nSchemaInMigrations, n8nTemplatesEnabledFor } from '../n8n/switch.js';
+import type { AutomationDeployment, AutomationDeploymentStore } from '../n8n/deployment-store.js';
+import { DeploymentError, type DeploymentErrorCode, type Deployments } from '../n8n/deployments.js';
+import type { N8nDelivery } from '../n8n/delivery.js';
 
 export interface N8nIntegrationRouterDeps {
   store: IntegrationConnectionStore;
@@ -37,9 +40,68 @@ export interface N8nIntegrationRouterDeps {
     /** Другие подключённые внешние сервисы аккаунта (Google Таблицы). */
     otherServices?: (userId: string) => number;
   };
+  /** Шаблоны у агентов и доставка заявок (шаг 5b); без них адреса шаблонов отвечают 404. */
+  templates?: {
+    store: AutomationDeploymentStore;
+    service: Deployments;
+    delivery: N8nDelivery;
+  };
 }
 
 const UNAVAILABLE_MESSAGE = 'Подключение Notion пока недоступно.';
+
+/** Шаблон у агента для сайта: без id копии в n8n, адреса и секрета вебхука. */
+function publicDeployment(deployment: AutomationDeployment) {
+  return {
+    id: deployment.id,
+    solutionId: deployment.solutionId,
+    templateId: deployment.templateId,
+    fields: deployment.fields,
+    status: deployment.status,
+    lastErrorCode: deployment.lastErrorCode,
+    lastErrorAt: deployment.lastErrorAt,
+    lastOkAt: deployment.lastOkAt,
+    createdAt: deployment.createdAt,
+  };
+}
+
+const DEPLOYMENT_ERRORS: Record<DeploymentErrorCode, [number, string, string]> = {
+  template_unknown: [404, 'template_unknown', 'Такого шаблона нет.'],
+  solution_not_found: [404, 'not_found', 'Агент не найден.'],
+  not_found: [404, 'not_found', 'Шаблон у агента не найден.'],
+  not_connected: [409, 'notion_not_connected', 'Сначала подключите Notion.'],
+  reconnect_required: [
+    409,
+    'notion_reconnect_required',
+    'Доступ к Notion отозван или устарел. Подключите Notion снова.',
+  ],
+  fields_invalid: [
+    400,
+    'fields_invalid',
+    'Проверьте базу и свойства: нужно свойство-заголовок и текстовое свойство «ID заявки».',
+  ],
+  database_not_found: [
+    400,
+    'notion_database_not_found',
+    'База не найдена или Ketner не дан к ней доступ. Выберите базу из списка.',
+  ],
+  notion_unavailable: [502, 'notion_unavailable', 'Notion не ответил. Попробуйте через минуту.'],
+  n8n_unavailable: [
+    502,
+    'n8n_unavailable',
+    'Сервис шаблонов временно недоступен. Попробуйте через минуту.',
+  ],
+  not_configured: [503, 'feature_unavailable', 'Шаблоны пока недоступны.'],
+  storage_failed: [500, 'not_saved', 'Не сохранено. Попробуйте ещё раз через минуту.'],
+};
+
+function sendDeploymentError(response: Response, error: unknown): void {
+  if (!(error instanceof DeploymentError)) throw error;
+  const [status, code, message] = DEPLOYMENT_ERRORS[error.code];
+  response.status(status).json({
+    error: { code, message, ...(error.field ? { details: { field: error.field } } : {}) },
+  });
+}
 
 /** Что видит сайт: без токенов и без id объектов n8n. */
 function publicStatus(connection: IntegrationConnection | undefined) {
@@ -73,6 +135,7 @@ export function createN8nIntegrationRouter({
   fetchImpl: injectedFetch,
   log: injectedLog,
   tiers,
+  templates,
 }: N8nIntegrationRouterDeps): Router {
   const settings = injected ?? (() => notionOAuthSettings());
   const n8nConfigured = injectedN8n ?? (() => n8nConfigFromEnv() !== null);
@@ -260,6 +323,112 @@ export function createN8nIntegrationRouter({
     const connection = store.activeOf(userId, 'notion');
     const result = connection ? await connections.disconnect(userId, connection.id) : undefined;
     response.json(cardStatus(userId, result));
+  });
+
+  // --- шаблоны у агентов и доставка заявок (шаг 5b) -------------------------------------------
+
+  if (!templates) return router;
+  const tierInactive = (userId: string, response: Response) => {
+    if (!tiers?.enforced() || tiers.tierOf(userId) !== null) return false;
+    response.status(403).json({
+      error: {
+        code: 'tier_inactive',
+        message: 'Тариф не активен: шаблоны включаются при активном тарифе.',
+        details: { pricingUrl: '/pricing' },
+      },
+    });
+    return true;
+  };
+
+  router.get(`${base}/databases`, requireAuth, async (request: Request, response: Response) => {
+    try {
+      const databases = await templates.service.databases(request.user!.id);
+      response.json({ databases });
+    } catch (error) {
+      sendDeploymentError(response, error);
+    }
+  });
+
+  router.get(`${base}/templates`, requireAuth, (request: Request, response: Response) => {
+    const solutionId =
+      typeof request.query.solutionId === 'string' ? request.query.solutionId : null;
+    const list = templates.store
+      .listOf(request.user!.id)
+      .filter((item) => item.status !== 'removed' && item.status !== 'pending')
+      .filter((item) => !solutionId || item.solutionId === solutionId)
+      .map(publicDeployment);
+    response.json({ templates: list });
+  });
+
+  router.put(
+    `${base}/templates/:solutionId/:templateId`,
+    requireAuth,
+    async (request: Request, response: Response) => {
+      const userId = request.user!.id;
+      if (tierInactive(userId, response)) return;
+      const body = (request.body ?? {}) as { fields?: unknown };
+      try {
+        const deployment = await templates.service.enable(
+          userId,
+          String(request.params.solutionId),
+          String(request.params.templateId),
+          body.fields,
+        );
+        response.json(publicDeployment(deployment));
+      } catch (error) {
+        sendDeploymentError(response, error);
+      }
+    },
+  );
+
+  router.delete(
+    `${base}/templates/:deploymentId`,
+    requireAuth,
+    async (request: Request, response: Response) => {
+      const removed = await templates.service.disable(
+        request.user!.id,
+        String(request.params.deploymentId),
+      );
+      if (!removed) {
+        sendError(response, 404, 'not_found', 'Шаблон у агента не найден.');
+        return;
+      }
+      response.json(publicDeployment(removed));
+    },
+  );
+
+  router.get(`${base}/deliveries`, requireAuth, async (request: Request, response: Response) => {
+    const userId = request.user!.id;
+    const raw = typeof request.query.leadIds === 'string' ? request.query.leadIds : '';
+    const leadIds = [...new Set(raw.split(',').filter(Boolean))].slice(0, 200);
+    response.json({
+      deliveries: await templates.delivery.states(userId, leadIds),
+      pending: await templates.delivery.pending(userId),
+    });
+  });
+
+  router.post(
+    `${base}/deliveries/retry`,
+    requireAuth,
+    async (request: Request, response: Response) => {
+      const body = (request.body ?? {}) as { deploymentId?: unknown; leadId?: unknown };
+      if (typeof body.deploymentId !== 'string' || typeof body.leadId !== 'string') {
+        sendError(response, 400, 'invalid_request', 'Не указаны шаблон и заявка.');
+        return;
+      }
+      const result = await templates.delivery.retryLead(
+        request.user!.id,
+        body.deploymentId,
+        body.leadId,
+      );
+      response.status(result === 'not_found' ? 404 : 200).json({ result });
+    },
+  );
+
+  router.post(`${base}/backfill`, requireAuth, async (request: Request, response: Response) => {
+    const userId = request.user!.id;
+    if (tierInactive(userId, response)) return;
+    response.json({ retried: await templates.delivery.backfill(userId) });
   });
 
   return router;

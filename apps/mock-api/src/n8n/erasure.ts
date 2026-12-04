@@ -1,11 +1,13 @@
 /**
- * Очистка подключений шаблонов n8n при удалении аккаунта (docs/N8N_TEMPLATES.md, 3.4): отзыв
+ * Очистка шаблонов n8n при удалении аккаунта (docs/N8N_TEMPLATES.md, 3.4): копии процессов в n8n и
+ * строки `automation_deployments` (первыми — ON DELETE RESTRICT), отзыв
  * доступа у Notion, удаление учётных данных в n8n (недоступен — в очередь очистки) и строк
  * `integration_connections`, незавершённые подключения (`notion_oauth`).
  */
 
 import type { AccountErasure } from '../platform/account-erasure.js';
 import type { IntegrationConnectionStore } from './connection-store.js';
+import type { AutomationDeploymentStore } from './deployment-store.js';
 import type { NotionConnections } from './notion-connections.js';
 import type { NotionStateStore } from './notion-state-store.js';
 
@@ -16,6 +18,7 @@ export function registerN8nErasure(
   deps: {
     store: IntegrationConnectionStore;
     connections: NotionConnections;
+    deployments?: AutomationDeploymentStore;
     states?: NotionStateStore;
   },
 ): void {
@@ -24,7 +27,13 @@ export function registerN8nErasure(
 
     preview(userId) {
       const rows = deps.store.listOf(userId);
+      const flows = deps.deployments?.listOf(userId) ?? [];
       return [
+        { what: 'строки automation_deployments', count: flows.length },
+        {
+          what: 'процессы в n8n',
+          count: flows.filter((flow) => flow.n8nWorkflowId).length,
+        },
         { what: 'строки integration_connections', count: rows.length },
         {
           what: 'отзыв доступа Notion',
@@ -49,10 +58,12 @@ export function registerN8nErasure(
       }
       const notes = [...result.notes];
       if (result.queued) {
-        notes.push(`учётных данных n8n в очереди очистки: ${result.queued} (n8n был недоступен)`);
+        notes.push(`объектов n8n в очереди очистки: ${result.queued} (n8n был недоступен)`);
       }
       return {
         items: [
+          { what: 'строки automation_deployments', count: result.deployments },
+          { what: 'процессы в n8n', count: result.workflowsDeleted },
           { what: 'строки integration_connections', count: result.connections },
           { what: 'отзыв доступа Notion', count: result.revoked },
           { what: 'учётные данные в n8n', count: result.n8nDeleted },

@@ -262,7 +262,15 @@ describe('подключение Notion: Ketner — единственный д�
     const { notion, n8n, store, service, grant } = setup();
     await service.connect('u1', await grant());
     const result = await service.eraseAccount('u1');
-    assert.deepEqual(result, { connections: 1, revoked: 1, n8nDeleted: 1, queued: 0, notes: [] });
+    assert.deepEqual(result, {
+      deployments: 0,
+      workflowsDeleted: 0,
+      connections: 1,
+      revoked: 1,
+      n8nDeleted: 1,
+      queued: 0,
+      notes: [],
+    });
     assert.equal(store.listOf('u1').length, 0);
     assert.equal(n8n.credentials.size, 0);
     assert.equal(notion.revoked.length, 1);

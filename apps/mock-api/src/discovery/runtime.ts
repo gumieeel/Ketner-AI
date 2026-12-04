@@ -10,6 +10,7 @@ import type { SqlRunner } from '../code/postgres-driver.js';
 import { MemoryBudgetStore, PostgresBudgetStore, type BudgetStore } from './budget.js';
 import {
   MemoryDeliveryJournal,
+  N8N_DELIVERY,
   PostgresDeliveryJournal,
   type DeliveryJournal,
 } from '../google/delivery-journal.js';
@@ -69,6 +70,8 @@ export interface DiscoveryStores {
    * `kind = 'delivery'` (миграция 0016).
    */
   deliveries?: DeliveryJournal;
+  /** Запуски шаблонов n8n (docs/N8N_TEMPLATES.md, 4.2): те же таблицы, своё действие. */
+  n8nDeliveries?: DeliveryJournal;
 }
 
 let databaseExpected = false;
@@ -92,6 +95,7 @@ export function attachDiscoveryDriver(runner: SqlRunner): void {
     journal: new PostgresExecutionJournal(runner),
     counters: new PostgresCounterStore(runner),
     deliveries: new PostgresDeliveryJournal(runner),
+    n8nDeliveries: new PostgresDeliveryJournal(runner, N8N_DELIVERY),
   };
 }
 
@@ -115,6 +119,7 @@ export function getDiscoveryStores(): DiscoveryStores | null {
       journal: new MemoryExecutionJournal(),
       counters: new MemoryCounterStore(),
       deliveries: new MemoryDeliveryJournal(),
+      n8nDeliveries: new MemoryDeliveryJournal(Date.now, N8N_DELIVERY),
     };
   }
   return memory;

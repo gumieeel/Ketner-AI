@@ -7,9 +7,11 @@
  *   обновляет то же подключение; его сбой доступ не отзывает (прежнее подключение работает).
  * - Обновление: refresh-токен Notion ротируется, поэтому новая пара сохраняется в Ketner **до**
  *   записи в n8n, а два обновления одного подключения не идут одновременно.
- * - Отключение: учётные данные в n8n удаляются (n8n недоступен — в очередь очистки), доступ у
+ * - Отключение: шаблоны агентов на этом подключении снимаются (копии в n8n удаляются), учётные
+ *   данные в n8n удаляются (n8n недоступен — в очередь очистки), доступ у
  *   Notion отзывается, строка остаётся без токенов и ссылок на n8n.
- * - Удаление аккаунта: то же для всех подключений, строки удаляются.
+ * - Удаление аккаунта: копии шаблонов и строки шаблонов — первыми (ON DELETE RESTRICT), затем то
+ *   же, что при отключении, для всех подключений; строки удаляются.
  */
 
 import { N8nApiError, type N8nAdapter } from './adapter.js';
@@ -26,6 +28,7 @@ import {
   type NotionOAuthSettings,
 } from './notion-oauth.js';
 import { deleteOrQueue, type N8nPurgeQueue } from './purge.js';
+import type { Deployments } from './deployments.js';
 
 /** Разрешения подключения Notion в Ketner (возможности приложения — docs/N8N_NOTION_APP.md). */
 export const NOTION_SCOPES = 'read_content insert_content';
@@ -47,6 +50,8 @@ export interface NotionConnectionsDeps {
   n8n: () => N8nAdapter | null;
   settings: () => NotionOAuthSettings | null;
   purge: () => N8nPurgeQueue;
+  /** Шаблоны агентов (n8n/deployments.ts): снимаются до отключения и удаления аккаунта. */
+  deployments?: () => Pick<Deployments, 'removeForConnection' | 'eraseAccount'> | null;
   fetchImpl?: typeof fetch;
   log?: (message: string) => void;
 }
@@ -57,6 +62,8 @@ export interface NotionConnections {
   refresh(connectionId: string): Promise<RefreshResult>;
   disconnect(userId: string, connectionId: string): Promise<IntegrationConnection | undefined>;
   eraseAccount(userId: string): Promise<{
+    deployments: number;
+    workflowsDeleted: number;
     connections: number;
     revoked: number;
     n8nDeleted: number;
@@ -229,6 +236,14 @@ export function createNotionConnections(deps: NotionConnectionsDeps): NotionConn
         return undefined;
       }
       const tokens = deps.store.tokensOf(connectionId);
+      // Сначала шаблоны: копии процессов ссылаются на учётные данные подключения.
+      try {
+        await deps.deployments?.()?.removeForConnection(connectionId);
+      } catch (error) {
+        log(
+          `[n8n] Notion: шаблоны подключения ${connectionId} не сняты до отключения: ${String(error)}`,
+        );
+      }
       if (connection.n8nCredentialId) {
         await deleteOrQueue(
           deps.n8n(),
@@ -251,6 +266,13 @@ export function createNotionConnections(deps: NotionConnectionsDeps): NotionConn
       let n8nDeleted = 0;
       let queued = 0;
       let connections = 0;
+      // Строки шаблонов — до строк подключений (ON DELETE RESTRICT в 0018).
+      const flows = (await deps.deployments?.()?.eraseAccount(userId)) ?? {
+        rows: 0,
+        n8nDeleted: 0,
+        queued: 0,
+      };
+      queued += flows.queued;
       for (const connection of deps.store.listOf(userId)) {
         const tokens = deps.store.tokensOf(connection.id);
         if (tokens) {
@@ -278,7 +300,15 @@ export function createNotionConnections(deps: NotionConnectionsDeps): NotionConn
         }
         if (await deps.store.remove(connection.id)) connections += 1;
       }
-      return { connections, revoked, n8nDeleted, queued, notes: [...new Set(notes)] };
+      return {
+        deployments: flows.rows,
+        workflowsDeleted: flows.n8nDeleted,
+        connections,
+        revoked,
+        n8nDeleted,
+        queued,
+        notes: [...new Set(notes)],
+      };
     },
   };
 }

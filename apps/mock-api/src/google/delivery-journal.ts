@@ -23,6 +23,36 @@ import type { SqlRunner } from '../code/postgres-driver.js';
 
 export const DELIVERY_ACTION = 'sheet.append_row';
 export const DELIVERY_STEP = 'sheet_append';
+
+/**
+ * Вид доставки: действие шага, ключ первого шага и приставки id исполнения и ключа идемпотентности.
+ * Журнал один и тот же для Таблицы и шаблонов n8n (docs/N8N_TEMPLATES.md, 4.2); каждый экземпляр
+ * журнала видит только шаги своего действия.
+ *
+ * «Предмет» доставки (`subject`): у Таблицы — id заявки, у шаблона n8n — `<deploymentId>:<leadId>`
+ * (одна заявка — по исполнению на каждый включённый шаблон). В `DeliveryEffect.leadId` — предмет.
+ */
+export interface DeliveryShape {
+  action: string;
+  step: string;
+  executionPrefix: string;
+  idempotencyPrefix: string;
+}
+
+export const SHEET_DELIVERY: DeliveryShape = {
+  action: DELIVERY_ACTION,
+  step: DELIVERY_STEP,
+  executionPrefix: 'delivery:',
+  idempotencyPrefix: 'sheet:',
+};
+
+/** Шаблоны n8n (docs/N8N_TEMPLATES.md, 4.2): ключ идемпотентности `n8n:<шаблон>:<заявка>`. */
+export const N8N_DELIVERY: DeliveryShape = {
+  action: 'record.create_external',
+  step: 'n8n_run',
+  executionPrefix: 'n8n:',
+  idempotencyPrefix: 'n8n:',
+};
 /** Попыток одного шага — столько разрешает база. */
 export const MAX_ATTEMPTS = 4;
 /** Ручных повторов после 4 неудачных попыток. */
@@ -47,6 +77,7 @@ export interface DeliveryEffect {
   executionId: string;
   userId: string;
   solutionId: string | null;
+  /** Предмет доставки: id заявки (Таблица) или `<deploymentId>:<leadId>` (шаблон n8n). */
   leadId: string;
   stepKey: string;
   status: DeliveryStatus;
@@ -54,16 +85,19 @@ export interface DeliveryEffect {
   leaseExpiresAt: string | null;
   finishedAt: string | null;
   resultMeta: DeliveryMeta;
+  /** Id созданной записи у сервиса (страница Notion, диапазон Таблицы), если он его дал. */
+  resultRef?: string | null;
 }
 
-export const deliveryExecutionId = (leadId: string) => `delivery:${leadId}`;
+export const deliveryExecutionId = (subject: string, shape: DeliveryShape = SHEET_DELIVERY) =>
+  `${shape.executionPrefix}${subject}`;
 
 /** Ключ следующего шага после `stepKey` (`sheet_append` → `sheet_append_r1` → …). */
-export function nextStepKey(stepKey: string): string | null {
-  const match = /^sheet_append(?:_r(\d+))?$/.exec(stepKey);
+export function nextStepKey(stepKey: string, shape: DeliveryShape = SHEET_DELIVERY): string | null {
+  const match = new RegExp(`^${shape.step}(?:_r(\\d+))?$`).exec(stepKey);
   if (!match) return null;
   const n = match[1] ? Number(match[1]) + 1 : 1;
-  return n <= MAX_MANUAL_STEPS ? `${DELIVERY_STEP}_r${n}` : null;
+  return n <= MAX_MANUAL_STEPS ? `${shape.step}_r${n}` : null;
 }
 
 /** Окончательный ли это сбой (автоматических повторов больше не будет). */
@@ -72,11 +106,15 @@ export function isFinalFailure(effect: Pick<DeliveryEffect, 'attempts' | 'result
 }
 
 export interface DeliveryJournal {
-  /** Исполнение и первый шаг (`reserved`). Повтор для той же заявки — `created: false`. */
+  /**
+   * Исполнение и первый шаг (`reserved`). Повтор для того же предмета — `created: false`.
+   * `subject` — предмет доставки; нет — id заявки.
+   */
   start(input: {
     userId: string;
     solutionId: string;
     leadId: string;
+    subject?: string;
   }): Promise<{ created: boolean; effect: DeliveryEffect | null }>;
   /** Последний шаг заявки. */
   latest(userId: string, leadId: string): Promise<DeliveryEffect | null>;
@@ -136,7 +174,10 @@ export class MemoryDeliveryJournal implements DeliveryJournal {
   readonly executions = new Map<string, MemoryExecution>();
   readonly effects = new Map<string, DeliveryEffect & { reservedAt: number }>();
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(
+    private readonly now: () => number = Date.now,
+    private readonly shape: DeliveryShape = SHEET_DELIVERY,
+  ) {}
 
   private key(executionId: string, stepKey: string) {
     return `${executionId}\u0000${stepKey}`;
@@ -188,22 +229,30 @@ export class MemoryDeliveryJournal implements DeliveryJournal {
     else execution.status = 'running';
   }
 
-  async start(input: { userId: string; solutionId: string; leadId: string }) {
-    const id = deliveryExecutionId(input.leadId);
+  async start(input: { userId: string; solutionId: string; leadId: string; subject?: string }) {
+    const subject = input.subject ?? input.leadId;
+    const id = deliveryExecutionId(subject, this.shape);
     let execution = this.executions.get(id);
     if (execution && execution.userId !== input.userId) return { created: false, effect: null };
     if (!execution) {
-      execution = { id, ...input, status: 'running', steps: [] };
+      execution = {
+        id,
+        userId: input.userId,
+        solutionId: input.solutionId,
+        leadId: subject,
+        status: 'running',
+        steps: [],
+      };
       this.executions.set(id, execution);
     }
     if (execution.steps.length > 0) {
-      return { created: false, effect: await this.latest(input.userId, input.leadId) };
+      return { created: false, effect: await this.latest(input.userId, subject) };
     }
-    return { created: true, effect: this.reserve(execution, DELIVERY_STEP) };
+    return { created: true, effect: this.reserve(execution, this.shape.step) };
   }
 
   async latest(userId: string, leadId: string) {
-    const execution = this.executions.get(deliveryExecutionId(leadId));
+    const execution = this.executions.get(deliveryExecutionId(leadId, this.shape));
     if (!execution || execution.userId !== userId) return null;
     const step = execution.steps.at(-1);
     const effect = step ? this.effects.get(this.key(execution.id, step)) : undefined;
@@ -238,12 +287,13 @@ export class MemoryDeliveryJournal implements DeliveryJournal {
 
   async commit(
     expected: DeliveryEffect,
-    _resultRef: string,
+    resultRef: string,
     meta: DeliveryMeta,
     resolvedBy?: string,
   ) {
     const effect = this.current(expected, resolvedBy ? ['unknown'] : ['dispatched']);
     if (!effect) return null;
+    if (resultRef) effect.resultRef = resultRef;
     Object.assign(effect, {
       status: 'committed',
       leaseExpiresAt: null,
@@ -340,11 +390,12 @@ interface EffectRow {
   lease_expires_at: Date | string | null;
   finished_at: Date | string | null;
   result_meta: DeliveryMeta | string | null;
+  result_ref?: string | null;
 }
 
 const isoOrNull = (value: Date | string | null) => (value ? new Date(value).toISOString() : null);
 
-function toEffect(row: EffectRow): DeliveryEffect {
+function toEffect(row: EffectRow, shape: DeliveryShape): DeliveryEffect {
   const meta =
     typeof row.result_meta === 'string'
       ? (JSON.parse(row.result_meta) as DeliveryMeta)
@@ -353,18 +404,21 @@ function toEffect(row: EffectRow): DeliveryEffect {
     executionId: row.execution_id,
     userId: row.user_id,
     solutionId: row.solution_id,
-    leadId: row.execution_id.replace(/^delivery:/, ''),
+    leadId: row.execution_id.startsWith(shape.executionPrefix)
+      ? row.execution_id.slice(shape.executionPrefix.length)
+      : row.execution_id,
     stepKey: row.step_key,
     status: row.status,
     attempts: Number(row.attempts),
     leaseExpiresAt: isoOrNull(row.lease_expires_at),
     finishedAt: isoOrNull(row.finished_at),
     resultMeta: meta,
+    ...(row.result_ref ? { resultRef: row.result_ref } : {}),
   };
 }
 
 const EFFECT_COLUMNS = `e.execution_id, e.user_id, x.solution_id, e.step_key, e.status, e.attempts,
-  e.lease_expires_at, e.finished_at, e.result_meta`;
+  e.lease_expires_at, e.finished_at, e.result_meta, e.result_ref`;
 
 /** Статус исполнения по новому состоянию шага — одним запросом с переходом шага. */
 const SETTLE_EXECUTION = `
@@ -386,7 +440,12 @@ const SETTLE_EXECUTION = `
    WHERE x.id = u.execution_id AND x.user_id = u.user_id AND x.kind = 'delivery'`;
 
 export class PostgresDeliveryJournal implements DeliveryJournal {
-  constructor(private readonly sql: SqlRunner) {}
+  constructor(
+    private readonly sql: SqlRunner,
+    private readonly shape: DeliveryShape = SHEET_DELIVERY,
+  ) {}
+
+  private toEffect = (row: EffectRow) => toEffect(row, this.shape);
 
   /** Переход шага `UPDATE … SET <set> WHERE <условие>`; с `settle` — и статус исполнения. */
   private async transition(
@@ -406,27 +465,28 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
          RETURNING e.*
        )${settle ? `, s AS (${SETTLE_EXECUTION} RETURNING x.id)` : ''}
        SELECT u.execution_id, u.user_id, x.solution_id, u.step_key, u.status, u.attempts,
-              u.lease_expires_at, u.finished_at, u.result_meta
+              u.lease_expires_at, u.finished_at, u.result_meta, u.result_ref
          FROM u JOIN executions x ON x.id = u.execution_id AND x.user_id = u.user_id`,
       [...base, ...params],
     );
-    return rows[0] ? toEffect(rows[0]) : null;
+    return rows[0] ? this.toEffect(rows[0]) : null;
   }
 
   private async insertStep(executionId: string, userId: string, stepKey: string) {
     const rows = await this.sql.query<{ step_key: string }>(
       `INSERT INTO execution_effects (execution_id, user_id, step_key, action, external, status,
          authorized_by, provider_supports_idempotency, lease_expires_at)
-       VALUES ($1, $2, $3, '${DELIVERY_ACTION}', true, 'reserved', 'risk_low', false,
+       VALUES ($1, $2, $3, $4, true, 'reserved', 'risk_low', false,
          now() + make_interval(secs => ${LEASE_MS / 1000}))
        ON CONFLICT (execution_id, step_key) DO NOTHING RETURNING step_key`,
-      [executionId, userId, stepKey],
+      [executionId, userId, stepKey, this.shape.action],
     );
     return rows.length === 1;
   }
 
-  async start(input: { userId: string; solutionId: string; leadId: string }) {
-    const id = deliveryExecutionId(input.leadId);
+  async start(input: { userId: string; solutionId: string; leadId: string; subject?: string }) {
+    const subject = input.subject ?? input.leadId;
+    const id = deliveryExecutionId(subject, this.shape);
     await this.sql.query(
       `INSERT INTO executions (id, user_id, solution_id, kind, runtime, agent_deployment_id,
          trigger_kind, trigger_ref, status, started_at, idempotency_key, trace_id)
@@ -437,7 +497,7 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
         input.userId,
         input.solutionId,
         `lead:${input.leadId}`,
-        `sheet:${input.leadId}`,
+        `${this.shape.idempotencyPrefix}${subject}`,
         randomUUID(),
       ],
     );
@@ -447,15 +507,15 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
       [id, input.userId],
     );
     if (Number(owned[0]?.n ?? 0) > 0) {
-      return { created: false, effect: await this.latest(input.userId, input.leadId) };
+      return { created: false, effect: await this.latest(input.userId, subject) };
     }
     const exists = await this.sql.query(
       `SELECT 1 FROM executions WHERE id = $1 AND user_id = $2 AND kind = 'delivery'`,
       [id, input.userId],
     );
     if (exists.length === 0) return { created: false, effect: null };
-    const created = await this.insertStep(id, input.userId, DELIVERY_STEP);
-    return { created, effect: await this.latest(input.userId, input.leadId) };
+    const created = await this.insertStep(id, input.userId, this.shape.step);
+    return { created, effect: await this.latest(input.userId, subject) };
   }
 
   async latest(userId: string, leadId: string) {
@@ -468,12 +528,13 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
     const rows = await this.sql.query<EffectRow>(
       `SELECT DISTINCT ON (e.execution_id) ${EFFECT_COLUMNS}
          FROM execution_effects e JOIN executions x ON x.id = e.execution_id AND x.user_id = e.user_id
-        WHERE e.user_id = $1 AND x.kind = 'delivery' AND e.execution_id = ANY($2::text[])
+        WHERE e.user_id = $1 AND x.kind = 'delivery' AND e.action = $3
+          AND e.execution_id = ANY($2::text[])
         ORDER BY e.execution_id, e.reserved_at DESC, e.step_key DESC`,
-      [userId, leadIds.map(deliveryExecutionId)],
+      [userId, leadIds.map((id) => deliveryExecutionId(id, this.shape)), this.shape.action],
     );
     for (const row of rows) {
-      const effect = toEffect(row);
+      const effect = this.toEffect(row);
       result.set(effect.leadId, effect);
     }
     return result;
@@ -484,12 +545,12 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
       `SELECT * FROM (
          SELECT DISTINCT ON (e.execution_id) ${EFFECT_COLUMNS}, x.started_at
            FROM execution_effects e JOIN executions x ON x.id = e.execution_id AND x.user_id = e.user_id
-          WHERE e.user_id = $1 AND x.kind = 'delivery'
+          WHERE e.user_id = $1 AND x.kind = 'delivery' AND e.action = $3
           ORDER BY e.execution_id, e.reserved_at DESC, e.step_key DESC
        ) latest WHERE status = 'failed' ORDER BY started_at LIMIT $2`,
-      [userId, limit],
+      [userId, limit, this.shape.action],
     );
-    return rows.map(toEffect);
+    return rows.map(this.toEffect);
   }
 
   async dispatch(effect: DeliveryEffect) {
@@ -586,7 +647,7 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
     const rows = await this.sql.query<EffectRow>(
       `SELECT ${EFFECT_COLUMNS}
          FROM execution_effects e JOIN executions x ON x.id = e.execution_id AND x.user_id = e.user_id
-        WHERE x.kind = 'delivery' AND e.action = '${DELIVERY_ACTION}' AND (
+        WHERE x.kind = 'delivery' AND e.action = $3 AND (
               (e.status IN ('reserved', 'dispatched') AND e.lease_expires_at < $1::timestamptz)
            OR e.status = 'unknown'
            OR (e.status = 'failed' AND e.attempts < ${MAX_ATTEMPTS}
@@ -597,8 +658,8 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
                      ELSE make_interval(secs => ${RETRY_PAUSES_MS[2] / 1000}) END <= $1::timestamptz))
         ORDER BY e.reserved_at
         LIMIT $2`,
-      [new Date(now).toISOString(), limit],
+      [new Date(now).toISOString(), limit, this.shape.action],
     );
-    return rows.map(toEffect);
+    return rows.map(this.toEffect);
   }
 }

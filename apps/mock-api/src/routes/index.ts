@@ -29,12 +29,20 @@ import {
   integrationConnectionStore as defaultIntegrationConnectionStore,
   notionStateStore as defaultNotionStateStore,
   notionConnections as defaultNotionConnections,
+  automationDeploymentStore as defaultAutomationDeploymentStore,
+  n8nDeployments as defaultN8nDeployments,
 } from '../store/index.js';
 import type { IntegrationConnectionStore } from '../n8n/connection-store.js';
 import type { NotionStateStore } from '../n8n/notion-state-store.js';
 import type { NotionConnections } from '../n8n/notion-connections.js';
 import type { NotionOAuthSettings } from '../n8n/notion-oauth.js';
 import { createN8nIntegrationRouter } from './n8n-integration.js';
+import { createN8nDelivery, startN8nDeliverySweep } from '../n8n/delivery-runtime.js';
+import type { N8nDelivery } from '../n8n/delivery.js';
+import type { AutomationDeploymentStore } from '../n8n/deployment-store.js';
+import type { Deployments } from '../n8n/deployments.js';
+import { n8nAdapter } from '../n8n/runtime.js';
+import { n8nSchemaInMigrations } from '../n8n/switch.js';
 import { TelegramChannelRuntime, startTelegramChannelSweep } from '../telegram-channel/runtime.js';
 import {
   telegramChannelEnabledFor,
@@ -158,6 +166,12 @@ export interface ApiDeps {
     settings?: () => NotionOAuthSettings | null;
     n8nConfigured?: () => boolean;
     fetchImpl?: typeof fetch;
+    /** Шаблоны у агентов и доставка заявок (шаг 5b); в тестах — свои. */
+    templates?: {
+      store: AutomationDeploymentStore;
+      service: Deployments;
+      delivery: N8nDelivery;
+    };
   };
   /** Запросы к Bot API Telegram для ботов владельцев; в тестах подменяется. */
   telegramChannelFetch?: typeof fetch;
@@ -631,7 +645,33 @@ export function createApiRouter(deps: ApiDeps): Router {
     store: defaultIntegrationConnectionStore,
     states: defaultNotionStateStore,
     connections: defaultNotionConnections,
+    // Шаблоны у агентов и доставка заявок через n8n (шаг 5b): за тем же закрытием, что подключение.
+    templates: {
+      store: defaultAutomationDeploymentStore,
+      service: defaultN8nDeployments,
+      delivery: createN8nDelivery({
+        stores: platformStores,
+        deployments: defaultAutomationDeploymentStore,
+        connections: defaultIntegrationConnectionStore,
+        n8n: () => n8nAdapter(),
+        refresh: (connectionId) => defaultNotionConnections.refresh(connectionId),
+        siteUrl,
+        tierActive: (userId) => !tierEnforced() || activeAccountTiers.tierOf(userId) !== null,
+        ownerEmail: (userId) => activeUserStore.findById(userId)?.email ?? null,
+        mailer: ownerMailer(deps),
+        telegram: {
+          canNotify: (userId) => (deps.botService ?? telegramBotService).canNotifyUser(userId),
+          notifyOwner: (userId, text) =>
+            (deps.botService ?? telegramBotService).notifyOwner(userId, text),
+        },
+      }),
+    },
   };
+  const n8nTemplates = n8nDeps.templates;
+  // Обход запусков шаблонов — только когда таблицы 0018 в списке миграций (с согласия владельца).
+  if (n8nTemplates && !deps.n8nConnections && n8nSchemaInMigrations()) {
+    startN8nDeliverySweep(n8nTemplates.delivery, platformStores);
+  }
   // Внешние сервисы аккаунта для места в тарифе: Google считает подключения n8n, n8n — Google.
   const n8nServicesOf = (userId: string) => n8nDeps.store.activeCount(userId);
   const googleServicesOf = (userId: string) => {
@@ -754,7 +794,17 @@ export function createApiRouter(deps: ApiDeps): Router {
     ...(deps.discovery?.stores ? { stores: deps.discovery.stores } : {}),
     ...(deps.builder ? { service: deps.builder } : {}),
     mailer: ownerMailer(deps),
-    onLeadCreated: (lead) => sheetsDelivery.onLeadCreated(lead),
+    // Заявка: Google Таблица и шаблоны n8n — независимо, в фоне; каждый сам пишет сбои в лог.
+    onLeadCreated: async (lead) => {
+      await Promise.allSettled([
+        sheetsDelivery.onLeadCreated(lead),
+        n8nTemplates?.delivery.onLeadCreated(lead),
+      ]);
+    },
+    // Агент удалён: шаблоны n8n у него снимаются (в базе — каскад и очередь очистки 0018).
+    onSolutionDeleted: async (userId, solutionId) => {
+      await n8nTemplates?.service.forgetSolution(userId, solutionId);
+    },
     onConversationDeleted: (conversationId) =>
       (deps.telegramChatStore ?? defaultTelegramChatStore).forgetConversation(conversationId),
     // Схема бота: Google Таблица подключена, требует действия или на паузе из-за тарифа.

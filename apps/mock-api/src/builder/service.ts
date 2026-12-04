@@ -98,6 +98,8 @@ export interface BuilderServiceDeps {
    * свободное место среди активных решений. Нет зависимости или тарифы выключены — без проверки.
    */
   launchTier?: { enforced: () => boolean; tierOf: (userId: string) => TierId | null };
+  /** Решение удалено: снять то, что на нём держится вне базы (шаблоны n8n). Сбой — только в лог. */
+  onSolutionDeleted?: (userId: string, solutionId: string) => Promise<void>;
 }
 
 export type BuilderError = {
@@ -1244,7 +1246,13 @@ export class BuilderService {
   async remove(caller: BuilderCaller, id: string): Promise<boolean> {
     const runs = await this.deps.store.latestRun(caller.userId, id);
     if (runs && this.running.has(runs.id)) await this.running.get(runs.id);
-    return this.deps.store.deleteSolution(caller.userId, id);
+    const removed = await this.deps.store.deleteSolution(caller.userId, id);
+    if (removed) {
+      await this.deps.onSolutionDeleted?.(caller.userId, id).catch((error: unknown) => {
+        console.warn(`[builder] решение ${id} удалено, но связанное не снято: ${String(error)}`);
+      });
+    }
+    return removed;
   }
 
   /** Настройки, на которых работает чат: включённая версия. */

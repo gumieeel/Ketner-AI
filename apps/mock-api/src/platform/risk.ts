@@ -171,6 +171,20 @@ export const ACTIONS = {
     requires: ['spreadsheets_sync'],
     description: 'Строка в таблице владельца (одна заявка)',
   },
+  'record.create_external': {
+    id: 'record.create_external',
+    // Шаблоны n8n (docs/N8N_TEMPLATES.md, 5): одна запись в системе владельца (страница в базе
+    // Notion) по уже сохранённой заявке. Обратима — владелец удаляет запись у себя.
+    consequences: {
+      effect: 'write',
+      reach: 'external',
+      audience: 'single',
+      reversible: true,
+      impact: 'routine',
+    },
+    requires: ['crm'],
+    description: 'Запись в системе владельца (одна заявка)',
+  },
   'record.update_significant': {
     id: 'record.update_significant',
     consequences: {

@@ -1,5 +1,6 @@
 /**
- * Postgres для шаблонов n8n: `integration_connections` и `n8n_purge_queue` (предложение 0018,
+ * Postgres для шаблонов n8n: `integration_connections`, `automation_deployments` и `n8n_purge_queue`
+ * (предложение 0018,
  * docs/n8n/0018_n8n_templates.proposal.sql). Подключается из db/sync.ts только когда миграция 0018
  * есть в migration-list.ts (с согласия владельца); до того раздел живёт без базы и закрыт.
  */
@@ -12,6 +13,12 @@ import type {
   StoredIntegrationConnection,
 } from './connection-store.js';
 import type { N8nProvider } from './catalogue.js';
+import type {
+  AutomationDeploymentDbDriver,
+  AutomationDeploymentStatus,
+  AutomationDeploymentStore,
+  StoredAutomationDeployment,
+} from './deployment-store.js';
 import type { N8nPurgeItem, N8nPurgeQueue } from './purge.js';
 
 interface ConnectionRow {
@@ -152,11 +159,112 @@ export function sqlPurgeQueue(sql: SqlRunner): N8nPurgeQueue {
   };
 }
 
-/** Загружает подключения и переводит хранилище на запись в базу (нужны таблицы 0018). */
+interface DeploymentRow {
+  id: string;
+  user_id: string;
+  solution_id: string;
+  template_id: string;
+  template_version: number;
+  connection_id: string;
+  fields: Record<string, string> | string;
+  n8n_workflow_id: string | null;
+  webhook_secret_enc: string | null;
+  status: AutomationDeploymentStatus;
+  last_error_code: string | null;
+  last_error_at: Date | string | null;
+  last_ok_at: Date | string | null;
+  created_at: Date | string;
+  updated_at: Date | string;
+}
+
+export async function loadAutomationDeployments(
+  sql: SqlRunner,
+): Promise<StoredAutomationDeployment[]> {
+  const rows = await sql.query<DeploymentRow>(
+    `SELECT id, user_id, solution_id, template_id, template_version, connection_id, fields,
+            n8n_workflow_id, webhook_secret_enc, status, last_error_code, last_error_at,
+            last_ok_at, created_at, updated_at
+     FROM automation_deployments`,
+    [],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    userId: row.user_id,
+    solutionId: row.solution_id,
+    templateId: row.template_id,
+    templateVersion: Number(row.template_version),
+    connectionId: row.connection_id,
+    fields:
+      typeof row.fields === 'string'
+        ? (JSON.parse(row.fields) as Record<string, string>)
+        : { ...row.fields },
+    n8nWorkflowId: row.n8n_workflow_id,
+    webhookSecretEnc: row.webhook_secret_enc,
+    status: row.status,
+    lastErrorCode: row.last_error_code,
+    lastErrorAt: isoOrNull(row.last_error_at),
+    lastOkAt: isoOrNull(row.last_ok_at),
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+  }));
+}
+
+export function automationDeploymentDbDriver(sql: SqlRunner): AutomationDeploymentDbDriver {
+  return {
+    async upsert(record) {
+      await sql.query(
+        `INSERT INTO automation_deployments (
+          id, user_id, solution_id, template_id, template_version, connection_id, fields,
+          n8n_workflow_id, webhook_secret_enc, status, last_error_code, last_error_at, last_ok_at,
+          created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8, $9, $10, $11, $12, $13, $14, $15)
+        ON CONFLICT (id) DO UPDATE SET
+          fields = EXCLUDED.fields,
+          n8n_workflow_id = EXCLUDED.n8n_workflow_id,
+          webhook_secret_enc = EXCLUDED.webhook_secret_enc,
+          status = EXCLUDED.status,
+          last_error_code = EXCLUDED.last_error_code,
+          last_error_at = EXCLUDED.last_error_at,
+          last_ok_at = EXCLUDED.last_ok_at,
+          updated_at = EXCLUDED.updated_at`,
+        [
+          record.id,
+          record.userId,
+          record.solutionId,
+          record.templateId,
+          record.templateVersion,
+          record.connectionId,
+          JSON.stringify(record.fields),
+          record.n8nWorkflowId,
+          record.webhookSecretEnc,
+          record.status,
+          record.lastErrorCode,
+          record.lastErrorAt,
+          record.lastOkAt,
+          record.createdAt,
+          record.updatedAt,
+        ],
+      );
+    },
+    async remove(id) {
+      await sql.query('DELETE FROM automation_deployments WHERE id = $1', [id]);
+    },
+  };
+}
+
+/**
+ * Загружает подключения и шаблоны агентов и переводит хранилища на запись в базу (нужны таблицы
+ * 0018).
+ */
 export async function attachIntegrationConnectionStore(
   sql: SqlRunner,
   store: IntegrationConnectionStore,
+  deployments?: AutomationDeploymentStore,
 ): Promise<void> {
   store.loadExternal(await loadIntegrationConnections(sql));
   store.setDbDriver(integrationConnectionDbDriver(sql));
+  if (deployments) {
+    deployments.loadExternal(await loadAutomationDeployments(sql));
+    deployments.setDbDriver(automationDeploymentDbDriver(sql));
+  }
 }
