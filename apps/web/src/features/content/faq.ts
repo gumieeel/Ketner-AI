@@ -34,6 +34,17 @@ export const FAQ_ITEMS: FaqItem[] = [
     },
   },
   {
+    id: 'channels',
+    q: {
+      ru: 'Где агент отвечает моим клиентам?',
+      en: 'Where does the agent answer my customers?',
+    },
+    a: {
+      ru: 'На своей странице — по ссылке и QR-коду, в кнопке на вашем сайте и в вашем боте Telegram. Бота создаёте в @BotFather и вставляете его токен в кабинете агента — в карточке «Ваш бот в Telegram»; агент отвечает там с теми же знаниями и так же собирает заявки. Каналы есть на любом тарифе и внешними сервисами не считаются; ответы клиентам в любом канале засчитываются в обращения тарифа. К WhatsApp и Instagram агент пока не подключается.',
+      en: 'On its own page by link and QR code, in a button on your website and in your Telegram bot. You create the bot in @BotFather and paste its token into the “Your Telegram bot” card in the agent’s dashboard; the agent answers there with the same knowledge and collects requests the same way. Channels are available on every plan and do not count as external services; replies to customers in any channel count as plan requests. The agent does not connect to WhatsApp or Instagram yet.',
+    },
+  },
+  {
     id: 'unlimited',
     q: {
       ru: 'Что будет, когда кредиты закончатся?',

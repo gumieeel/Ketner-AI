@@ -96,7 +96,7 @@ export const en: Record<TranslationKey, string> = {
   'pricing.freeCta': 'Analyze your business',
   'pricing.tiersTitle': 'Plans for running solutions',
   'pricing.tiersLead':
-    'A solution runs when it is open beyond you: a bot on its own page, by link, QR code or a site button. A plan is per account, priced per month.',
+    'A solution runs when it is open beyond you: a bot on its own page, by link, QR code, a site button or in your Telegram bot. A plan is per account, priced per month.',
   'pricing.perMonth': 'a month',
   'pricing.tier.solutions.one': '{count} active solution',
   'pricing.tier.solutions.few': '{count} active solutions',
@@ -126,13 +126,13 @@ export const en: Record<TranslationKey, string> = {
   'pricing.termsTitle': 'What counts',
   'pricing.terms.solution': 'Active solution',
   'pricing.terms.solutionText':
-    'An assistant or bot open beyond you: by link, QR code, a site button or an event.',
+    'An assistant or bot open beyond you: by link, QR code, a site button, in your Telegram bot or on an event.',
   'pricing.terms.request': 'Request',
   'pricing.terms.requestText':
     'A solution answering a visitor or a run on an event. Your own tests in the builder and failures on our side do not count.',
   'pricing.terms.service': 'External service',
   'pricing.terms.serviceText':
-    'A data system outside Ketner connected with your account: Google Sheets, CRM, calendar. Channels (the bot page, the button on your site and, later, your Telegram bot) are not services and are available on every plan.',
+    'A data system outside Ketner connected with your account: Google Sheets, CRM, calendar. Channels (the bot page, the button on your site and your Telegram bot) are not services and are available on every plan.',
   'pricing.teamTitle': 'Team work',
   'pricing.teamText':
     'Integrations with your systems are built by the Ketner team, on a paid plan only. The analysis report shows a preliminary estimate; the team gives an exact one after checking the task.',
@@ -2256,7 +2256,7 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.activate': 'Turn the agent on',
   'builder.bot.openPage': 'Open the agent page',
   'builder.bot.lead':
-    'The agent answers your customers on its own page and on your website. Replies count towards your plan’s requests; requests from customers are free and come to you by email and Telegram, as set in “New request notifications” below, and into your Google Sheet if it is connected.',
+    'The agent answers your customers on its own page, on your website and in your Telegram bot if you connect one. Replies count towards your plan’s requests; requests from customers are free and come to you by email and Telegram, as set in “New request notifications” below, and into your Google Sheet if it is connected.',
   'builder.bot.share.title': 'Where the agent lives',
   'builder.bot.share.link': 'Agent page link',
   'builder.bot.share.copyLink': 'Copy link',
@@ -2354,7 +2354,7 @@ export const en: Record<TranslationKey, string> = {
   'wizard.launch.button': 'Launch the agent',
   'wizard.launch.newVersion': 'Turn on version {version}',
   'wizard.launch.note':
-    'After launch the agent answers customers on its own page and on your website. Replies count towards your plan’s requests.',
+    'After launch the agent answers customers on its own page, on your website and in your Telegram bot if you connect one. Replies count towards your plan’s requests.',
   'wizard.launch.blockedNote': 'You can launch once the items marked “!” are fixed.',
   'wizard.launch.running': 'The agent is already running this version.',
   'wizard.launch.openAgent': 'Open the agent page',
