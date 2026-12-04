@@ -23,9 +23,15 @@ import {
   usageStore,
   telegramChannelStore,
   telegramChatStore,
+  integrationConnectionStore,
+  notionStateStore,
 } from '../store/index.js';
 import { attachGoogleStores } from '../google/db.js';
 import { attachTelegramChannelStore } from '../telegram-channel/db.js';
+import { attachIntegrationConnectionStore, sqlPurgeQueue } from '../n8n/db.js';
+import { setN8nPurgeQueue, startN8nPurgeSweep } from '../n8n/runtime.js';
+import { n8nSchemaInMigrations } from '../n8n/switch.js';
+import { attachDocStoreSql } from '../store/doc-store-sql.js';
 import { contactStore } from '../store/contact-store.js';
 import { accountTierStore } from '../billing/account-tiers.js';
 import { widgetInstallStore } from '../store/widget-install-store.js';
@@ -1159,6 +1165,17 @@ export async function initDatabaseSync(): Promise<boolean> {
         telegramChatStore.attachSql(codeRunner);
       } catch (error) {
         console.error('❌ [db] Каналы Telegram не загружены из PostgreSQL:', error);
+      }
+      // Подключения шаблонов n8n — таблицы из миграции 0018; до её одобрения раздел закрыт.
+      if (n8nSchemaInMigrations()) {
+        try {
+          await attachIntegrationConnectionStore(codeRunner, integrationConnectionStore);
+          await attachDocStoreSql(codeRunner, notionStateStore.docs);
+          setN8nPurgeQueue(sqlPurgeQueue(codeRunner));
+          startN8nPurgeSweep();
+        } catch (error) {
+          console.error('❌ [db] Подключения n8n не загружены из PostgreSQL:', error);
+        }
       }
     } catch (error) {
       setMigrationState({

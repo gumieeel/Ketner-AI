@@ -21,6 +21,13 @@ import { createGooglePrefsStore } from '../google/prefs.js';
 import { createGoogleVerifierStore } from '../google/verifier-store.js';
 import { createWaitlistStore } from '../discovery/waitlist.js';
 import { attachDocStoreSql } from '../store/doc-store-sql.js';
+import { createIntegrationConnectionStore } from '../n8n/connection-store.js';
+import { attachIntegrationConnectionStore, sqlPurgeQueue } from '../n8n/db.js';
+import { createNotionConnections } from '../n8n/notion-connections.js';
+import { notionOAuthSettings } from '../n8n/notion-oauth.js';
+import { createNotionStateStore } from '../n8n/notion-state-store.js';
+import { n8nAdapter } from '../n8n/runtime.js';
+import { n8nSchemaInMigrations } from '../n8n/switch.js';
 import {
   AccountErasure,
   eraseAccount,
@@ -66,12 +73,31 @@ export async function runEraseAccount(
   await attachDocStoreSql(deps.sql, waitlist.docs);
   const telegramChannels = createTelegramChannelStore({ secret: deps.secret });
   await attachTelegramChannelStore(deps.sql, telegramChannels);
+  // Таблицы 0018 есть только после миграции с согласия владельца.
+  let n8n;
+  if (n8nSchemaInMigrations()) {
+    const store = createIntegrationConnectionStore({ secret: deps.secret });
+    await attachIntegrationConnectionStore(deps.sql, store);
+    const states = createNotionStateStore();
+    await attachDocStoreSql(deps.sql, states.docs);
+    const purge = sqlPurgeQueue(deps.sql);
+    const connections = createNotionConnections({
+      store,
+      n8n: () => n8nAdapter(),
+      settings: () => notionOAuthSettings(),
+      purge: () => purge,
+      fetchImpl: deps.fetchImpl,
+      log: deps.log,
+    });
+    n8n = { store, connections, states };
+  }
 
   const registry = new AccountErasure();
   registerAccountErasure(registry, {
     google: { store: connections, verifiers, prefs, fetchImpl: deps.fetchImpl, log: deps.log },
     waitlist,
     telegramChannels,
+    n8n,
   });
 
   const report = args.confirm

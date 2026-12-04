@@ -186,6 +186,17 @@ export class N8nAdapter {
     return N8nAdapter.id(data);
   }
 
+  /**
+   * Новые данные тех же учётных данных (Notion: свежий access-токен после обновления пары в
+   * Ketner). Процессы, которые на них ссылаются, сразу работают с новыми данными.
+   */
+  async updateCredential(id: string, data: Record<string, unknown>): Promise<void> {
+    const { status } = await this.api('PATCH', `/credentials/${encodeURIComponent(id)}`, { data });
+    if (status === 200) return;
+    if (status === 404) throw new N8nApiError('not_found');
+    N8nAdapter.fail(status);
+  }
+
   /** Удаление учётных данных; уже удалённые (404) — тоже успех. */
   async deleteCredential(id: string): Promise<void> {
     const { status } = await this.api('DELETE', `/credentials/${encodeURIComponent(id)}`);

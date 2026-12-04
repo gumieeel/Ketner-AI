@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
-import { N8nAdapter, type RunOutcome } from './adapter.js';
+import { N8nAdapter, N8nApiError, type RunOutcome } from './adapter.js';
 import {
   LEAD_TO_NOTION,
   buildNotionLeadPage,
@@ -128,6 +128,28 @@ describe('n8n: контракт с n8n 2.46.6', { skip }, () => {
     });
     assert.equal(again.status, 404, 'учётные данные остались в n8n');
     assert.deepEqual(await runWhenReady(n8n, webhookPath, secret, payload), { kind: 'not_ready' });
+  });
+
+  it('учётные данные: новый access-токен Notion перезаписывается (credential:update)', async () => {
+    const suffix = randomBytes(6).toString('hex');
+    const credentialId = await n8n.createCredential({
+      name: `ketner-conn_update_${suffix}`,
+      type: LEAD_TO_NOTION.credentialType,
+      data: { apiKey: `secret_${randomBytes(20).toString('hex')}` },
+    });
+    credentials.push(credentialId);
+    // Ketner — единственный держатель refresh-токена: после обновления пишет в n8n новый access.
+    await n8n.updateCredential(credentialId, {
+      apiKey: `secret_${randomBytes(20).toString('hex')}`,
+    });
+    await n8n.updateCredential(credentialId, {
+      apiKey: `secret_${randomBytes(20).toString('hex')}`,
+    });
+    await n8n.deleteCredential(credentialId);
+    await assert.rejects(
+      n8n.updateCredential(credentialId, { apiKey: 'secret_x' }),
+      (error: unknown) => error instanceof N8nApiError && error.code === 'not_found',
+    );
   });
 
   it('выражение n8n в данных заявки не вычисляется', async () => {

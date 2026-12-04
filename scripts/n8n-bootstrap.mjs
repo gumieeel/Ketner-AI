@@ -19,8 +19,9 @@ import { pathToFileURL } from 'node:url';
 
 /**
  * Права ключа Ketner — только то, что вызывает адаптер (apps/mock-api/src/n8n/adapter.ts). Архив
- * процесса в n8n 2.46.6 требует `workflow:delete`. Нет `workflow:update`: новая версия шаблона —
- * новый процесс. Нет `workflow:execute`, `credential:read`/`list`, прав на пользователей,
+ * процесса в n8n 2.46.6 требует `workflow:delete`. `credential:update` — Ketner перезаписывает
+ * access-токен Notion после обновления (refresh-токен держит только Ketner). Нет `workflow:update`:
+ * новая версия шаблона — новый процесс. Нет `workflow:execute`, `credential:read`/`list`, прав на пользователей,
  * проекты, переменные и аудит.
  */
 export const KETNER_SCOPES = [
@@ -30,6 +31,7 @@ export const KETNER_SCOPES = [
   'workflow:activate',
   'workflow:deactivate',
   'credential:create',
+  'credential:update',
   'credential:delete',
   'execution:list',
   'execution:read',
