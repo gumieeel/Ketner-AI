@@ -1,9 +1,1 @@
-[
-  {
-    "id": "GHSA-ghv9-86vm-4v8m",
-    "package": "cross-spawn",
-    "reason": "dev-only (eslint via root devDependencies; package-lock marks it dev and npm explain shows only dev paths), misreported as production by npm audit --omit=dev through the eslint <-> @eslint-community/eslint-utils peer cycle; Windows-only command injection, not reachable on Render (Linux, not installed in production). A fix exists (7.1.x, released 28-29 Nov 2026) and is deferred until it settles: after the review date update the lockfile to 7.1.x (eslint's ^7.0.6 range allows it, no override needed) and remove this entry. Owner-approved exception to the no-fixed-version rule.",
-    "added": "2026-12-03",
-    "reviewBy": "2026-12-17"
-  }
-]
+[]
