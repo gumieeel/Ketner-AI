@@ -8,6 +8,11 @@ import { createGooglePrefsStore } from '../google/prefs.js';
 import { createWaitlistStore } from '../discovery/waitlist.js';
 import { createTelegramChannelStore } from '../telegram-channel/channel-store.js';
 import { createTelegramChatStore } from '../telegram-channel/chat-store.js';
+import { createIntegrationConnectionStore } from '../n8n/connection-store.js';
+import { createNotionStateStore } from '../n8n/notion-state-store.js';
+import { createNotionConnections } from '../n8n/notion-connections.js';
+import { notionOAuthSettings } from '../n8n/notion-oauth.js';
+import { n8nAdapter, n8nPurgeQueue } from '../n8n/runtime.js';
 import { accountErasure } from '../platform/account-erasure.js';
 import { registerAccountErasure } from '../platform/account-erasure-setup.js';
 import { createConversationStore } from './conversation-store.js';
@@ -59,11 +64,31 @@ export const telegramChannelStore = createTelegramChannelStore({
 });
 /** Чаты клиентов в каналах Telegram: Postgres (миграция 0017) после миграций, до того — память. */
 export const telegramChatStore = createTelegramChatStore();
+/**
+ * Подключения для шаблонов n8n (docs/N8N_TEMPLATES.md, 3): только Postgres (миграция 0018), без
+ * неё раздел закрыт (n8n/switch.ts). Токены зашифрованы ключом из BETTER_AUTH_SECRET.
+ */
+export const integrationConnectionStore = createIntegrationConnectionStore({
+  secret: config.betterAuthSecret,
+});
+/** Одноразовые nonce подключения Notion: `ketner_docs`, пространство `notion_oauth`. */
+export const notionStateStore = createNotionStateStore();
+export const notionConnections = createNotionConnections({
+  store: integrationConnectionStore,
+  n8n: () => n8nAdapter(),
+  settings: () => notionOAuthSettings(),
+  purge: n8nPurgeQueue,
+});
 // Удаление аккаунта: очистка Google — первая регистрация (platform/account-erasure.ts).
 registerAccountErasure(accountErasure, {
   google: { store: googleConnectionStore, verifiers: googleVerifierStore, prefs: googlePrefsStore },
   waitlist: waitlistStore,
   telegramChannels: telegramChannelStore,
+  n8n: {
+    store: integrationConnectionStore,
+    connections: notionConnections,
+    states: notionStateStore,
+  },
 });
 
 /** Хранилище подписок по умолчанию: файл из `config.subscriptionStoreFile`. */

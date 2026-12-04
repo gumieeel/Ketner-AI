@@ -26,7 +26,15 @@ import {
   waitlistStore as defaultWaitlistStore,
   telegramChannelStore as defaultTelegramChannelStore,
   telegramChatStore as defaultTelegramChatStore,
+  integrationConnectionStore as defaultIntegrationConnectionStore,
+  notionStateStore as defaultNotionStateStore,
+  notionConnections as defaultNotionConnections,
 } from '../store/index.js';
+import type { IntegrationConnectionStore } from '../n8n/connection-store.js';
+import type { NotionStateStore } from '../n8n/notion-state-store.js';
+import type { NotionConnections } from '../n8n/notion-connections.js';
+import type { NotionOAuthSettings } from '../n8n/notion-oauth.js';
+import { createN8nIntegrationRouter } from './n8n-integration.js';
 import { TelegramChannelRuntime, startTelegramChannelSweep } from '../telegram-channel/runtime.js';
 import {
   telegramChannelEnabledFor,
@@ -142,6 +150,15 @@ export interface ApiDeps {
   waitlist?: WaitlistStore;
   /** Каналы Telegram владельцев (docs/TELEGRAM_CHANNEL.md); в тестах — в памяти. */
   telegramChannelStore?: TelegramChannelStore;
+  /** Подключения шаблонов n8n (docs/N8N_TEMPLATES.md, 3); в тестах — свои. */
+  n8nConnections?: {
+    store: IntegrationConnectionStore;
+    states: NotionStateStore;
+    connections: NotionConnections;
+    settings?: () => NotionOAuthSettings | null;
+    n8nConfigured?: () => boolean;
+    fetchImpl?: typeof fetch;
+  };
   /** Запросы к Bot API Telegram для ботов владельцев; в тестах подменяется. */
   telegramChannelFetch?: typeof fetch;
   /** Чаты клиентов в каналах Telegram; в тестах — в памяти. */
@@ -610,6 +627,17 @@ export function createApiRouter(deps: ApiDeps): Router {
       settings: deps.githubSettings,
     }),
   );
+  const n8nDeps = deps.n8nConnections ?? {
+    store: defaultIntegrationConnectionStore,
+    states: defaultNotionStateStore,
+    connections: defaultNotionConnections,
+  };
+  // Внешние сервисы аккаунта для места в тарифе: Google считает подключения n8n, n8n — Google.
+  const n8nServicesOf = (userId: string) => n8nDeps.store.activeCount(userId);
+  const googleServicesOf = (userId: string) => {
+    const connection = activeGoogleStore.get(userId);
+    return connection && connection.status !== 'disconnected' ? 1 : 0;
+  };
   // Google Таблицы (этап F): выключено переключателем googleSheets — все адреса отвечают 503,
   // заявки в таблицу не пишутся, обход не идёт.
   router.use(
@@ -625,7 +653,21 @@ export function createApiRouter(deps: ApiDeps): Router {
       tiers: {
         enforced: tierEnforced,
         tierOf: (userId) => activeAccountTiers.tierOf(userId),
-        ...(deps.otherExternalServices ? { otherServices: deps.otherExternalServices } : {}),
+        otherServices: (userId) =>
+          n8nServicesOf(userId) + (deps.otherExternalServices?.(userId) ?? 0),
+      },
+    }),
+  );
+  // Подключение Notion для шаблонов n8n (шаг 5a): закрыто, пока нет переключателя или аккаунта
+  // пилота, миграции 0018, настроек Notion и n8n (n8n/switch.ts) — все адреса отвечают 503.
+  router.use(
+    createN8nIntegrationRouter({
+      ...n8nDeps,
+      tiers: {
+        enforced: tierEnforced,
+        tierOf: (userId) => activeAccountTiers.tierOf(userId),
+        otherServices: (userId) =>
+          googleServicesOf(userId) + (deps.otherExternalServices?.(userId) ?? 0),
       },
     }),
   );

@@ -127,8 +127,10 @@ node scripts/n8n-bootstrap.mjs
 только на процессы, учётные данные и запуски, сроком на год, и **один раз** покажет ключ. Ключ сразу
 вставить в Environment `ketner-ai` как `N8N_API_KEY`, затем очистить экран Shell.
 
-Права ключа: `workflow:create/read/delete/activate/deactivate`, `credential:create/delete`,
-`execution:list/read/delete`. Нет: изменения процессов, ручного запуска, чтения учётных данных,
+Права ключа: `workflow:create/read/delete/activate/deactivate`, `credential:create/update/delete`,
+`execution:list/read/delete`. `credential:update` добавлен на шаге 5: refresh-токен Notion держит
+только Ketner и после обновления сам перезаписывает access-токен в n8n. **Если ключ уже создан без
+этого права — выпустить новый по 3.6** и заменить `N8N_API_KEY`. Нет: изменения процессов, ручного запуска, чтения учётных данных,
 пользователей, проектов, переменных, аудита (на стенде такие запросы получают 403).
 
 ### 3.5. Проверка

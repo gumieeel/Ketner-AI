@@ -37,8 +37,9 @@ CREATE TABLE integration_connections (
   scopes text NOT NULL CHECK (char_length(scopes) <= 2000),
   -- Учётные данные в n8n. Нет у отключённого подключения: их удаляют в n8n при отключении.
   n8n_credential_id text UNIQUE CHECK (n8n_credential_id IS NULL OR n8n_credential_id ~ '^[A-Za-z0-9_-]{1,64}$'),
-  -- Копия долгоживущего токена (решение владельца 03.12.2026, N8N_TEMPLATES.md, 3.3). NULL у
-  -- провайдера, который ротирует refresh-токен, и у отключённого подключения.
+  -- Зашифрованные токены (N8N_TEMPLATES.md, 3.3): копия долгоживущего токена (решение владельца
+  -- 03.12.2026) или, у Notion, пара access и refresh — Ketner её единственный держатель, потому что
+  -- Notion ротирует refresh-токен (решение владельца 04.12.2026). NULL у отключённого подключения.
   token_enc text,
   status text NOT NULL CHECK (status IN ('connected', 'reconnect_required', 'disconnected')),
   -- Только код сбоя (unauthorized, revoked, http_5xx, …), без текста ответа провайдера или n8n.

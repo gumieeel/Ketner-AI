@@ -59,6 +59,7 @@ describe('n8n-bootstrap', () => {
     for (const scope of KETNER_SCOPES) {
       assert.match(scope, /^(workflow|credential|execution):/);
     }
+    assert.ok(KETNER_SCOPES.includes('credential:update'));
     for (const forbidden of [
       'workflow:update',
       'workflow:execute',

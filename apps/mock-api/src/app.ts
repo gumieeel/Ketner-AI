@@ -118,6 +118,8 @@ export interface AppDeps {
   waitlist?: WaitlistStore;
   /** Каналы Telegram владельцев (docs/TELEGRAM_CHANNEL.md); в тестах — в памяти. */
   telegramChannelStore?: TelegramChannelStore;
+  /** Подключения шаблонов n8n (docs/N8N_TEMPLATES.md, 3); в тестах — свои. */
+  n8nConnections?: ApiDeps['n8nConnections'];
   /** Запросы к Bot API Telegram для ботов владельцев; в тестах подменяется. */
   telegramChannelFetch?: typeof fetch;
   /** Чаты клиентов в каналах Telegram; в тестах — в памяти. */

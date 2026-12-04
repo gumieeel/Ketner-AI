@@ -56,7 +56,7 @@ test('0018 в Postgres: подключения, шаблоны у агентов
       `('conn_notion_aaaaaaaa', 'u-a', 'notion', 'ws-1', 'Магазин', 'read,insert', 'cred1', 'v1.aaa.bbb.ccc', 'connected')`,
     ),
   );
-  // Провайдер с ротацией refresh-токена — без копии токена (решение владельца 03.12.2026).
+  // Строка без копии токена схемой разрешена (token_enc NULL у подключённого).
   await q(
     connection(
       `('conn_slack_aaaaaaaaa', 'u-a', 'slack', 'T123', 'Команда', 'chat:write', 'cred2', NULL, 'connected')`,
