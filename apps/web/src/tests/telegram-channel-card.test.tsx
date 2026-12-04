@@ -102,6 +102,28 @@ describe('карточка «Ваш бот в Telegram»', () => {
     expect(screen.getByLabelText('Токен бота')).toHaveValue('');
   });
 
+  it('канал выключен, бот ещё подключён: предупреждение и «Отключить», без формы и «Подключить снова»', async () => {
+    let state: unknown = { ...channel('connected'), available: false };
+    const calls = stubFetch((call) => {
+      if (call.method === 'DELETE') state = { ...DISCONNECTED, available: false };
+      return json(200, state);
+    });
+    const onAvailable = vi.fn();
+    render(<TelegramChannelCard solutionId="b1" onAvailable={onAvailable} />);
+
+    expect(await screen.findByText(/временно выключен: ваш бот @shop_bot/)).toBeVisible();
+    expect(onAvailable).toHaveBeenCalledWith(true);
+    expect(screen.queryByLabelText('Токен бота')).toBeNull();
+    expect(screen.queryByText('Подключить снова')).toBeNull();
+    expect(screen.queryByText(/отвечает клиентам$/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Отключить' }));
+    expect(await screen.findByText(/Бот отключён/)).toBeVisible();
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: BASE });
+    expect(screen.queryByText(/временно выключен/)).toBeNull();
+    expect(screen.queryByLabelText('Токен бота')).toBeNull();
+  });
+
   it('состояние загружается один раз (без повторных запросов при перерисовке)', async () => {
     const calls = stubFetch(() => json(200, channel('connected')));
     const { rerender } = render(<TelegramChannelCard solutionId="b1" />);

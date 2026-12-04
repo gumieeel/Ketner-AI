@@ -2433,6 +2433,8 @@ export const en: Record<TranslationKey, string> = {
   'telegramChannel.connectedNotice':
     '@{username} is connected. Write to it in Telegram — your agent will answer.',
   'telegramChannel.disconnectedNotice': 'The bot is disconnected: Ketner no longer answers in it.',
+  'telegramChannel.switchedOff':
+    'The Telegram channel is temporarily switched off in Ketner: your bot @{username} is not answering customers right now. You can wait: once the channel is back on, the bot works again by itself. Or disconnect the bot: Ketner removes the webhook and erases the token, and you can connect the bot again once the channel is back.',
   'telegramChannel.reconnectedNotice': 'Connection restored: messages reach Ketner again.',
   'telegramChannel.error': 'Something went wrong. Please try again.',
   'wizard.connections.telegramChannel.title': 'Your Telegram bot',

@@ -47,10 +47,15 @@ export function channelWebhookUrl(base: string, channelId: string): string {
 }
 
 /** Карточка канала: без токена и секрета. */
-function publicChannel(channel: TelegramChannel | undefined) {
-  if (!channel) return { status: 'disconnected' as const, channel: null };
+/**
+ * Карточка канала. `available: false` — канал в Ketner выключен: карточка показывает только
+ * отключение (раздел 13), бот клиентам не отвечает.
+ */
+function publicChannel(channel: TelegramChannel | undefined, available = true) {
+  if (!channel) return { status: 'disconnected' as const, available, channel: null };
   return {
     status: channel.status,
+    available,
     channel: {
       id: channel.id,
       username: channel.username,
@@ -107,6 +112,16 @@ export function createTelegramChannelRouter(deps: TelegramChannelRouterDeps): Ro
       next();
       return;
     }
+    // Канал выключен (для всех или для этого аккаунта), а бот владельца ещё подключён: карточку можно
+    // открыть и бота отключить — снять вебхук и стереть токен (docs/TELEGRAM_CHANNEL.md, раздел 13).
+    // Подключить, вернуть вебхук и проверить — нельзя. Владелец решения проверяется в обработчике.
+    if ((request.method === 'GET' || request.method === 'DELETE') && request.path === '/') {
+      const channel = deps.store.forSolution(String(request.params.solutionId ?? ''));
+      if (channel && channel.status !== 'disconnected' && channel.userId === request.user?.id) {
+        next();
+        return;
+      }
+    }
     response.status(503).json({
       error: {
         code: 'feature_unavailable',
@@ -144,7 +159,12 @@ export function createTelegramChannelRouter(deps: TelegramChannelRouterDeps): Ro
   router.get(base, requireAuth, async (request: Request, response: Response) => {
     const own = await ownBot(request, response);
     if (!own) return;
-    response.json(publicChannel(deps.store.forSolution(own.solution.id)));
+    response.json(
+      publicChannel(
+        deps.store.forSolution(own.solution.id),
+        telegramChannelEnabledFor(request.user!.id),
+      ),
+    );
   });
 
   router.post(base, requireAuth, async (request: Request, response: Response) => {
@@ -301,9 +321,10 @@ export function createTelegramChannelRouter(deps: TelegramChannelRouterDeps): Ro
   router.delete(base, requireAuth, async (request: Request, response: Response) => {
     const own = await ownBot(request, response);
     if (!own) return;
+    const available = telegramChannelEnabledFor(request.user!.id);
     const current = deps.store.forSolution(own.solution.id);
     if (!current || current.status === 'disconnected') {
-      response.json(publicChannel(current));
+      response.json(publicChannel(current, available));
       return;
     }
     // Вебхук снимается только у подключённого канала: у сломанного (`webhook_taken`) он чужой.
@@ -317,8 +338,10 @@ export function createTelegramChannelRouter(deps: TelegramChannelRouterDeps): Ro
       });
     }
     const channel = await deps.store.disconnect(current.id);
-    log(`[telegram-channel] отключён бот ${current.telegramBotId} (канал ${current.id})`);
-    response.json(publicChannel(channel));
+    log(
+      `[telegram-channel] отключён бот ${current.telegramBotId} (канал ${current.id})${available ? '' : ' — канал в Ketner выключен'}`,
+    );
+    response.json(publicChannel(channel, available));
   });
 
   return router;
