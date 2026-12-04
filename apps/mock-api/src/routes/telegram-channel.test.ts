@@ -116,6 +116,7 @@ function call(
 
 type Card = {
   status: string;
+  available?: boolean;
   channel: null | { id: string; username: string; link: string; status: string };
 };
 type Refusal = { error: { code: string; message: string } };
@@ -132,13 +133,57 @@ test('переключатель выключен: все адреса — 503, 
   assert.equal(telegram.calls.length, 0);
 });
 
+test('канал выключен, бот ещё подключён: карточка и «Отключить» работают, подключить нельзя', async (t) => {
+  const { server, telegram, logs } = await setup(t);
+  const owner = await signup(server, 'switched-off');
+  const stranger = await signup(server, 'stranger');
+  const solutionId = await createSolution(owner);
+  assert.equal((await call(server, owner, 'POST', solutionId, { token: TOKEN_A })).status, 201);
+  const stored = server.telegramChannelStore.forSolution(solutionId)!;
+
+  setTelegramChannelForTests(false);
+  const card = await call(server, owner, 'GET', solutionId);
+  assert.equal(card.status, 200);
+  const shown = await readJson<Card>(card);
+  assert.equal(shown.status, 'connected');
+  assert.equal(shown.available, false, 'карточка знает, что канал выключен');
+
+  // Подключить другой токен, вернуть вебхук — нельзя.
+  const connect = await call(server, owner, 'POST', solutionId, { token: TOKEN_B });
+  assert.equal(connect.status, 503);
+  assert.equal((await readJson<Refusal>(connect)).error.code, 'feature_unavailable');
+  const hook = await fetch(
+    `${server.baseUrl}/api/solutions/${solutionId}/channels/telegram/webhook`,
+    { method: 'POST', headers: { Authorization: `Bearer ${owner.token}` } },
+  );
+  assert.equal(hook.status, 503);
+  // Чужой аккаунт карточку не видит.
+  assert.equal((await call(server, stranger, 'GET', solutionId)).status, 503);
+  assert.equal((await call(server, stranger, 'DELETE', solutionId)).status, 503);
+  assert.equal(server.telegramChannelStore.tokenOf(stored.id), TOKEN_A);
+
+  const off = await call(server, owner, 'DELETE', solutionId);
+  assert.equal(off.status, 200);
+  const after = await readJson<Card>(off);
+  assert.equal(after.status, 'disconnected');
+  assert.equal(after.available, false);
+  assert.equal(server.telegramChannelStore.tokenOf(stored.id), undefined, 'токен стёрт');
+  assert.equal(telegram.calls.at(-1)?.method, 'deleteWebhook', 'вебхук снят');
+  assert.equal(telegram.webhooks.has(TOKEN_A), false);
+  assert.match(logs.join('\n'), /отключён бот 111111111 .* — канал в Ketner выключен/);
+
+  // Отключённого бота больше нет — карточка снова закрыта.
+  assert.equal((await call(server, owner, 'GET', solutionId)).status, 503);
+  assert.equal((await call(server, owner, 'DELETE', solutionId)).status, 503);
+});
+
 test('подключение: getMe → карточка @бота; токена нет ни в ответе, ни в логе; отключение стирает токен', async (t) => {
   const { server, telegram, logs } = await setup(t);
   const owner = await signup(server, 'owner');
   const solutionId = await createSolution(owner);
 
   const empty = await readJson<Card>(await call(server, owner, 'GET', solutionId));
-  assert.deepEqual(empty, { status: 'disconnected', channel: null });
+  assert.deepEqual(empty, { status: 'disconnected', available: true, channel: null });
 
   const connected = await call(server, owner, 'POST', solutionId, { token: ` ${TOKEN_A} ` });
   assert.equal(connected.status, 201);
@@ -361,10 +406,14 @@ test('пилот: канал только у аккаунтов из списк�
   assert.equal((await post()).status, 200, 'вебхук бота из пилота принимается');
   await server.telegramRuntime()?.idle();
 
-  // Аккаунт убран из пилота — его бот снова «не существует».
+  // Аккаунт убран из пилота — его бот снова «не существует». Карточка открывается только ради
+  // «Отключить» (`available: false`), подключить новый токен нельзя.
   setTelegramChannelPilotForTests([]);
   assert.equal((await post()).status, 404);
-  assert.equal((await call(server, owner, 'GET', solutionId)).status, 503);
+  const card = await call(server, owner, 'GET', solutionId);
+  assert.equal(card.status, 200);
+  assert.equal((await readJson<Card>(card)).available, false);
+  assert.equal((await call(server, owner, 'POST', solutionId, { token: TOKEN_B })).status, 503);
 });
 
 test('«Подключить снова»: вебхук занят — тот же токен, новый секрет, канал снова работает', async (t) => {
