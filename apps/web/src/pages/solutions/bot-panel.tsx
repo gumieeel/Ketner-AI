@@ -23,16 +23,18 @@ import {
   type SolutionDetails,
 } from '@/features/builder/api';
 import { TIERS } from '@/features/billing/tiers';
-import { useTranslation } from '@/i18n';
+import { useTranslation, type TranslationKey } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format-date';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BotLinkAndQr, BotSiteInstall } from './bot-install';
 import { BotPreviewChat } from './bot-preview-chat';
 import { GoogleSheetCard } from './google-sheet-card';
+import { NotionTemplateCard } from './notion-card';
 import { TelegramChannelCard } from './telegram-channel-card';
 import { ProcessDiagram } from './process-diagram';
 import { googleSheetsApi, type LeadDeliveryState } from '@/features/google/api';
+import { notionApi, type NotionLeadDelivery } from '@/features/notion/api';
 
 /**
  * Кабинет бота для клиентов (этап B): где живёт бот (ссылка, QR, код для сайта), расход за
@@ -314,6 +316,34 @@ function LeadsSection({
     loadDeliveries();
   }, [id, loadDeliveries]);
 
+  // Шаблон «Заявка → Notion» (N8N_TEMPLATES, шаг 5c): открыт ли для аккаунта, решает сервер (503 —
+  // ни карточки, ни отметок). Отметки — по строке на каждый шаблон, бравшийся за заявку.
+  const [notion, setNotion] = useState(false);
+  const [notionDeliveries, setNotionDeliveries] = useState<Record<string, NotionLeadDelivery[]>>(
+    {},
+  );
+  const leadIds = leads?.map((lead) => lead.id).join(',') ?? '';
+  const loadNotionDeliveries = useCallback(() => {
+    if (!notion || !leadIds) return;
+    notionApi.deliveries(leadIds.split(',')).then(
+      (result) => setNotionDeliveries(result.deliveries),
+      () => setNotionDeliveries({}),
+    );
+  }, [notion, leadIds]);
+  useEffect(() => {
+    loadNotionDeliveries();
+  }, [loadNotionDeliveries]);
+
+  const retryNotion = async (deploymentId: string, leadId: string) => {
+    setError(null);
+    try {
+      await notionApi.retry(deploymentId, leadId);
+    } catch (caught) {
+      setError(caught);
+    }
+    loadNotionDeliveries();
+  };
+
   const retryDelivery = async (leadId: string) => {
     setError(null);
     try {
@@ -338,6 +368,7 @@ function LeadsSection({
     <Section title={t('builder.bot.leads.title')}>
       <LeadNotifyCard id={id} overview={overview} onSave={onSave} />
       <GoogleSheetCard onChange={loadDeliveries} onAvailable={setSheets} />
+      <NotionTemplateCard solutionId={id} onChange={loadNotionDeliveries} onAvailable={setNotion} />
       {error ? (
         <div className="mt-4">
           <ErrorNotice error={error} redirect={`/solutions/${id}`} />
@@ -389,6 +420,15 @@ function LeadsSection({
                     onRetry={() => void retryDelivery(lead.id)}
                   />
                 ) : null}
+                {notion
+                  ? (notionDeliveries[lead.id] ?? []).map((delivery) => (
+                      <NotionDeliveryMark
+                        key={delivery.deploymentId}
+                        delivery={delivery}
+                        onRetry={() => void retryNotion(delivery.deploymentId, lead.id)}
+                      />
+                    ))
+                  : null}
               </div>
             </li>
           ))}
@@ -414,6 +454,67 @@ function LeadDeliveryMark({ state, onRetry }: { state: LeadDeliveryState; onRetr
       {state === 'failed' ? (
         <Button variant="ghost" size="sm" onClick={onRetry}>
           {t('google.lead.retry')}
+        </Button>
+      ) : null}
+    </span>
+  );
+}
+
+const NOTION_TONE: Record<NotionLeadDelivery['state'], 'neutral' | 'info' | 'danger' | 'warning'> =
+  {
+    sent: 'neutral',
+    sending: 'info',
+    failed: 'danger',
+    waiting: 'warning',
+  };
+
+/** Причина сбоя отправки в Notion по коду журнала. */
+const NOTION_REASON: Record<string, TranslationKey> = {
+  database_missing: 'notion.reason.databaseMissing',
+  fields_rejected: 'notion.reason.fieldsRejected',
+  fields_invalid: 'notion.reason.fieldsRejected',
+  reconnect_required: 'notion.reason.noAccess',
+  disconnected: 'notion.reason.noAccess',
+  unauthorized: 'notion.reason.noAccess',
+  auth: 'notion.reason.noAccess',
+  rate_limit: 'notion.reason.notionBusy',
+  provider_5xx: 'notion.reason.notionBusy',
+  not_written: 'notion.reason.notionBusy',
+  tier_inactive: 'notion.reason.tierInactive',
+  stale_event: 'notion.reason.stale',
+  template_removed: 'notion.reason.removed',
+};
+
+/** Отметка «в Notion» (со ссылкой на запись) / «отправляется» / «не отправлено: причина». */
+function NotionDeliveryMark({
+  delivery,
+  onRetry,
+}: {
+  delivery: NotionLeadDelivery;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+  const reason = t(NOTION_REASON[delivery.code ?? ''] ?? 'notion.reason.other');
+  return (
+    <span className="flex items-center gap-2" data-testid="notion-lead-mark">
+      <Badge tone={NOTION_TONE[delivery.state]}>
+        {delivery.state === 'failed' || delivery.state === 'waiting'
+          ? t(`notion.lead.${delivery.state}`, { reason })
+          : t(`notion.lead.${delivery.state}`)}
+      </Badge>
+      {delivery.state === 'sent' && delivery.url ? (
+        <a
+          href={delivery.url}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="text-[13px] font-medium text-accent underline-offset-4 hover:underline"
+        >
+          {t('notion.lead.open')}
+        </a>
+      ) : null}
+      {delivery.state === 'failed' ? (
+        <Button variant="ghost" size="sm" onClick={onRetry}>
+          {t('notion.lead.retry')}
         </Button>
       ) : null}
     </span>
