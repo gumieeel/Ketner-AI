@@ -10,8 +10,10 @@ import { useTranslation } from '@/i18n';
 
 /**
  * Бот Telegram владельца как канал агента (docs/TELEGRAM_CHANNEL.md, разделы 1, 8, 9): подключение по
- * токену из @BotFather, состояние, «Подключить снова», отключение. Пока канал открыт не всем (пилот),
- * сервер отвечает 503 — карточки нет, а `onAvailable(false)` сообщает об этом странице.
+ * токену из @BotFather, состояние, «Подключить снова», отключение. Канал закрыт для аккаунта и бота
+ * нет — сервер отвечает 503: карточки нет, а `onAvailable(false)` сообщает об этом странице. Канал
+ * выключен, а бот ещё подключён (`available: false`, раздел 13) — карточка только предупреждает и
+ * даёт отключить бота.
  */
 export function TelegramChannelCard({
   solutionId,
@@ -99,7 +101,8 @@ export function TelegramChannelCard({
 
   if (closed) return null;
   const channel = state?.channel ?? null;
-  const status = state?.status ?? null;
+  const switchedOff = state?.available === false;
+  const status = switchedOff ? null : (state?.status ?? null);
   const code = channel?.lastErrorCode ?? null;
   const webhookBroken =
     status === 'token_invalid' && (code === 'webhook_taken' || code === 'webhook_removed');
@@ -124,6 +127,19 @@ export function TelegramChannelCard({
         <p className="mt-2">
           <Spinner />
         </p>
+      ) : null}
+
+      {switchedOff && channel && state?.status !== 'disconnected' ? (
+        <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
+          <p className="text-[14px] leading-6 text-text">
+            {t('telegramChannel.switchedOff', { username: channel.username })}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-3">
+            <Button size="sm" variant="secondary" disabled={busy} onClick={disconnect}>
+              {t('telegramChannel.disconnect')}
+            </Button>
+          </div>
+        </div>
       ) : null}
 
       {status === 'connected' && channel ? (

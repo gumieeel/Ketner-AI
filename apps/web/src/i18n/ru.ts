@@ -2417,6 +2417,8 @@ export const ru = {
   'telegramChannel.connectedNotice':
     'Бот @{username} подключён. Напишите ему в Telegram — ответит ваш агент.',
   'telegramChannel.disconnectedNotice': 'Бот отключён: Ketner больше не отвечает в нём.',
+  'telegramChannel.switchedOff':
+    'Канал Telegram в Ketner временно выключен: ваш бот @{username} сейчас не отвечает клиентам. Можно подождать — когда канал включат, бот заработает сам. Или отключите бота: Ketner снимет вебхук и сотрёт токен, а подключить бота снова можно будет, когда канал вернётся.',
   'telegramChannel.reconnectedNotice':
     'Подключение восстановлено: сообщения снова приходят в Ketner.',
   'telegramChannel.error': 'Не получилось. Попробуйте ещё раз.',

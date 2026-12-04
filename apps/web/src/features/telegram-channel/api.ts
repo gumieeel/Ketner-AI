@@ -9,6 +9,11 @@ export type TelegramChannelStatus = 'connected' | 'token_invalid' | 'disconnecte
 
 export interface TelegramChannelCard {
   status: TelegramChannelStatus;
+  /**
+   * `false` — канал в Ketner выключен (docs/TELEGRAM_CHANNEL.md, раздел 13): бот не отвечает
+   * клиентам, карточка даёт только отключить его. Старый сервер поля не присылает — считаем `true`.
+   */
+  available?: boolean;
   channel: null | {
     id: string;
     username: string;
