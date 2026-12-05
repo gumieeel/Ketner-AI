@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { openTestSql } from '../testing/sql.js';
 import { runMigrations } from '../db/migrate.js';
@@ -15,23 +14,18 @@ import { exchangeNotionCode } from './notion-oauth.js';
 import { createNotionStateStore } from './notion-state-store.js';
 import { processPurgeQueue } from './purge.js';
 
-// Подключения Notion в Postgres поверх предложения 0018 (в migration-list.ts его нет до одобрения
-// владельца): строки проходят все проверки схемы, переживают перезапуск, стирание аккаунта не
+// Подключения Notion в Postgres (миграция 0018): строки проходят все проверки схемы, переживают перезапуск, стирание аккаунта не
 // оставляет удалённое в очереди очистки, а недоступный n8n — оставляет.
-const proposal = readFileSync(
-  new URL('../../../../docs/n8n/0018_n8n_templates.proposal.sql', import.meta.url),
-  'utf8',
-);
 const SECRET = 'db-test-secret-0123456789abcdef0123';
 
-test('подключения Notion в Postgres (предложение 0018)', async (t) => {
+test('подключения Notion в Postgres (миграция 0018)', async (t) => {
   const sql = await openTestSql();
   if (!sql) {
     t.skip('нет PGlite и TEST_DATABASE_URL');
     return;
   }
   t.after(() => sql.close());
-  await runMigrations(sql.db, [...MIGRATIONS, { id: '0018_n8n_templates', sql: proposal }]);
+  await runMigrations(sql.db, MIGRATIONS);
   const q = <T = Record<string, unknown>>(text: string, params: unknown[] = []) =>
     sql.runner.query<T>(text, params);
   // ketner_docs создаёт db/sync.ts при старте сервера; в тестовой схеме — сами.
