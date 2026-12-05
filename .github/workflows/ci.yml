@@ -57,6 +57,11 @@ jobs:
       - name: Сборка
         run: npm run build
 
+      - name: Собранный сервер находит свои файлы
+        # Тесты идут из src через tsx, а Render запускает apps/mock-api/dist: файл, который tsc не
+        # положил в dist, тесты не замечают (шаблон n8n — storage_failed на пилоте).
+        run: npm run check:dist
+
       - name: Закоммиченный apps/web/dist совпадает со сборкой
         # .prerender.json содержит даты изменения страниц, они зависят от времени сборки.
         run: |

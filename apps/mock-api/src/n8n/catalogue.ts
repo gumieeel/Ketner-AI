@@ -6,9 +6,12 @@
  * выражения n8n их не вычисляют (`{{ $env… }}` из сообщения посетителя доходит до Notion текстом —
  * это проверяет контрактный тест). Шаблон только пересылает готовое тело в API сервиса.
  */
-import { readFileSync } from 'node:fs';
 import type { BotLead } from '../builder/types.js';
 import type { TemplateRules } from './template.js';
+// Статический импорт, а не чтение файла: tsc кладёт JSON в dist рядом с кодом, и собранный сервер
+// находит шаблон (чтение по import.meta.url падало на Render с ENOENT — tsc не копирует файлы,
+// которые никто не импортирует).
+import leadToNotionV1 from './templates/lead_to_notion.v1.json' with { type: 'json' };
 
 export type N8nProvider = 'notion' | 'slack' | 'trello' | 'google';
 
@@ -31,10 +34,18 @@ export const LEAD_TO_NOTION: N8nTemplateSpec = {
 
 export const N8N_TEMPLATES: readonly N8nTemplateSpec[] = [LEAD_TO_NOTION];
 
-/** Одобренный JSON процесса из репозитория. */
+/** Одобренные JSON процессов: ключ — `<id>.v<версия>`, как имя файла в `templates/`. */
+const DEFINITIONS: Readonly<Record<string, unknown>> = {
+  'lead_to_notion.v1': leadToNotionV1,
+};
+
+/** Одобренный JSON процесса из репозитория; каждый вызов — своя копия. */
 export function loadTemplateDefinition(spec: N8nTemplateSpec): unknown {
-  const url = new URL(`./templates/${spec.id}.v${spec.version}.json`, import.meta.url);
-  return JSON.parse(readFileSync(url, 'utf8')) as unknown;
+  const definition = DEFINITIONS[`${spec.id}.v${spec.version}`];
+  if (definition === undefined) {
+    throw new Error(`Нет JSON шаблона n8n ${spec.id}.v${spec.version}`);
+  }
+  return structuredClone(definition);
 }
 
 /** Поля владельца для «Заявка → Notion»: база и названия её свойств. */
