@@ -8,7 +8,7 @@ import {
   createN8nTemplatesHarness,
 } from '../testing/n8n-templates.js';
 import { FAKE_DATABASE_ID } from '../testing/fake-notion.js';
-import { DeploymentError } from './deployments.js';
+import { DeploymentError, errorKind } from './deployments.js';
 import { RECONCILE_DELAY_MS, RECONCILE_RESOLVER, STALE_EVENT_MS } from './delivery.js';
 
 const MINUTE = 60_000;
@@ -100,6 +100,37 @@ describe('шаблон «Заявка → Notion» у агента', () => {
       h.deployments.listOf(OWNER).map((item) => item.status),
       ['removed'],
     );
+  });
+
+  it('непредвиденный сбой → storage_failed, в логе имя и код ошибки без текста', async () => {
+    const h = createN8nTemplatesHarness();
+    await h.connect();
+    h.deployments.activate = async () => {
+      throw Object.assign(new Error('секрет-в-тексте /srv/путь'), { code: 'ENOENT' });
+    };
+    await rejects(h.enable(), 'storage_failed');
+    assert.equal(h.n8n.workflows.size, 0);
+    const line = h.logs.find((item) => item.includes('не включён'));
+    assert.match(line ?? '', /не включён: storage_failed \(Error ENOENT\)$/);
+    assert.ok(!h.logs.some((item) => item.includes('секрет-в-тексте')));
+  });
+
+  it('строка шаблона не создана → storage_failed, в логе имя и код ошибки', async () => {
+    const h = createN8nTemplatesHarness();
+    await h.connect();
+    h.deployments.create = async () => {
+      throw Object.assign(new Error('пароль в тексте'), { name: 'PostgresError', code: '23505' });
+    };
+    await rejects(h.enable(), 'storage_failed');
+    assert.ok(h.logs.some((item) => item.endsWith('строка не создана (PostgresError 23505)')));
+    assert.ok(!h.logs.some((item) => item.includes('пароль')));
+  });
+
+  it('errorKind: только безопасные имя и код', () => {
+    assert.equal(errorKind(Object.assign(new TypeError('x'), { code: 42 })), 'TypeError 42');
+    assert.equal(errorKind(Object.assign(new Error('x'), { code: 'a b' })), 'Error');
+    assert.equal(errorKind(Object.assign(new Error('x'), { name: 'Bad name: token' })), 'Error');
+    assert.equal(errorKind('строка'), 'string');
   });
 
   it('снятие: копия удалена в n8n, строка `removed`, новые заявки не отправляются', async () => {

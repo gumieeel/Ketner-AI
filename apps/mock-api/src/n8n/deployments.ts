@@ -81,6 +81,23 @@ const PROPERTY_TYPES: Record<Exclude<keyof NotionLeadFields, 'databaseId'>, stri
   linkProperty: 'url',
 };
 
+const SAFE_TOKEN = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/**
+ * Имя и код ошибки для лога — без текста сообщения (в нём бывают адреса, токены, данные заявки).
+ * Например `Error ENOENT`, `PostgresError 23505`.
+ */
+export function errorKind(error: unknown): string {
+  if (!(error instanceof Error)) return typeof error;
+  const name = SAFE_TOKEN.test(error.name) ? error.name : 'Error';
+  const raw = (error as { code?: unknown }).code;
+  const code =
+    (typeof raw === 'string' || typeof raw === 'number') && SAFE_TOKEN.test(String(raw))
+      ? ` ${raw}`
+      : '';
+  return `${name}${code}`;
+}
+
 export function templateSpec(templateId: string): N8nTemplateSpec | undefined {
   return N8N_TEMPLATES.find((spec) => spec.id === templateId);
 }
@@ -206,7 +223,10 @@ export function createDeployments(deps: DeploymentsDeps): Deployments {
         connectionId: connection.id,
         fields,
       });
-    } catch {
+    } catch (error) {
+      log(
+        `[n8n] шаблон ${spec.id} у агента ${solutionId}: строка не создана (${errorKind(error)})`,
+      );
       throw new DeploymentError('storage_failed');
     }
     const webhook = { path: randomUUID(), secret: randomBytes(32).toString('base64url') };
@@ -241,7 +261,12 @@ export function createDeployments(deps: DeploymentsDeps): Deployments {
           : error instanceof N8nApiError
             ? 'n8n_unavailable'
             : 'storage_failed';
-      log(`[n8n] шаблон ${spec.id} у агента ${solutionId} не включён: ${code}`);
+      // Непредвиденный сбой: в лог — имя и код ошибки (без текста: в нём могут быть данные).
+      const cause =
+        error instanceof DeploymentError || error instanceof N8nApiError
+          ? ''
+          : ` (${errorKind(error)})`;
+      log(`[n8n] шаблон ${spec.id} у агента ${solutionId} не включён: ${code}${cause}`);
       throw new DeploymentError(code);
     }
   };
