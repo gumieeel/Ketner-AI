@@ -47,7 +47,7 @@ for (const pagePath of PRERENDER_PATHS) {
 }
 
 for (const variant of PRERENDER_VARIANTS) {
-  const { html, head, status } = await render(variant.path, variant.features);
+  const { html, head, status } = await render(variant.path, variant.features, variant.language);
   if (status !== 200 || !html) {
     throw new Error(`prerender: ${variant.key} → статус ${status}, разметка пустая`);
   }

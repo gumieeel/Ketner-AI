@@ -5,6 +5,7 @@ import {
   classifyPath,
   isNonCanonicalHost,
   renderIndexHtml,
+  requestedLanguage,
   robotsTxt,
   sitemapXml,
   trailingSlashRedirect,
@@ -170,4 +171,45 @@ test('seo: Schema.org главной — бесплатно и тарифы за
 test('seo: раздел анализов закрыт от индексации', () => {
   assert.equal(classifyPath('/analyses/new'), 'private');
   assert.match(robotsTxt(), /Disallow: \/analyses/);
+});
+
+test('seo: правовые страницы по-английски по ?lang=en — свой title, lang, canonical и hreflang', () => {
+  const base = BASE.replace('<html>', '<html lang="ru" class="dark">');
+  assert.equal(requestedLanguage('/privacy', 'en'), 'en');
+  assert.equal(requestedLanguage('/terms/', 'en'), 'en');
+  assert.equal(requestedLanguage('/payment-terms', 'en'), 'en');
+  assert.equal(
+    requestedLanguage('/pricing', 'en'),
+    'ru',
+    'у страниц без английской версии — русская',
+  );
+  assert.equal(requestedLanguage('/privacy', 'de'), 'ru');
+  assert.equal(requestedLanguage('/privacy', ['en', 'en']), 'ru');
+
+  const english = renderIndexHtml(
+    base,
+    '/privacy',
+    { html: '<h1>Privacy Policy</h1>' },
+    undefined,
+    'en',
+  );
+  assert.match(english, /<html lang="en" class="dark">/);
+  assert.match(english, /<title>Privacy Policy — Ketner AI<\/title>/);
+  assert.match(english, /<meta name="description" content="What data Ketner AI collects/);
+  assert.match(english, /<link rel="canonical" href="https:\/\/ketner\.org\/privacy\?lang=en" \/>/);
+  assert.match(english, /og:locale" content="en_US"/);
+  assert.match(english, /<div id="root"><h1>Privacy Policy<\/h1><\/div>/);
+
+  const russian = renderIndexHtml(base, '/privacy');
+  assert.match(russian, /<html lang="ru" class="dark">/);
+  assert.match(russian, /<title>Политика конфиденциальности — Ketner AI<\/title>/);
+  assert.match(russian, /<link rel="canonical" href="https:\/\/ketner\.org\/privacy" \/>/);
+  for (const html of [english, russian]) {
+    assert.match(html, /hreflang="ru" href="https:\/\/ketner\.org\/privacy"/);
+    assert.match(html, /hreflang="en" href="https:\/\/ketner\.org\/privacy\?lang=en"/);
+  }
+  // Страница без английской версии на ?lang=en не меняется.
+  const pricing = renderIndexHtml(base, '/pricing', undefined, undefined, 'en');
+  assert.match(pricing, /<html lang="ru"/);
+  assert.doesNotMatch(pricing, /hreflang/);
 });

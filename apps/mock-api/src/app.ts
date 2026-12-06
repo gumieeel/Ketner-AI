@@ -24,7 +24,9 @@ import {
   isNonCanonicalHost,
   siteUrl,
   DISCOVERY_HOME_PRERENDER_KEY,
+  englishPrerenderKey,
   renderIndexHtml,
+  requestedLanguage,
   robotsTxt,
   sitemapXml,
   trailingSlashRedirect,
@@ -390,10 +392,20 @@ export function createApp(overrides: Partial<AppDeps> = {}): Express {
     // Страница бота для клиентов открывается у посетителей бизнеса и на чужих сайтах: рекламный
     // тег Ketner там не загружается.
     const botPage = EMBEDDABLE_PAGE.test(request.path);
+    const pagePath = request.path.replace(/\/+$/, '') || '/';
+    // Английская версия правовых страниц (`?lang=en`) — свой вариант разметки, если он собран.
+    const language =
+      kind === 'public' &&
+      requestedLanguage(request.path, request.query.lang) === 'en' &&
+      prerendered.has(englishPrerenderKey(pagePath))
+        ? 'en'
+        : 'ru';
     const key = botPage
       ? 'bot'
       : kind === 'public'
-        ? request.path.replace(/\/+$/, '') || '/'
+        ? language === 'en'
+          ? englishPrerenderKey(pagePath)
+          : pagePath
         : kind;
     let html = pageCache.get(key);
     if (!html && botPage) {
@@ -408,7 +420,7 @@ export function createApp(overrides: Partial<AppDeps> = {}): Express {
           : prerendered.get(key);
       html =
         kind === 'public'
-          ? renderIndexHtml(indexHtml, request.path, prerenderedPage, siteFeatures)
+          ? renderIndexHtml(indexHtml, request.path, prerenderedPage, siteFeatures, language)
           : renderIndexHtml(indexHtml, '/__none__', undefined, siteFeatures);
       pageCache.set(key, html);
     }

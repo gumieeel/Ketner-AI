@@ -1,4 +1,4 @@
-import { PRERENDER_PATHS, render } from '@/entry-prerender';
+import { PRERENDER_PATHS, PRERENDER_VARIANTS, render } from '@/entry-prerender';
 import { seoTitleFor } from '@/lib/seo-pages';
 import { setProductSwitchesForTests } from '@/lib/product-switches';
 
@@ -30,5 +30,25 @@ describe('предварительная отрисовка для поиско�
   it('заголовок вкладки берётся из того же списка, что у сервера', () => {
     expect(seoTitleFor('/pricing/')).toMatch(/^Тарифы Ketner AI/);
     expect(seoTitleFor('/chat')).toBeUndefined();
+    expect(seoTitleFor('/privacy', undefined, 'en')).toBe('Privacy Policy — Ketner AI');
+    // У страниц без английской версии — русский заголовок и при английском языке.
+    expect(seoTitleFor('/pricing', undefined, 'en')).toMatch(/^Тарифы Ketner AI/);
+  });
+
+  it('правовые страницы — ещё и на английском (`?lang=en`, проверка приложения Google)', async () => {
+    const english = PRERENDER_VARIANTS.filter((variant) => variant.language === 'en');
+    expect(english.map((variant) => variant.key).sort()).toEqual([
+      'en:/payment-terms',
+      'en:/privacy',
+      'en:/terms',
+    ]);
+    const privacy = await render('/privacy', { discovery: false }, 'en');
+    expect(privacy.status).toBe(200);
+    expect(privacy.html).toMatch(/<h1[^>]*>Privacy Policy<\/h1>/);
+    expect(privacy.html).toContain('Google API Services User Data Policy');
+    expect(privacy.html).toContain('calendar.app.created');
+    expect(privacy.html).not.toContain('Политика конфиденциальности</h1>');
+    // После отрисовки язык возвращается к русскому — следующие страницы не задеты.
+    expect((await render('/privacy')).html).toMatch(/Политика конфиденциальности<\/h1>/);
   });
 });

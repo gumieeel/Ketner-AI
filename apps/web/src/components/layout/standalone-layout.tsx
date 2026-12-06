@@ -44,7 +44,7 @@ function useScrolled(threshold = 8): boolean {
  * Каркас страниц вне приложения: лендинг, вход, кредиты, оформление покупки, документация.
  */
 export function StandaloneLayout() {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const status = useAuth((state) => state.status);
   const user = useAuth((state) => state.user);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -58,9 +58,10 @@ export function StandaloneLayout() {
   // Заголовок вкладки при переходах внутри сайта — тот же, что сервер пишет в HTML (seo-pages.json).
   // Эффект разметки срабатывает раньше обычных эффектов страниц, поэтому страница вне списка
   // (например, «Оплата прошла») может поставить свой заголовок через useDocumentTitle.
+  // У правовых страниц есть английский заголовок — он и ставится при английском языке.
   useLayoutEffect(() => {
-    document.title = seoTitleFor(location.pathname) ?? DEFAULT_TITLE;
-  }, [location.pathname]);
+    document.title = seoTitleFor(location.pathname, undefined, language) ?? DEFAULT_TITLE;
+  }, [location.pathname, language]);
 
   // Закрывать мобильное меню при переходе между страницами
   useEffect(() => {
