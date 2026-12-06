@@ -10,6 +10,7 @@ import {
 import { FAKE_DATABASE_ID } from '../testing/fake-notion.js';
 import { DeploymentError, errorKind } from './deployments.js';
 import { RECONCILE_DELAY_MS, RECONCILE_RESOLVER, STALE_EVENT_MS } from './delivery.js';
+import { processPurgeQueue } from './purge.js';
 
 const MINUTE = 60_000;
 
@@ -429,13 +430,44 @@ describe('отключение, удаление аккаунта и агент�
     assert.equal(h.n8n.credentials.size, 0);
   });
 
-  it('n8n недоступен при удалении аккаунта: копии — в очередь очистки', async () => {
+  it('удаление аккаунта: запуски с ошибкой удаляются явно, до процесса; чужие остаются', async () => {
     const { h, deployment } = await ready();
+    const workflowId = deployment.n8nWorkflowId!;
+    h.n8n.executions.set('101', workflowId);
+    h.n8n.executions.set('102', workflowId);
+    h.n8n.executions.set('900', 'wf-other');
+    await h.notionConnections.eraseAccount(OWNER);
+    assert.deepEqual([...h.n8n.executions.keys()], ['900']);
+    const order = h.n8n.calls.filter((call) => /^(deleteExecution|removeWorkflow) /.test(call));
+    assert.deepEqual(order, [
+      'deleteExecution 101',
+      'deleteExecution 102',
+      `removeWorkflow ${workflowId}`,
+    ]);
+  });
+
+  it('n8n недоступен при удалении аккаунта: копии — в очередь очистки, обход удаляет и запуски', async () => {
+    const { h, deployment } = await ready();
+    const workflowId = deployment.n8nWorkflowId!;
+    h.n8n.executions.set('101', workflowId);
     h.n8n.down = 'unavailable';
     const result = await h.notionConnections.eraseAccount(OWNER);
     assert.equal(result.deployments, 1);
     assert.equal(result.workflowsDeleted, 0);
-    assert.ok(h.purge.items.has(`workflow:${deployment.n8nWorkflowId}`));
+    assert.ok(h.purge.items.has(`workflow:${workflowId}`));
+    h.n8n.down = null;
+    await processPurgeQueue(h.n8n.adapter, h.purge, { log: () => {} });
+    assert.equal(h.purge.items.size, 0);
+    assert.equal(h.n8n.workflows.size, 0);
+    assert.equal(h.n8n.executions.size, 0);
+  });
+
+  it('выключение шаблона у агента удаляет и его запуски с ошибкой', async () => {
+    const { h, deployment } = await ready();
+    h.n8n.executions.set('101', deployment.n8nWorkflowId!);
+    await h.service.disable(OWNER, deployment.id);
+    assert.equal(h.n8n.executions.size, 0);
+    assert.equal(h.n8n.workflows.size, 0);
   });
 
   it('агент удалён: шаблоны забыты, копия в n8n удалена', async () => {
