@@ -33,6 +33,14 @@ export const EXTERNAL_SERVICES_LIVE = true;
  * тексты обратно.
  */
 export const CUSTOMER_TELEGRAM_CHANNEL_LIVE = true;
+
+/**
+ * Шаблон «Заявка → Notion» (docs/N8N_TEMPLATES.md) открыт всем: тексты сайта называют Notion среди
+ * мест, куда приходят заявки, — это проверяет tests/product-texts.test.tsx. Вместе с
+ * `N8N_TEMPLATES_ENABLED` на сервере (n8n/switch.ts): выключили — `false` и тексты обратно
+ * (docs/N8N_TEMPLATES.md, раздел 12).
+ */
+export const NOTION_TEMPLATE_LIVE = true;
 export const TIER_WARN_RATE = planFacts.tiers.warnRate;
 export const TIER_GRACE_RATE = planFacts.tiers.graceRate;
 

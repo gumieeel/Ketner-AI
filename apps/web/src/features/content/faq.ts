@@ -45,6 +45,17 @@ export const FAQ_ITEMS: FaqItem[] = [
     },
   },
   {
+    id: 'leads',
+    q: {
+      ru: 'Куда приходят заявки клиентов?',
+      en: 'Where do customer requests go?',
+    },
+    a: {
+      ru: 'В кабинет агента, а ещё на почту и в Telegram — как настроено в «Уведомлениях о новых заявках». Заявки можно отправлять и в ваши сервисы: строкой в Google Таблицу или записью в базу Notion (имя, контакт, вопрос, агент и ссылка на заявку). Их подключают в разделе «Заявки» агента при активном тарифе: каждый — один внешний сервис тарифа. Если сервис перестал принимать заявки, придёт письмо, а пропущенные заявки дописываются кнопкой. amoCRM, Bitrix24 и запись в календарь появятся позже.',
+      en: 'To the agent’s dashboard, and also by email and Telegram, as set in “New request notifications”. Requests can also go to your own services: as a row in a Google Sheet or a record in a Notion database (name, contact, question, agent and a link to the request). You connect them in the agent’s Requests section with an active plan: each is one of your plan’s external services. If a service stops accepting requests, you get an email, and missed requests are added with one button. amoCRM, Bitrix24 and calendar booking are coming later.',
+    },
+  },
+  {
     id: 'unlimited',
     q: {
       ru: 'Что будет, когда кредиты закончатся?',

@@ -7,6 +7,8 @@ import { createNotionConnections } from '../n8n/notion-connections.js';
 import { createNotionStateStore } from '../n8n/notion-state-store.js';
 import { memoryPurgeQueue } from '../n8n/purge.js';
 import {
+  N8N_TEMPLATES_ENABLED,
+  n8nTemplatesEnabledFor,
   setN8nSchemaReadyForTests,
   setN8nTemplatesForTests,
   setN8nTemplatesPilotForTests,
@@ -18,8 +20,9 @@ import { signupAndVerify } from '../testing/signup.js';
 import type { AuthSession } from '../types.js';
 
 /**
- * Подключение Notion для шаблонов n8n (шаг 5a): закрыто для всех, кроме аккаунтов пилота, и только
- * при миграции 0018, настройках Notion и n8n.
+ * Подключение Notion для шаблонов n8n (шаг 5a). Тесты ниже выключают переключатель и проверяют
+ * пилот и прочие условия: миграция 0018, настройки Notion и n8n. Что в коде раздел открыт всем —
+ * отдельный тест.
  */
 
 setTierEnforcedForTests(false);
@@ -172,6 +175,16 @@ test('закрыто: не аккаунт пилота, нет 0018, настр�
       }
     });
   }
+});
+
+test('в коде раздел открыт всем: аккаунт не из пилота проходит без подмены переключателя', async (t) => {
+  const { server } = await setup(t);
+  setN8nTemplatesForTests(null);
+  t.after(() => setN8nTemplatesForTests(false));
+  assert.equal(N8N_TEMPLATES_ENABLED, true);
+  const owner = await signup(server, 'owner', false);
+  assert.equal((await call(server, owner, 'GET', '')).status, 200);
+  assert.equal(n8nTemplatesEnabledFor('someone-else'), true);
 });
 
 test('переключатель включён: открыто и не пилоту', async (t) => {
