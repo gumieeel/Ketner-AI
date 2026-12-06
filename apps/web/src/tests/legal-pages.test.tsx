@@ -84,7 +84,7 @@ describe('правовые страницы и контакты', () => {
 
   it.each([
     ['/privacy', 'Privacy Policy', 'December 6, 2026'],
-    ['/terms', 'Terms of Service and Public Offer', 'November 20, 2026'],
+    ['/terms', 'Terms of Service and Public Offer', 'December 6, 2026'],
     ['/payment-terms', 'Payments and Refunds', 'November 20, 2026'],
   ])('%s на английском: заголовок, дата редакции и навигация переведены', (path, title, date) => {
     usePreferences.setState({ language: 'en' });
@@ -143,6 +143,34 @@ describe('правовые страницы и контакты', () => {
     expect(getLegalDocument('terms', 'en').sections[2]!.title).toBe(
       '3. Plans and the free allowance',
     );
+  });
+
+  it('соглашение: подключённые сервисы — по своим условиям, подключает и управляет владелец (раздел 7)', () => {
+    for (const [language, patterns] of [
+      [
+        'ru',
+        [
+          /Подключённые сервисы\. .*Google Таблицы, Notion или своего Telegram-бота/,
+          /Подключаете их вы сами.*куда передавать заявки/,
+          /работают по своим условиям и политикам/,
+          /отключить сервис можно в кабинете в любой момент/,
+        ],
+      ],
+      [
+        'en',
+        [
+          /Connected services\. .*Google Sheets, Notion or your own Telegram bot/,
+          /You connect them yourself.*where requests are sent/,
+          /work under their own terms and policies/,
+          /disconnect a service in your account at any time/,
+        ],
+      ],
+    ] as const) {
+      const section = getLegalDocument('terms', language).sections[6]!;
+      expect(section.title).toMatch(/^7\. /);
+      const text = (section.paragraphs ?? []).join(' ');
+      for (const pattern of patterns) expect(text).toMatch(pattern);
+    }
   });
 
   it('политика: Google Таблицы — по запросу владельца, drive.file; пункт действует (шаг 5b)', () => {
