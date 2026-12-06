@@ -83,7 +83,7 @@ describe('правовые страницы и контакты', () => {
   });
 
   it.each([
-    ['/privacy', 'Privacy Policy', 'December 3, 2026'],
+    ['/privacy', 'Privacy Policy', 'December 6, 2026'],
     ['/terms', 'Terms of Service and Public Offer', 'November 20, 2026'],
     ['/payment-terms', 'Payments and Refunds', 'November 20, 2026'],
   ])('%s на английском: заголовок, дата редакции и навигация переведены', (path, title, date) => {
@@ -213,6 +213,50 @@ describe('правовые страницы и контакты', () => {
         .join(' ');
       for (const pattern of patterns) expect(text).toMatch(pattern);
       expect(text).not.toMatch(/удалить пока нельзя|cannot be deleted in the dashboard yet/);
+    }
+  });
+
+  it('политика: Notion и n8n — что уходит, где работает n8n, шифрование, сроки и удаление', () => {
+    for (const [language, patterns] of [
+      [
+        'ru',
+        [
+          // 2: что собираем
+          /Подключённые сервисы автоматизаций \(сейчас — Notion\).*ключи доступа \(в зашифрованном виде\)/,
+          // 3: n8n — на своём сервере, разработчик n8n данных не получает
+          /n8n\. Ketner запускает её на своём сервере Render во Франкфурте.*n8n GmbH\) данных не получает/,
+          // 7: основание
+          /сервисы, которые вы сами подключили \(Google Таблица, Notion\).*\(исполнение договора с вами\)/,
+          // 8: что уходит в Notion и при каком условии
+          /Notion \(Notion Labs, Inc\.\) — только если вы сами подключите Notion.*имя, контакт и вопрос клиента, название агента и ссылка на заявку.*«ID заявки»/,
+          // 9: отключение, агент, запуски с ошибкой, аккаунт
+          /отключаете Notion.*ключи доступа стираются у нас и в n8n, а доступ отзывается у Notion/,
+          /данные запуска с ошибкой .* хранятся в n8n не дольше 7 дней/,
+          /в Google Таблицу или в Notion, остаются у вас/,
+          /доступ отзывается у Google и Notion, копии процессов и ключи доступа в n8n удаляются/,
+          // 11: шифрование в обоих местах
+          /Notion зашифрованы и у Ketner, и в n8n — разными ключами шифрования/,
+        ],
+      ],
+      [
+        'en',
+        [
+          /Connected automation services \(currently Notion\).*access keys \(encrypted\)/,
+          /n8n software\. Ketner runs it on its own Render server in Frankfurt.*n8n GmbH\) receives no data/,
+          /services you connected yourself \(Google Sheets, Notion\).*\(performance of our contract with you\)/,
+          /Notion \(Notion Labs, Inc\.\) — only if you connect Notion yourself.*the customer’s name, contact and question, the agent’s name and a link to the request.*“Lead ID”/,
+          /disconnect Notion.*access keys are erased at Ketner and in n8n, and access is revoked at Notion/,
+          /data of a failed run .* is kept in n8n for no more than 7 days/,
+          /Google Sheet or Notion stay with you/,
+          /access is revoked at Google and Notion, and the process copies and access keys in n8n are deleted/,
+          /Notion access keys are encrypted both at Ketner and in n8n, with different encryption keys/,
+        ],
+      ],
+    ] as const) {
+      const text = getLegalDocument('privacy', language)
+        .sections.flatMap((section) => [...(section.paragraphs ?? []), ...(section.items ?? [])])
+        .join(' ');
+      for (const pattern of patterns) expect(text).toMatch(pattern);
     }
   });
 
