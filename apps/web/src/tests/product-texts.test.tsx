@@ -2,7 +2,12 @@ import { screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuth } from '@/features/auth/auth-store';
 import { FAQ_ITEMS } from '@/features/content/faq';
-import { CUSTOMER_TELEGRAM_CHANNEL_LIVE, STARTING_PRICE, TIERS } from '@/features/billing/tiers';
+import {
+  CUSTOMER_TELEGRAM_CHANNEL_LIVE,
+  NOTION_TEMPLATE_LIVE,
+  STARTING_PRICE,
+  TIERS,
+} from '@/features/billing/tiers';
 import { RELEASES, ROADMAP } from '@/features/content/changelog';
 import { KNOWN_ISSUES } from '@/features/content/known-issues';
 import { HOME_FAQ, IMPLEMENTATION } from '@/features/discovery/home-content';
@@ -112,9 +117,19 @@ describe('тексты о продукте', () => {
     expect(ru['analysis.groups.other']).toBe('Что ещё можно сделать');
   });
 
-  it('«Что нового»: последняя запись — агент в вашем боте Telegram', () => {
+  it('«Что нового»: последняя запись — заявки в Notion', () => {
     const [latest] = RELEASES;
-    expect(latest?.date).toBe('2026-12-03');
+    expect(latest?.date).toBe('2026-12-06');
+    expect(latest?.title).toBe('Заявки — в вашу базу Notion');
+    const text = latest!.items.map((item) => item.text).join(' ');
+    expect(text).toMatch(/«Подключить Notion»/);
+    expect(text).toMatch(/«Отправлять заявки в Notion»/);
+    expect(text).toMatch(/«Дописать пропущенные»/);
+    expect(text).toMatch(/внешний сервис тарифа, как Google Таблица/);
+  });
+
+  it('«Что нового»: агент в вашем боте Telegram (03.12)', () => {
+    const latest = RELEASES.find((item) => item.date === '2026-12-03');
     expect(latest?.title).toBe('Агент отвечает в вашем боте Telegram');
     const text = latest!.items.map((item) => item.text).join(' ');
     expect(text).toMatch(/@BotFather/);
@@ -175,6 +190,30 @@ describe('тексты о продукте', () => {
     } else {
       expect(ru['pricing.terms.serviceText']).toMatch(/позже — ваш бот в Telegram/);
       expect(en['pricing.terms.serviceText']).toMatch(/later, your Telegram bot/);
+    }
+  });
+
+  it('шаблон «Заявка → Notion»: открыт — Notion назван в тарифах, FAQ и кабинете (RU/EN)', () => {
+    const named = [
+      ru['pricing.terms.serviceText'],
+      en['pricing.terms.serviceText'],
+      ru['builder.bot.lead'],
+      en['builder.bot.lead'],
+      ru['wizard.connections.crm.description'],
+      en['wizard.connections.crm.description'],
+      ru['builder.bot.conversations.deleteConfirm'],
+      en['builder.bot.conversations.deleteConfirm'],
+    ];
+    const leads = FAQ_ITEMS.find((item) => item.id === 'leads');
+    if (NOTION_TEMPLATE_LIVE) {
+      for (const text of named) expect(text).toMatch(/Notion/);
+      expect(leads?.a.ru).toMatch(/записью в базу Notion.*в разделе «Заявки» агента/);
+      expect(leads?.a.en).toMatch(/a record in a Notion database.*Requests section/);
+      expect(leads?.a.ru).toMatch(/каждый — один внешний сервис тарифа/);
+    } else {
+      // Выключили для всех (N8N_TEMPLATES.md, раздел 12): сайт не обещает Notion.
+      for (const text of named) expect(text).not.toMatch(/Notion/);
+      expect(JSON.stringify(leads ?? '')).not.toMatch(/Notion/);
     }
   });
 
