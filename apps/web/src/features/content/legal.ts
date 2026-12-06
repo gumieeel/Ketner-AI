@@ -14,8 +14,8 @@ export const SUPPORT_EMAIL = 'ketner.support@gmail.com';
 /** Дата редакции каждого документа (ISO). Дату для sitemap берёт entry-prerender.tsx. */
 export const LEGAL_UPDATED: Record<LegalPageId, string> = {
   // Тарифы вместо кредитов (задача 0b) — 20.11.2026; политика: почтовый сервис Resend — 23.11.2026,
-  // канал Telegram бота владельца и «Удалить разговор» в кабинете — 03.12.2026.
-  privacy: '2026-12-03',
+  // канал Telegram бота владельца и «Удалить разговор» в кабинете — 03.12.2026; Notion и n8n — 06.12.2026.
+  privacy: '2026-12-06',
   terms: '2026-11-20',
   // Тарифы вместо пакетов кредитов (задача 0b).
   'payment-terms': '2026-11-20',
@@ -113,6 +113,7 @@ const RU: Record<LegalPageId, LegalContent> = {
           'Содержимое работы: ваши сообщения и ответы моделей, вложения, проекты в разделе «Код» и картинки в разделе «Изображения» (подробнее — в разделе 4).',
           'Данные решений: описание бизнеса и ответы в анализе, настройки и материалы помощников и ботов, переписка ботов с вашими клиентами и заявки, которые клиенты оставляют (имя, контакт, вопрос). Данные своих клиентов, которые получают ваши боты, мы обрабатываем по вашему поручению — чтобы бот работал и заявки доходили до вас.',
           'Канал Telegram вашего агента — если вы подключили к агенту своего бота Telegram: числовой идентификатор чата клиента, его сообщения и ответы агента, а если клиент оставляет заявку — имя, которое он напишет, и контакт: телефон (если он нажмёт «Поделиться номером» или напишет его) или @username. Другие данные профиля Telegram клиента мы не сохраняем. За эти данные отвечает владелец бизнеса, который подключил бота (в терминах GDPR — контролёр); Ketner обрабатывает их по его поручению. Токен вашего бота хранится в зашифрованном виде и стирается, когда вы отключаете бота.',
+          'Подключённые сервисы автоматизаций (сейчас — Notion), если вы их подключили: название рабочего пространства, ключи доступа (в зашифрованном виде), выбранная база и названия её свойств, ссылки на записи, созданные по заявкам. Ketner видит только базы и страницы, к которым вы сами дали доступ при подключении: список баз — чтобы вы выбрали одну, а в выбранной базе создаёт записи по заявкам и находит их по «ID заявки».',
           'Сведения об использовании: какие модели вы выбирали, число запросов и токенов, стоимость и время запросов — для лимитов, учёта расходов и защиты от злоупотреблений.',
           'Платёжные данные: тариф (или пакет кредитов — для покупок до 20 ноября 2026 г.), сумма, способ и время оплаты, идентификатор счёта у платёжного провайдера (подробнее — в разделе 6).',
           'Технические данные: IP-адрес, тип браузера и устройства, журналы ошибок.',
@@ -124,6 +125,7 @@ const RU: Record<LegalPageId, LegalContent> = {
         title: '3. Где хранятся данные и передача за границу',
         paragraphs: [
           'Сервер Ketner AI работает на хостинге Render, данные хранятся в базе PostgreSQL у провайдера Supabase. Сервер и база находятся в Германии, во Франкфурте (регион EU Central). Трафик сайта проходит через сеть Cloudflare, а запросы к моделям — через OpenRouter и серверы разработчиков моделей, которые могут находиться в других странах, в том числе в США. Письма отправляются через почтовый сервис Resend, его серверы тоже могут находиться в США.',
+          'Шаблоны автоматизаций (например, отправку заявок в Notion) выполняет программа n8n. Ketner запускает её на своём сервере Render во Франкфурте, с отдельной базой данных там же: это часть Ketner, а не внешний сервис. Разработчик n8n (n8n GmbH) данных не получает, отправка диагностики n8n выключена. Если вы подключили Notion, заявки уходят в ваше рабочее пространство Notion; серверы Notion Labs могут находиться в США.',
           'Законы о защите данных в этих странах могут отличаться от законов вашей страны. Мы передаём только то, что нужно для работы запроса, а при передаче данных из ЕС, ЕЭЗ и Великобритании за их пределы опираемся на механизмы, которые предлагают сами провайдеры (например, участие в Data Privacy Framework или стандартные договорные положения ЕС). Подробности по запросу.',
           'Диск сервера временный и очищается при каждом обновлении сайта, поэтому всё, что должно сохраниться (аккаунты, чаты, платежи, проекты, картинки), записывается в базу данных.',
         ],
@@ -162,6 +164,7 @@ const RU: Record<LegalPageId, LegalContent> = {
         ],
         items: [
           'Чтобы предоставлять Сервис: входить в аккаунт, проводить анализ, создавать и запускать ваши решения, отвечать вашим клиентам от имени ваших ботов, хранить историю (исполнение договора с вами).',
+          'Чтобы передавать заявки ваших агентов в сервисы, которые вы сами подключили (Google Таблица, Notion), повторять передачу после сбоя и сообщать вам, если сервис перестал принимать заявки (исполнение договора с вами).',
           'Чтобы принимать оплату тарифа и оформлять возвраты, в том числе за пакеты кредитов, купленные раньше; прежние подписки — доводить до конца оплаченного срока (исполнение договора; хранение платёжных записей — ещё и требование закона).',
           'Чтобы применять лимиты, учитывать обращения по тарифу и бесплатный лимит, предотвращать злоупотребления и обеспечивать безопасность (наш законный интерес — защитить сервис и других пользователей).',
           'Чтобы отвечать на обращения и присылать служебные уведомления: заявки от ваших ботов и предупреждения об объёме тарифа — на почту и в Telegram, если он привязан; квитанции и напоминания по прежним подпискам можно отключить в кабинете Telegram (исполнение договора и наш законный интерес).',
@@ -183,6 +186,7 @@ const RU: Record<LegalPageId, LegalContent> = {
           'Почтовый сервис Resend — адрес получателя и текст письма: коды входа и регистрации, письма владельцам о заявках ботов (имя, контакт и вопрос клиента) и о работе подключённых сервисов.',
           'Google Ads: на сайте работает тег Google, который получает данные о посещении страниц, а после оплаты на сайте — сумму покупки (без имени и почты).',
           'Google Таблицы — только если вы сами подключите свою таблицу: заявки ваших ботов (дата, бот, имя, контакт, вопрос и ссылка на диалог) записываются в таблицу в вашем Google Диске. Ketner получает доступ только к файлам, которые сам создал или которые вы выбрали (разрешение drive.file), хранит ключ доступа в зашифрованном виде, а отключить таблицу можно в любой момент. Данные из API Google используются по правилам Google API Services User Data Policy, включая требования Limited Use.',
+          'Notion (Notion Labs, Inc.) — только если вы сами подключите Notion и включите у агента отправку заявок: в выбранную базу записываются имя, контакт и вопрос клиента, название агента и ссылка на заявку в кабинете — только в те свойства, которые вы выбрали, — а также «ID заявки», по которому Ketner проверяет, что запись создана. Переписка с клиентом и другие данные Ketner в Notion не передаются. Ketner получает доступ только к базам и страницам, которые вы отметили при подключении, хранит ключи доступа в зашифрованном виде, а отключить Notion можно в любой момент в кабинете.',
           'Вход через Google и GitHub — если вы выбрали этот способ.',
           'Государственные органы — только по законному требованию.',
         ],
@@ -192,8 +196,9 @@ const RU: Record<LegalPageId, LegalContent> = {
         items: [
           'Аккаунт, история чатов, проекты и картинки хранятся, пока вы пользуетесь Сервисом и пока вы сами их не удалите.',
           'Чат вы удаляете сами в приложении — вместе с его сообщениями и вложениями. Проекты Ketner Code удаляются в разделе «Код», картинки — в разделе «Изображения», API-ключи — в разделе «API».',
-          'Разговоры агента с клиентами — на сайте и в Telegram — и заявки из них хранятся, пока вы не удалите разговор, агента или аккаунт. Разговор вы удаляете сами в кабинете агента: «Диалоги» → «Удалить разговор». Вместе с ним удаляются его сообщения, заявки, оставленные в нём, и, для Telegram, идентификатор чата клиента. Копии заявок, которые уже пришли вам на почту, в Telegram или в Google Таблицу, остаются у вас — их вы удаляете сами. При отключении бота Telegram его токен стирается сразу, а разговоры и заявки остаются в кабинете.',
-          'Полное удаление аккаунта — по запросу на почту поддержки (раздел 10): удаляем аккаунт и связанные с ним чаты, проекты, картинки, API-ключи и привязки, кроме платёжных записей. Кнопки удаления аккаунта в приложении пока нет.',
+          'Разговоры агента с клиентами — на сайте и в Telegram — и заявки из них хранятся, пока вы не удалите разговор, агента или аккаунт. Разговор вы удаляете сами в кабинете агента: «Диалоги» → «Удалить разговор». Вместе с ним удаляются его сообщения, заявки, оставленные в нём, и, для Telegram, идентификатор чата клиента. Копии заявок, которые уже пришли вам на почту, в Telegram, в Google Таблицу или в Notion, остаются у вас — их вы удаляете сами. При отключении бота Telegram его токен стирается сразу, а разговоры и заявки остаются в кабинете.',
+          'Notion: когда вы отключаете Notion в кабинете, отправка заявок выключается у всех агентов, копии процессов в n8n удаляются, ключи доступа стираются у нас и в n8n, а доступ отзывается у Notion. При удалении агента удаляются его шаблоны и их копии в n8n; подключение Notion остаётся у аккаунта, пока вы его не отключите. Удачные запуски шаблонов в n8n не сохраняются; данные запуска с ошибкой (то, что отправлялось в Notion) хранятся в n8n не дольше 7 дней — чтобы разобрать сбой. Записи, уже созданные в вашей базе Notion, остаются у вас — их вы удаляете сами.',
+          'Полное удаление аккаунта — по запросу на почту поддержки (раздел 10): удаляем аккаунт и связанные с ним чаты, проекты, картинки, API-ключи и привязки, кроме платёжных записей. Подключённые сервисы отключаются: доступ отзывается у Google и Notion, копии процессов и ключи доступа в n8n удаляются. Кнопки удаления аккаунта в приложении пока нет.',
           'Кэш ответов хранится 24 часа. Обращения в поддержку — пока они нужны для ответа и истории переписки с вами.',
           'Платёжные записи — столько, сколько требуют бухгалтерский и налоговый учёт, закон и возможные споры по платежу, даже после удаления аккаунта.',
           'Журналы ошибок и безопасности — только пока они нужны для расследования сбоев и злоупотреблений, затем удаляются.',
@@ -210,7 +215,7 @@ const RU: Record<LegalPageId, LegalContent> = {
       {
         title: '11. Защита данных',
         paragraphs: [
-          'Пароли хранятся в виде хешей, API-ключи — только в виде хеша, токены внешних сервисов (например, GitHub) — в зашифрованном виде, соединение с сайтом защищено HTTPS. Ни один способ передачи и хранения данных не бывает абсолютно надёжным, но мы принимаем разумные меры, чтобы снизить риски.',
+          'Пароли хранятся в виде хешей, API-ключи — только в виде хеша, токены внешних сервисов (например, GitHub, Google, Notion) — в зашифрованном виде, соединение с сайтом защищено HTTPS. Ключи доступа к Notion зашифрованы и у Ketner, и в n8n — разными ключами шифрования; n8n работает внутри сети Ketner на Render и снаружи недоступен. Ни один способ передачи и хранения данных не бывает абсолютно надёжным, но мы принимаем разумные меры, чтобы снизить риски.',
         ],
       },
       {
@@ -425,6 +430,7 @@ const EN: Record<LegalPageId, LegalContent> = {
           'Your content: your messages and the models’ replies, attachments, projects in the Code section and pictures in the Images section (more in section 4).',
           'Solution data: the business description and answers in an analysis, the settings and materials of assistants and bots, your bots’ conversations with your customers and the requests customers leave (name, contact, question). We process your customers’ data that your bots receive on your behalf — so the bot works and requests reach you.',
           'Your agent’s Telegram channel — if you connected your own Telegram bot to an agent: the customer’s numeric chat ID, their messages and the agent’s replies, and, if the customer leaves a request, the name they type and a contact: a phone number (if they tap “Share my number” or type it) or their @username. We do not keep any other data from the customer’s Telegram profile. The business owner who connected the bot is responsible for this data (under the GDPR, the controller); Ketner processes it on their behalf. Your bot’s token is stored encrypted and erased when you disconnect the bot.',
+          'Connected automation services (currently Notion), if you connected them: the workspace name, access keys (encrypted), the database you picked and the names of its properties, and links to the records created from requests. Ketner sees only the databases and pages you shared with it when connecting: the list of databases, so you can pick one, and in the picked database it creates records from requests and finds them by “Lead ID”.',
           'Usage data: which models you chose, the number of requests and tokens, request cost and time — for limits, cost accounting and abuse protection.',
           'Payment data: the plan (or the credit pack, for purchases before November 20, 2026), amount, method and time of payment, the invoice ID at the payment provider (more in section 6).',
           'Technical data: IP address, browser and device type, error logs.',
@@ -436,6 +442,7 @@ const EN: Record<LegalPageId, LegalContent> = {
         title: '3. Where data is stored and transfers abroad',
         paragraphs: [
           'The Ketner AI server runs on Render hosting, and data is kept in a PostgreSQL database at Supabase. Both the server and the database are in Germany, in Frankfurt (EU Central region). Site traffic passes through the Cloudflare network, and requests to models go through OpenRouter and the servers of model developers, which may be located in other countries, including the United States. Emails are sent through the Resend email service, whose servers may also be in the United States.',
+          'Automation templates (for example, sending requests to Notion) are run by the n8n software. Ketner runs it on its own Render server in Frankfurt, with a separate database there: it is part of Ketner, not an outside service. The developer of n8n (n8n GmbH) receives no data, and n8n diagnostics are turned off. If you connected Notion, requests go to your Notion workspace; Notion Labs’ servers may be in the United States.',
           'Data protection laws in those countries may differ from the laws of your country. We send only what a request needs, and when data from the EU, EEA or UK is transferred outside them we rely on the mechanisms the providers themselves offer (for example, Data Privacy Framework participation or EU standard contractual clauses). Details on request.',
           'The server disk is temporary and is wiped on every site update, so everything that must persist (accounts, chats, payments, projects, pictures) is written to the database.',
         ],
@@ -474,6 +481,7 @@ const EN: Record<LegalPageId, LegalContent> = {
         ],
         items: [
           'To provide the Service: sign you in, run analyses, build and run your solutions, answer your customers on behalf of your bots, keep history (performance of our contract with you).',
+          'To pass your agents’ requests to the services you connected yourself (Google Sheets, Notion), retry after a failure and tell you if a service stops accepting requests (performance of our contract with you).',
           'To accept payment for plans and process refunds, including for credit packs bought earlier; to run former subscriptions until the end of the paid period (performance of the contract; keeping payment records is also a legal requirement).',
           'To apply limits, count plan requests and the free allowance, prevent abuse and keep the Service secure (our legitimate interest in protecting the Service and other users).',
           'To answer your requests and send service notices: requests from your bots and plan volume warnings — by email and in Telegram if you linked it; receipts and reminders about former subscriptions can be turned off in the Telegram account (performance of the contract and our legitimate interest).',
@@ -495,6 +503,7 @@ const EN: Record<LegalPageId, LegalContent> = {
           'The Resend email service — the recipient address and the email text: sign-in and sign-up codes, emails to owners about bot requests (the customer’s name, contact and question) and about connected services.',
           'Google Ads: the site runs a Google tag that receives data about page visits and, after a payment on the site, the purchase amount (without name or email).',
           'Google Sheets — only if you connect your own sheet: your bots’ requests (date, bot, name, contact, question and a link to the conversation) are written to a sheet in your Google Drive. Ketner gets access only to files it created or that you picked (the drive.file permission), keeps the access key encrypted, and you can disconnect the sheet at any time. Data from Google APIs is used under the Google API Services User Data Policy, including the Limited Use requirements.',
+          'Notion (Notion Labs, Inc.) — only if you connect Notion yourself and turn on sending requests for an agent: the customer’s name, contact and question, the agent’s name and a link to the request in your dashboard are written to the database you picked — only to the properties you chose — together with a “Lead ID” that Ketner uses to check that the record was created. The conversation with the customer and other Ketner data are not sent to Notion. Ketner gets access only to the databases and pages you selected when connecting, keeps the access keys encrypted, and you can disconnect Notion at any time in your dashboard.',
           'Sign-in with Google and GitHub — if you chose that method.',
           'Public authorities — only on a lawful request.',
         ],
@@ -504,8 +513,9 @@ const EN: Record<LegalPageId, LegalContent> = {
         items: [
           'Your account, chat history, projects and pictures are kept while you use the Service and until you delete them yourself.',
           'You delete a chat yourself in the app — together with its messages and attachments. Ketner Code projects are deleted in the Code section, pictures in the Images section, API keys in the API section.',
-          'Your agent’s conversations with customers — on the website and in Telegram — and the requests left in them are kept until you delete the conversation, the agent or your account. You delete a conversation yourself in the agent’s dashboard: Conversations → Delete conversation. Its messages, the requests left in it and, for Telegram, the customer’s chat ID are deleted with it. Copies of requests already sent to your email, Telegram or Google Sheet stay with you, and you delete those yourself. When you disconnect a Telegram bot, its token is erased at once, while the conversations and requests stay in your dashboard.',
-          'To delete your account entirely, write to the support email (section 10): we delete the account and the chats, projects, pictures, API keys and links tied to it, except payment records. There is no delete-account button in the app yet.',
+          'Your agent’s conversations with customers — on the website and in Telegram — and the requests left in them are kept until you delete the conversation, the agent or your account. You delete a conversation yourself in the agent’s dashboard: Conversations → Delete conversation. Its messages, the requests left in it and, for Telegram, the customer’s chat ID are deleted with it. Copies of requests already sent to your email, Telegram, Google Sheet or Notion stay with you, and you delete those yourself. When you disconnect a Telegram bot, its token is erased at once, while the conversations and requests stay in your dashboard.',
+          'Notion: when you disconnect Notion in your dashboard, sending requests is turned off for all agents, the process copies in n8n are deleted, the access keys are erased at Ketner and in n8n, and access is revoked at Notion. When you delete an agent, its templates and their copies in n8n are deleted; the Notion connection stays with your account until you disconnect it. Successful template runs are not saved in n8n; the data of a failed run (what was being sent to Notion) is kept in n8n for no more than 7 days, to investigate the failure. Records already created in your Notion database stay with you, and you delete those yourself.',
+          'To delete your account entirely, write to the support email (section 10): we delete the account and the chats, projects, pictures, API keys and links tied to it, except payment records. Connected services are disconnected: access is revoked at Google and Notion, and the process copies and access keys in n8n are deleted. There is no delete-account button in the app yet.',
           'The reply cache is kept for 24 hours. Support requests are kept while they are needed to answer you and keep the history of our correspondence.',
           'Payment records are kept as long as accounting and tax rules, the law and possible payment disputes require, even after the account is deleted.',
           'Error and security logs are kept only while they are needed to investigate failures and abuse, and are then deleted.',
@@ -522,7 +532,7 @@ const EN: Record<LegalPageId, LegalContent> = {
       {
         title: '11. Data security',
         paragraphs: [
-          'Passwords are stored as hashes, API keys only as a hash, tokens of external services (for example, GitHub) in encrypted form, and the connection to the site is protected by HTTPS. No method of transmission and storage is completely safe, but we take reasonable steps to reduce the risks.',
+          'Passwords are stored as hashes, API keys only as a hash, tokens of external services (for example, GitHub, Google, Notion) in encrypted form, and the connection to the site is protected by HTTPS. Notion access keys are encrypted both at Ketner and in n8n, with different encryption keys; n8n runs inside Ketner’s network on Render and cannot be reached from outside. No method of transmission and storage is completely safe, but we take reasonable steps to reduce the risks.',
         ],
       },
       {
