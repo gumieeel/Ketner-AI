@@ -50,14 +50,53 @@ export function memoryPurgeQueue(): N8nPurgeQueue & { items: Map<string, N8nPurg
   };
 }
 
-/** Удаляет объект n8n по виду; уже удалённый — успех (адаптер считает 404 успехом). */
+/** Сколько раз подряд перечитать запуски процесса (по 100 за раз), прежде чем отложить удаление. */
+const EXECUTION_PAGES = 20;
+
+/**
+ * Удаляет сохранённые запуски процесса. n8n хранит только запуски с ошибкой
+ * (`EXECUTIONS_DATA_SAVE_ON_SUCCESS=none`), а в них — данные заявки, поэтому они удаляются явно, до
+ * самого процесса, а не ждут 7 дней (`EXECUTIONS_DATA_MAX_AGE=168`) или каскада в базе n8n.
+ * Возвращает, сколько удалено. Не уложились в `EXECUTION_PAGES` страниц — `executions_left`:
+ * процесс остаётся в очереди очистки, следующий обход дочистит.
+ */
+export async function deleteWorkflowExecutions(
+  n8n: N8nAdapter,
+  workflowId: string,
+): Promise<number> {
+  let deleted = 0;
+  for (let page = 0; page < EXECUTION_PAGES; page += 1) {
+    let executions;
+    try {
+      executions = await n8n.listExecutions(workflowId);
+    } catch (error) {
+      // Процесса уже нет (повтор из очереди очистки) — и его запусков тоже.
+      if (error instanceof N8nApiError && error.code === 'http_404') return deleted;
+      throw error;
+    }
+    if (executions.length === 0) return deleted;
+    for (const execution of executions) {
+      await n8n.deleteExecution(execution.id);
+      deleted += 1;
+    }
+  }
+  throw new N8nApiError('executions_left');
+}
+
+/**
+ * Удаляет объект n8n по виду; уже удалённый — успех (адаптер считает 404 успехом). У процесса
+ * сначала удаляются его запуски с ошибкой (`deleteWorkflowExecutions`), затем сам процесс — так и
+ * при выключении шаблона, и при удалении агента или аккаунта, и в очереди очистки.
+ */
 export async function deleteN8nObject(
   n8n: N8nAdapter,
   kind: N8nObjectKind,
   n8nId: string,
 ): Promise<void> {
-  if (kind === 'workflow') await n8n.removeWorkflow(n8nId);
-  else if (kind === 'credential') await n8n.deleteCredential(n8nId);
+  if (kind === 'workflow') {
+    await deleteWorkflowExecutions(n8n, n8nId);
+    await n8n.removeWorkflow(n8nId);
+  } else if (kind === 'credential') await n8n.deleteCredential(n8nId);
   else await n8n.deleteExecution(n8nId);
 }
 
