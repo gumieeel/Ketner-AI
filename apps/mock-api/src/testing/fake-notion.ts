@@ -165,6 +165,8 @@ export interface FakeN8n {
   down: string | null;
   /** Включение процесса падает с этим кодом. */
   failActivate: string | null;
+  /** Сохранённые запуски с ошибкой: id → id процесса. Удаление процесса их не трогает. */
+  executions: Map<string, string>;
   /** `/healthz/readiness`. */
   healthy: boolean;
   /** Итоги следующих запусков по порядку; пусто — `ok` с новым id страницы. */
@@ -182,6 +184,7 @@ export function createFakeN8n(): FakeN8n {
     workflows: new Map(),
     down: null,
     failActivate: null,
+    executions: new Map(),
     healthy: true,
     outcomes: [],
     runs: [],
@@ -227,6 +230,19 @@ export function createFakeN8n(): FakeN8n {
         fake.calls.push(`removeWorkflow ${id}`);
         if (fake.down) throw new N8nApiError(fake.down);
         fake.workflows.delete(id);
+      },
+      async listExecutions(workflowId: string) {
+        fake.calls.push(`listExecutions ${workflowId}`);
+        if (fake.down) throw new N8nApiError(fake.down);
+        return [...fake.executions]
+          .filter(([, owner]) => owner === workflowId)
+          .slice(0, 100)
+          .map(([id]) => ({ id, workflowId, status: 'error' }));
+      },
+      async deleteExecution(id: string) {
+        fake.calls.push(`deleteExecution ${id}`);
+        if (fake.down) throw new N8nApiError(fake.down);
+        fake.executions.delete(id);
       },
       async healthy() {
         return fake.healthy && !fake.down;
