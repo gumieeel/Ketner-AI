@@ -166,7 +166,11 @@ Gmail прямо советует `gmail.send` приложениям, кото�
 > customer from the owner’s own Gmail address, so the customer gets the reply from the business they
 > contacted and can answer it directly. The owner sees and approves the exact email text and
 > signature before turning the feature on; the text can only be changed by the owner. Ketner sends
-> at most one email per request and only to the address the customer entered. Ketner does not read,
+> at most one email per request and only to the address the customer entered. Because that address
+> is typed by a website visitor, Ketner limits sending to protect recipients and the owner’s
+> account: at most one confirmation to the same address per agent in 24 hours, and at most 30
+> confirmations per agent per day; further requests get no email, and the owner is notified once.
+> Requests themselves are rate-limited per visitor before any email is considered. Ketner does not read,
 > search, label or delete any email, and does not use Gmail data for advertising or to train AI
 > models. The owner can turn the feature off or disconnect Google at any time; disconnecting revokes
 > the token.
