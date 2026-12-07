@@ -8,9 +8,9 @@ const OPTIONS: { value: Language; label: string }[] = [
 ];
 
 export function LanguageToggle({ className }: { className?: string }) {
-  const language = usePreferences((state) => state.language);
   const setLanguage = usePreferences((state) => state.setLanguage);
-  const { t } = useTranslation();
+  // Язык — из useTranslation: при предварительной отрисовке английской страницы он английский.
+  const { t, language } = useTranslation();
 
   return (
     <div

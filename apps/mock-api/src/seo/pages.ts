@@ -27,6 +27,11 @@ export interface SeoPage {
   sitemap?: boolean;
   /** Заголовок и описание, когда включена платформа решений (`DISCOVERY_ENABLED`). */
   discovery?: { title: string; description: string };
+  /**
+   * Английская версия по адресу `?lang=en` (правовые страницы — для проверки приложения Google):
+   * заголовок и описание; разметка — вариант `en:<путь>` в `.prerender.json`.
+   */
+  en?: { title: string; description: string };
   /** Страница закрытой возможности (product-switches.ts): пока закрыта — не открытая страница. */
   feature?: ProductFeature;
 }
@@ -44,6 +49,22 @@ export function featuresMetaTag(features: SiteFeatures): string {
 
 /** Ключ варианта главной в `.prerender.json`, когда включена платформа решений. */
 export const DISCOVERY_HOME_PRERENDER_KEY = 'discovery:/';
+
+/** Язык страницы: русский по умолчанию, английский — по `?lang=en` у страниц с `en`. */
+export type PageLanguage = 'ru' | 'en';
+
+/** Ключ английского варианта страницы в `.prerender.json`. */
+export function englishPrerenderKey(path: string): string {
+  return `en:${path}`;
+}
+
+/**
+ * Язык, который просит адрес: `?lang=en` у открытой страницы с английской версией. Остальные
+ * значения (и `?lang=en` у страниц без неё) — русская страница.
+ */
+export function requestedLanguage(rawPath: string, lang: unknown): PageLanguage {
+  return lang === 'en' && findSeoPage(rawPath)?.en ? 'en' : 'ru';
+}
 
 const BRAND = 'Ketner AI';
 
@@ -297,23 +318,36 @@ export function renderIndexHtml(
   rawPath: string,
   prerendered?: PrerenderedPage,
   features: SiteFeatures = { discovery: false },
+  language: PageLanguage = 'ru',
 ): string {
   const base = siteUrl();
   const kind = classifyPath(rawPath);
   const page = findSeoPage(rawPath);
-  const variant = features.discovery ? page?.discovery : undefined;
+  const english = language === 'en' && page?.en ? page.en : undefined;
+  const variant = english ?? (features.discovery ? page?.discovery : undefined);
   const title = variant?.title ?? page?.title ?? BRAND;
   const description = variant?.description ?? page?.description ?? SEO_PAGES[0].description;
-  const canonical = page ? absolute(base, page.canonical ?? page.path) : null;
+  const pagePath = page ? (page.canonical ?? page.path) : null;
+  const canonical = pagePath ? absolute(base, english ? `${pagePath}?lang=en` : pagePath) : null;
+  // У страниц с английской версией — ссылки друг на друга (hreflang), чтобы поисковик не считал их
+  // дублями.
+  const alternates =
+    page?.en && pagePath
+      ? [
+          `<link rel="alternate" hreflang="ru" href="${escapeAttr(absolute(base, pagePath))}" />`,
+          `<link rel="alternate" hreflang="en" href="${escapeAttr(absolute(base, `${pagePath}?lang=en`))}" />`,
+        ].join('\n    ')
+      : '';
   const image = `${base}/og-image.png`;
   const crumbs = page ? breadcrumbs(base, page) : '';
 
   const head = [
     `<meta name="robots" content="${kind === 'public' ? 'index, follow, max-image-preview:large, max-snippet:-1' : 'noindex, nofollow'}" />`,
     canonical ? `<link rel="canonical" href="${escapeAttr(canonical)}" />` : '',
+    alternates,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:site_name" content="${BRAND}" />`,
-    `<meta property="og:locale" content="ru_RU" />`,
+    `<meta property="og:locale" content="${english ? 'en_US' : 'ru_RU'}" />`,
     `<meta property="og:title" content="${escapeAttr(title)}" />`,
     `<meta property="og:description" content="${escapeAttr(description)}" />`,
     canonical ? `<meta property="og:url" content="${escapeAttr(canonical)}" />` : '',
@@ -337,6 +371,7 @@ export function renderIndexHtml(
     .join('\n    ');
 
   let html = baseHtml.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeAttr(title)}</title>`);
+  if (english) html = html.replace(/<html lang="ru"/i, '<html lang="en"');
   html = html.replace(
     /<meta\s+name="description"[\s\S]*?\/>/i,
     `<meta name="description" content="${escapeAttr(description)}" />`,

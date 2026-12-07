@@ -2,10 +2,13 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App, router } from './App';
 import { captureAttribution } from './lib/attribution';
+import { applyUrlLanguage } from './lib/url-language';
 import './index.css';
 
 // Источник посетителя (utm, сайт-источник) — до того, как роутер уберёт или сменит адрес.
 captureAttribution();
+// `?lang=en` — страница сразу на английском (правовые страницы для проверки приложения Google).
+applyUrlLanguage(window.location.search);
 
 const container = document.getElementById('root');
 

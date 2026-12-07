@@ -6,6 +6,8 @@ import { AuthProvider } from '@/features/auth/auth-provider';
 import { RELEASES } from '@/features/content/changelog';
 import { FAQ_ITEMS } from '@/features/content/faq';
 import { LEGAL_PATHS, LEGAL_UPDATED, type LegalPageId } from '@/features/content/legal';
+import type { Language } from '@/features/preferences/preferences-store';
+import { setPrerenderLanguage } from '@/i18n';
 import { setSiteFeatures, type SiteFeatures } from '@/lib/features';
 import { SEO_PAGES } from '@/lib/seo-pages';
 import { routes } from '@/router/routes';
@@ -24,14 +26,24 @@ import { productSwitch } from '@/lib/product-switches';
 export const PRERENDER_PATHS: readonly string[] = SEO_PAGES.map((page) => page.path);
 
 /**
- * Дополнительные варианты страниц: главная при включённой платформе решений. Сервер отдаёт её
- * вместо обычной, когда задан DISCOVERY_ENABLED (apps/mock-api/src/app.ts).
+ * Дополнительные варианты страниц: главная при включённой платформе решений (сервер отдаёт её вместо
+ * обычной, когда задан DISCOVERY_ENABLED) и английские версии страниц с `en` в seo-pages.json —
+ * правовые страницы по адресу `?lang=en` (apps/mock-api/src/app.ts).
  */
 export const PRERENDER_VARIANTS: ReadonlyArray<{
   key: string;
   path: string;
   features: SiteFeatures;
-}> = [{ key: 'discovery:/', path: '/', features: { discovery: true } }];
+  language?: Language;
+}> = [
+  { key: 'discovery:/', path: '/', features: { discovery: true } },
+  ...SEO_PAGES.filter((page) => page.en).map((page) => ({
+    key: `en:${page.path}`,
+    path: page.path,
+    features: { discovery: false },
+    language: 'en' as const,
+  })),
+];
 
 /**
  * Настоящие даты изменения страниц для <lastmod> в sitemap.xml: последний выпуск в журнале обновлений
@@ -66,12 +78,15 @@ function faqHead(): string {
 export async function render(
   url: string,
   features: SiteFeatures = { discovery: false },
+  language: Language = 'ru',
 ): Promise<{ html: string; head: string; status: number }> {
   setSiteFeatures(features);
+  setPrerenderLanguage(language === 'ru' ? null : language);
   try {
     return await renderPage(url, features);
   } finally {
     setSiteFeatures(null);
+    setPrerenderLanguage(null);
   }
 }
 

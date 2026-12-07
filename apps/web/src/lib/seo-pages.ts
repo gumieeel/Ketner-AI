@@ -17,6 +17,8 @@ export interface SeoPageMeta {
   sitemap?: boolean;
   /** Заголовок и описание при включённой платформе решений (`DISCOVERY_ENABLED`). */
   discovery?: { title: string; description: string };
+  /** Английская версия (`?lang=en`, правовые страницы): заголовок и описание. */
+  en?: { title: string; description: string };
   /** Страница закрытой возможности (product-switches.ts): не отрисовывается при сборке. */
   feature?: ProductFeature;
 }
@@ -35,8 +37,10 @@ function normalize(pathname: string): string {
 export function seoTitleFor(
   pathname: string,
   features: SiteFeatures = siteFeatures(),
+  language: 'ru' | 'en' = 'ru',
 ): string | undefined {
   const path = normalize(pathname);
   const page = SEO_PAGES.find((item) => item.path === path);
+  if (language === 'en' && page?.en) return page.en.title;
   return (features.discovery ? page?.discovery?.title : undefined) ?? page?.title;
 }
