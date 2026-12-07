@@ -515,6 +515,40 @@ describe('Notion в кабинете агента (шаг 5c)', () => {
     expect(await within(card).findByRole('button', { name: 'Подключить Notion' })).toBeVisible();
   });
 
+  it('раздел выключен, Notion подключён: предупреждение и только «Отключить Notion»', async () => {
+    let status: Record<string, unknown> = { ...CONNECTED, available: false };
+    const calls = cabinet((call) => {
+      if (call.method === 'GET' && base(call) === '/api/integrations/notion') {
+        return status.connected ? json(200, status) : CLOSED();
+      }
+      if (call.method === 'DELETE' && call.path === '/api/integrations/notion/connection') {
+        status = { ...status, connected: false, status: 'disconnected', workspace: null };
+        return json(200, status);
+      }
+      return CLOSED();
+    });
+    renderRoute('/solutions/b1');
+    const card = await screen.findByTestId('notion-card');
+    const alert = await within(card).findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Подключено рабочее пространство Notion «Студия», но отправка заявок в Notion временно выключена в Ketner.',
+    );
+    expect(alert).toHaveTextContent('после включения сами туда не попадут');
+    expect(within(card).queryByRole('button', { name: 'Подключить Notion' })).toBeNull();
+    expect(within(card).queryByRole('button', { name: /Выбрать базу/ })).toBeNull();
+    // Шаблон и отметки не запрашиваются: их адреса закрыты.
+    expect(calls.some((call) => call.path.startsWith('/api/integrations/notion/'))).toBe(false);
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Отключить Notion' }));
+    const confirm = await within(card).findByTestId('notion-confirm');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Отключить Notion' }));
+    expect(await within(card).findByText('Notion отключён.')).toBeVisible();
+    expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(1);
+    // Итог виден: карточку после отключения не перечитывают (раздел для аккаунта уже закрыт).
+    expect(screen.getByTestId('notion-card')).toBeVisible();
+    expect(within(card).queryByRole('button', { name: 'Подключить Notion' })).toBeNull();
+  });
+
   it('«не отправлять в Notion» снимает шаблон этого агента', async () => {
     let templates: unknown[] = [TEMPLATE];
     const calls = cabinet((call) => {

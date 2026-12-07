@@ -9,6 +9,11 @@ export { ApiError };
  * Токены, id объектов n8n и адреса вебхуков живут только на сервере.
  */
 export interface NotionStatus {
+  /**
+   * `false` — отправка в Notion выключена в Ketner, а Notion у владельца ещё подключён: карточка
+   * показывает только отключение (docs/N8N_TEMPLATES.md, раздел 12). Нет поля — как `true`.
+   */
+  available?: boolean;
   connected: boolean;
   status: 'connected' | 'reconnect_required' | 'disconnected' | null;
   /** Название рабочего пространства Notion. */

@@ -146,7 +146,11 @@
       "title": "Пользовательское соглашение — Ketner AI",
       "description": "Пользовательское соглашение и публичная оферта сервиса Ketner AI: права и обязанности сторон, правила использования моделей и ответственность.",
       "priority": 0.2,
-      "changefreq": "yearly"
+      "changefreq": "yearly",
+      "en": {
+        "title": "Terms of Service — Ketner AI",
+        "description": "Terms of Service and public offer of Ketner AI: plans and the free allowance, acceptable use, AI answers, connected services, liability and disputes."
+      }
     },
     {
       "path": "/privacy",
@@ -154,7 +158,11 @@
       "title": "Политика конфиденциальности — Ketner AI",
       "description": "Какие данные собирает Ketner AI, где хранит, кому передаёт запросы (OpenRouter и разработчики моделей), как обрабатывает файлы, историю чатов и платежи, когда удаляет.",
       "priority": 0.2,
-      "changefreq": "yearly"
+      "changefreq": "yearly",
+      "en": {
+        "title": "Privacy Policy — Ketner AI",
+        "description": "What data Ketner AI collects, where it is stored, who it is shared with (model providers, Google Sheets, Google Calendar, Gmail, Notion), how long it is kept and how to delete it."
+      }
     },
     {
       "path": "/payment-terms",
@@ -162,7 +170,11 @@
       "title": "Условия оплаты и возврата — Ketner AI",
       "description": "Условия оплаты подписки Ketner AI звёздами Telegram и криптовалютой, правила возврата.",
       "priority": 0.2,
-      "changefreq": "yearly"
+      "changefreq": "yearly",
+      "en": {
+        "title": "Payments and Refunds — Ketner AI",
+        "description": "How plans are paid for at Ketner AI, refunds for credit packs bought earlier, withdrawal from the contract and what happens if something goes wrong."
+      }
     }
   ]
 }

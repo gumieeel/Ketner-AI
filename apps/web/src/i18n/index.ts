@@ -30,9 +30,21 @@ export interface Translator {
   language: Language;
 }
 
+/**
+ * Язык предварительной отрисовки (entry-prerender.tsx, английские правовые страницы). На сервере
+ * zustand отдаёт компонентам начальное состояние хранилища, поэтому `setState` там не помогает.
+ * В браузере всегда `null`.
+ */
+let prerenderLanguage: Language | null = null;
+
+export function setPrerenderLanguage(language: Language | null): void {
+  prerenderLanguage = language;
+}
+
 /** Хук перевода. Словари маленькие, поэтому мемоизация здесь не нужна. */
 export function useTranslation(): Translator {
-  const language = usePreferences((state) => state.language);
+  const stored = usePreferences((state) => state.language);
+  const language = prerenderLanguage ?? stored;
   return {
     language,
     t: (key, vars) => translate(language, key, vars),

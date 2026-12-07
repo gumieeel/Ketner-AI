@@ -41,10 +41,9 @@ export function HeaderMenu({
   /** `avatar` — круглая кнопка с инициалами (рабочая область), `icon` — три полоски (витрина). */
   variant?: 'icon' | 'avatar';
 }) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const theme = usePreferences((state) => state.theme);
   const setTheme = usePreferences((state) => state.setTheme);
-  const language = usePreferences((state) => state.language);
   const setLanguage = usePreferences((state) => state.setLanguage);
   const userName = useAuth((state) => state.user?.name);
   const signedIn = useAuth((state) => state.status === 'authenticated' && Boolean(state.user));

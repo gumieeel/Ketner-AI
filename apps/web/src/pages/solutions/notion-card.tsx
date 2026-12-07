@@ -22,7 +22,8 @@ import { formatDateTime } from '@/lib/format-date';
  * аккаунт), база и свойства для этого агента, поломки и «Дописать пропущенные».
  *
  * Закрыто для аккаунта (503 `feature_unavailable`: переключатель, пилот, таблицы 0018, настройки
- * Notion и n8n) — карточки нет. Возврат от Notion приходит фрагментом адреса
+ * Notion и n8n) — карточки нет. Закрыто, а Notion ещё подключён (`available: false`, раздел 12) —
+ * карточка только предупреждает и даёт отключить Notion. Возврат от Notion приходит фрагментом адреса
  * (`#notion_code=…&notion_state=…`): код подтверждается здесь, в той же сессии, и сразу убирается.
  */
 export function NotionTemplateCard({
@@ -71,8 +72,12 @@ export function NotionTemplateCard({
       return;
     }
     setStatus(next);
-    onAvailable(true);
-    if (next.status !== 'connected' && next.status !== 'reconnect_required') {
+    // Выключено, но подключено: отметок у заявок нет (их адреса закрыты), шаблон не загружается.
+    onAvailable(next.available !== false);
+    if (
+      next.available === false ||
+      (next.status !== 'connected' && next.status !== 'reconnect_required')
+    ) {
       setTemplate(null);
       setPending(0);
       return;
@@ -120,14 +125,18 @@ export function NotionTemplateCard({
       });
   }, [fail, load, onChange, t]);
 
-  const run = async (action: () => Promise<unknown>, notice?: string) => {
+  const run = async (
+    action: () => Promise<unknown>,
+    notice?: string,
+    options: { reload?: boolean } = {},
+  ) => {
     setBusy(true);
     setMessage(null);
     try {
       await action();
       if (notice) setMessage({ tone: 'ok', text: notice });
       onChange();
-      await load();
+      if (options.reload !== false) await load();
     } catch (error) {
       fail(error);
     } finally {
@@ -147,7 +156,8 @@ export function NotionTemplateCard({
     }
   };
 
-  const state = status?.status ?? null;
+  const switchedOff = status?.available === false;
+  const state = switchedOff ? null : (status?.status ?? null);
   const tier = status?.tier ?? null;
   const tierBlocksConnect = Boolean(
     tier && (!tier.active || tier.servicesUsed >= tier.servicesLimit),
@@ -170,6 +180,18 @@ export function NotionTemplateCard({
           disabled={busy}
           onClick={() => {
             setConfirmDisconnect(false);
+            if (switchedOff) {
+              // После отключения раздел для аккаунта закрыт (503): карточку не перечитываем, чтобы
+              // владелец увидел итог.
+              void run(
+                async () => setStatus(await notionApi.disconnect()),
+                t('notion.disconnected'),
+                {
+                  reload: false,
+                },
+              );
+              return;
+            }
             void run(() => notionApi.disconnect(), t('notion.disconnected'));
           }}
         >
@@ -195,7 +217,18 @@ export function NotionTemplateCard({
         </p>
       ) : null}
 
-      {status && (state === null || state === 'disconnected') ? (
+      {switchedOff && status?.connected ? (
+        <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
+          <p className="text-[14px] leading-6 text-text">
+            {status.workspace
+              ? t('notion.switchedOffAs', { workspace: status.workspace })
+              : t('notion.switchedOff')}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-3">{disconnectBlock}</div>
+        </div>
+      ) : null}
+
+      {status && !switchedOff && (state === null || state === 'disconnected') ? (
         <>
           <p className="mt-1 text-[14px] leading-6 text-muted">{t('notion.offer')}</p>
           {tierBlocksConnect && tier ? (

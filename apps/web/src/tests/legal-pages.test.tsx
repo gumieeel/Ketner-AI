@@ -188,14 +188,47 @@ describe('правовые страницы и контакты', () => {
     const ru = getLegalDocument('privacy', 'ru')
       .sections.flatMap((section) => section.items ?? [])
       .join(' ');
-    // Возможность открыта всем: оговорки «появится позже» в политике больше нет.
+    // Таблица открыта всем: в её пункте оговорки «появится позже» нет (она есть у Календаря и Gmail).
     for (const language of ['ru', 'en'] as const) {
-      const all = getLegalDocument('privacy', language)
+      const sheets = getLegalDocument('privacy', language)
         .sections.flatMap((section) => [...(section.paragraphs ?? []), ...(section.items ?? [])])
-        .join(' ');
-      expect(all).not.toMatch(/Возможность появится позже|This feature is coming later/);
+        .filter((item) => item.includes('drive.file'));
+      expect(sheets).toHaveLength(1);
+      expect(sheets[0]).not.toMatch(/появится позже|coming later/);
     }
     expect(ru).toMatch(/тариф \(или пакет кредитов — для покупок до 20 ноября 2026 г\.\)/);
+  });
+
+  it('политика: Google Календарь и Gmail — узкие разрешения, Limited Use, не для обучения ИИ, появятся позже', () => {
+    for (const [language, patterns] of [
+      [
+        'ru',
+        [
+          /Google Календарь и Gmail — если вы подключите их .* Ketner не читает ваши письма, другие календари и события\. Эта возможность появится позже\./,
+          /Google Календарь — только если вы сами подключите его .*«Заявки Ketner».*Участников у событий нет.*calendar\.app\.created.*Эта возможность появится позже\./,
+          /Gmail — только если вы сами подключите его .*одно письмо с вашего адреса Gmail.*gmail\.send.*не читает, не ищет, не помечает и не удаляет ваши письма/,
+          /Данные из API Google \(Google Таблицы, Google Календарь, Gmail\).*Google API Services User Data Policy, включая требования Limited Use.*не использует для рекламы и для обучения моделей ИИ/,
+          /Google Календарь и Gmail: когда вы отключаете Google в кабинете.*отзывается у Google.*не дольше 7 дней/,
+        ],
+      ],
+      [
+        'en',
+        [
+          /Google Calendar and Gmail — if you connect them .* Ketner does not read your emails, your other calendars or their events\. This feature is coming later\./,
+          /Google Calendar — only if you connect it yourself .*“Ketner requests”.*no attendees.*calendar\.app\.created.*This feature is coming later\./,
+          /Gmail — only if you connect it yourself .*one email to that address from your Gmail address.*gmail\.send.*does not read, search, label or delete your emails/,
+          /data from Google APIs \(Google Sheets, Google Calendar, Gmail\).*Google API Services User Data Policy, including the Limited Use requirements.*does not use it for advertising or to train AI models/,
+          /Google Calendar and Gmail: when you disconnect Google in your dashboard.*revoked at Google.*no more than 7 days/,
+        ],
+      ],
+    ] as const) {
+      const text = getLegalDocument('privacy', language)
+        .sections.flatMap((section) => [...(section.paragraphs ?? []), ...(section.items ?? [])])
+        .join(' ');
+      for (const pattern of patterns) expect(text).toMatch(pattern);
+      // Широкого разрешения на весь календарь в политике нет.
+      expect(text).not.toMatch(/calendar\.events/);
+    }
   });
 
   it('политика: уведомления в Telegram о заявках названы — что уходит и при каком условии', () => {
@@ -254,7 +287,7 @@ describe('правовые страницы и контакты', () => {
           // 3: n8n — на своём сервере, разработчик n8n данных не получает
           /n8n\. Ketner запускает её на своём сервере Render во Франкфурте.*n8n GmbH\) данных не получает/,
           // 7: основание
-          /сервисы, которые вы сами подключили \(Google Таблица, Notion\).*\(исполнение договора с вами\)/,
+          /сервисы, которые вы сами подключили \(Google Таблица, Google Календарь, Gmail, Notion\).*\(исполнение договора с вами\)/,
           // 8: что уходит в Notion и при каком условии
           /Notion \(Notion Labs, Inc\.\) — только если вы сами подключите Notion.*имя, контакт и вопрос клиента, название агента и ссылка на заявку.*«ID заявки»/,
           // 9: отключение, агент, запуски с ошибкой, аккаунт
@@ -271,7 +304,7 @@ describe('правовые страницы и контакты', () => {
         [
           /Connected automation services \(currently Notion\).*access keys \(encrypted\)/,
           /n8n software\. Ketner runs it on its own Render server in Frankfurt.*n8n GmbH\) receives no data/,
-          /services you connected yourself \(Google Sheets, Notion\).*\(performance of our contract with you\)/,
+          /services you connected yourself \(Google Sheets, Google Calendar, Gmail, Notion\).*\(performance of our contract with you\)/,
           /Notion \(Notion Labs, Inc\.\) — only if you connect Notion yourself.*the customer’s name, contact and question, the agent’s name and a link to the request.*“Lead ID”/,
           /disconnect Notion.*access keys are erased at Ketner and in n8n, and access is revoked at Notion/,
           /data of a failed run .* is kept in n8n for no more than 7 days/,
