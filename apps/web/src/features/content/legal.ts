@@ -15,8 +15,9 @@ export const SUPPORT_EMAIL = 'ketner.support@gmail.com';
 export const LEGAL_UPDATED: Record<LegalPageId, string> = {
   // Тарифы вместо кредитов (задача 0b) — 20.11.2026; политика: почтовый сервис Resend — 23.11.2026,
   // канал Telegram бота владельца и «Удалить разговор» в кабинете — 03.12.2026; Notion и n8n — 06.12.2026.
+  // Соглашение: подключённые сервисы работают по своим условиям (раздел 7) — 06.12.2026.
   privacy: '2026-12-06',
-  terms: '2026-11-20',
+  terms: '2026-12-06',
   // Тарифы вместо пакетов кредитов (задача 0b).
   'payment-terms': '2026-11-20',
 };
@@ -301,6 +302,7 @@ const RU: Record<LegalPageId, LegalContent> = {
         title: '7. Доступность и изменения',
         paragraphs: [
           'Мы стараемся обеспечить бесперебойную работу, но не гарантируем её абсолютную непрерывность: возможны технические работы и сбои у внешних провайдеров. Набор моделей и функций может меняться.',
+          'Подключённые сервисы. К своим агентам вы можете подключить внешние сервисы — например, Google Таблицы, Notion или своего Telegram-бота. Подключаете их вы сами, своим аккаунтом у провайдера, и вы же решаете, к каким агентам их подключить и куда передавать заявки (какая таблица, база или бот); отключить сервис можно в кабинете в любой момент. Эти сервисы работают по своим условиям и политикам, которые вы принимаете у их провайдеров. Провайдер отвечает за работу своего сервиса и за то, что происходит с данными после того, как они туда переданы; что передаёт Ketner и что удаляет при отключении — в политике конфиденциальности.',
           'Об изменениях этих условий, которые ухудшают ваше положение, мы сообщим на сайте или по почте не менее чем за 14 дней до вступления в силу. Если вы не согласны, перестаньте пользоваться Сервисом и напишите нам: мы вернём стоимость неиспользованных кредитов из пакетов, купленных раньше; возврат за тариф — по правилам страницы «Оплата и возврат».',
         ],
       },
@@ -618,6 +620,7 @@ const EN: Record<LegalPageId, LegalContent> = {
         title: '7. Availability and changes',
         paragraphs: [
           'We try to keep the Service running without interruption but do not guarantee it is always available: maintenance and failures at external providers are possible. The set of models and features may change.',
+          'Connected services. You can connect external services to your agents — for example, Google Sheets, Notion or your own Telegram bot. You connect them yourself, with your own account at the provider, and you decide which agents use them and where requests are sent (which sheet, database or bot); you can disconnect a service in your account at any time. These services work under their own terms and policies, which you accept with their providers. The provider is responsible for how its service works and for what happens to the data after it has been sent there; what Ketner sends and what it deletes when you disconnect is described in the Privacy Policy.',
           'If we change these terms in a way that makes your position worse, we will tell you on the site or by email at least 14 days before the change takes effect. If you do not agree, stop using the Service and write to us: we will refund the value of your unused credits from packs bought earlier; refunds for a plan follow the Payments and Refunds page.',
         ],
       },
