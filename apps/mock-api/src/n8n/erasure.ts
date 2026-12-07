@@ -1,6 +1,7 @@
 /**
- * Очистка шаблонов n8n при удалении аккаунта (docs/N8N_TEMPLATES.md, 3.4): копии процессов в n8n и
- * строки `automation_deployments` (первыми — ON DELETE RESTRICT), отзыв
+ * Очистка шаблонов n8n при удалении аккаунта (docs/N8N_TEMPLATES.md, 3.4): копии процессов в n8n
+ * вместе с их запусками с ошибкой (`deleteN8nObject` удаляет запуски явно, до процесса) и строки
+ * `automation_deployments` (первыми — ON DELETE RESTRICT), отзыв
  * доступа у Notion, удаление учётных данных в n8n (недоступен — в очередь очистки) и строк
  * `integration_connections`, незавершённые подключения (`notion_oauth`).
  */
@@ -31,7 +32,7 @@ export function registerN8nErasure(
       return [
         { what: 'строки automation_deployments', count: flows.length },
         {
-          what: 'процессы в n8n',
+          what: 'процессы в n8n (с их запусками с ошибкой)',
           count: flows.filter((flow) => flow.n8nWorkflowId).length,
         },
         { what: 'строки integration_connections', count: rows.length },
@@ -63,7 +64,7 @@ export function registerN8nErasure(
       return {
         items: [
           { what: 'строки automation_deployments', count: result.deployments },
-          { what: 'процессы в n8n', count: result.workflowsDeleted },
+          { what: 'процессы в n8n (с их запусками с ошибкой)', count: result.workflowsDeleted },
           { what: 'строки integration_connections', count: result.connections },
           { what: 'отзыв доступа Notion', count: result.revoked },
           { what: 'учётные данные в n8n', count: result.n8nDeleted },
