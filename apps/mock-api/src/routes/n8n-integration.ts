@@ -103,10 +103,15 @@ function sendDeploymentError(response: Response, error: unknown): void {
   });
 }
 
-/** Что видит сайт: без токенов и без id объектов n8n. */
-function publicStatus(connection: IntegrationConnection | undefined) {
+/**
+ * Что видит сайт: без токенов и без id объектов n8n. `available: false` — раздел выключен
+ * (переключатель, пилот, настройки), а Notion у владельца ещё подключён: карточка показывает только
+ * отключение (docs/N8N_TEMPLATES.md, раздел 12).
+ */
+function publicStatus(connection: IntegrationConnection | undefined, available = true) {
   const active = Boolean(connection && connection.status !== 'disconnected');
   return {
+    available,
     connected: active,
     status: connection?.status ?? null,
     workspace: active ? (connection?.accountLabel ?? null) : null,
@@ -183,10 +188,16 @@ export function createN8nIntegrationRouter({
     });
     return true;
   };
-  const cardStatus = (userId: string, connection = store.activeOf(userId, 'notion')) => ({
-    ...publicStatus(connection),
-    tier: tierView(userId),
+  const cardStatus = (
+    userId: string,
+    connection = store.activeOf(userId, 'notion'),
+    available = true,
+  ) => ({
+    ...publicStatus(connection, available),
+    tier: available ? tierView(userId) : null,
   });
+  /** Раздел выключен, но пропущен ради карточки и «Отключить Notion» (см. проверку ниже). */
+  const switchedOff = (response: Response) => response.locals.notionSwitchedOff === true;
 
   router.use(base, (request: Request, response: Response, next: NextFunction) => {
     const stateUser =
@@ -199,6 +210,22 @@ export function createN8nIntegrationRouter({
       store.durable() &&
       settings() !== null &&
       n8nConfigured();
+    // Раздел выключен (для всех, для аккаунта или срочно — без NOTION_CLIENT_SECRET), а Notion у
+    // владельца ещё подключён: карточку можно открыть и Notion отключить — снять шаблоны, удалить
+    // учётные данные в n8n, стереть токен (docs/N8N_TEMPLATES.md, раздел 12). Подключить, выбрать
+    // базу, включить шаблон, дописать пропущенные — нельзя.
+    const userId = request.user?.id;
+    if (
+      !open &&
+      userId &&
+      ((request.method === 'GET' && request.path === '/') ||
+        (request.method === 'DELETE' && request.path === '/connection')) &&
+      store.activeOf(userId, 'notion')
+    ) {
+      response.locals.notionSwitchedOff = true;
+      next();
+      return;
+    }
     if (!open) {
       response.status(503).json({
         error: {
@@ -213,7 +240,8 @@ export function createN8nIntegrationRouter({
   });
 
   router.get(base, requireAuth, (request: Request, response: Response) => {
-    response.json(cardStatus(request.user!.id));
+    const userId = request.user!.id;
+    response.json(cardStatus(userId, undefined, !switchedOff(response)));
   });
 
   router.post(`${base}/start`, requireAuth, async (request: Request, response: Response) => {
@@ -322,7 +350,10 @@ export function createN8nIntegrationRouter({
     const userId = request.user!.id;
     const connection = store.activeOf(userId, 'notion');
     const result = connection ? await connections.disconnect(userId, connection.id) : undefined;
-    response.json(cardStatus(userId, result));
+    if (switchedOff(response) && result) {
+      log(`[n8n] Notion: подключение ${result.id} отключено владельцем — раздел в Ketner выключен`);
+    }
+    response.json(cardStatus(userId, result, !switchedOff(response)));
   });
 
   // --- шаблоны у агентов и доставка заявок (шаг 5b) -------------------------------------------

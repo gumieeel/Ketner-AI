@@ -2575,6 +2575,10 @@ export const en: Record<TranslationKey, string> = {
     'Access to Notion was revoked or has expired — connect again. Leads are kept in Ketner; they will go to Notion after you reconnect, with “Send missed leads”.',
   'notion.reconnect': 'Connect again',
   'notion.disconnect': 'Disconnect Notion',
+  'notion.switchedOff':
+    'Sending leads to Notion is temporarily switched off in Ketner. New leads are kept in Ketner, by email and in Telegram, but they are not sent to Notion — and they will not get there by themselves once it is back on. You can wait: when sending is switched back on, it continues by itself. Or disconnect Notion: Ketner stops sending for all your agents and deletes the access key; records already in Notion stay there.',
+  'notion.switchedOffAs':
+    'Notion workspace “{workspace}” is connected, but sending leads to Notion is temporarily switched off in Ketner. New leads are kept in Ketner, by email and in Telegram, but they are not sent to Notion — and they will not get there by themselves once it is back on. You can wait: when sending is switched back on, it continues by itself. Or disconnect Notion: Ketner stops sending for all your agents and deletes the access key; records already in Notion stay there.',
   'notion.disconnectConfirm':
     "Leads from all your agents will stop going to Notion, and Ketner's access to Notion will be revoked. Entries already in Notion stay there.",
   'notion.disconnected': 'Notion is disconnected.',

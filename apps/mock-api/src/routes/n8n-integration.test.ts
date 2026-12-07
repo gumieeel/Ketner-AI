@@ -30,6 +30,7 @@ setN8nTemplatesForTests(false);
 setN8nSchemaReadyForTests(true);
 
 interface Card {
+  available: boolean;
   connected: boolean;
   status: string | null;
   workspace: string | null;
@@ -201,6 +202,7 @@ test('подключение: start → callback → confirm; в ответах 
 
   const before = await readJson<Card>(await call(server, owner, 'GET', ''));
   assert.deepEqual(before, {
+    available: true,
     connected: false,
     status: null,
     workspace: null,
@@ -329,6 +331,68 @@ test('отключение: учётные данные удалены, дост
   assert.deepEqual(notion.revoked, ['ntn_access_00000001']);
   // Повторное отключение — без ошибок.
   assert.equal((await call(server, owner, 'DELETE', '/connection')).status, 200);
+});
+
+test('раздел выключен, Notion ещё подключён: карточка и «Отключить Notion» работают, остальное — 503', async (t) => {
+  const { server, notion, n8n, store } = await setup(t);
+  const owner = await signup(server, 'switched-off');
+  const stranger = await signup(server, 'stranger');
+  await call(server, owner, 'POST', '/confirm', await startAndCallback(server, owner));
+  const connection = store.activeOf(owner.user.id, 'notion')!;
+
+  setN8nTemplatesPilotForTests([]);
+  const card = await call(server, owner, 'GET', '');
+  assert.equal(card.status, 200);
+  const shown = await readJson<Card>(card);
+  assert.equal(shown.available, false, 'карточка знает, что раздел выключен');
+  assert.equal(shown.status, 'connected');
+  assert.equal(shown.tier, null);
+
+  // Подключить заново, выбрать базу, включить шаблон, дописать — нельзя; чужой аккаунт — 503.
+  for (const [method, path] of [
+    ['POST', '/start'],
+    ['GET', '/databases'],
+    ['GET', '/templates'],
+    ['PUT', '/templates/s1/lead_to_notion'],
+    ['POST', '/backfill'],
+  ] as const) {
+    const refused = await call(server, owner, method, path, method === 'GET' ? undefined : {});
+    assert.equal(refused.status, 503, `${method} ${path}`);
+  }
+  assert.equal((await call(server, stranger, 'GET', '')).status, 503);
+  assert.equal((await call(server, stranger, 'DELETE', '/connection')).status, 503);
+  assert.equal(store.activeOf(owner.user.id, 'notion')?.id, connection.id);
+
+  const off = await call(server, owner, 'DELETE', '/connection');
+  assert.equal(off.status, 200);
+  const after = await readJson<Card>(off);
+  assert.equal(after.status, 'disconnected');
+  assert.equal(after.available, false);
+  assert.equal(n8n.credentials.size, 0, 'учётные данные в n8n удалены');
+  assert.deepEqual(notion.revoked, ['ntn_access_00000001']);
+  assert.equal(store.tokensOf(connection.id), undefined, 'токен стёрт');
+
+  // Подключения больше нет — карточка снова закрыта.
+  assert.equal((await call(server, owner, 'GET', '')).status, 503);
+  assert.equal((await call(server, owner, 'DELETE', '/connection')).status, 503);
+});
+
+test('срочное выключение (нет NOTION_CLIENT_SECRET): отключить можно, отзыв у Notion не подтверждён', async (t) => {
+  const options: { settings?: boolean } = {};
+  const { server, notion, n8n, store } = await setup(t, options);
+  const owner = await signup(server, 'emergency');
+  await call(server, owner, 'POST', '/confirm', await startAndCallback(server, owner));
+  const connection = store.activeOf(owner.user.id, 'notion')!;
+
+  options.settings = false;
+  const card = await readJson<Card>(await call(server, owner, 'GET', ''));
+  assert.equal(card.available, false);
+  const off = await call(server, owner, 'DELETE', '/connection');
+  assert.equal(off.status, 200);
+  assert.equal((await readJson<Card>(off)).status, 'disconnected');
+  assert.equal(n8n.credentials.size, 0);
+  assert.equal(store.tokensOf(connection.id), undefined);
+  assert.deepEqual(notion.revoked, [], 'без секрета приложения отзыв невозможен');
 });
 
 test('тариф: Notion занимает место внешнего сервиса вместе с Google', async (t) => {
