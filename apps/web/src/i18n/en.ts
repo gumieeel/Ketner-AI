@@ -2661,7 +2661,7 @@ export const en: Record<TranslationKey, string> = {
   'notion.lead.retry': 'Retry',
   'googleTemplates.title': 'Google Calendar and Gmail',
   'googleTemplates.offer':
-    'Ketner will ask Google for two permissions: create its own “Ketner requests” calendar and events in it (no access to your other calendars), and send email on your behalf (for the client confirmation, coming soon). You can allow just one.',
+    'Ketner will ask Google for two permissions: create its own “Ketner requests” calendar and events in it (no access to your other calendars), and send email on your behalf (the client confirmation). You can allow just one.',
   'googleTemplates.connect': 'Connect Google',
   'googleTemplates.reconnect': 'Connect again',
   'googleTemplates.connected': 'Google is connected.',
@@ -2675,7 +2675,7 @@ export const en: Record<TranslationKey, string> = {
     'Google templates are turned off in Ketner. Google is still connected — disconnect it and Ketner will revoke access.',
   'googleTemplates.disconnect': 'Disconnect Google',
   'googleTemplates.disconnectConfirm':
-    'Disconnect Google? Events for requests will stop for all agents and Ketner will revoke access. The “Ketner requests” calendar and its events stay with you.',
+    'Disconnect Google? Events and client emails for requests will stop for all agents and Ketner will revoke access. The “Ketner requests” calendar and its events stay with you.',
   'googleTemplates.disconnected': 'Google is disconnected, access revoked.',
   'googleTemplates.cancel': 'Cancel',
   'googleTemplates.denied':
@@ -2720,6 +2720,46 @@ export const en: Record<TranslationKey, string> = {
   'googleTemplates.reason.stale': 'service was unavailable',
   'googleTemplates.reason.removed': 'sending turned off',
   'googleTemplates.reason.other': 'sending failed',
+  'googleTemplates.gmail.title': 'Client confirmation from Gmail',
+  'googleTemplates.gmail.about':
+    'A client who left an email address gets a message from your Gmail: the request is received and you will be in touch soon. Their reply comes to your Gmail.',
+  'googleTemplates.gmail.limits':
+    'The email goes out only if the request has an email address. One email per address per day and no more than {limit} emails a day per agent — this protects your Google account.',
+  'googleTemplates.gmail.soon': 'The client confirmation from Gmail is coming a little later.',
+  'googleTemplates.gmail.variant': 'Email text',
+  'googleTemplates.gmail.variant.short': 'Short',
+  'googleTemplates.gmail.variant.detailed': 'Detailed',
+  'googleTemplates.gmail.signature': 'Signature',
+  'googleTemplates.gmail.signaturePlaceholder': 'Agent name',
+  'googleTemplates.gmail.preview': 'Show the email',
+  'googleTemplates.gmail.previewTitle':
+    'This is what the client sees. The name is an example; the real one comes from the request.',
+  'googleTemplates.gmail.subject': 'Subject: {subject}',
+  'googleTemplates.gmail.enable': 'Turn on and send this email',
+  'googleTemplates.gmail.enabled': 'Clients of new requests will get this email.',
+  'googleTemplates.gmail.save': 'Send this email',
+  'googleTemplates.gmail.saved': 'New text approved. Clients of new requests will get it.',
+  'googleTemplates.gmail.changed':
+    'To change the text or signature, look at the new email and approve it.',
+  'googleTemplates.gmail.disable': 'Stop sending emails',
+  'googleTemplates.gmail.disabled': 'Emails to clients are no longer sent.',
+  'googleTemplates.gmail.lastOk': 'Last email: {at}',
+  'googleTemplates.gmail.dailyLimit':
+    'The agent sent {limit} emails today — the daily limit. Requests that arrive later today get no email; sending resumes tomorrow.',
+  'googleTemplates.mail.sent': 'email sent',
+  'googleTemplates.mail.sending': 'email is being sent',
+  'googleTemplates.mail.failed': 'email not sent: {reason}',
+  'googleTemplates.mail.waiting': 'email waits for a fix: {reason}',
+  'googleTemplates.mail.skipped': 'no email sent: {reason}',
+  'googleTemplates.mail.unknown': 'email may not have been sent',
+  'googleTemplates.mail.resend': 'Send again',
+  'googleTemplates.reason.noEmail': 'no email address in the request',
+  'googleTemplates.reason.recipientRecent':
+    'this address already got an email in the last 24 hours',
+  'googleTemplates.reason.dailyLimit': 'daily email limit reached',
+  'googleTemplates.reason.beforeApproval': 'request came before the email was turned on',
+  'googleTemplates.reason.gmailRejected': 'Gmail rejected the email',
+  'googleTemplates.reason.gmailMissing': 'Gmail is not allowed',
   'builder.bot.conversations.title': 'Conversations',
   'builder.bot.conversations.lead':
     'What customers ask and what the agent answers. A poor reply can be corrected — the agent will remember the right one.',

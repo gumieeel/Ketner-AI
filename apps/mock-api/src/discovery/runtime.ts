@@ -11,6 +11,7 @@ import { MemoryBudgetStore, PostgresBudgetStore, type BudgetStore } from './budg
 import {
   MemoryDeliveryJournal,
   N8N_DELIVERY,
+  type SqlTransaction,
   PostgresDeliveryJournal,
   type DeliveryJournal,
 } from '../google/delivery-journal.js';
@@ -83,7 +84,7 @@ export function expectDiscoveryDatabase(): void {
   databaseExpected = true;
 }
 
-export function attachDiscoveryDriver(runner: SqlRunner): void {
+export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransaction): void {
   postgres = {
     store: new PostgresDiscoveryStore(runner),
     budget: new PostgresBudgetStore(runner),
@@ -95,7 +96,7 @@ export function attachDiscoveryDriver(runner: SqlRunner): void {
     journal: new PostgresExecutionJournal(runner),
     counters: new PostgresCounterStore(runner),
     deliveries: new PostgresDeliveryJournal(runner),
-    n8nDeliveries: new PostgresDeliveryJournal(runner, N8N_DELIVERY),
+    n8nDeliveries: new PostgresDeliveryJournal(runner, N8N_DELIVERY, transaction),
   };
 }
 

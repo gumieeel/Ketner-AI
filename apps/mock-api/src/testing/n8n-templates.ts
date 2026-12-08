@@ -61,6 +61,7 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
   const solutions = new Map<string, Solution>([
     [SOLUTION, { id: SOLUTION, ownerId: OWNER, name: 'Помощник студии' } as unknown as Solution],
     ['sol-2', { id: 'sol-2', ownerId: 'u2', name: 'Чужой агент' } as unknown as Solution],
+    ['sol-3', { id: 'sol-3', ownerId: OWNER, name: 'Второй агент' } as unknown as Solution],
   ]);
   let tierActive = true;
   let enabled = true;
@@ -100,6 +101,7 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
     getSolution,
     fetchImpl,
     log,
+    now: clock,
   });
   const delivery = new N8nDelivery({
     journal: () => journal,
@@ -181,6 +183,18 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
       language: 'ru' | 'en' = 'ru',
     ) {
       return service.enable(OWNER, solutionId, 'lead_to_google_calendar', fields, { language });
+    },
+    /** Gmail: показ письма владельцу и включение с этим текстом (одобрение). */
+    async enableGmail(
+      fields: Record<string, unknown> = { variant: 'short', signature: 'Студия «Ромашка»' },
+      solutionId = SOLUTION,
+      language: 'ru' | 'en' = 'ru',
+    ) {
+      const preview = await service.gmailPreview(OWNER, solutionId, fields, language);
+      return service.enable(OWNER, solutionId, 'lead_to_gmail_confirmation', fields, {
+        language,
+        approvedText: preview.text,
+      });
     },
     async connect(userId = OWNER) {
       const grant = await exchangeNotionCode(FAKE_NOTION_SETTINGS, 'code-1', notion.fetchImpl);

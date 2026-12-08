@@ -9,6 +9,8 @@
  * включить шаблон станет нельзя, отключить Google — можно.
  */
 
+import { MIGRATIONS } from '../db/migration-list.js';
+
 export const GOOGLE_TEMPLATES_ENABLED = false;
 
 /** Пилот: аккаунт владельца (тот же, что в пилотах Google Таблиц, Telegram и Notion). */
@@ -48,5 +50,31 @@ export function googleTemplatesEnabledForAnyone(): boolean {
   return (
     (override ?? GOOGLE_TEMPLATES_ENABLED) ||
     (pilotOverride ?? GOOGLE_TEMPLATES_PILOT_ACCOUNTS).length > 0
+  );
+}
+
+// --- письмо клиенту: SQL 0019 ------------------------------------------------------------------
+
+/**
+ * «Подтверждение клиенту из Gmail» пишет в журнал `authorized_by = 'template_approval:<id>'`; база
+ * принимает это значение только после миграции 0019 (docs/n8n/0019_template_approval.proposal.sql).
+ * Пока её нет в migration-list.ts (вносится с согласия владельца и после свежей резервной копии),
+ * шаблон Gmail не включается и не отправляет; Календарь работает.
+ */
+export const TEMPLATE_APPROVAL_MIGRATION_ID = '0019_template_approval';
+
+let approvalOverride: boolean | null = null;
+
+/** Только для тестов: считать 0019 применённой (тест сам применил предложение или журнал в памяти). */
+export function setTemplateApprovalReadyForTests(ready: boolean | null): void {
+  guard('template approval schema flag');
+  approvalOverride = ready;
+}
+
+/** Миграция 0019 в списке миграций: письма по шаблону Gmail можно записывать в журнал. */
+export function templateApprovalInMigrations(): boolean {
+  return (
+    approvalOverride ??
+    MIGRATIONS.some((migration) => migration.id === TEMPLATE_APPROVAL_MIGRATION_ID)
   );
 }

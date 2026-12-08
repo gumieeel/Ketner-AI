@@ -13,7 +13,15 @@ import type { TemplateRules } from './template.js';
 // которые никто не импортирует).
 import leadToNotionV1 from './templates/lead_to_notion.v1.json' with { type: 'json' };
 import leadToGoogleCalendarV1 from './templates/lead_to_google_calendar.v1.json' with { type: 'json' };
+import leadToGmailConfirmationV1 from './templates/lead_to_gmail_confirmation.v1.json' with { type: 'json' };
 import { CALENDAR_ID } from './google-calendar-api.js';
+import {
+  GMAIL_VARIANTS,
+  SIGNATURE_MAX,
+  oneLine,
+  type GmailOwnerFields,
+  type GmailVariant,
+} from './gmail-message.js';
 
 export type N8nProvider = 'notion' | 'slack' | 'trello' | 'google';
 
@@ -22,7 +30,7 @@ export interface N8nTemplateSpec extends TemplateRules {
   version: number;
   provider: N8nProvider;
   /** Действие для platform/risk.ts. */
-  action: 'record.create_external' | 'calendar.create_event';
+  action: 'record.create_external' | 'calendar.create_event' | 'message.send';
 }
 
 export const LEAD_TO_NOTION: N8nTemplateSpec = {
@@ -47,12 +55,31 @@ export const LEAD_TO_GOOGLE_CALENDAR: N8nTemplateSpec = {
   action: 'calendar.create_event',
 };
 
-export const N8N_TEMPLATES: readonly N8nTemplateSpec[] = [LEAD_TO_NOTION, LEAD_TO_GOOGLE_CALENDAR];
+/**
+ * «Подтверждение клиенту из Gmail» (docs/N8N_GOOGLE_TEMPLATES.md, 4): письмо клиенту от имени
+ * владельца. `message.send` — MEDIUM: разрешено одобрением текста владельцем при включении
+ * (`template_approval:<id>`, SQL 0019). Письмо целиком собирает Ketner, n8n пересылает `raw`.
+ */
+export const LEAD_TO_GMAIL_CONFIRMATION: N8nTemplateSpec = {
+  id: 'lead_to_gmail_confirmation',
+  version: 1,
+  provider: 'google',
+  credentialType: 'googleOAuth2Api',
+  allowedUrls: ['https://gmail.googleapis.com/gmail/v1/users/me/messages/send'],
+  action: 'message.send',
+};
+
+export const N8N_TEMPLATES: readonly N8nTemplateSpec[] = [
+  LEAD_TO_NOTION,
+  LEAD_TO_GOOGLE_CALENDAR,
+  LEAD_TO_GMAIL_CONFIRMATION,
+];
 
 /** Одобренные JSON процессов: ключ — `<id>.v<версия>`, как имя файла в `templates/`. */
 const DEFINITIONS: Readonly<Record<string, unknown>> = {
   'lead_to_notion.v1': leadToNotionV1,
   'lead_to_google_calendar.v1': leadToGoogleCalendarV1,
+  'lead_to_gmail_confirmation.v1': leadToGmailConfirmationV1,
 };
 
 /** Одобренный JSON процесса из репозитория; каждый вызов — своя копия. */
@@ -310,4 +337,63 @@ export function buildCalendarLeadEvent(
       extendedProperties: { private: { ketnerLeadId: lead.id } },
     },
   };
+}
+
+// --- «Подтверждение клиенту из Gmail» ---------------------------------------------------------
+
+/** Поля шаблона у агента: выбор владельца, язык письма и когда владелец одобрил этот текст. */
+export interface GmailLeadFields extends GmailOwnerFields {
+  language: TemplateLanguage;
+  /** Время одобрения (ISO): заявки до него письма не получают. */
+  approvedAt: string;
+}
+
+export const GMAIL_DEFAULTS: GmailOwnerFields = { variant: 'short', signature: '' };
+
+/** Выбор владельца строго по схеме: вариант текста и подпись в одну строку. */
+export function parseGmailOwnerFields(input: unknown): GmailOwnerFields {
+  if (input === undefined || input === null) return { ...GMAIL_DEFAULTS };
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    throw new TemplateFieldsError('fields_invalid', '*');
+  }
+  const record = input as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== 'variant' && key !== 'signature') {
+      throw new TemplateFieldsError('fields_invalid', key);
+    }
+  }
+  const variant = record.variant === undefined ? GMAIL_DEFAULTS.variant : record.variant;
+  if (!GMAIL_VARIANTS.includes(variant as GmailVariant)) {
+    throw new TemplateFieldsError('fields_invalid', 'variant');
+  }
+  const raw = record.signature === undefined ? '' : record.signature;
+  if (typeof raw !== 'string' || raw.length > SIGNATURE_MAX * 2) {
+    throw new TemplateFieldsError('fields_invalid', 'signature');
+  }
+  const signature = oneLine(raw, SIGNATURE_MAX);
+  return { variant: variant as GmailVariant, signature };
+}
+
+export function storedGmailFields(fields: GmailLeadFields): Record<string, string> {
+  return {
+    variant: fields.variant,
+    signature: fields.signature,
+    language: fields.language,
+    approvedAt: fields.approvedAt,
+  };
+}
+
+/** Сохранённые поля: язык и время одобрения обязательны. */
+export function parseGmailFields(input: unknown): GmailLeadFields {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new TemplateFieldsError('fields_invalid', '*');
+  }
+  const { language, approvedAt, ...owner } = input as Record<string, unknown>;
+  if (language !== 'ru' && language !== 'en') {
+    throw new TemplateFieldsError('fields_invalid', 'language');
+  }
+  if (typeof approvedAt !== 'string' || Number.isNaN(Date.parse(approvedAt))) {
+    throw new TemplateFieldsError('fields_invalid', 'approvedAt');
+  }
+  return { ...parseGmailOwnerFields(owner), language, approvedAt };
 }

@@ -32,7 +32,11 @@ import { BotPreviewChat } from './bot-preview-chat';
 import { GoogleSheetCard } from './google-sheet-card';
 import { NotionTemplateCard } from './notion-card';
 import { GoogleTemplatesCard } from './google-templates-card';
-import { googleTemplatesApi, type CalendarLeadDelivery } from '@/features/google-templates/api';
+import {
+  GMAIL_TEMPLATE_ID,
+  googleTemplatesApi,
+  type CalendarLeadDelivery,
+} from '@/features/google-templates/api';
 import { TelegramChannelCard } from './telegram-channel-card';
 import { ProcessDiagram } from './process-diagram';
 import { googleSheetsApi, type LeadDeliveryState } from '@/features/google/api';
@@ -463,13 +467,21 @@ function LeadsSection({
                     ))
                   : null}
                 {googleTemplates
-                  ? (calendarDeliveries[lead.id] ?? []).map((delivery) => (
-                      <CalendarDeliveryMark
-                        key={delivery.deploymentId}
-                        delivery={delivery}
-                        onRetry={() => void retryCalendar(delivery.deploymentId, lead.id)}
-                      />
-                    ))
+                  ? (calendarDeliveries[lead.id] ?? []).map((delivery) =>
+                      delivery.templateId === GMAIL_TEMPLATE_ID ? (
+                        <GmailDeliveryMark
+                          key={delivery.deploymentId}
+                          delivery={delivery}
+                          onResend={() => void retryCalendar(delivery.deploymentId, lead.id)}
+                        />
+                      ) : (
+                        <CalendarDeliveryMark
+                          key={delivery.deploymentId}
+                          delivery={delivery}
+                          onRetry={() => void retryCalendar(delivery.deploymentId, lead.id)}
+                        />
+                      ),
+                    )
                   : null}
               </div>
             </li>
@@ -592,10 +604,12 @@ function CalendarDeliveryMark({
   const reason = t(CALENDAR_REASON[delivery.code ?? ''] ?? 'googleTemplates.reason.other');
   return (
     <span className="flex items-center gap-2" data-testid="calendar-lead-mark">
-      <Badge tone={NOTION_TONE[delivery.state]}>
+      <Badge tone={MAIL_TONE[delivery.state]}>
         {delivery.state === 'failed' || delivery.state === 'waiting'
           ? t(`googleTemplates.lead.${delivery.state}`, { reason })
-          : t(`googleTemplates.lead.${delivery.state}`)}
+          : t(
+              `googleTemplates.lead.${delivery.state === 'sent' ? 'sent' : 'sending'}` as TranslationKey,
+            )}
       </Badge>
       {delivery.state === 'sent' && delivery.url ? (
         <a
@@ -610,6 +624,65 @@ function CalendarDeliveryMark({
       {delivery.state === 'failed' ? (
         <Button variant="ghost" size="sm" onClick={onRetry}>
           {t('googleTemplates.lead.retry')}
+        </Button>
+      ) : null}
+    </span>
+  );
+}
+
+const MAIL_TONE: Record<CalendarLeadDelivery['state'], 'neutral' | 'info' | 'danger' | 'warning'> =
+  {
+    sent: 'neutral',
+    sending: 'info',
+    failed: 'danger',
+    waiting: 'warning',
+    skipped: 'neutral',
+    unknown: 'warning',
+  };
+
+/** Причина, почему письмо клиенту не ушло (код журнала). */
+const MAIL_REASON: Record<string, TranslationKey> = {
+  ...CALENDAR_REASON,
+  no_email: 'googleTemplates.reason.noEmail',
+  recipient_recent: 'googleTemplates.reason.recipientRecent',
+  daily_limit: 'googleTemplates.reason.dailyLimit',
+  before_approval: 'googleTemplates.reason.beforeApproval',
+  provider_rejected: 'googleTemplates.reason.gmailRejected',
+  scope_missing: 'googleTemplates.reason.gmailMissing',
+  scope_revoked: 'googleTemplates.reason.noAccess',
+};
+
+/** Повторить можно после сбоя, неясного исхода и лимита; без почты и до включения — нет. */
+const MAIL_RESEND = new Set(['recipient_recent', 'daily_limit']);
+
+/**
+ * Отметка письма клиенту из Gmail (docs/N8N_GOOGLE_TEMPLATES.md, 4): «отправлено», «не отправлялось:
+ * причина», «возможно, не отправлено» — сверки у Gmail нет, «Отправить ещё раз» решает владелец (те
+ * же ограничения).
+ */
+function GmailDeliveryMark({
+  delivery,
+  onResend,
+}: {
+  delivery: CalendarLeadDelivery;
+  onResend: () => void;
+}) {
+  const { t } = useTranslation();
+  const reason = t(MAIL_REASON[delivery.code ?? ''] ?? 'googleTemplates.reason.other');
+  const label =
+    delivery.state === 'failed' || delivery.state === 'waiting' || delivery.state === 'skipped'
+      ? t(`googleTemplates.mail.${delivery.state}`, { reason })
+      : t(`googleTemplates.mail.${delivery.state}`);
+  const resend =
+    delivery.state === 'failed' ||
+    delivery.state === 'unknown' ||
+    (delivery.state === 'skipped' && MAIL_RESEND.has(delivery.code ?? ''));
+  return (
+    <span className="flex items-center gap-2" data-testid="gmail-lead-mark">
+      <Badge tone={MAIL_TONE[delivery.state]}>{label}</Badge>
+      {resend ? (
+        <Button variant="ghost" size="sm" onClick={onResend}>
+          {t('googleTemplates.mail.resend')}
         </Button>
       ) : null}
     </span>

@@ -10,6 +10,7 @@ import type { N8nAdapter } from './adapter.js';
 import type { N8nProvider } from './catalogue.js';
 import type { GoogleTokenSource } from './deployments.js';
 import { googleTemplatesEnabledFor } from './google-switch.js';
+import { GMAIL_DAILY_LIMIT_PER_AGENT } from './gmail-message.js';
 import type { IntegrationConnectionStore } from './connection-store.js';
 import { N8nDelivery, type N8nNotice } from './delivery.js';
 import type { AutomationDeploymentStore } from './deployment-store.js';
@@ -17,23 +18,31 @@ import type { RefreshResult } from './notion-connections.js';
 import { n8nSchemaInMigrations, n8nTemplatesEnabledFor } from './switch.js';
 
 function googleNoticeText(notice: N8nNotice, link: string): { subject: string; text: string } {
-  const kept =
-    'Новые заявки сохраняются в Ketner и приходят вам как раньше; в Google Календарь они попадут после исправления — кнопкой «Дописать пропущенные».';
+  if (notice === 'daily_limit') {
+    return {
+      subject: 'Лимит писем клиентам на сегодня',
+      text: [
+        `Агент отправил сегодня ${GMAIL_DAILY_LIMIT_PER_AGENT} подтверждений из Gmail — это предел на сутки. Он защищает ваш аккаунт Google от пометки как рассылающего спам.`,
+        'Заявки по-прежнему сохраняются в Ketner и приходят вам. Подтверждения клиентам снова пойдут завтра; новым заявкам до конца суток письмо не отправляется, у них отметка «лимит писем на сегодня».',
+        `Заявки агента: ${link}`,
+      ].join('\n'),
+    };
+  }
   if (notice === 'calendar_missing') {
     return {
       subject: 'Календарь «Заявки Ketner» удалён',
       text: [
         'Календарь «Заявки Ketner», в который Ketner ставил события по заявкам, удалён или недоступен.',
-        kept,
+        'Новые заявки сохраняются в Ketner и приходят вам как раньше; в Google Календарь они попадут после исправления — кнопкой «Дописать пропущенные».',
         `Нажмите «Создать календарь снова» в кабинете агента: ${link}`,
       ].join('\n'),
     };
   }
   return {
-    subject: 'Заявки не попадают в Google Календарь',
+    subject: 'Шаблоны Google не работают',
     text: [
-      'Ketner не может ставить события в Google Календарь: доступ к Google отозван или устарел.',
-      kept,
+      'Ketner не может ставить события в Google Календарь и отправлять письма из Gmail: доступ к Google отозван или устарел.',
+      'Новые заявки сохраняются в Ketner и приходят вам как раньше; после исправления их можно отправить кнопкой «Дописать пропущенные».',
       `Подключите Google снова в кабинете агента: ${link}`,
     ].join('\n'),
   };
@@ -67,6 +76,7 @@ export function n8nNoticeText(
         ].join('\n'),
       };
     case 'calendar_missing':
+    case 'daily_limit':
     case 'fields_rejected':
       return {
         subject: 'Notion не принимает заявки',

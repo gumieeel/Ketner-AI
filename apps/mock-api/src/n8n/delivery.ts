@@ -31,12 +31,25 @@ import type { N8nAdapter } from './adapter.js';
 import {
   buildCalendarLeadEvent,
   buildNotionLeadPage,
+  parseGmailFields,
   parseGoogleCalendarFields,
   parseNotionLeadFields,
+  type GmailLeadFields,
   type GoogleCalendarLeadFields,
   type N8nProvider,
   type NotionLeadFields,
 } from './catalogue.js';
+import { MESSAGE_SEND_ACTION } from '../google/delivery-journal.js';
+import {
+  GMAIL_DAILY_LIMIT_PER_AGENT,
+  GMAIL_PER_RECIPIENT_WINDOW_MS,
+  buildRawMessage,
+  recipientOf,
+  renderConfirmation,
+  startOfDayIn,
+} from './gmail-message.js';
+import { grantsOf } from './google-oauth.js';
+import { templateApprovalInMigrations } from './google-switch.js';
 import type { IntegrationConnectionStore } from './connection-store.js';
 import type { AutomationDeployment, AutomationDeploymentStore } from './deployment-store.js';
 import {
@@ -69,7 +82,11 @@ const HEALTH_TTL_MS = 30_000;
 export const TIER_RESUME_PER_SWEEP = 20;
 const RESUME_SCAN = 500;
 
-export type N8nLeadState = 'sent' | 'sending' | 'failed' | 'waiting';
+/**
+ * `skipped` — письмо Gmail не отправлялось по правилу (нет почты, лимит, заявка до одобрения);
+ * `unknown` — письмо могло уйти, сверки нет: решает владелец («Отправить ещё раз»).
+ */
+export type N8nLeadState = 'sent' | 'sending' | 'failed' | 'waiting' | 'skipped' | 'unknown';
 
 /** Поломка, о которой владелец получает письмо и Telegram (один раз). */
 export type N8nNotice =
@@ -77,7 +94,9 @@ export type N8nNotice =
   | 'database_missing'
   | 'fields_rejected'
   /** Google: календарь «Заявки Ketner» удалён владельцем. */
-  | 'calendar_missing';
+  | 'calendar_missing'
+  /** Gmail: у агента 30 подтверждений за сутки, дальше — завтра (одно уведомление в сутки). */
+  | 'daily_limit';
 
 export type N8nRetryResult =
   | 'started'
@@ -106,8 +125,23 @@ const WAITING_CODES = new Set([
   'secret_unreadable',
   'calendar_missing',
   'scope_revoked',
+  'scope_missing',
   'feature_off',
 ]);
+
+/**
+ * Письмо Gmail не отправлялось по правилу (N8N_GOOGLE_TEMPLATES, 4 и 4.1): автоматических повторов
+ * нет, «Дописать пропущенные» их не берёт; «Отправить ещё раз» проходит те же проверки.
+ */
+export const SKIP_CODES: ReadonlySet<string> = new Set([
+  'no_email',
+  'recipient_recent',
+  'daily_limit',
+  'before_approval',
+]);
+
+/** Владелец решил, что письмо с неясным исходом не дошло, и отправляет ещё раз. */
+export const OWNER_RESEND_RESOLVER = 'owner_resend';
 
 export interface N8nDeliveryDeps {
   journal: () => DeliveryJournal | null;
@@ -174,6 +208,12 @@ export class N8nDelivery {
 
   private providerEnabled(provider: N8nProvider, userId: string): boolean {
     return this.deps.providerEnabled?.(provider, userId) ?? provider === 'notion';
+  }
+
+  /** Шаблон открыт аккаунту: провайдер, а письмам Gmail — ещё и миграция 0019. */
+  private templateOpen(deployment: AutomationDeployment, userId: string): boolean {
+    if (!this.providerEnabled(providerOf(deployment), userId)) return false;
+    return !sendsMessage(deployment) || templateApprovalInMigrations();
   }
 
   private tierActive(userId: string): boolean {
@@ -256,6 +296,28 @@ export class N8nDelivery {
     }
   }
 
+  /**
+   * Суточный предел писем у агента: владельцу — одно уведомление в сутки. Отметка — код
+   * `daily_limit` у шаблона с временем в те же сутки (N8N_GOOGLE_TEMPLATES, 4.1).
+   */
+  private async dailyLimitReached(deployment: AutomationDeployment): Promise<void> {
+    const now = this.now();
+    const daySince = startOfDayIn(this.deps.timeZoneOf?.(deployment.userId) ?? null, now);
+    const changed = await this.deps.deployments
+      .update(deployment.id, { lastErrorCode: 'daily_limit' }, new Date(now))
+      .catch(() => undefined);
+    if (!changed) return;
+    const before = changed.before;
+    if (
+      before.lastErrorCode === 'daily_limit' &&
+      Date.parse(before.lastErrorAt ?? '') >= daySince
+    ) {
+      return;
+    }
+    this.log(`[n8n] Gmail: у агента ${deployment.solutionId} лимит писем на сегодня`);
+    await this.notify(deployment.userId, 'daily_limit', 'google');
+  }
+
   // --- одна попытка ------------------------------------------------------------------------
 
   /** Новая заявка: исполнение на каждый шаблон агента и попытка сразу. Ошибки — только в лог. */
@@ -269,7 +331,7 @@ export class N8nDelivery {
         (deployment) =>
           deployment.userId === lead.ownerId &&
           deployment.status !== 'pending' &&
-          this.providerEnabled(providerOf(deployment), lead.ownerId),
+          this.templateOpen(deployment, lead.ownerId),
       );
     for (const deployment of deployments) {
       try {
@@ -278,6 +340,7 @@ export class N8nDelivery {
           solutionId: lead.solutionId,
           leadId: lead.id,
           subject: deliverySubject(deployment.id, lead.id),
+          ...stepAuthority(deployment),
         });
         if (created && effect) await this.attempt(effect);
       } catch (error) {
@@ -356,19 +419,38 @@ export class N8nDelivery {
       return;
     }
     const provider = providerOf(deployment);
-    if (!this.providerEnabled(provider, effect.userId)) {
+    if (!this.templateOpen(deployment, effect.userId)) {
       await failBefore({ code: 'feature_off', retry: false });
       return;
     }
-    let fields: NotionLeadFields | GoogleCalendarLeadFields;
+    const gmail = sendsMessage(deployment);
+    let fields: NotionLeadFields | GoogleCalendarLeadFields | GmailLeadFields;
     try {
-      fields =
-        provider === 'google'
+      fields = gmail
+        ? parseGmailFields(deployment.fields)
+        : provider === 'google'
           ? parseGoogleCalendarFields(deployment.fields)
           : parseNotionLeadFields(deployment.fields);
     } catch {
       await failBefore({ code: 'fields_invalid', retry: false });
       return;
+    }
+    let recipient: string | null = null;
+    if (gmail) {
+      // Письмо только по правилам 4 и 4.1: разрешение выдано, заявка после одобрения, в контакте — адрес.
+      if (!grantsOf(connection.scopes).gmail) {
+        await failBefore({ code: 'scope_missing', retry: false });
+        return;
+      }
+      if (Date.parse(lead.createdAt) < Date.parse((fields as GmailLeadFields).approvedAt)) {
+        await failBefore({ code: 'before_approval', retry: false });
+        return;
+      }
+      recipient = recipientOf(lead.contact);
+      if (!recipient) {
+        await failBefore({ code: 'no_email', retry: false });
+        return;
+      }
     }
     const google = provider === 'google' ? this.deps.google?.() : null;
     if (provider === 'google' && !google) {
@@ -403,8 +485,19 @@ export class N8nDelivery {
     }
     const solution = await source.getSolution(effect.userId, lead.solutionId);
     const leadUrl = `${this.deps.siteUrl()}/solutions/${encodeURIComponent(lead.solutionId)}`;
-    const payload =
-      provider === 'google'
+    const payload = gmail
+      ? {
+          leadId: lead.id,
+          raw: buildRawMessage(
+            recipient!,
+            renderConfirmation({
+              ...(fields as GmailLeadFields),
+              clientName: lead.name,
+              agentName: solution?.name ?? '',
+            }),
+          ),
+        }
+      : provider === 'google'
         ? {
             leadId: lead.id,
             ...buildCalendarLeadEvent(lead, fields as GoogleCalendarLeadFields, {
@@ -421,7 +514,23 @@ export class N8nDelivery {
             }),
           };
 
-    const dispatched = await journal.dispatch(effect);
+    let dispatched: DeliveryEffect | null;
+    if (gmail) {
+      const now = this.now();
+      const sent = await journal.dispatchLimited(effect, {
+        solutionId: deployment.solutionId,
+        recipient: recipient!,
+        recipientSince: now - GMAIL_PER_RECIPIENT_WINDOW_MS,
+        daySince: startOfDayIn(this.deps.timeZoneOf?.(effect.userId) ?? null, now),
+        dailyLimit: GMAIL_DAILY_LIMIT_PER_AGENT,
+      });
+      if (sent.kind === 'limited' && sent.code === 'daily_limit') {
+        await this.dailyLimitReached(deployment);
+      }
+      dispatched = sent.kind === 'dispatched' ? sent.effect : null;
+    } else {
+      dispatched = await journal.dispatch(effect);
+    }
     if (!dispatched) return;
     const outcome = await n8n.runWebhook(webhook.path, webhook.secret, payload);
     const at = new Date(this.now());
@@ -433,6 +542,16 @@ export class N8nDelivery {
       await this.deps.connections
         .update(connection.id, { ok: true, lastErrorCode: null }, at)
         .catch(() => undefined);
+      return;
+    }
+    if (gmail && outcome.kind === 'unknown') {
+      // Письмо могло уйти, а прочитать отправленное нельзя: без повтора, решает владелец (4).
+      await journal.markUnknown(dispatched);
+      this.log(
+        `[n8n] заявка ${lead.id}, шаблон ${deployment.id}: письмо, возможно, не отправлено (${outcome.reason})`,
+      );
+      // Без статуса n8n отвечает и на истёкший токен: следующий запуск пойдёт с новым.
+      if (outcome.reason === 'no_status' && google) await google.refresh(connection.id);
       return;
     }
     if (outcome.kind === 'unknown' && outcome.reason === 'no_status' && google && !afterRefresh) {
@@ -478,6 +597,16 @@ export class N8nDelivery {
       }
       await journal.fail(dispatched, meta('reconnect_required', false));
       await this.scopeRevoked(connection.id, effect.userId);
+      return;
+    }
+    if (gmail && !['auth', 'rate_limit', 'forbidden'].includes(outcome.code)) {
+      // Gmail не принял письмо (адрес, тело) или ответил 5xx: без автоматического повтора — письмо
+      // клиенту не должно уйти дважды. «Отправить ещё раз» — у заявки.
+      const code = outcome.code === 'provider_5xx' ? 'provider_5xx' : 'provider_rejected';
+      await journal.fail(dispatched, meta(code, false));
+      await this.deps.deployments
+        .update(deployment.id, { lastErrorCode: code }, at)
+        .catch(() => undefined);
       return;
     }
     if (provider === 'google' && outcome.code === 'not_found') {
@@ -587,6 +716,7 @@ export class N8nDelivery {
     const subject = parseSubject(effect.leadId);
     const deployment = subject ? this.deps.deployments.get(subject.deploymentId) : undefined;
     if (!subject || !deployment || deployment.userId !== effect.userId) return;
+    if (sendsMessage(deployment)) return;
     const connection = this.deps.connections.get(deployment.connectionId);
     if (!connection || connection.status !== 'connected') return;
     if (providerOf(deployment) === 'google') {
@@ -734,12 +864,13 @@ export class N8nDelivery {
     if (!deployment || deployment.userId !== userId || deployment.status === 'removed') {
       return 'not_found';
     }
+    if (!this.templateOpen(deployment, userId)) return 'not_found';
     if (deployment.status !== 'active') return 'needs_attention';
     const connection = this.deps.connections.get(deployment.connectionId);
     if (!connection || connection.status !== 'connected') return 'not_connected';
     if (!this.tierActive(userId)) return 'tier_inactive';
     const subject = deliverySubject(deploymentId, leadId);
-    const latest = await journal.latest(userId, subject);
+    let latest = await journal.latest(userId, subject);
     if (!latest) {
       const lead = await source.getLead(userId, leadId);
       if (!lead || lead.solutionId !== deployment.solutionId) return 'not_found';
@@ -748,11 +879,22 @@ export class N8nDelivery {
         solutionId: lead.solutionId,
         leadId,
         subject,
+        ...stepAuthority(deployment),
       });
       if (effect?.status === 'reserved') await this.attempt(effect);
       return 'started';
     }
     if (latest.status === 'committed') return 'sent';
+    if (latest.status === 'unknown' && sendsMessage(deployment)) {
+      // «Отправить ещё раз» у письма с неясным исходом: владелец решил, что оно не дошло. Лимиты
+      // проверяются заново — этот шаг в счёт больше не идёт, другие письма на адрес — идут.
+      latest = await journal.fail(
+        latest,
+        { code: OWNER_RESEND_RESOLVER, retry: false },
+        OWNER_RESEND_RESOLVER,
+      );
+      if (!latest) return 'in_progress';
+    }
     if (latest.status !== 'failed') return 'in_progress';
     const next =
       latest.attempts < MAX_ATTEMPTS
@@ -772,6 +914,7 @@ export class N8nDelivery {
     if (!journal || !this.tierActive(userId)) return 0;
     let retried = 0;
     for (const effect of await journal.failed(userId, RESUME_SCAN)) {
+      if (SKIP_CODES.has(effect.resultMeta.code ?? '')) continue;
       const subject = parseSubject(effect.leadId);
       if (!subject || !this.ofProvider(subject.deploymentId, provider)) continue;
       const result = await this.retryLead(userId, subject.deploymentId, subject.leadId);
@@ -806,7 +949,7 @@ export class N8nDelivery {
         state: n8nStateOf(effect),
         code: effect.status === 'failed' ? (effect.resultMeta.code ?? null) : null,
         url:
-          effect.status === 'committed' && effect.resultRef
+          effect.status === 'committed' && effect.resultRef && !sendsMessage(deployment)
             ? providerOf(deployment) === 'google'
               ? GOOGLE_CALENDAR_URL
               : notionPageUrl(effect.resultRef)
@@ -820,7 +963,9 @@ export class N8nDelivery {
   async pending(userId: string, provider?: N8nProvider): Promise<number> {
     const journal = this.deps.journal();
     if (!journal) return 0;
-    const failed = await journal.failed(userId, RESUME_SCAN);
+    const failed = (await journal.failed(userId, RESUME_SCAN)).filter(
+      (effect) => !SKIP_CODES.has(effect.resultMeta.code ?? ''),
+    );
     if (!provider) return failed.length;
     return failed.filter((effect) => {
       const subject = parseSubject(effect.leadId);
@@ -841,8 +986,30 @@ export function providerOf(deployment: Pick<AutomationDeployment, 'templateId'>)
   return templateSpec(deployment.templateId)?.provider ?? 'notion';
 }
 
+/** Шаблон отправляет письмо клиенту (`message.send`). */
+export function sendsMessage(deployment: Pick<AutomationDeployment, 'templateId'>): boolean {
+  return templateSpec(deployment.templateId)?.action === MESSAGE_SEND_ACTION;
+}
+
+/**
+ * Действие шага и кто его разрешил: письмо Gmail — `message.send` с одобрения текста владельцем
+ * (SQL 0019), остальное — по умолчанию журнала (`record.create_external`, `risk_low`).
+ */
+export function stepAuthority(deployment: Pick<AutomationDeployment, 'id' | 'templateId'>): {
+  action?: string;
+  authorizedBy?: string;
+} {
+  return sendsMessage(deployment)
+    ? { action: MESSAGE_SEND_ACTION, authorizedBy: `template_approval:${deployment.id}` }
+    : {};
+}
+
 export function n8nStateOf(effect: DeliveryEffect): N8nLeadState {
   if (effect.status === 'committed') return 'sent';
+  if (effect.status === 'unknown' && effect.action === MESSAGE_SEND_ACTION) return 'unknown';
+  if (effect.status === 'failed' && SKIP_CODES.has(effect.resultMeta.code ?? '')) {
+    return 'skipped';
+  }
   if (effect.status !== 'failed' || !isFinalFailure(effect)) return 'sending';
   return effect.resultMeta.code && WAITING_CODES.has(effect.resultMeta.code) ? 'waiting' : 'failed';
 }

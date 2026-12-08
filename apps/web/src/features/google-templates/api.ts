@@ -5,9 +5,9 @@ import { API_BASE } from '@/lib/api-config';
 export { ApiError };
 
 /**
- * Подключение Google для шаблонов и «Заявка → Google Календарь» у агента
- * (docs/N8N_GOOGLE_TEMPLATES.md, шаг 7b-2). Токены, id объектов n8n и адреса вебхуков — только на
- * сервере.
+ * Подключение Google для шаблонов, «Заявка → Google Календарь» и «Подтверждение клиенту из Gmail» у
+ * агента (docs/N8N_GOOGLE_TEMPLATES.md, шаги 7b-2 и 7b-3). Токены, id объектов n8n и адреса вебхуков —
+ * только на сервере.
  */
 export interface GoogleTemplatesStatus {
   /** `false` — шаблоны Google выключены в Ketner, а Google ещё подключён: только отключение. */
@@ -20,6 +20,8 @@ export interface GoogleTemplatesStatus {
   grants: { calendar: boolean; gmail: boolean };
   lastErrorCode: string | null;
   connectedAt: string | null;
+  /** Шаблон Gmail открыт (миграция 0019 применена). */
+  gmailAvailable?: boolean;
   tier?: {
     active: boolean;
     name: string | null;
@@ -29,6 +31,21 @@ export interface GoogleTemplatesStatus {
 }
 
 export const CALENDAR_TEMPLATE_ID = 'lead_to_google_calendar';
+export const GMAIL_TEMPLATE_ID = 'lead_to_gmail_confirmation';
+/** Не больше стольких писем у агента за сутки (сервер: GMAIL_DAILY_LIMIT_PER_AGENT). */
+export const GMAIL_DAILY_LIMIT = 30;
+
+export interface GmailFields {
+  variant: 'short' | 'detailed';
+  signature: string;
+}
+
+/** Письмо, которое уйдёт клиенту (имя клиента — пример). `text` одобряется при включении. */
+export interface GmailPreview {
+  subject: string;
+  body: string;
+  text: string;
+}
 
 export interface CalendarFields {
   delayHours: number;
@@ -51,7 +68,8 @@ export interface CalendarTemplate {
 export interface CalendarLeadDelivery {
   deploymentId: string;
   templateId: string;
-  state: 'sent' | 'sending' | 'failed' | 'waiting';
+  /** `skipped` — письмо не отправлялось по правилу; `unknown` — письмо могло уйти (Gmail). */
+  state: 'sent' | 'sending' | 'failed' | 'waiting' | 'skipped' | 'unknown';
   code: string | null;
   url: string | null;
 }
@@ -108,6 +126,23 @@ export const googleTemplatesApi = {
       `/templates/${encodeURIComponent(solutionId)}/${CALENDAR_TEMPLATE_ID}`,
       { method: 'PUT', body: { fields, language } },
     ),
+  /** Точный текст письма перед одобрением. */
+  previewGmail: (solutionId: string, fields: GmailFields, language: 'ru' | 'en') =>
+    request<GmailPreview>(
+      `/templates/${encodeURIComponent(solutionId)}/${GMAIL_TEMPLATE_ID}/preview`,
+      { method: 'POST', body: { fields, language } },
+    ),
+  /** Включить письмо клиенту с тем текстом, что видел владелец (это и есть одобрение). */
+  enableGmail: (
+    solutionId: string,
+    fields: GmailFields,
+    language: 'ru' | 'en',
+    approvedText: string,
+  ) =>
+    request<CalendarTemplate>(`/templates/${encodeURIComponent(solutionId)}/${GMAIL_TEMPLATE_ID}`, {
+      method: 'PUT',
+      body: { fields, language, approvedText },
+    }),
   disable: (deploymentId: string) =>
     request<CalendarTemplate>(`/templates/${encodeURIComponent(deploymentId)}`, {
       method: 'DELETE',
