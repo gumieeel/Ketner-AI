@@ -236,8 +236,9 @@ Gmail прямо советует `gmail.send` приложениям, кото�
 
 1. Шаг 7a слит и выложен: `https://ketner.org/privacy?lang=en` и `https://ketner.org/terms?lang=en`
    открываются по-английски в окне без входа (и с выключенным JavaScript — текст уже в HTML). В
-   Branding → App privacy policy link и Terms of service link — эти адреса; Developer contact
-   information — ketner.support@gmail.com. Бренд опубликован (Published), статус проверки — Verified.
+   Branding → App privacy policy link и Terms of service link — эти адреса; **User support email и
+   Developer contact information — ketner.support@gmail.com** (08.12.2026: на экране «не проверено»
+   ещё виден личный адрес владельца — заменить в Branding до подачи). Бренд опубликован (Published), статус проверки — Verified.
    Если Google попросит повторно проверить бренд из-за новых ссылок — это 2–3 дня, подавать после.
 2. ~~Data access → Add or remove scopes: добавить выбранные разрешения (2.1, 2.2).~~ **Сделано
    08.12.2026:** `calendar.app.created` — Non-sensitive, `gmail.send` — Sensitive (обоснование
@@ -277,9 +278,10 @@ Gmail прямо советует `gmail.send` приложениям, кото�
    только `gmail.send`. Предупреждение «не проверено» и лимит 100 пользователей до проверки — для
    пилота нормально.
 
-Шаг 7b-2 (подключение Google, шаблон Календаря, карточки на пилоте) слит. 7b-3 — Gmail с
-ограничениями отправки (N8N_GOOGLE_TEMPLATES, 4.1) — PR этого шага; шаблон Gmail открывается после
-записи SQL 0019 в список миграций. Видео для подачи `gmail.send` (раздел 5) — после пилота Gmail.
+Шаги 7b-2 (подключение Google, шаблон Календаря, карточки) и 7b-3 (Gmail с ограничениями отправки,
+N8N_GOOGLE_TEMPLATES, 4.1) слиты, пилот Календаря пройден 08.12.2026. SQL 0019 вносится в список
+миграций (PR этого шага) — после выкладки шаблон Gmail открывается. Видео для подачи `gmail.send`
+(раздел 5) — после пилота Gmail.
 
 ## 9. Источники (справка Google, 06.12.2026)
 

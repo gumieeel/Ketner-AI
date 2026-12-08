@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { openTestSql } from '../testing/sql.js';
 import { runMigrations } from '../db/migrate.js';
@@ -13,12 +12,7 @@ import {
 } from '../google/delivery-journal.js';
 
 // Ограничения писем Gmail в Postgres (docs/N8N_GOOGLE_TEMPLATES.md, 4.1): проверка и отправка под
-// блокировкой агента, адрес — из bot_leads. Предложение 0019 тест применяет сам: в списке миграций
-// его нет до согласия владельца.
-const proposal = readFileSync(
-  new URL('../../../../docs/n8n/0019_template_approval.proposal.sql', import.meta.url),
-  'utf8',
-);
+// блокировкой агента, адрес — из bot_leads. Значение template_approval принимает миграция 0019.
 const DEPLOYMENT = 'dep_gmail_aaaaaaaaaaaa';
 const USER = 'u-g';
 const AGENT = 'sol-g';
@@ -31,7 +25,6 @@ test('письма Gmail в Postgres: один адрес — одно пись�
   }
   t.after(() => sql.close());
   await runMigrations(sql.db, MIGRATIONS);
-  await sql.runner.query(proposal);
   const q = (text: string, params: unknown[] = []) => sql.runner.query(text, params);
   await q(
     `INSERT INTO solutions (id, user_id, type, status, name, current_version, active_version, template)

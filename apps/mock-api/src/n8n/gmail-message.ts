@@ -3,8 +3,9 @@
  * адрес из заявки, фиксированные тексты Ketner, письмо RFC 2822 для `users.messages.send`.
  *
  * Письмо целиком собирает Ketner; n8n получает только `raw` (base64url) и пересылает его в Gmail.
- * Значения из заявки и полей не могут добавить заголовок: адрес проверен строго, имя, название
- * агента и подпись — в одну строку без управляющих символов, тема — encoded-word, тело — base64.
+ * Значения из заявки и полей не могут добавить заголовок: адрес проверен строго, имя клиента — только
+ * если похоже на имя (`clientNameOf`), название агента и подпись — в одну строку без управляющих
+ * символов, тема — encoded-word, тело — base64.
  */
 
 import type { TemplateLanguage } from './catalogue.js';
@@ -47,8 +48,26 @@ export function oneLine(value: string, max: number): string {
 }
 
 export const SIGNATURE_MAX = 100;
-const NAME_MAX = 80;
 const AGENT_MAX = 80;
+
+/** Имя клиента в приветствии — не длиннее (символов, после нормализации). */
+export const CLIENT_NAME_MAX = 40;
+
+// Слова из букв любого алфавита (с диакритикой), между ними — один пробел, дефис или апостроф.
+const CLIENT_NAME = /^(?:\p{L}\p{M}*)+(?:[ '’ʼ-](?:\p{L}\p{M}*)+)*$/u;
+
+/**
+ * Имя клиента для приветствия или null. Имя пишет посетитель сайта, а письмо уходит из Gmail владельца
+ * на любой адрес: в имени не должно быть ссылки или рекламы. Поэтому имя берётся, только если похоже
+ * на имя — буквы (в том числе кириллица), пробел, дефис, апостроф, не длиннее 40 символов; цифры, `@`,
+ * точки, `://` и любые другие знаки — письмо без имени («Здравствуйте!»).
+ */
+export function clientNameOf(value: string): string | null {
+  const name = value.normalize('NFC').trim().replace(/ {2,}/g, ' ');
+  if (name.length === 0 || [...name].length > CLIENT_NAME_MAX) return null;
+  if (/[0-9@]|:\/\//.test(name)) return null;
+  return CLIENT_NAME.test(name) ? name : null;
+}
 
 export interface GmailOwnerFields {
   variant: GmailVariant;
@@ -71,7 +90,7 @@ export interface Confirmation {
 export function renderConfirmation(input: ConfirmationInput): Confirmation {
   const en = input.language === 'en';
   const agent = oneLine(input.agentName, AGENT_MAX) || (en ? 'Our team' : 'Наша команда');
-  const name = oneLine(input.clientName, NAME_MAX);
+  const name = clientNameOf(input.clientName) ?? '';
   const signature = oneLine(input.signature, SIGNATURE_MAX) || agent;
   const hello = en ? `Hello${name ? `, ${name}` : ''}!` : `Здравствуйте${name ? `, ${name}` : ''}!`;
   const lines =
