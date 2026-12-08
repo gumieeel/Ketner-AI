@@ -185,6 +185,21 @@ export const ACTIONS = {
     requires: ['crm'],
     description: 'Запись в системе владельца (одна заявка)',
   },
+  'calendar.create_event': {
+    id: 'calendar.create_event',
+    // Шаблон «Заявка → Google Календарь» (docs/N8N_GOOGLE_TEMPLATES.md, 3): событие «связаться с
+    // клиентом» в календаре владельца, который создал Ketner. Без участников — никому, кроме
+    // владельца, ничего не уходит; владелец удаляет событие у себя.
+    consequences: {
+      effect: 'write',
+      reach: 'external',
+      audience: 'single',
+      reversible: true,
+      impact: 'routine',
+    },
+    requires: ['calendar_booking'],
+    description: 'Событие в календаре владельца без участников (одна заявка)',
+  },
   'record.update_significant': {
     id: 'record.update_significant',
     consequences: {

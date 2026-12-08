@@ -3,7 +3,9 @@
  * вместе с их запусками с ошибкой (`deleteN8nObject` удаляет запуски явно, до процесса) и строки
  * `automation_deployments` (первыми — ON DELETE RESTRICT), отзыв
  * доступа у Notion, удаление учётных данных в n8n (недоступен — в очередь очистки) и строк
- * `integration_connections`, незавершённые подключения (`notion_oauth`).
+ * `integration_connections`, незавершённые подключения (`notion_oauth`). Подключения Google для
+ * шаблонов (docs/N8N_GOOGLE_TEMPLATES.md, 1.4) — тем же шагом: отзыв у Google, учётные данные в n8n,
+ * строки, незавершённые подключения (`google_templates_oauth`).
  */
 
 import type { AccountErasure } from '../platform/account-erasure.js';
@@ -11,18 +13,21 @@ import type { IntegrationConnectionStore } from './connection-store.js';
 import type { AutomationDeploymentStore } from './deployment-store.js';
 import type { NotionConnections } from './notion-connections.js';
 import type { NotionStateStore } from './notion-state-store.js';
+import type { GoogleConnections } from './google-connections.js';
+import type { GoogleTemplatesStateStore } from './google-state-store.js';
 
 export const N8N_ERASURE_STEP = 'n8n';
 
-export function registerN8nErasure(
-  registry: AccountErasure,
-  deps: {
-    store: IntegrationConnectionStore;
-    connections: NotionConnections;
-    deployments?: AutomationDeploymentStore;
-    states?: NotionStateStore;
-  },
-): void {
+export interface N8nErasureDeps {
+  store: IntegrationConnectionStore;
+  connections: NotionConnections;
+  deployments?: AutomationDeploymentStore;
+  states?: NotionStateStore;
+  google?: GoogleConnections;
+  googleStates?: GoogleTemplatesStateStore;
+}
+
+export function registerN8nErasure(registry: AccountErasure, deps: N8nErasureDeps): void {
   registry.register({
     name: N8N_ERASURE_STEP,
 
@@ -38,7 +43,15 @@ export function registerN8nErasure(
         { what: 'строки integration_connections', count: rows.length },
         {
           what: 'отзыв доступа Notion',
-          count: rows.filter((row) => deps.store.hasStoredToken(row.id)).length,
+          count: rows.filter(
+            (row) => row.provider === 'notion' && deps.store.hasStoredToken(row.id),
+          ).length,
+        },
+        {
+          what: 'отзыв доступа Google (шаблоны)',
+          count: rows.filter(
+            (row) => row.provider === 'google' && deps.store.hasStoredToken(row.id),
+          ).length,
         },
         {
           what: 'учётные данные в n8n',
@@ -48,27 +61,48 @@ export function registerN8nErasure(
           what: 'незавершённые подключения (notion_oauth)',
           count: deps.states?.idsOf(userId).length ?? 0,
         },
+        {
+          what: 'незавершённые подключения (google_templates_oauth)',
+          count: deps.googleStates?.idsOf(userId).length ?? 0,
+        },
       ];
     },
 
     async erase(userId) {
       const result = await deps.connections.eraseAccount(userId);
+      const google = (await deps.google?.eraseAccount(userId)) ?? {
+        connections: 0,
+        revoked: 0,
+        n8nDeleted: 0,
+        queued: 0,
+        notes: [],
+      };
       let states = 0;
       for (const id of deps.states?.idsOf(userId) ?? []) {
         if (await deps.states!.docs.removeDurable(id)) states += 1;
       }
-      const notes = [...result.notes];
-      if (result.queued) {
-        notes.push(`объектов n8n в очереди очистки: ${result.queued} (n8n был недоступен)`);
+      let googleStates = 0;
+      for (const id of deps.googleStates?.idsOf(userId) ?? []) {
+        if (await deps.googleStates!.docs.removeDurable(id)) googleStates += 1;
+      }
+      const notes = [...result.notes, ...google.notes];
+      const queued = result.queued + google.queued;
+      if (queued) {
+        notes.push(`объектов n8n в очереди очистки: ${queued} (n8n был недоступен)`);
       }
       return {
         items: [
           { what: 'строки automation_deployments', count: result.deployments },
           { what: 'процессы в n8n (с их запусками с ошибкой)', count: result.workflowsDeleted },
-          { what: 'строки integration_connections', count: result.connections },
+          {
+            what: 'строки integration_connections',
+            count: result.connections + google.connections,
+          },
           { what: 'отзыв доступа Notion', count: result.revoked },
-          { what: 'учётные данные в n8n', count: result.n8nDeleted },
+          { what: 'отзыв доступа Google (шаблоны)', count: google.revoked },
+          { what: 'учётные данные в n8n', count: result.n8nDeleted + google.n8nDeleted },
           { what: 'незавершённые подключения (notion_oauth)', count: states },
+          { what: 'незавершённые подключения (google_templates_oauth)', count: googleStates },
         ],
         notes,
       };

@@ -122,6 +122,8 @@ export interface AppDeps {
   telegramChannelStore?: TelegramChannelStore;
   /** Подключения шаблонов n8n (docs/N8N_TEMPLATES.md, 3); в тестах — свои. */
   n8nConnections?: ApiDeps['n8nConnections'];
+  /** Подключение Google для шаблонов n8n (docs/N8N_GOOGLE_TEMPLATES.md); в тестах — своё. */
+  googleTemplates?: ApiDeps['googleTemplates'];
   /** Запросы к Bot API Telegram для ботов владельцев; в тестах подменяется. */
   telegramChannelFetch?: typeof fetch;
   /** Чаты клиентов в каналах Telegram; в тестах — в памяти. */

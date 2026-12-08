@@ -31,6 +31,8 @@ import { BotLinkAndQr, BotSiteInstall } from './bot-install';
 import { BotPreviewChat } from './bot-preview-chat';
 import { GoogleSheetCard } from './google-sheet-card';
 import { NotionTemplateCard } from './notion-card';
+import { GoogleTemplatesCard } from './google-templates-card';
+import { googleTemplatesApi, type CalendarLeadDelivery } from '@/features/google-templates/api';
 import { TelegramChannelCard } from './telegram-channel-card';
 import { ProcessDiagram } from './process-diagram';
 import { googleSheetsApi, type LeadDeliveryState } from '@/features/google/api';
@@ -344,6 +346,32 @@ function LeadsSection({
     loadNotionDeliveries();
   };
 
+  // Шаблоны Google (шаг 7b-2): только пилот; 503 — ни карточки, ни отметок.
+  const [googleTemplates, setGoogleTemplates] = useState(false);
+  const [calendarDeliveries, setCalendarDeliveries] = useState<
+    Record<string, CalendarLeadDelivery[]>
+  >({});
+  const loadCalendarDeliveries = useCallback(() => {
+    if (!googleTemplates || !leadIds) return;
+    googleTemplatesApi.deliveries(leadIds.split(',')).then(
+      (result) => setCalendarDeliveries(result.deliveries),
+      () => setCalendarDeliveries({}),
+    );
+  }, [googleTemplates, leadIds]);
+  useEffect(() => {
+    loadCalendarDeliveries();
+  }, [loadCalendarDeliveries]);
+
+  const retryCalendar = async (deploymentId: string, leadId: string) => {
+    setError(null);
+    try {
+      await googleTemplatesApi.retry(deploymentId, leadId);
+    } catch (caught) {
+      setError(caught);
+    }
+    loadCalendarDeliveries();
+  };
+
   const retryDelivery = async (leadId: string) => {
     setError(null);
     try {
@@ -369,6 +397,11 @@ function LeadsSection({
       <LeadNotifyCard id={id} overview={overview} onSave={onSave} />
       <GoogleSheetCard onChange={loadDeliveries} onAvailable={setSheets} />
       <NotionTemplateCard solutionId={id} onChange={loadNotionDeliveries} onAvailable={setNotion} />
+      <GoogleTemplatesCard
+        solutionId={id}
+        onChange={loadCalendarDeliveries}
+        onAvailable={setGoogleTemplates}
+      />
       {error ? (
         <div className="mt-4">
           <ErrorNotice error={error} redirect={`/solutions/${id}`} />
@@ -426,6 +459,15 @@ function LeadsSection({
                         key={delivery.deploymentId}
                         delivery={delivery}
                         onRetry={() => void retryNotion(delivery.deploymentId, lead.id)}
+                      />
+                    ))
+                  : null}
+                {googleTemplates
+                  ? (calendarDeliveries[lead.id] ?? []).map((delivery) => (
+                      <CalendarDeliveryMark
+                        key={delivery.deploymentId}
+                        delivery={delivery}
+                        onRetry={() => void retryCalendar(delivery.deploymentId, lead.id)}
                       />
                     ))
                   : null}
@@ -515,6 +557,59 @@ function NotionDeliveryMark({
       {delivery.state === 'failed' ? (
         <Button variant="ghost" size="sm" onClick={onRetry}>
           {t('notion.lead.retry')}
+        </Button>
+      ) : null}
+    </span>
+  );
+}
+
+/** Причина сбоя события в Google Календаре по коду журнала. */
+const CALENDAR_REASON: Record<string, TranslationKey> = {
+  calendar_missing: 'googleTemplates.reason.calendarMissing',
+  reconnect_required: 'googleTemplates.reason.noAccess',
+  disconnected: 'googleTemplates.reason.noAccess',
+  auth: 'googleTemplates.reason.noAccess',
+  token_unavailable: 'googleTemplates.reason.busy',
+  rate_limit: 'googleTemplates.reason.busy',
+  provider_5xx: 'googleTemplates.reason.busy',
+  not_written: 'googleTemplates.reason.busy',
+  no_status: 'googleTemplates.reason.busy',
+  tier_inactive: 'googleTemplates.reason.tierInactive',
+  stale_event: 'googleTemplates.reason.stale',
+  template_removed: 'googleTemplates.reason.removed',
+  feature_off: 'googleTemplates.reason.removed',
+};
+
+/** Отметка «в Календаре» / «ставится» / «не в Календаре: причина». */
+function CalendarDeliveryMark({
+  delivery,
+  onRetry,
+}: {
+  delivery: CalendarLeadDelivery;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+  const reason = t(CALENDAR_REASON[delivery.code ?? ''] ?? 'googleTemplates.reason.other');
+  return (
+    <span className="flex items-center gap-2" data-testid="calendar-lead-mark">
+      <Badge tone={NOTION_TONE[delivery.state]}>
+        {delivery.state === 'failed' || delivery.state === 'waiting'
+          ? t(`googleTemplates.lead.${delivery.state}`, { reason })
+          : t(`googleTemplates.lead.${delivery.state}`)}
+      </Badge>
+      {delivery.state === 'sent' && delivery.url ? (
+        <a
+          href={delivery.url}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="text-[13px] font-medium text-accent underline-offset-4 hover:underline"
+        >
+          {t('googleTemplates.lead.open')}
+        </a>
+      ) : null}
+      {delivery.state === 'failed' ? (
+        <Button variant="ghost" size="sm" onClick={onRetry}>
+          {t('googleTemplates.lead.retry')}
         </Button>
       ) : null}
     </span>

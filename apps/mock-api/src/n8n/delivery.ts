@@ -28,16 +28,38 @@ import {
   type DeliveryMeta,
 } from '../google/delivery-journal.js';
 import type { N8nAdapter } from './adapter.js';
-import { buildNotionLeadPage, parseNotionLeadFields, type NotionLeadFields } from './catalogue.js';
+import {
+  buildCalendarLeadEvent,
+  buildNotionLeadPage,
+  parseGoogleCalendarFields,
+  parseNotionLeadFields,
+  type GoogleCalendarLeadFields,
+  type N8nProvider,
+  type NotionLeadFields,
+} from './catalogue.js';
 import type { IntegrationConnectionStore } from './connection-store.js';
 import type { AutomationDeployment, AutomationDeploymentStore } from './deployment-store.js';
-import { DeploymentError, withNotionToken } from './deployments.js';
+import {
+  DeploymentError,
+  templateSpec,
+  withGoogleToken,
+  withNotionToken,
+  type GoogleTokenSource,
+} from './deployments.js';
+import {
+  GOOGLE_CALENDAR_URL,
+  GOOGLE_RATE_REASONS,
+  GoogleApiError,
+  findLeadEvent,
+} from './google-calendar-api.js';
 
 export { N8N_DELIVERY };
 import { NotionApiError, findNotionLeadPage, notionPageUrl } from './notion-api.js';
 import type { RefreshResult } from './notion-connections.js';
 
 export const RECONCILE_RESOLVER = 'reconcile:notion_lead_id';
+/** Сверка события Google Календаря по `extendedProperties.private.ketnerLeadId`. */
+export const GOOGLE_RECONCILE_RESOLVER = 'reconcile:google_lead_id';
 /** n8n недоступен дольше — заявка не отправляется сама (`stale_event`), только «повторить». */
 export const STALE_EVENT_MS = 72 * 60 * 60_000;
 /** Сверка неясного исхода — не раньше, чем через 2 минуты: Notion мог ещё не показать страницу. */
@@ -50,7 +72,12 @@ const RESUME_SCAN = 500;
 export type N8nLeadState = 'sent' | 'sending' | 'failed' | 'waiting';
 
 /** Поломка, о которой владелец получает письмо и Telegram (один раз). */
-export type N8nNotice = 'reconnect_required' | 'database_missing' | 'fields_rejected';
+export type N8nNotice =
+  | 'reconnect_required'
+  | 'database_missing'
+  | 'fields_rejected'
+  /** Google: календарь «Заявки Ketner» удалён владельцем. */
+  | 'calendar_missing';
 
 export type N8nRetryResult =
   | 'started'
@@ -77,6 +104,9 @@ const WAITING_CODES = new Set([
   'n8n_not_configured',
   'workflow_mismatch',
   'secret_unreadable',
+  'calendar_missing',
+  'scope_revoked',
+  'feature_off',
 ]);
 
 export interface N8nDeliveryDeps {
@@ -86,12 +116,18 @@ export interface N8nDeliveryDeps {
   connections: IntegrationConnectionStore;
   n8n: () => N8nAdapter | null;
   refresh: (connectionId: string) => Promise<RefreshResult>;
+  /** Токен Google для шаблонов Google (n8n/google-connections.ts). */
+  google?: () => GoogleTokenSource | null;
+  /** Открыт ли провайдер аккаунту (шаблоны Google — пилот, n8n/google-switch.ts). */
+  providerEnabled?: (provider: N8nProvider, userId: string) => boolean;
+  /** Часовой пояс владельца для времени события. */
+  timeZoneOf?: (userId: string) => string | null;
   /** Включено ли для аккаунта (переключатель или пилот, таблицы 0018); без аккаунта — хоть для кого-то. */
   enabled: (userId?: string) => boolean;
   siteUrl: () => string;
   /** Активен ли тариф: нет — запуск ждёт с `tier_inactive`, после продления обход отправит сам. */
   tierActive?: (userId: string) => boolean;
-  notify?: (userId: string, notice: N8nNotice) => Promise<void>;
+  notify?: (userId: string, notice: N8nNotice, provider: N8nProvider) => Promise<void>;
   /** Запросы к Notion для сверки (не через n8n). */
   fetchImpl?: typeof fetch;
   now?: () => number;
@@ -136,6 +172,10 @@ export class N8nDelivery {
     this.log = deps.log ?? ((message) => console.warn(message));
   }
 
+  private providerEnabled(provider: N8nProvider, userId: string): boolean {
+    return this.deps.providerEnabled?.(provider, userId) ?? provider === 'notion';
+  }
+
   private tierActive(userId: string): boolean {
     return this.deps.tierActive?.(userId) ?? true;
   }
@@ -161,24 +201,41 @@ export class N8nDelivery {
 
   // --- поломки -----------------------------------------------------------------------------
 
-  private async notify(userId: string, notice: N8nNotice): Promise<void> {
+  private async notify(userId: string, notice: N8nNotice, provider: N8nProvider): Promise<void> {
     this.log(`[n8n] поломка у аккаунта ${userId}: ${notice}`);
-    await this.deps.notify?.(userId, notice).catch((error: unknown) => {
+    await this.deps.notify?.(userId, notice, provider).catch((error: unknown) => {
       this.log(`[n8n] уведомление владельцу ${userId} не отправлено: ${String(error)}`);
     });
   }
 
   /** Подключение перестало работать (обновление токена не удалось): уведомление один раз. */
-  private async connectionBroken(connectionId: string, userId: string): Promise<void> {
+  private async connectionBroken(
+    connectionId: string,
+    userId: string,
+    provider: N8nProvider,
+  ): Promise<void> {
     if (this.connectionNoticed.has(connectionId)) return;
     this.connectionNoticed.add(connectionId);
-    await this.notify(userId, 'reconnect_required');
+    await this.notify(userId, 'reconnect_required', provider);
+  }
+
+  /** Google снял разрешение (403 без лимита): подключение `reconnect_required`, уведомление. */
+  private async scopeRevoked(connectionId: string, userId: string): Promise<void> {
+    await this.deps.connections
+      .update(connectionId, { status: 'reconnect_required', lastErrorCode: 'scope_revoked' })
+      .catch(() => undefined);
+    await this.connectionBroken(connectionId, userId, 'google');
   }
 
   /** Шаблон требует действия владельца; уведомление — только при переходе из `active`. */
   private async needsAttention(
     deployment: AutomationDeployment,
-    code: 'database_missing' | 'fields_rejected' | 'workflow_mismatch' | 'secret_unreadable',
+    code:
+      | 'database_missing'
+      | 'fields_rejected'
+      | 'workflow_mismatch'
+      | 'secret_unreadable'
+      | 'calendar_missing',
   ): Promise<void> {
     const changed = await this.deps.deployments
       .update(
@@ -191,8 +248,8 @@ export class N8nDelivery {
         return undefined;
       });
     if (!changed || changed.before.status !== 'active') return;
-    if (code === 'database_missing' || code === 'fields_rejected') {
-      await this.notify(deployment.userId, code);
+    if (code === 'database_missing' || code === 'fields_rejected' || code === 'calendar_missing') {
+      await this.notify(deployment.userId, code, providerOf(deployment));
     } else {
       // Копия в n8n не та или секрет не читается: исправляет команда (снять и включить шаблон).
       this.log(`[n8n] шаблон ${deployment.id}: ${code} — нужно снять и включить заново`);
@@ -209,7 +266,10 @@ export class N8nDelivery {
     const deployments = this.deps.deployments
       .liveOf(lead.solutionId)
       .filter(
-        (deployment) => deployment.userId === lead.ownerId && deployment.status !== 'pending',
+        (deployment) =>
+          deployment.userId === lead.ownerId &&
+          deployment.status !== 'pending' &&
+          this.providerEnabled(providerOf(deployment), lead.ownerId),
       );
     for (const deployment of deployments) {
       try {
@@ -295,11 +355,24 @@ export class N8nDelivery {
       await failBefore({ code: 'n8n_not_configured', retry: false });
       return;
     }
-    let fields: NotionLeadFields;
+    const provider = providerOf(deployment);
+    if (!this.providerEnabled(provider, effect.userId)) {
+      await failBefore({ code: 'feature_off', retry: false });
+      return;
+    }
+    let fields: NotionLeadFields | GoogleCalendarLeadFields;
     try {
-      fields = parseNotionLeadFields(deployment.fields);
+      fields =
+        provider === 'google'
+          ? parseGoogleCalendarFields(deployment.fields)
+          : parseNotionLeadFields(deployment.fields);
     } catch {
       await failBefore({ code: 'fields_invalid', retry: false });
+      return;
+    }
+    const google = provider === 'google' ? this.deps.google?.() : null;
+    if (provider === 'google' && !google) {
+      await failBefore({ code: 'n8n_not_configured', retry: false });
       return;
     }
     const webhook = this.deps.deployments.webhookOf(deployment.id);
@@ -315,14 +388,38 @@ export class N8nDelivery {
       // Иначе шаг остаётся `reserved`: обход возьмёт его, когда истечёт аренда.
       return;
     }
+    if (google) {
+      // Токен в n8n годен ещё 5 минут, иначе Ketner обновит его до запуска (N8N_GOOGLE_TEMPLATES, 1.2).
+      const ready = await google.ensureFresh(connection.id);
+      if (ready === 'reconnect_required') {
+        await failBefore({ code: 'reconnect_required', retry: false });
+        await this.connectionBroken(connection.id, effect.userId, provider);
+        return;
+      }
+      if (ready !== 'refreshed') {
+        await failBefore({ code: 'token_unavailable', retry: true });
+        return;
+      }
+    }
     const solution = await source.getSolution(effect.userId, lead.solutionId);
-    const payload = {
-      leadId: lead.id,
-      page: buildNotionLeadPage(lead, fields, {
-        agentName: solution?.name ?? '',
-        leadUrl: `${this.deps.siteUrl()}/solutions/${encodeURIComponent(lead.solutionId)}`,
-      }),
-    };
+    const leadUrl = `${this.deps.siteUrl()}/solutions/${encodeURIComponent(lead.solutionId)}`;
+    const payload =
+      provider === 'google'
+        ? {
+            leadId: lead.id,
+            ...buildCalendarLeadEvent(lead, fields as GoogleCalendarLeadFields, {
+              agentName: solution?.name ?? '',
+              leadUrl,
+              timeZone: this.deps.timeZoneOf?.(effect.userId) ?? null,
+            }),
+          }
+        : {
+            leadId: lead.id,
+            page: buildNotionLeadPage(lead, fields as NotionLeadFields, {
+              agentName: solution?.name ?? '',
+              leadUrl,
+            }),
+          };
 
     const dispatched = await journal.dispatch(effect);
     if (!dispatched) return;
@@ -336,6 +433,19 @@ export class N8nDelivery {
       await this.deps.connections
         .update(connection.id, { ok: true, lastErrorCode: null }, at)
         .catch(() => undefined);
+      return;
+    }
+    if (outcome.kind === 'unknown' && outcome.reason === 'no_status' && google && !afterRefresh) {
+      // Google: так n8n отвечает, когда токен истёк (стенд, N8N_GOOGLE_TEMPLATES, 6). Новый токен,
+      // сверка по id заявки — и только если события нет, один повтор.
+      const handled = await this.recheckAfterRefresh(journal, source, dispatched, google, {
+        connectionId: connection.id,
+        userId: effect.userId,
+        calendarId: (fields as GoogleCalendarLeadFields).calendarId,
+        leadId: lead.id,
+      });
+      if (handled) return;
+      await journal.markUnknown(dispatched);
       return;
     }
     if (outcome.kind === 'unknown') {
@@ -360,10 +470,37 @@ export class N8nDelivery {
       code,
       retry,
     });
+    if (provider === 'google' && outcome.code === 'auth' && outcome.status === 403) {
+      // 403: лимит Google — повтор; иначе разрешение снято в аккаунте Google — подключить снова.
+      if (outcome.reason && GOOGLE_RATE_REASONS.has(outcome.reason)) {
+        await journal.fail(dispatched, meta('rate_limit', true));
+        return;
+      }
+      await journal.fail(dispatched, meta('reconnect_required', false));
+      await this.scopeRevoked(connection.id, effect.userId);
+      return;
+    }
+    if (provider === 'google' && outcome.code === 'not_found') {
+      await journal.fail(dispatched, meta('calendar_missing', false));
+      await this.needsAttention(deployment, 'calendar_missing');
+      return;
+    }
+    if (provider === 'google' && outcome.code === 'validation') {
+      // Google не принял тело события — ошибка шаблона, а не данных владельца: без уведомления.
+      await journal.fail(dispatched, meta('provider_rejected', false));
+      await this.deps.deployments
+        .update(deployment.id, { lastErrorCode: 'provider_rejected' }, at)
+        .catch(() => undefined);
+      return;
+    }
     switch (outcome.code) {
       case 'auth': {
-        // Notion не принял access-токен: страница не создана, повтор безопасен.
-        const refreshed = afterRefresh ? 'unavailable' : await this.deps.refresh(connection.id);
+        // Сервис не принял access-токен: запись не создана, повтор безопасен.
+        const refreshed = afterRefresh
+          ? 'unavailable'
+          : google
+            ? await google.refresh(connection.id)
+            : await this.deps.refresh(connection.id);
         if (refreshed === 'refreshed') {
           const failed = await journal.fail(dispatched, meta('auth', true));
           const again = failed ? await journal.retry(failed) : null;
@@ -372,7 +509,7 @@ export class N8nDelivery {
         }
         if (refreshed === 'reconnect_required') {
           await journal.fail(dispatched, meta('reconnect_required', false));
-          await this.connectionBroken(connection.id, effect.userId);
+          await this.connectionBroken(connection.id, effect.userId, provider);
           return;
         }
         await journal.fail(dispatched, meta('auth', true));
@@ -405,7 +542,44 @@ export class N8nDelivery {
     }
   }
 
-  /** Неясный исход: есть ли в базе Notion страница с этим «ID заявки». */
+  /**
+   * Google ответил без статуса: новый токен и сверка сразу. Событие есть — записано; нет — один
+   * повтор. `false` — не вышло (токен или сверка): исход остаётся неясным до обычной сверки.
+   */
+  private async recheckAfterRefresh(
+    journal: DeliveryJournal,
+    source: LeadSource,
+    dispatched: DeliveryEffect,
+    google: GoogleTokenSource,
+    target: { connectionId: string; userId: string; calendarId: string; leadId: string },
+  ): Promise<boolean> {
+    const refreshed = await google.refresh(target.connectionId);
+    if (refreshed === 'reconnect_required') {
+      // Токен не обновить: запрос с прежним токеном Google не принял — события нет.
+      await journal.fail(dispatched, { code: 'reconnect_required', retry: false });
+      await this.connectionBroken(target.connectionId, target.userId, 'google');
+      return true;
+    }
+    if (refreshed !== 'refreshed') return false;
+    let found: string | null;
+    try {
+      found = await withGoogleToken(this.deps, google, target.connectionId, (token) =>
+        findLeadEvent(token, target.calendarId, target.leadId, this.fetchImpl),
+      );
+    } catch {
+      return false;
+    }
+    if (found) {
+      await journal.commit(dispatched, found, { http: 200 });
+      return true;
+    }
+    const failed = await journal.fail(dispatched, { code: 'no_status', retry: true });
+    const again = failed ? await journal.retry(failed) : null;
+    if (again) await this.run(journal, source, again, true);
+    return true;
+  }
+
+  /** Неясный исход: есть ли у сервиса запись с этим id заявки (Notion — свойство, Google — событие). */
   async reconcile(effect: DeliveryEffect): Promise<void> {
     const journal = this.deps.journal();
     if (!journal || effect.status !== 'unknown') return;
@@ -415,6 +589,10 @@ export class N8nDelivery {
     if (!subject || !deployment || deployment.userId !== effect.userId) return;
     const connection = this.deps.connections.get(deployment.connectionId);
     if (!connection || connection.status !== 'connected') return;
+    if (providerOf(deployment) === 'google') {
+      await this.reconcileGoogle(journal, effect, deployment, connection.id, subject.leadId);
+      return;
+    }
     let fields: NotionLeadFields;
     try {
       fields = parseNotionLeadFields(deployment.fields);
@@ -438,11 +616,46 @@ export class N8nDelivery {
       }
     } catch (error) {
       if (error instanceof DeploymentError && error.code === 'reconnect_required') {
-        await this.connectionBroken(connection.id, effect.userId);
+        await this.connectionBroken(connection.id, effect.userId, 'notion');
       } else if (error instanceof NotionApiError && error.code === 'not_found') {
         await this.needsAttention(deployment, 'database_missing');
       }
       // Иначе остаётся `unknown` до следующего обхода.
+    }
+  }
+
+  private async reconcileGoogle(
+    journal: DeliveryJournal,
+    effect: DeliveryEffect,
+    deployment: AutomationDeployment,
+    connectionId: string,
+    leadId: string,
+  ): Promise<void> {
+    const google = this.deps.google?.();
+    if (!google) return;
+    let fields: GoogleCalendarLeadFields;
+    try {
+      fields = parseGoogleCalendarFields(deployment.fields);
+    } catch {
+      return;
+    }
+    try {
+      const eventId = await withGoogleToken(this.deps, google, connectionId, (token) =>
+        findLeadEvent(token, fields.calendarId, leadId, this.fetchImpl),
+      );
+      if (eventId) {
+        await journal.commit(effect, eventId, { http: 200 }, GOOGLE_RECONCILE_RESOLVER);
+      } else {
+        await journal.fail(effect, { code: 'not_written', retry: true }, GOOGLE_RECONCILE_RESOLVER);
+      }
+    } catch (error) {
+      if (error instanceof DeploymentError && error.code === 'reconnect_required') {
+        await this.connectionBroken(connectionId, effect.userId, 'google');
+      } else if (error instanceof GoogleApiError && error.code === 'insufficient_scope') {
+        await this.scopeRevoked(connectionId, effect.userId);
+      } else if (error instanceof GoogleApiError && error.code === 'not_found') {
+        await this.needsAttention(deployment, 'calendar_missing');
+      }
     }
   }
 
@@ -554,13 +767,13 @@ export class N8nDelivery {
   }
 
   /** «Дописать пропущенные»: все заявки, чья отправка шаблонами аккаунта не удалась, по одной. */
-  async backfill(userId: string): Promise<number> {
+  async backfill(userId: string, provider?: N8nProvider): Promise<number> {
     const journal = this.deps.journal();
     if (!journal || !this.tierActive(userId)) return 0;
     let retried = 0;
     for (const effect of await journal.failed(userId, RESUME_SCAN)) {
       const subject = parseSubject(effect.leadId);
-      if (!subject) continue;
+      if (!subject || !this.ofProvider(subject.deploymentId, provider)) continue;
       const result = await this.retryLead(userId, subject.deploymentId, subject.leadId);
       if (result === 'retrying' || result === 'started') retried += 1;
     }
@@ -568,10 +781,16 @@ export class N8nDelivery {
   }
 
   /** Отметки у заявок в кабинете: по строке на каждый шаблон, который брался за заявку. */
-  async states(userId: string, leadIds: string[]): Promise<Record<string, N8nLeadDelivery[]>> {
+  async states(
+    userId: string,
+    leadIds: string[],
+    provider?: N8nProvider,
+  ): Promise<Record<string, N8nLeadDelivery[]>> {
     const journal = this.deps.journal();
     if (!journal || leadIds.length === 0) return {};
-    const deployments = this.deps.deployments.listOf(userId);
+    const deployments = this.deps.deployments
+      .listOf(userId)
+      .filter((deployment) => !provider || providerOf(deployment) === provider);
     const subjects = deployments.flatMap((deployment) =>
       leadIds.map((leadId) => deliverySubject(deployment.id, leadId)),
     );
@@ -588,7 +807,9 @@ export class N8nDelivery {
         code: effect.status === 'failed' ? (effect.resultMeta.code ?? null) : null,
         url:
           effect.status === 'committed' && effect.resultRef
-            ? notionPageUrl(effect.resultRef)
+            ? providerOf(deployment) === 'google'
+              ? GOOGLE_CALENDAR_URL
+              : notionPageUrl(effect.resultRef)
             : null,
       });
     }
@@ -596,10 +817,28 @@ export class N8nDelivery {
   }
 
   /** Сколько заявок не отправлено шаблонами (кнопка «Дописать пропущенные»). */
-  async pending(userId: string): Promise<number> {
+  async pending(userId: string, provider?: N8nProvider): Promise<number> {
     const journal = this.deps.journal();
-    return journal ? (await journal.failed(userId, RESUME_SCAN)).length : 0;
+    if (!journal) return 0;
+    const failed = await journal.failed(userId, RESUME_SCAN);
+    if (!provider) return failed.length;
+    return failed.filter((effect) => {
+      const subject = parseSubject(effect.leadId);
+      return subject !== null && this.ofProvider(subject.deploymentId, provider);
+    }).length;
   }
+
+  /** Шаблон у агента этого провайдера (без провайдера — любой). */
+  private ofProvider(deploymentId: string, provider: N8nProvider | undefined): boolean {
+    if (!provider) return true;
+    const deployment = this.deps.deployments.get(deploymentId);
+    return deployment !== undefined && providerOf(deployment) === provider;
+  }
+}
+
+/** Провайдер шаблона у агента (по каталогу); неизвестный шаблон — как прежде, Notion. */
+export function providerOf(deployment: Pick<AutomationDeployment, 'templateId'>): N8nProvider {
+  return templateSpec(deployment.templateId)?.provider ?? 'notion';
 }
 
 export function n8nStateOf(effect: DeliveryEffect): N8nLeadState {

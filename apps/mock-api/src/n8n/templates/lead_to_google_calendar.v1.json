@@ -1,0 +1,106 @@
+{
+  "name": "__KETNER_WORKFLOW_NAME__",
+  "nodes": [
+    {
+      "id": "7a2d2e4f-0001-4b2a-8b00-000000000001",
+      "name": "Заявка из Ketner",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "__KETNER_WEBHOOK_ID__",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "__KETNER_WEBHOOK_PATH__",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "7a2d2e4f-0002-4b2a-8b00-000000000002",
+      "name": "Секрет совпал",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [220, 0],
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.headers['x-ketner-secret'] }}",
+              "operation": "equal",
+              "value2": "__KETNER_WEBHOOK_SECRET__"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7a2d2e4f-0003-4b2a-8b00-000000000003",
+      "name": "Событие в Google Календаре",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, -100],
+      "onError": "continueRegularOutput",
+      "retryOnFail": false,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent($json.body.calendarId) + '/events' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body.event) }}",
+        "options": {
+          "timeout": 20000,
+          "response": { "response": { "fullResponse": true, "neverError": true } }
+        }
+      },
+      "credentials": {
+        "googleOAuth2Api": {
+          "id": "__KETNER_CREDENTIAL_ID__",
+          "name": "__KETNER_CREDENTIAL_NAME__"
+        }
+      }
+    },
+    {
+      "id": "7a2d2e4f-0004-4b2a-8b00-000000000004",
+      "name": "Ответ Ketner",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, -100],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: $json.statusCode >= 200 && $json.statusCode < 300, status: $json.statusCode ?? null, ref: ($json.statusCode >= 200 && $json.statusCode < 300) ? ($json.body.id ?? null) : null, reason: ($json.body && $json.body.error && $json.body.error.errors && $json.body.error.errors[0] && $json.body.error.errors[0].reason) || null }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "7a2d2e4f-0005-4b2a-8b00-000000000005",
+      "name": "Чужой запрос",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [440, 120],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, status: null, ref: null, code: 'forbidden' }) }}",
+        "options": { "responseCode": 403 }
+      }
+    }
+  ],
+  "connections": {
+    "Заявка из Ketner": { "main": [[{ "node": "Секрет совпал", "type": "main", "index": 0 }]] },
+    "Секрет совпал": {
+      "main": [
+        [{ "node": "Событие в Google Календаре", "type": "main", "index": 0 }],
+        [{ "node": "Чужой запрос", "type": "main", "index": 0 }]
+      ]
+    },
+    "Событие в Google Календаре": {
+      "main": [[{ "node": "Ответ Ketner", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  }
+}

@@ -12,6 +12,8 @@ import type { TemplateRules } from './template.js';
 // находит шаблон (чтение по import.meta.url падало на Render с ENOENT — tsc не копирует файлы,
 // которые никто не импортирует).
 import leadToNotionV1 from './templates/lead_to_notion.v1.json' with { type: 'json' };
+import leadToGoogleCalendarV1 from './templates/lead_to_google_calendar.v1.json' with { type: 'json' };
+import { CALENDAR_ID } from './google-calendar-api.js';
 
 export type N8nProvider = 'notion' | 'slack' | 'trello' | 'google';
 
@@ -20,7 +22,7 @@ export interface N8nTemplateSpec extends TemplateRules {
   version: number;
   provider: N8nProvider;
   /** Действие для platform/risk.ts. */
-  action: 'record.create_external';
+  action: 'record.create_external' | 'calendar.create_event';
 }
 
 export const LEAD_TO_NOTION: N8nTemplateSpec = {
@@ -32,11 +34,25 @@ export const LEAD_TO_NOTION: N8nTemplateSpec = {
   action: 'record.create_external',
 };
 
-export const N8N_TEMPLATES: readonly N8nTemplateSpec[] = [LEAD_TO_NOTION];
+/**
+ * «Заявка → Google Календарь» (docs/N8N_GOOGLE_TEMPLATES.md, 3): событие «связаться с клиентом» в
+ * календаре «Заявки Ketner», который Ketner создал при включении. Без участников: LOW, без одобрения.
+ */
+export const LEAD_TO_GOOGLE_CALENDAR: N8nTemplateSpec = {
+  id: 'lead_to_google_calendar',
+  version: 1,
+  provider: 'google',
+  credentialType: 'googleOAuth2Api',
+  allowedUrls: ['https://www.googleapis.com/calendar/v3/calendars/'],
+  action: 'calendar.create_event',
+};
+
+export const N8N_TEMPLATES: readonly N8nTemplateSpec[] = [LEAD_TO_NOTION, LEAD_TO_GOOGLE_CALENDAR];
 
 /** Одобренные JSON процессов: ключ — `<id>.v<версия>`, как имя файла в `templates/`. */
 const DEFINITIONS: Readonly<Record<string, unknown>> = {
   'lead_to_notion.v1': leadToNotionV1,
+  'lead_to_google_calendar.v1': leadToGoogleCalendarV1,
 };
 
 /** Одобренный JSON процесса из репозитория; каждый вызов — своя копия. */
@@ -161,4 +177,137 @@ export function buildNotionLeadPage(
     properties[fields.linkProperty] = { url: context.leadUrl };
   }
   return { parent: { database_id: fields.databaseId }, properties };
+}
+
+// --- «Заявка → Google Календарь» ---------------------------------------------------------------
+
+export type TemplateLanguage = 'ru' | 'en';
+
+/** Что выбирает владелец: через сколько часов событие и его длительность. */
+export interface GoogleCalendarOwnerFields {
+  /** 1–48 часов после заявки. */
+  delayHours: number;
+  durationMinutes: 15 | 30;
+}
+
+/** Поля шаблона у агента: выбор владельца, календарь, который создал Ketner, и язык текстов. */
+export interface GoogleCalendarLeadFields extends GoogleCalendarOwnerFields {
+  calendarId: string;
+  language: TemplateLanguage;
+}
+
+export const CALENDAR_DEFAULTS: GoogleCalendarOwnerFields = { delayHours: 2, durationMinutes: 30 };
+
+function wholeNumber(value: unknown): number | null {
+  const number = typeof value === 'string' && /^[0-9]{1,3}$/.test(value) ? Number(value) : value;
+  return typeof number === 'number' && Number.isInteger(number) ? number : null;
+}
+
+/** Выбор владельца строго по схеме: лишние ключи и значения вне списка — отказ. */
+export function parseGoogleCalendarOwnerFields(input: unknown): GoogleCalendarOwnerFields {
+  if (input === undefined || input === null) return { ...CALENDAR_DEFAULTS };
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    throw new TemplateFieldsError('fields_invalid', '*');
+  }
+  const record = input as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== 'delayHours' && key !== 'durationMinutes') {
+      throw new TemplateFieldsError('fields_invalid', key);
+    }
+  }
+  const delayHours =
+    record.delayHours === undefined ? CALENDAR_DEFAULTS.delayHours : wholeNumber(record.delayHours);
+  if (delayHours === null || delayHours < 1 || delayHours > 48) {
+    throw new TemplateFieldsError('fields_invalid', 'delayHours');
+  }
+  const duration =
+    record.durationMinutes === undefined
+      ? CALENDAR_DEFAULTS.durationMinutes
+      : wholeNumber(record.durationMinutes);
+  if (duration !== 15 && duration !== 30) {
+    throw new TemplateFieldsError('fields_invalid', 'durationMinutes');
+  }
+  return { delayHours, durationMinutes: duration };
+}
+
+/** Поля для хранения в `automation_deployments.fields` (строки). */
+export function storedGoogleCalendarFields(
+  fields: GoogleCalendarLeadFields,
+): Record<string, string> {
+  return {
+    calendarId: fields.calendarId,
+    delayHours: String(fields.delayHours),
+    durationMinutes: String(fields.durationMinutes),
+    language: fields.language,
+  };
+}
+
+/** Сохранённые поля шаблона: id календаря — только той формы, что выдаёт Google. */
+export function parseGoogleCalendarFields(input: unknown): GoogleCalendarLeadFields {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new TemplateFieldsError('fields_invalid', '*');
+  }
+  const { calendarId, language, ...owner } = input as Record<string, unknown>;
+  if (typeof calendarId !== 'string' || !CALENDAR_ID.test(calendarId)) {
+    throw new TemplateFieldsError('fields_invalid', 'calendarId');
+  }
+  if (language !== 'ru' && language !== 'en') {
+    throw new TemplateFieldsError('fields_invalid', 'language');
+  }
+  return { ...parseGoogleCalendarOwnerFields(owner), calendarId, language };
+}
+
+/** Название календаря, который Ketner создаёт для заявок. */
+export function leadCalendarName(language: TemplateLanguage): string {
+  return language === 'en' ? 'Ketner requests' : 'Заявки Ketner';
+}
+
+export interface CalendarLeadContext {
+  agentName: string;
+  leadUrl: string;
+  /** Часовой пояс владельца (IANA) для показа времени; без него — UTC. */
+  timeZone: string | null;
+}
+
+const SUMMARY_MAX = 200;
+const DESCRIPTION_MAX = 4000;
+
+/**
+ * Тело `POST /calendars/{id}/events` для заявки: «связаться с клиентом» через N часов после заявки.
+ * Без участников и конференции (никому, кроме владельца, ничего не уходит), напоминания — по
+ * умолчанию календаря; id заявки — в `extendedProperties.private` для сверки.
+ */
+export function buildCalendarLeadEvent(
+  lead: Pick<BotLead, 'id' | 'name' | 'contact' | 'question' | 'createdAt'>,
+  fields: GoogleCalendarLeadFields,
+  context: CalendarLeadContext,
+): { calendarId: string; event: Record<string, unknown> } {
+  const en = fields.language === 'en';
+  const who = [lead.name.trim(), lead.contact.trim()].filter(Boolean).join(' — ');
+  const summary = `${en ? 'Contact' : 'Связаться:'} ${who || (en ? 'client' : 'клиент')}`;
+  const description = [
+    lead.question.trim(),
+    '',
+    `${en ? 'Agent' : 'Агент'}: ${context.agentName}`,
+    `${en ? 'Request' : 'Заявка'}: ${context.leadUrl}`,
+  ]
+    .join('\n')
+    .trim();
+  const created = Date.parse(lead.createdAt);
+  const start = new Date(
+    (Number.isNaN(created) ? Date.now() : created) + fields.delayHours * 3_600_000,
+  );
+  const end = new Date(start.getTime() + fields.durationMinutes * 60_000);
+  const zone = context.timeZone ? { timeZone: context.timeZone } : {};
+  return {
+    calendarId: fields.calendarId,
+    event: {
+      summary: summary.slice(0, SUMMARY_MAX),
+      description: description.slice(0, DESCRIPTION_MAX),
+      start: { dateTime: start.toISOString(), ...zone },
+      end: { dateTime: end.toISOString(), ...zone },
+      reminders: { useDefault: true },
+      extendedProperties: { private: { ketnerLeadId: lead.id } },
+    },
+  };
 }

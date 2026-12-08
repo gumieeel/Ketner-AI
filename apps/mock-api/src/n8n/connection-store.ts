@@ -23,7 +23,7 @@ export interface IntegrationConnection {
   id: string;
   userId: string;
   provider: N8nProvider;
-  /** Постоянный id аккаунта у провайдера (рабочее пространство Notion). */
+  /** Постоянный id аккаунта у провайдера (рабочее пространство Notion, `sub` аккаунта Google). */
   accountRef: string;
   accountLabel: string | null;
   scopes: string;
@@ -82,7 +82,7 @@ export interface IntegrationConnectionStore {
   replaceTokens(
     id: string,
     tokens: NotionTokens,
-    extra?: { accountLabel?: string | null; n8nCredentialId?: string },
+    extra?: { accountLabel?: string | null; n8nCredentialId?: string; scopes?: string },
     now?: Date,
   ): Promise<IntegrationConnection | undefined>;
   update(
@@ -205,6 +205,7 @@ export function createIntegrationConnectionStore(options: {
         tokenEnc: seal(tokens),
         ...(extra.accountLabel !== undefined ? { accountLabel: extra.accountLabel } : {}),
         ...(extra.n8nCredentialId ? { n8nCredentialId: extra.n8nCredentialId } : {}),
+        ...(extra.scopes ? { scopes: extra.scopes } : {}),
         status: 'connected',
         lastErrorCode: null,
         updatedAt: now.toISOString(),

@@ -18,11 +18,23 @@ import { N8nApiError, type N8nAdapter } from './adapter.js';
 import {
   N8N_TEMPLATES,
   TemplateFieldsError,
+  leadCalendarName,
   loadTemplateDefinition,
+  parseGoogleCalendarOwnerFields,
   parseNotionLeadFields,
+  storedGoogleCalendarFields,
+  type GoogleCalendarOwnerFields,
   type NotionLeadFields,
   type N8nTemplateSpec,
+  type TemplateLanguage,
 } from './catalogue.js';
+import {
+  CALENDAR_ID,
+  GoogleApiError,
+  createLeadCalendar,
+  leadCalendarExists,
+} from './google-calendar-api.js';
+import { grantsOf } from './google-oauth.js';
 import type { IntegrationConnection, IntegrationConnectionStore } from './connection-store.js';
 import type { AutomationDeployment, AutomationDeploymentStore } from './deployment-store.js';
 import {
@@ -43,6 +55,9 @@ export type DeploymentErrorCode =
   | 'fields_invalid'
   | 'database_not_found'
   | 'notion_unavailable'
+  /** Google: разрешение на Календарь не выдано в согласии. */
+  | 'scope_missing'
+  | 'google_unavailable'
   | 'n8n_unavailable'
   | 'not_configured'
   | 'storage_failed'
@@ -66,6 +81,10 @@ export interface DeploymentsDeps {
   purge: () => N8nPurgeQueue;
   /** Обновление пары токенов Notion (n8n/notion-connections.ts) — при ответе Notion 401. */
   refresh: (connectionId: string) => Promise<RefreshResult>;
+  /** Токен Google (n8n/google-connections.ts); без него шаблоны Google не включаются. */
+  google?: () => GoogleTokenSource | null;
+  /** Часовой пояс владельца для нового календаря. */
+  timeZoneOf?: (userId: string) => string | null;
   getSolution: (userId: string, solutionId: string) => Promise<Solution | null>;
   fetchImpl?: typeof fetch;
   log?: (message: string) => void;
@@ -132,6 +151,49 @@ export async function withNotionToken<T>(
   }
 }
 
+export interface GoogleTokenSource {
+  ensureFresh(connectionId: string): Promise<RefreshResult>;
+  refresh(connectionId: string): Promise<RefreshResult>;
+}
+
+/**
+ * Запрос к Google с access-токеном подключения: токен годен ещё 5 минут (иначе Ketner его обновит),
+ * Google ответил 401 — токен обновляется и запрос повторяется один раз.
+ */
+export async function withGoogleToken<T>(
+  deps: Pick<DeploymentsDeps, 'connections'>,
+  google: GoogleTokenSource,
+  connectionId: string,
+  run: (token: string) => Promise<T>,
+): Promise<T> {
+  const ready = await google.ensureFresh(connectionId);
+  if (ready === 'reconnect_required') throw new DeploymentError('reconnect_required');
+  const token = deps.connections.tokensOf(connectionId)?.accessToken;
+  if (!token) throw new DeploymentError('reconnect_required');
+  try {
+    return await run(token);
+  } catch (error) {
+    if (!(error instanceof GoogleApiError) || error.code !== 'unauthorized') throw error;
+  }
+  const refreshed = await google.refresh(connectionId);
+  if (refreshed === 'reconnect_required') throw new DeploymentError('reconnect_required');
+  const fresh = deps.connections.tokensOf(connectionId)?.accessToken;
+  if (refreshed !== 'refreshed' || !fresh) throw new DeploymentError('google_unavailable');
+  try {
+    return await run(fresh);
+  } catch (error) {
+    if (error instanceof GoogleApiError && error.code === 'unauthorized') {
+      throw new DeploymentError('reconnect_required');
+    }
+    throw error;
+  }
+}
+
+/** Как включить шаблон: язык текстов (название календаря, событие) — язык кабинета. */
+export interface EnableOptions {
+  language?: TemplateLanguage;
+}
+
 export interface Deployments {
   /** Базы Notion, к которым владелец дал доступ (выбор базы в кабинете). */
   databases(userId: string): Promise<NotionDatabaseSummary[]>;
@@ -141,6 +203,7 @@ export interface Deployments {
     solutionId: string,
     templateId: string,
     fields: unknown,
+    options?: EnableOptions,
   ): Promise<AutomationDeployment>;
   disable(userId: string, deploymentId: string): Promise<AutomationDeployment | undefined>;
   /** Перед отключением подключения: снять все его шаблоны. */
@@ -271,6 +334,92 @@ export function createDeployments(deps: DeploymentsDeps): Deployments {
     }
   };
 
+  const googleError = (error: unknown): never => {
+    if (error instanceof DeploymentError) throw error;
+    if (error instanceof GoogleApiError && error.code === 'insufficient_scope') {
+      throw new DeploymentError('reconnect_required');
+    }
+    throw new DeploymentError('google_unavailable');
+  };
+
+  /**
+   * Календарь для заявок: свой прежний, иначе тот, в который уже пишут другие агенты этого
+   * подключения (один календарь на подключение), иначе новый. Удалённый владельцем — пропускается.
+   */
+  const leadCalendar = async (
+    google: GoogleTokenSource,
+    connection: IntegrationConnection,
+    own: string | undefined,
+    language: TemplateLanguage,
+  ): Promise<string> => {
+    const candidates = [
+      own,
+      ...deps.deployments
+        .liveFor(connection.id)
+        .filter((deployment) => deployment.templateId === 'lead_to_google_calendar')
+        .map((deployment) => deployment.fields.calendarId),
+    ].filter((id): id is string => typeof id === 'string' && CALENDAR_ID.test(id));
+    try {
+      return await withGoogleToken(deps, google, connection.id, async (token) => {
+        for (const id of [...new Set(candidates)].slice(0, 3)) {
+          if (await leadCalendarExists(token, id, fetchImpl)) return id;
+        }
+        const timeZone = deps.timeZoneOf?.(connection.userId) ?? null;
+        const created = await createLeadCalendar(
+          token,
+          leadCalendarName(language),
+          timeZone,
+          fetchImpl,
+        );
+        log(`[n8n] Google: создан календарь для заявок подключения ${connection.id}`);
+        return created;
+      });
+    } catch (error) {
+      return googleError(error);
+    }
+  };
+
+  const enableCalendar = async (
+    userId: string,
+    solutionId: string,
+    spec: N8nTemplateSpec,
+    owner: GoogleCalendarOwnerFields,
+    options: EnableOptions,
+  ): Promise<AutomationDeployment> => {
+    const google = deps.google?.();
+    if (!google) throw new DeploymentError('not_configured');
+    const connection = activeConnection(userId, 'google');
+    if (!grantsOf(connection.scopes).calendar) throw new DeploymentError('scope_missing');
+    const existing = deps.deployments
+      .liveOf(solutionId)
+      .find((deployment) => deployment.templateId === spec.id && deployment.userId === userId);
+    const language =
+      options.language ?? (existing?.fields.language === 'en' ? 'en' : ('ru' as const));
+    const calendarId = await leadCalendar(
+      google,
+      connection,
+      existing?.connectionId === connection.id ? existing.fields.calendarId : undefined,
+      language,
+    );
+    const fields = storedGoogleCalendarFields({ ...owner, calendarId, language });
+    if (existing && existing.status !== 'pending' && existing.connectionId === connection.id) {
+      let updated: AutomationDeployment | undefined;
+      try {
+        updated = await deps.deployments.setFields(existing.id, fields);
+      } catch {
+        throw new DeploymentError('storage_failed');
+      }
+      if (!updated) throw new DeploymentError('not_found');
+      return updated;
+    }
+    if (existing) {
+      // Прерванное включение или шаблон на прежнем подключении: снимаем и включаем заново.
+      await removeWorkflow(existing, 'n8n_unavailable');
+      await deps.deployments.markRemoved(existing.id).catch(() => undefined);
+    }
+    return create(userId, solutionId, spec, connection, fields);
+  };
+
   return {
     async databases(userId) {
       const connection = activeConnection(userId, 'notion');
@@ -283,12 +432,26 @@ export function createDeployments(deps: DeploymentsDeps): Deployments {
       }
     },
 
-    async enable(userId, solutionId, templateId, rawFields) {
+    async enable(userId, solutionId, templateId, rawFields, options = {}) {
       const spec = templateSpec(templateId);
-      if (!spec || spec.provider !== 'notion') throw new DeploymentError('template_unknown');
+      if (!spec || (spec.provider !== 'notion' && spec.provider !== 'google')) {
+        throw new DeploymentError('template_unknown');
+      }
       const solution = await deps.getSolution(userId, solutionId);
       if (!solution || solution.ownerId !== userId) {
         throw new DeploymentError('solution_not_found');
+      }
+      if (spec.provider === 'google') {
+        let owner: GoogleCalendarOwnerFields;
+        try {
+          owner = parseGoogleCalendarOwnerFields(rawFields);
+        } catch (error) {
+          throw new DeploymentError(
+            'fields_invalid',
+            error instanceof TemplateFieldsError ? error.field : '*',
+          );
+        }
+        return enableCalendar(userId, solutionId, spec, owner, options);
       }
       let fields: NotionLeadFields;
       try {
