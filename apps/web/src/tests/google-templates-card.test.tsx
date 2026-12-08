@@ -1,0 +1,293 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useAuth } from '@/features/auth/auth-store';
+import type { BotOverview, SolutionDetails } from '@/features/builder/api';
+import { setSiteFeatures } from '@/lib/features';
+import { renderRoute, resetAuth, resetPreferences } from './test-utils';
+
+// «Google Календарь и Gmail» в кабинете агента (N8N_GOOGLE_TEMPLATES, шаг 7b-2): подключение,
+// частичное согласие, шаблон «Заявка → Google Календарь», «Создать календарь снова», отметки у заявок.
+
+interface Call {
+  method: string;
+  path: string;
+  body: Record<string, unknown> | null;
+}
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+const CLOSED = () =>
+  json(503, {
+    error: { code: 'feature_unavailable', message: 'Недоступно.', details: { feature: 'x' } },
+  });
+
+const CONNECTED = {
+  connected: true,
+  status: 'connected',
+  email: 'owner@example.com',
+  grants: { calendar: true, gmail: true },
+  lastErrorCode: null,
+  connectedAt: '2026-12-08T09:00:00.000Z',
+  tier: null,
+};
+const NOT_CONNECTED = {
+  connected: false,
+  status: null,
+  email: null,
+  grants: { calendar: false, gmail: false },
+  lastErrorCode: null,
+  connectedAt: null,
+  tier: null,
+};
+const TEMPLATE = {
+  id: 'dep_1',
+  solutionId: 'b1',
+  templateId: 'lead_to_google_calendar',
+  fields: {
+    calendarId: 'c1@group.calendar.google.com',
+    delayHours: '2',
+    durationMinutes: '30',
+    language: 'ru',
+  },
+  status: 'active',
+  lastErrorCode: null,
+  lastErrorAt: null,
+  lastOkAt: '2026-12-08T10:00:00.000Z',
+  createdAt: '2026-12-08T09:30:00.000Z',
+};
+
+const LEAD = (id: string, name: string) => ({
+  id,
+  solutionId: 'b1',
+  conversationId: null,
+  name,
+  contact: '+7 700',
+  question: '',
+  status: 'new',
+  createdAt: '2026-12-08T10:00:00.000Z',
+  updatedAt: '2026-12-08T10:00:00.000Z',
+});
+
+function cabinet(google: (call: Call) => Response | null) {
+  const calls: Call[] = [];
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = new URL(String(input), 'http://localhost');
+    const call = {
+      method: (init.method ?? 'GET').toUpperCase(),
+      path: url.pathname + url.search,
+      body: init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null,
+    };
+    calls.push(call);
+    const path = call.path.replace(/^\/api\/solutions/, '');
+    let response: Response | null = null;
+    if (path === '/b1') response = json(200, botDetails());
+    else if (path === '/b1/bot') response = json(200, botOverview());
+    else if (path === '/b1/leads') {
+      response = json(200, { leads: [LEAD('l1', 'Анна'), LEAD('l2', 'Борис')] });
+    } else if (path === '/b1/conversations') response = json(200, { conversations: [] });
+    else if (call.path.startsWith('/api/integrations/google-templates')) response = google(call);
+    else if (call.path.startsWith('/api/integrations/')) response = CLOSED();
+    return response ?? json(404, { error: { code: 'not_found', message: '' } });
+  });
+  return calls;
+}
+
+const base = (call: Call) =>
+  call.path.replace('/api/integrations/google-templates', '').split('?')[0];
+
+describe('Google Календарь и Gmail в кабинете агента (шаг 7b-2)', () => {
+  beforeEach(() => {
+    resetPreferences();
+    resetAuth();
+    setSiteFeatures({ discovery: true });
+    useAuth.setState({
+      status: 'authenticated',
+      token: 'mock-token',
+      user: { id: 'u1', email: 'owner@example.com', name: 'Owner' } as never,
+    });
+  });
+  afterEach(() => {
+    setSiteFeatures(null);
+    window.history.replaceState(null, '', '/');
+    vi.unstubAllGlobals();
+  });
+
+  it('закрыто для аккаунта (503): ни карточки, ни отметок', async () => {
+    const calls = cabinet(() => CLOSED());
+    renderRoute('/solutions/b1');
+    expect(await screen.findByText('Анна', { exact: false })).toBeVisible();
+    await waitFor(() =>
+      expect(
+        calls.filter((call) => call.path.startsWith('/api/integrations/google-templates')),
+      ).toHaveLength(1),
+    );
+    expect(screen.queryByTestId('gt-card')).toBeNull();
+    expect(screen.queryByText('Google Календарь и Gmail')).toBeNull();
+  });
+
+  it('не подключено: что будет запрошено и кнопка на Google с возвратом сюда', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', {
+      ...window.location,
+      assign,
+      href: 'http://localhost/solutions/b1',
+    });
+    const calls = cabinet((call) => {
+      if (base(call) === '') return json(200, NOT_CONNECTED);
+      if (base(call) === '/start')
+        return json(200, { url: 'https://accounts.google.com/o/oauth2/v2/auth?x=1' });
+      return null;
+    });
+    renderRoute('/solutions/b1');
+    const card = await screen.findByTestId('gt-card');
+    expect(within(card).getByText(/календарь «Заявки Ketner»/)).toBeVisible();
+    fireEvent.click(within(card).getByRole('button', { name: 'Подключить Google' }));
+    await waitFor(() =>
+      expect(assign).toHaveBeenCalledWith('https://accounts.google.com/o/oauth2/v2/auth?x=1'),
+    );
+    const start = calls.find((call) => base(call) === '/start');
+    expect(start?.body).toEqual({ returnTo: 'http://localhost/solutions/b1' });
+  });
+
+  it('подключено, Gmail не разрешён: предупреждение; включение Календаря — PUT с полями и языком', async () => {
+    let template: typeof TEMPLATE | null = null;
+    const calls = cabinet((call) => {
+      if (base(call) === '')
+        return json(200, { ...CONNECTED, grants: { calendar: true, gmail: false } });
+      if (base(call) === '/templates') return json(200, { templates: template ? [template] : [] });
+      if (base(call) === '/deliveries') return json(200, { deliveries: {}, pending: 0 });
+      if (base(call) === '/templates/b1/lead_to_google_calendar' && call.method === 'PUT') {
+        template = { ...TEMPLATE, fields: { ...TEMPLATE.fields, delayHours: '24' } };
+        return json(200, template);
+      }
+      return null;
+    });
+    renderRoute('/solutions/b1');
+    const card = await screen.findByTestId('gt-card');
+    expect(
+      await within(card).findByText('Подключён аккаунт Google owner@example.com.'),
+    ).toBeVisible();
+    expect(within(card).getByText(/Gmail не разрешён/)).toBeVisible();
+    fireEvent.change(within(card).getByLabelText('Через сколько после заявки'), {
+      target: { value: '24' },
+    });
+    fireEvent.click(within(card).getByRole('button', { name: 'Создавать события' }));
+    expect(
+      await within(card).findByText('События будут создаваться для новых заявок.'),
+    ).toBeVisible();
+    const put = calls.find((call) => call.method === 'PUT');
+    expect(put?.body).toEqual({ fields: { delayHours: 24, durationMinutes: 30 }, language: 'ru' });
+    expect(within(card).getByRole('link', { name: 'Открыть Google Календарь' })).toHaveAttribute(
+      'href',
+      'https://calendar.google.com/calendar/r',
+    );
+  });
+
+  it('календарь удалён: «Создать календарь снова», отметка у заявки с причиной', async () => {
+    let template:
+      typeof TEMPLATE | (Omit<typeof TEMPLATE, 'lastErrorCode'> & { lastErrorCode: string }) = {
+      ...TEMPLATE,
+      status: 'needs_attention',
+      lastErrorCode: 'calendar_missing',
+    };
+    const calls = cabinet((call) => {
+      if (base(call) === '') return json(200, CONNECTED);
+      if (base(call) === '/templates') return json(200, { templates: [template] });
+      if (base(call) === '/deliveries') {
+        return json(200, {
+          deliveries: {
+            l1: [
+              {
+                deploymentId: 'dep_1',
+                templateId: 'lead_to_google_calendar',
+                state: 'waiting',
+                code: 'calendar_missing',
+                url: null,
+              },
+            ],
+            l2: [
+              {
+                deploymentId: 'dep_1',
+                templateId: 'lead_to_google_calendar',
+                state: 'sent',
+                code: null,
+                url: 'https://calendar.google.com/calendar/r',
+              },
+            ],
+          },
+          pending: 1,
+        });
+      }
+      if (call.method === 'PUT') {
+        template = { ...TEMPLATE };
+        return json(200, template);
+      }
+      return null;
+    });
+    renderRoute('/solutions/b1');
+    const card = await screen.findByTestId('gt-card');
+    expect(await within(card).findByText(/Календарь «Заявки Ketner» удалён/)).toBeVisible();
+    const marks = await screen.findAllByTestId('calendar-lead-mark');
+    expect(marks.map((mark) => mark.textContent)).toEqual([
+      'ждёт исправления: календарь удалён',
+      'в Календареоткрыть',
+    ]);
+    fireEvent.click(within(card).getByRole('button', { name: 'Создать календарь снова' }));
+    expect(await within(card).findByText(/Календарь создан снова/)).toBeVisible();
+    expect(calls.filter((call) => call.method === 'PUT')).toHaveLength(1);
+    expect(within(card).getByRole('button', { name: 'Дописать пропущенные' })).toBeVisible();
+  });
+});
+
+function botDetails(): SolutionDetails {
+  return {
+    solution: {
+      id: 'b1',
+      type: 'customer_bot',
+      kind: 'assistant',
+      template: 'customer_bot',
+      bot: {
+        slug: 'lisa-shop',
+        greeting: 'Здравствуйте!',
+        quickReplies: [],
+        dailyCapCredits: 1000,
+        corrections: [],
+      },
+      status: 'active',
+      name: 'Лиса',
+      currentVersion: 1,
+      activeVersion: 1,
+      source: null,
+      createdAt: '2026-11-01T10:00:00.000Z',
+      updatedAt: '2026-11-01T10:00:00.000Z',
+    },
+    config: {
+      name: 'Лиса',
+      purpose: '',
+      instructions: '',
+      tone: 'friendly',
+      knowledge: '',
+      examples: [],
+      restrictions: [],
+      language: 'ru',
+    },
+    versions: [{ number: 1, createdAt: '2026-11-01T10:00:00.000Z' }],
+    cases: [],
+    run: null,
+    readiness: { ready: true },
+    testQuote: null,
+  };
+}
+
+function botOverview(): BotOverview {
+  const details = botDetails();
+  return {
+    settings: details.solution.bot!,
+    today: { replies: 3, credits: 7, newLeads: 1 },
+    publicUrl: 'https://ketner.org/b/lisa-shop',
+  };
+}

@@ -26,6 +26,7 @@ import {
   integrationConnectionStore,
   automationDeploymentStore,
   notionStateStore,
+  googleTemplatesStateStore,
 } from '../store/index.js';
 import { attachGoogleStores } from '../google/db.js';
 import { attachTelegramChannelStore } from '../telegram-channel/db.js';
@@ -1176,6 +1177,7 @@ export async function initDatabaseSync(): Promise<boolean> {
             automationDeploymentStore,
           );
           await attachDocStoreSql(codeRunner, notionStateStore.docs);
+          await attachDocStoreSql(codeRunner, googleTemplatesStateStore.docs);
           setN8nPurgeQueue(sqlPurgeQueue(codeRunner));
           startN8nPurgeSweep();
         } catch (error) {

@@ -1,0 +1,444 @@
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import {
+  ApiError,
+  GOOGLE_CALENDAR_URL,
+  clearGoogleTemplatesReturn,
+  googleTemplatesApi,
+  readGoogleTemplatesReturn,
+  type CalendarFields,
+  type CalendarTemplate,
+  type GoogleTemplatesStatus,
+} from '@/features/google-templates/api';
+import { useTranslation } from '@/i18n';
+import { formatDateTime } from '@/lib/format-date';
+
+const HOURS = [1, 2, 3, 4, 6, 8, 12, 24, 48] as const;
+
+function fieldsOf(template: CalendarTemplate | null): CalendarFields {
+  const hours = Number(template?.fields.delayHours ?? 2);
+  const duration = Number(template?.fields.durationMinutes ?? 30);
+  return {
+    delayHours: Number.isInteger(hours) && hours >= 1 && hours <= 48 ? hours : 2,
+    durationMinutes: duration === 15 ? 15 : 30,
+  };
+}
+
+/**
+ * «Google Календарь и Gmail» в «Заявках» (docs/N8N_GOOGLE_TEMPLATES.md, 2; шаг 7b-2): подключение
+ * Google (одно на аккаунт, частичное согласие допускается) и шаблон «Заявка → Google Календарь» у
+ * этого агента. Gmail появится в 7b-3.
+ *
+ * Закрыто для аккаунта (503: пилот, настройки) — карточки нет. Закрыто, а Google подключён
+ * (`available: false`) — только предупреждение и «Отключить Google». Возврат от Google приходит
+ * фрагментом адреса (`#gt_code=…&gt_state=…`): код подтверждается здесь и сразу убирается.
+ */
+export function GoogleTemplatesCard({
+  solutionId,
+  onChange,
+  onAvailable,
+}: {
+  solutionId: string;
+  onChange: () => void;
+  onAvailable: (available: boolean) => void;
+}) {
+  const { t, language } = useTranslation();
+  const [status, setStatus] = useState<GoogleTemplatesStatus | null>(null);
+  const [template, setTemplate] = useState<CalendarTemplate | null>(null);
+  const [fields, setFields] = useState<CalendarFields>(fieldsOf(null));
+  const [pending, setPending] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [closed, setClosed] = useState(false);
+  const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const handledReturn = useRef(false);
+  const hoursId = useId();
+  const durationId = useId();
+
+  const fail = useCallback(
+    (error: unknown) => {
+      setMessage({
+        tone: 'error',
+        text:
+          error instanceof ApiError && error.message ? error.message : t('googleTemplates.error'),
+      });
+    },
+    [t],
+  );
+
+  const load = useCallback(async () => {
+    let next: GoogleTemplatesStatus;
+    try {
+      next = await googleTemplatesApi.status();
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'feature_unavailable') {
+        setClosed(true);
+        onAvailable(false);
+        return;
+      }
+      fail(error);
+      return;
+    }
+    setStatus(next);
+    onAvailable(next.available !== false);
+    if (next.available === false || !next.connected) {
+      setTemplate(null);
+      setPending(0);
+      return;
+    }
+    try {
+      const [templates, deliveries] = await Promise.all([
+        googleTemplatesApi.templates(solutionId),
+        googleTemplatesApi.deliveries([]),
+      ]);
+      const current = templates[0] ?? null;
+      setTemplate(current);
+      setFields(fieldsOf(current));
+      setPending(deliveries.pending);
+    } catch (error) {
+      fail(error);
+    }
+  }, [fail, onAvailable, solutionId]);
+
+  useEffect(() => {
+    if (handledReturn.current) return;
+    handledReturn.current = true;
+    const returned = readGoogleTemplatesReturn(window.location.hash);
+    if (!returned) {
+      void load();
+      return;
+    }
+    clearGoogleTemplatesReturn();
+    if ('error' in returned) {
+      setMessage({
+        tone: 'error',
+        text:
+          returned.error === 'denied' ? t('googleTemplates.denied') : t('googleTemplates.error'),
+      });
+      void load();
+      return;
+    }
+    setBusy(true);
+    googleTemplatesApi
+      .confirm(returned.code, returned.state)
+      .then((next) => {
+        setStatus(next);
+        setMessage({ tone: 'ok', text: t('googleTemplates.connectedNotice') });
+        onChange();
+      }, fail)
+      .finally(() => {
+        setBusy(false);
+        void load();
+      });
+  }, [fail, load, onChange, t]);
+
+  const run = async (action: () => Promise<unknown>, notice?: string, reload = true) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await action();
+      if (notice) setMessage({ tone: 'ok', text: notice });
+      onChange();
+      if (reload) await load();
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const connect = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const { url } = await googleTemplatesApi.start(window.location.href.split('#')[0]!);
+      window.location.assign(url);
+    } catch (error) {
+      fail(error);
+      setBusy(false);
+    }
+  };
+
+  if (closed || (status === null && !message && !busy)) return null;
+
+  const switchedOff = status?.available === false;
+  const state = switchedOff ? null : (status?.status ?? null);
+  const tier = status?.tier ?? null;
+  const tierBlocksConnect = Boolean(
+    tier && (!tier.active || tier.servicesUsed >= tier.servicesLimit),
+  );
+  const calendarMissing =
+    template?.status === 'needs_attention' && template.lastErrorCode === 'calendar_missing';
+  const lang = language === 'en' ? 'en' : 'ru';
+  const enable = (notice: string) =>
+    run(() => googleTemplatesApi.enableCalendar(solutionId, fields, lang), notice);
+
+  const disconnectBlock = confirmDisconnect ? (
+    <div className="mt-3 rounded-lg border border-stroke px-4 py-3" data-testid="gt-confirm">
+      <p className="text-[14px] leading-6 text-text">{t('googleTemplates.disconnectConfirm')}</p>
+      <div className="mt-2 flex flex-wrap gap-3">
+        <Button
+          size="sm"
+          variant="danger"
+          disabled={busy}
+          onClick={() => {
+            setConfirmDisconnect(false);
+            void run(
+              async () => setStatus(await googleTemplatesApi.disconnect()),
+              t('googleTemplates.disconnected'),
+              !switchedOff,
+            );
+          }}
+        >
+          {t('googleTemplates.disconnect')}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setConfirmDisconnect(false)}>
+          {t('googleTemplates.cancel')}
+        </Button>
+      </div>
+    </div>
+  ) : (
+    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmDisconnect(true)}>
+      {t('googleTemplates.disconnect')}
+    </Button>
+  );
+
+  return (
+    <div className="mt-4 rounded-xl border border-stroke px-5 py-4" data-testid="gt-card">
+      <p className="text-[15px] font-medium text-text">{t('googleTemplates.title')}</p>
+      {status === null && !message ? (
+        <p className="mt-2">
+          <Spinner />
+        </p>
+      ) : null}
+
+      {switchedOff && status?.connected ? (
+        <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
+          <p className="text-[14px] leading-6 text-text">{t('googleTemplates.switchedOff')}</p>
+          <div className="mt-2 flex flex-wrap gap-3">{disconnectBlock}</div>
+        </div>
+      ) : null}
+
+      {status && !switchedOff && (state === null || state === 'disconnected') ? (
+        <>
+          <p className="mt-1 text-[14px] leading-6 text-muted">{t('googleTemplates.offer')}</p>
+          {tierBlocksConnect && tier ? (
+            <p className="mt-2 text-[14px] leading-6 text-text" data-testid="gt-tier">
+              {!tier.active
+                ? t('googleTemplates.tierRequired')
+                : t('googleTemplates.tierFull', {
+                    used: String(tier.servicesUsed),
+                    limit: String(tier.servicesLimit),
+                    tier: tier.name ?? '',
+                  })}{' '}
+              <Link to="/pricing" className="text-accent underline-offset-4 hover:underline">
+                {t('googleTemplates.tierLink')}
+              </Link>
+            </p>
+          ) : null}
+          <Button
+            className="mt-3"
+            size="sm"
+            disabled={busy || tierBlocksConnect}
+            onClick={() => void connect()}
+          >
+            {t('googleTemplates.connect')}
+          </Button>
+        </>
+      ) : null}
+
+      {state === 'reconnect_required' ? (
+        <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
+          <p className="text-[14px] leading-6 text-text">{t('googleTemplates.revoked')}</p>
+          <div className="mt-2 flex flex-wrap gap-3">
+            <Button size="sm" disabled={busy} onClick={() => void connect()}>
+              {t('googleTemplates.reconnect')}
+            </Button>
+            {disconnectBlock}
+          </div>
+        </div>
+      ) : null}
+
+      {state === 'connected' && status ? (
+        <>
+          <p className="mt-1 text-[14px] leading-6 text-muted">
+            {status.email
+              ? t('googleTemplates.connectedAs', { email: status.email })
+              : t('googleTemplates.connected')}
+          </p>
+          {!status.grants.calendar || !status.grants.gmail ? (
+            <div role="status" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
+              <p className="text-[14px] leading-6 text-text">
+                {!status.grants.calendar
+                  ? t('googleTemplates.noCalendar')
+                  : t('googleTemplates.noGmail')}
+              </p>
+              <Button className="mt-2" size="sm" disabled={busy} onClick={() => void connect()}>
+                {t('googleTemplates.reconnect')}
+              </Button>
+            </div>
+          ) : null}
+
+          {status.grants.calendar ? (
+            <div
+              className="mt-3 rounded-lg border border-stroke px-4 py-3"
+              data-testid="gt-calendar"
+            >
+              <p className="text-[14px] font-medium text-text">
+                {t('googleTemplates.calendar.title')}
+              </p>
+              <p className="mt-1 text-[14px] leading-6 text-muted">
+                {t('googleTemplates.calendar.about')}
+              </p>
+              {calendarMissing ? (
+                <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
+                  <p className="text-[14px] leading-6 text-text">
+                    {t('googleTemplates.calendar.missing')}
+                  </p>
+                  <Button
+                    className="mt-2"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void enable(t('googleTemplates.calendar.recreated'))}
+                  >
+                    {t('googleTemplates.calendar.recreate')}
+                  </Button>
+                </div>
+              ) : null}
+              <div className="mt-3 flex flex-wrap items-end gap-4">
+                <label className="flex flex-col gap-1 text-[13px] text-muted" htmlFor={hoursId}>
+                  {t('googleTemplates.calendar.delay')}
+                  <select
+                    id={hoursId}
+                    className="rounded-lg border border-stroke bg-surface px-3 py-2 text-[14px] text-text"
+                    value={fields.delayHours}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setFields({ ...fields, delayHours: Number(event.target.value) })
+                    }
+                  >
+                    {HOURS.map((hours) => (
+                      <option key={hours} value={hours}>
+                        {t('googleTemplates.calendar.hours', { hours: String(hours) })}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1 text-[13px] text-muted" htmlFor={durationId}>
+                  {t('googleTemplates.calendar.duration')}
+                  <select
+                    id={durationId}
+                    className="rounded-lg border border-stroke bg-surface px-3 py-2 text-[14px] text-text"
+                    value={fields.durationMinutes}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setFields({
+                        ...fields,
+                        durationMinutes: event.target.value === '15' ? 15 : 30,
+                      })
+                    }
+                  >
+                    <option value={15}>
+                      {t('googleTemplates.calendar.minutes', { minutes: '15' })}
+                    </option>
+                    <option value={30}>
+                      {t('googleTemplates.calendar.minutes', { minutes: '30' })}
+                    </option>
+                  </select>
+                </label>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                {template ? (
+                  <>
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void enable(t('googleTemplates.calendar.saved'))}
+                    >
+                      {t('googleTemplates.calendar.save')}
+                    </Button>
+                    <a
+                      href={GOOGLE_CALENDAR_URL}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="text-[13px] font-medium text-accent underline-offset-4 hover:underline"
+                    >
+                      {t('googleTemplates.calendar.open')}
+                    </a>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(
+                          () => googleTemplatesApi.disable(template.id),
+                          t('googleTemplates.calendar.disabled'),
+                        )
+                      }
+                    >
+                      {t('googleTemplates.calendar.disable')}
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void enable(t('googleTemplates.calendar.enabled'))}
+                  >
+                    {t('googleTemplates.calendar.enable')}
+                  </Button>
+                )}
+              </div>
+              {template?.lastOkAt ? (
+                <p className="mt-2 text-[13px] text-subtle">
+                  {t('googleTemplates.calendar.lastOk', {
+                    at: formatDateTime(template.lastOkAt, language),
+                  })}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {pending > 0 ? (
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <p className="text-[14px] leading-6 text-text">
+                {t('googleTemplates.pending', { count: String(pending) })}
+              </p>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() =>
+                  void run(() => googleTemplatesApi.backfill(), t('googleTemplates.backfilled'))
+                }
+              >
+                {t('googleTemplates.backfill')}
+              </Button>
+            </div>
+          ) : null}
+          <div className="mt-3 flex flex-wrap gap-3">{disconnectBlock}</div>
+        </>
+      ) : null}
+
+      {busy && status !== null ? (
+        <p className="mt-2">
+          <Spinner />
+        </p>
+      ) : null}
+      {message ? (
+        <p
+          role={message.tone === 'error' ? 'alert' : 'status'}
+          className={
+            message.tone === 'error'
+              ? 'mt-3 text-[14px] leading-6 text-danger'
+              : 'mt-3 text-[14px] leading-6 text-success'
+          }
+        >
+          {message.text}
+        </p>
+      ) : null}
+    </div>
+  );
+}

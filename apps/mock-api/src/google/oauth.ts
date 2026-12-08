@@ -195,6 +195,7 @@ export type GoogleOAuthErrorCode =
   | 'exchange_failed'
   | 'excess_scope'
   | 'missing_drive_file'
+  | 'missing_scope'
   | 'no_refresh_token'
   | 'bad_id_token'
   | 'invalid_grant';
@@ -206,6 +207,8 @@ const MESSAGES: Record<GoogleOAuthErrorCode, string> = {
     'Google выдал больше разрешений, чем нужно Ketner. Подключение отменено, доступ отозван. Попробуйте ещё раз.',
   missing_drive_file:
     'Вы не дали доступ к Google Диску. Нажмите «Подключить снова» и отметьте доступ к файлам.',
+  missing_scope:
+    'Вы не дали ни одного нужного разрешения. Нажмите «Подключить снова» и отметьте Календарь или Gmail.',
   no_refresh_token: 'Google не выдал постоянный доступ. Попробуйте подключить ещё раз.',
   bad_id_token: 'Не удалось определить аккаунт Google. Попробуйте подключить ещё раз.',
   invalid_grant: 'Доступ к Google отозван. Подключите таблицу снова.',
@@ -297,6 +300,11 @@ export async function exchangeGoogleCode(
   verifier: string,
   fetchImpl: typeof fetch = fetch,
   now = Date.now(),
+  /** Проверка выданных разрешений; по умолчанию — Таблицы. Шаблоны n8n передают свою. */
+  check: (
+    raw: unknown,
+  ) =>
+    { ok: true; scopes: string[] } | { ok: false; code: GoogleOAuthErrorCode } = checkGrantedScopes,
 ): Promise<GoogleGrant> {
   let response: Response;
   try {
@@ -343,7 +351,7 @@ export async function exchangeGoogleCode(
   // Отзыв refresh-токена снимает и выданный доступ; без него — отзываем access-токен.
   const revokeGranted = () => revokeGoogleToken(refreshToken || accessToken, fetchImpl);
 
-  const granted = checkGrantedScopes(body.scope);
+  const granted = check(body.scope);
   if (!granted.ok) {
     await revokeGranted();
     throw new GoogleOAuthError(granted.code);

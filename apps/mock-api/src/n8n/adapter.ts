@@ -43,7 +43,13 @@ export class N8nApiError extends Error {
  */
 export type RunOutcome =
   | { kind: 'ok'; ref: string | null }
-  | { kind: 'failed'; code: RunFailureCode; status: number | null }
+  | {
+      kind: 'failed';
+      code: RunFailureCode;
+      status: number | null;
+      /** Причина от сервиса (Google: `error.errors[0].reason`), только буквы; иначе нет. */
+      reason?: string | null;
+    }
   | { kind: 'not_ready' }
   | { kind: 'unavailable' }
   | { kind: 'unknown'; reason: 'timeout' | 'network' | 'n8n_error' | 'bad_response' | 'no_status' };
@@ -306,7 +312,13 @@ export class N8nAdapter {
     }
     if (response.status === 404) return { kind: 'not_ready' };
     if (response.status === 502 || response.status === 503) return { kind: 'unavailable' };
-    let body: { ok?: unknown; status?: unknown; ref?: unknown; code?: unknown } | null;
+    let body: {
+      ok?: unknown;
+      status?: unknown;
+      ref?: unknown;
+      code?: unknown;
+      reason?: unknown;
+    } | null;
     try {
       body = (await response.json()) as typeof body;
     } catch {
@@ -325,6 +337,13 @@ export class N8nAdapter {
     const status = typeof body.status === 'number' ? body.status : null;
     // Узел сервиса упал без ответа (сеть, таймаут): сервис мог успеть создать запись.
     if (status === null) return { kind: 'unknown', reason: 'no_status' };
-    return { kind: 'failed', code: failureCodeForStatus(status), status };
+    const reason =
+      typeof body.reason === 'string' && /^[A-Za-z]{1,40}$/.test(body.reason) ? body.reason : null;
+    return {
+      kind: 'failed',
+      code: failureCodeForStatus(status),
+      status,
+      ...(reason ? { reason } : {}),
+    };
   }
 }

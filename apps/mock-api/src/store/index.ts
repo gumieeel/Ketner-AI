@@ -15,6 +15,9 @@ import { createAutomationDeploymentStore } from '../n8n/deployment-store.js';
 import { createDeployments } from '../n8n/deployments.js';
 import { getDiscoveryStores } from '../discovery/runtime.js';
 import { notionOAuthSettings } from '../n8n/notion-oauth.js';
+import { createGoogleTemplatesStateStore } from '../n8n/google-state-store.js';
+import { createGoogleConnections } from '../n8n/google-connections.js';
+import { googleTemplatesOAuthSettings } from '../n8n/google-oauth.js';
 import { n8nAdapter, n8nPurgeQueue } from '../n8n/runtime.js';
 import { accountErasure } from '../platform/account-erasure.js';
 import { registerAccountErasure } from '../platform/account-erasure-setup.js';
@@ -87,12 +90,24 @@ export const notionConnections = createNotionConnections({
   purge: n8nPurgeQueue,
   deployments: () => n8nDeployments,
 });
+/** Незавершённые подключения Google для шаблонов: `ketner_docs`, `google_templates_oauth`. */
+export const googleTemplatesStateStore = createGoogleTemplatesStateStore();
+/** Подключение Google для шаблонов n8n (docs/N8N_GOOGLE_TEMPLATES.md, 1). */
+export const googleTemplateConnections = createGoogleConnections({
+  store: integrationConnectionStore,
+  n8n: () => n8nAdapter(),
+  settings: () => googleTemplatesOAuthSettings(),
+  purge: n8nPurgeQueue,
+  deployments: () => n8nDeployments,
+});
 export const n8nDeployments = createDeployments({
   deployments: automationDeploymentStore,
   connections: integrationConnectionStore,
   n8n: () => n8nAdapter(),
   purge: n8nPurgeQueue,
   refresh: (connectionId) => notionConnections.refresh(connectionId),
+  google: () => googleTemplateConnections,
+  timeZoneOf: (userId) => googlePrefsStore.timeZoneOf(userId),
   getSolution: async (userId, solutionId) =>
     (await getDiscoveryStores()?.builder.getSolution(userId, solutionId)) ?? null,
 });
@@ -106,6 +121,8 @@ registerAccountErasure(accountErasure, {
     connections: notionConnections,
     deployments: automationDeploymentStore,
     states: notionStateStore,
+    google: googleTemplateConnections,
+    googleStates: googleTemplatesStateStore,
   },
 });
 

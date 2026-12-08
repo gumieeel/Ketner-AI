@@ -156,9 +156,10 @@ describe('Google Таблица в кабинете бота (этап F)', () =
     renderRoute('/solutions/b1');
     expect(await screen.findByText('Анна', { exact: false })).toBeVisible();
     await waitFor(() =>
-      expect(calls.filter((call) => call.path.startsWith('/api/integrations/google'))).toHaveLength(
-        1,
-      ),
+      // Только адреса Таблицы: шаблоны Google (`/integrations/google-templates`) — своя карточка.
+      expect(
+        calls.filter((call) => /^\/api\/integrations\/google(\/|\?|$)/.test(call.path)),
+      ).toHaveLength(1),
     );
     expect(screen.queryByTestId('google-sheet-card')).toBeNull();
     expect(screen.queryByText('Google Таблица')).toBeNull();

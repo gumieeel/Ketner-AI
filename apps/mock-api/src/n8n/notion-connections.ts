@@ -232,7 +232,12 @@ export function createNotionConnections(deps: NotionConnectionsDeps): NotionConn
 
     async disconnect(userId, connectionId) {
       const connection = deps.store.get(connectionId);
-      if (!connection || connection.userId !== userId || connection.status === 'disconnected') {
+      if (
+        !connection ||
+        connection.userId !== userId ||
+        connection.provider !== 'notion' ||
+        connection.status === 'disconnected'
+      ) {
         return undefined;
       }
       const tokens = deps.store.tokensOf(connectionId);
@@ -274,6 +279,8 @@ export function createNotionConnections(deps: NotionConnectionsDeps): NotionConn
       };
       queued += flows.queued;
       for (const connection of deps.store.listOf(userId)) {
+        // Подключения Google отзывает и удаляет n8n/google-connections.ts.
+        if (connection.provider !== 'notion') continue;
         const tokens = deps.store.tokensOf(connection.id);
         if (tokens) {
           if (await revoke(tokens.accessToken)) revoked += 1;

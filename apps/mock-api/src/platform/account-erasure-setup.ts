@@ -11,11 +11,7 @@ import type { GooglePrefsStore } from '../google/prefs.js';
 import { registerWaitlistErasure, type WaitlistStore } from '../discovery/waitlist.js';
 import type { TelegramChannelStore } from '../telegram-channel/channel-store.js';
 import { registerTelegramChannelErasure } from '../telegram-channel/erasure.js';
-import type { IntegrationConnectionStore } from '../n8n/connection-store.js';
-import { registerN8nErasure } from '../n8n/erasure.js';
-import type { NotionConnections } from '../n8n/notion-connections.js';
-import type { AutomationDeploymentStore } from '../n8n/deployment-store.js';
-import type { NotionStateStore } from '../n8n/notion-state-store.js';
+import { registerN8nErasure, type N8nErasureDeps } from '../n8n/erasure.js';
 import type { AccountErasure } from './account-erasure.js';
 
 export interface AccountErasureDeps {
@@ -31,12 +27,7 @@ export interface AccountErasureDeps {
   /** Каналы Telegram владельца (docs/TELEGRAM_CHANNEL.md, раздел 7). */
   telegramChannels?: TelegramChannelStore;
   /** Подключения шаблонов n8n (docs/N8N_TEMPLATES.md, 3.4). */
-  n8n?: {
-    store: IntegrationConnectionStore;
-    connections: NotionConnections;
-    states?: NotionStateStore;
-    deployments?: AutomationDeploymentStore;
-  };
+  n8n?: N8nErasureDeps;
 }
 
 export function registerAccountErasure(registry: AccountErasure, deps: AccountErasureDeps): void {

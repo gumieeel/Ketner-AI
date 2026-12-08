@@ -12,6 +12,10 @@ import { createDeployments } from '../n8n/deployments.js';
 import { createNotionConnections } from '../n8n/notion-connections.js';
 import { exchangeNotionCode } from '../n8n/notion-oauth.js';
 import { memoryPurgeQueue } from '../n8n/purge.js';
+import { exchangeGoogleCode } from '../google/oauth.js';
+import { createGoogleConnections } from '../n8n/google-connections.js';
+import { checkTemplateScopes } from '../n8n/google-oauth.js';
+import { FAKE_TEMPLATES_SETTINGS, createFakeGoogleTemplates } from './fake-google-templates.js';
 import {
   FAKE_DATABASE_ID,
   FAKE_NOTION_SETTINGS,
@@ -42,7 +46,17 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
   const purge = memoryPurgeQueue();
   const journal = new MemoryDeliveryJournal(clock, N8N_DELIVERY);
   const logs: string[] = [];
-  const notices: Array<{ userId: string; notice: N8nNotice }> = [];
+  const notices: Array<{ userId: string; notice: N8nNotice; provider: string }> = [];
+  const google = createFakeGoogleTemplates();
+  /** Запросы Ketner: к Google — поддельный Google, остальное — поддельный Notion. */
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    return /^https:\/\/(oauth2|www)\.googleapis\.com\//.test(url)
+      ? google.fetchImpl(input, init)
+      : notion.fetchImpl(input, init);
+  }) as typeof fetch;
+  let googleEnabled = true;
+  let timeZone: string | null = 'Europe/Moscow';
   const leads = new Map<string, BotLead>();
   const solutions = new Map<string, Solution>([
     [SOLUTION, { id: SOLUTION, ownerId: OWNER, name: 'Помощник студии' } as unknown as Solution],
@@ -61,6 +75,16 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
     fetchImpl: notion.fetchImpl,
     log,
   });
+  const googleConnections = createGoogleConnections({
+    store: connections,
+    n8n: () => n8n.adapter,
+    settings: () => FAKE_TEMPLATES_SETTINGS,
+    purge: () => purge,
+    deployments: () => service,
+    fetchImpl,
+    now: clock,
+    log,
+  });
   const getSolution = async (userId: string, id: string) => {
     const solution = solutions.get(id);
     return solution && solution.ownerId === userId ? solution : null;
@@ -71,8 +95,10 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
     n8n: () => n8n.adapter,
     purge: () => purge,
     refresh: (id) => notionConnections.refresh(id),
+    google: () => googleConnections,
+    timeZoneOf: () => timeZone,
     getSolution,
-    fetchImpl: notion.fetchImpl,
+    fetchImpl,
     log,
   });
   const delivery = new N8nDelivery({
@@ -88,13 +114,17 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
     connections,
     n8n: () => n8n.adapter,
     refresh: (id) => notionConnections.refresh(id),
+    google: () => googleConnections,
+    providerEnabled: (provider) =>
+      provider === 'notion' || (provider === 'google' && googleEnabled),
+    timeZoneOf: () => timeZone,
     enabled: () => enabled,
     siteUrl: () => 'https://ketner.org',
     tierActive: () => tierActive,
-    notify: async (userId, notice) => {
-      notices.push({ userId, notice });
+    notify: async (userId, notice, provider) => {
+      notices.push({ userId, notice, provider });
     },
-    fetchImpl: notion.fetchImpl,
+    fetchImpl,
     now: clock,
     log,
   });
@@ -112,6 +142,9 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
     leads,
     solutions,
     notionConnections,
+    google,
+    googleConnections,
+    fetchImpl,
     service,
     delivery,
     advance(ms: number) {
@@ -123,6 +156,31 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
     },
     setEnabled(value: boolean) {
       enabled = value;
+    },
+    setGoogleEnabled(value: boolean) {
+      googleEnabled = value;
+    },
+    setTimeZone(value: string | null) {
+      timeZone = value;
+    },
+    /** Подключение Google для шаблонов: обмен кода у поддельного Google. */
+    async connectGoogle(userId = OWNER) {
+      const grant = await exchangeGoogleCode(
+        FAKE_TEMPLATES_SETTINGS,
+        'code-g',
+        'verifier',
+        fetchImpl,
+        Date.now(),
+        checkTemplateScopes,
+      );
+      return googleConnections.connect(userId, grant);
+    },
+    async enableCalendar(
+      fields: Record<string, unknown> = { delayHours: 2, durationMinutes: 30 },
+      solutionId = SOLUTION,
+      language: 'ru' | 'en' = 'ru',
+    ) {
+      return service.enable(OWNER, solutionId, 'lead_to_google_calendar', fields, { language });
     },
     async connect(userId = OWNER) {
       const grant = await exchangeNotionCode(FAKE_NOTION_SETTINGS, 'code-1', notion.fetchImpl);

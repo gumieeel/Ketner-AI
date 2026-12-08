@@ -12,16 +12,21 @@
 Составлено 06.12.2026 по справке Google на эту дату (источники — раздел 9). **Решения владельца
 (06.12.2026):** разрешение Календаря — `calendar.app.created` (свой календарь «Заявки Ketner»);
 проект — тот же project-ketner-english с отдельным клиентом; контакт разработчика —
-ketner.support@gmail.com (раздел 8). Названия разделов
+ketner.support@gmail.com (раздел 8). **08.12.2026** консоль отнесла `calendar.app.created` к
+**Non-sensitive**, `gmail.send` — к **Sensitive**: проверка Google нужна только для Gmail. Названия разделов
 консоли — как в [STAGE_F_SHEETS.md](STAGE_F_SHEETS.md), раздел 9: Google Auth Platform → Branding,
 Audience, Data access, Clients, Verification Center.
 
 ## 0. Коротко
 
-- `gmail.send` — **чувствительное** (sensitive) разрешение; `calendar.app.created` — тоже не уже
-  чувствительного (точную группу показывает консоль, раздел 2.1). Ограниченными (restricted) они не
-  считаются, поэтому **платная проверка безопасности (CASA) не нужна**. Нужны:
-  проверенный бренд (у Ketner уже есть), обоснование каждого разрешения и демо-видео.
+- **Проверка Google нужна только для `gmail.send`** — оно чувствительное (Sensitive).
+  `calendar.app.created` консоль отнесла к **Non-sensitive** (08.12.2026): шаблону Календаря проверка
+  не нужна, в подаче его нет. Ограниченных (restricted) разрешений нет, поэтому **платная проверка
+  безопасности (CASA) не нужна**. Нужны: проверенный бренд (у Ketner уже есть), обоснование
+  `gmail.send` и демо-видео.
+- **До проверки Gmail** экран согласия Ketner Google Templates показывает «Google hasn’t verified
+  this app», а новых пользователей с этим согласием — не больше 100. Для пилота это нормально
+  (раздел 7).
 - Срок проверки Google — **до 10 рабочих дней** после полной подачи. Плюс переписка, если Google
   попросит поправить.
 - **Подать сейчас нельзя.** В видео нужен настоящий поток в продукте: экран согласия с этими
@@ -77,10 +82,8 @@ Audience, Data access, Clients, Verification Center.
 `calendar.events` — только если нужен выбор любого календаря, и тогда понадобится ещё одно
 разрешение на список календарей.
 
-**Проверить в консоли** (Data access → Add or remove scopes): к какой группе Google относит
-выбранное разрешение. Страница Календаря в справке группы не указывает. Если
-`calendar.app.created` окажется **не** чувствительным, шаблону 4 проверка не нужна вовсе, и
-проверка останется только для `gmail.send`.
+**Проверено в консоли** (08.12.2026, Data access → Add or remove scopes): `calendar.app.created` —
+в группе **Non-sensitive**. Шаблону 4 проверка не нужна вовсе, проверка — только для `gmail.send`.
 
 Строка 4 в таблице 6.2 N8N_TEMPLATES поправлена: разрешение `calendar.app.created`, поле —
 календарь «Заявки Ketner», который создаёт Ketner.
@@ -101,7 +104,9 @@ Gmail прямо советует `gmail.send` приложениям, кото�
   разрешения. Таблица просит только `openid email drive.file`. Код Таблицы это проверяет
   (STAGE_F_SHEETS, 3) и не попросит лишнего.
 - Пока проверки нет, экран «приложение не проверено» и лимит в 100 новых пользователей
-  касаются только запросов с новыми разрешениями. Их делает только пилотный аккаунт (шаг 7b).
+  касаются только запросов с `gmail.send` — его просит одно согласие шаблонов (Календарь и Gmail
+  вместе). Это согласие делает только пилотный аккаунт (шаг 7b). Таблицу это не задевает: она просит
+  только `openid email drive.file`.
 - Клиент: отдельный «Ketner Google Templates» в том же проекте (как и предлагал N8N_TEMPLATES, 10) — свой адрес возврата и секрет, отзыв не задевает Таблицу.
 - Один аккаунт Google — одно место в тарифе: так уже считается (`alreadyConnected`,
   N8N_TEMPLATES, 5), от клиента не зависит.
@@ -127,17 +132,20 @@ Gmail прямо советует `gmail.send` приложениям, кото�
 
 ## 4. Обоснования разрешений (вставить в форму по-английски)
 
-Форма: Verification Center → Data access → для каждого разрешения «How will the scopes be used?» и
-«Why are narrower scopes insufficient?». К каждому можно приложить до трёх ссылок на справку
+Форма: Verification Center → Data access → для каждого чувствительного разрешения (у Ketner — только
+`gmail.send`, 4.3) «How will the scopes be used?» и «Why are narrower scopes insufficient?». К каждому можно приложить до трёх ссылок на справку
 продукта (например, `https://ketner.org/faq`).
 
-### 4.1. `https://www.googleapis.com/auth/calendar.app.created` (выбрано)
+### 4.1. `https://www.googleapis.com/auth/calendar.app.created` (не подаётся: Non-sensitive)
+
+Консоль отнесла разрешение к Non-sensitive (08.12.2026): обоснование в форме для него не нужно.
+Текст остаётся на случай, если Google спросит в переписке.
 
 > Ketner AI builds AI agents that answer a small business’s customers on the business’s website and
 > in Telegram. When a customer leaves a request (name, contact, question), the business owner can
 > turn on “Request → Google Calendar” for that agent. Ketner then creates a secondary calendar named
 > “Ketner requests” in the owner’s Google account and adds one event per request to that calendar
-> only: “Contact Anna — +1 555 0100”, at the time the owner chose (for example, two working hours
+> only: “Contact Anna — +1 555 0100”, at the time the owner chose (for example, two hours
 > after the request), with the question and a link to the request in the Ketner dashboard. Events
 > have no attendees, and nothing is sent to the customer. Ketner reads only its own events in that
 > calendar, to check by request ID that an event was created after a network failure, so a request
@@ -211,17 +219,18 @@ Gmail прямо советует `gmail.send` приложениям, кото�
 | 2   | Вход в кабинет → агент → раздел Requests: карточки Google Calendar и Gmail confirmation                                                                                                                                        | “In the agent’s Requests section the owner can send new requests to Google Calendar and send a confirmation to the customer from their Gmail.”            |
 | 3   | «Connect Google» → экран выбора аккаунта Google → **экран согласия**. Остановиться на 3–5 секунд. Навести на название приложения. Приблизить адресную строку с `client_id=…`. Показать список разрешений; язык внизу — English | “The OAuth consent screen shows the app name, Ketner AI, and our OAuth client ID in the address bar. We request only these scopes: [names on screen].”    |
 | 4   | Разрешить → возврат в кабинет: «Google connected (owner@…)»                                                                                                                                                                    | “After consent the owner returns to Ketner.”                                                                                                              |
-| 5   | Календарь: включить «Request → Google Calendar», выбрать «through 2 working hours». Для `calendar.app.created` показать, что в Google Calendar появился календарь «Ketner requests»                                            | “Ketner creates a separate calendar, Ketner requests, and will only add events there.”                                                                    |
+| 5   | Календарь (необязательный кадр: разрешение Non-sensitive): включить «Request → Google Calendar», выбрать «2 h». Показать, что в Google Calendar появился календарь «Ketner requests»                                           | “Ketner creates a separate calendar, Ketner requests, and will only add events there.”                                                                    |
 | 6   | Gmail: включить «Confirmation to the customer» → показать текст и подпись письма, «Turn on»                                                                                                                                    | “The owner sees and approves the exact email text before turning it on.”                                                                                  |
 | 7   | Во втором окне — публичная страница агента: оставить заявку с именем, тестовой почтой клиента и вопросом                                                                                                                       | “A customer leaves a request on the agent’s page.”                                                                                                        |
 | 8   | Кабинет → Requests: у заявки отметки «in Google Calendar» и «confirmation sent»                                                                                                                                                | “Ketner adds the request to the calendar and sends one confirmation.”                                                                                     |
-| 9   | Google Calendar владельца: событие «Contact …» в календаре «Ketner requests», открыть — вопрос и ссылка на заявку, без участников                                                                                              | “This is the event created with the Calendar scope. It has no attendees.”                                                                                 |
+| 9   | Необязательно: Google Calendar владельца, событие «Contact …» в календаре «Ketner requests», открыть — вопрос и ссылка на заявку, без участников                                                                               | “This is the event created with the Calendar scope. It has no attendees.”                                                                                 |
 | 10  | Ящик клиента: письмо от адреса владельца с утверждённым текстом; у владельца в Gmail → Sent — то же письмо                                                                                                                     | “This is the confirmation sent with the gmail.send scope, from the owner’s own address. Ketner does not read the mailbox.”                                |
 | 11  | Кабинет: «Disconnect Google» → подтверждение → «Google disconnected»; затем myaccount.google.com → Security → Third-party connections: Ketner AI больше нет                                                                    | “The owner can disconnect at any time. Ketner revokes the token.”                                                                                         |
 
-Если в шаге 7b подключение Календаря и Gmail окажутся отдельными кнопками с отдельным согласием,
-кадр 3 снимается **для каждого** согласия. Если согласие выбирает пользователь (галочки
-разрешений), в кадре все галочки должны быть отмечены.
+Подключение — одно согласие на Календарь и Gmail (шаг 7b-2): экран согласия покажет оба
+разрешения, кадр 3 снимается один раз. Галочки разрешений выбирает пользователь — в кадре все
+отмечены. Обязательная часть видео — Gmail (кадры 3, 6, 8, 10, 11); кадры Календаря показывают
+продукт целиком, но проверку не требуют.
 
 ## 6. Подача (владелец)
 
@@ -230,11 +239,12 @@ Gmail прямо советует `gmail.send` приложениям, кото�
    Branding → App privacy policy link и Terms of service link — эти адреса; Developer contact
    information — ketner.support@gmail.com. Бренд опубликован (Published), статус проверки — Verified.
    Если Google попросит повторно проверить бренд из-за новых ссылок — это 2–3 дня, подавать после.
-2. Data access → Add or remove scopes: добавить выбранные разрешения (2.1, 2.2) → Save. Отметить, в
-   какую группу Google их отнёс (Sensitive / Non-sensitive), и написать мне.
+2. ~~Data access → Add or remove scopes: добавить выбранные разрешения (2.1, 2.2).~~ **Сделано
+   08.12.2026:** `calendar.app.created` — Non-sensitive, `gmail.send` — Sensitive (обоснование
+   пока пустое).
 3. Видео загружено в YouTube, видимость Unlisted. Проверить ссылку в окне без входа.
 4. Verification Center → Data access verification → **Prepare for verification**:
-   - для каждого разрешения — обоснование из раздела 4;
+   - только для `gmail.send` — обоснование из раздела 4.3 (Календарь не подаётся: Non-sensitive);
    - ссылка на видео;
    - контакт — ketner.support@gmail.com (её читают каждый день, пока идёт проверка).
 5. **Submit for verification**. Сообщить мне дату и что показал статус.
@@ -244,9 +254,12 @@ Gmail прямо советует `gmail.send` приложениям, кото�
 ## 7. Пока идёт проверка и после
 
 - Таблица работает как раньше: она просит только `drive.file` (раздел 2.3).
-- Пилотный аккаунт видит экран «Google hasn’t verified this app» → Advanced → Go to Ketner AI.
-  Новых пользователей с новыми разрешениями — не больше 100, пока проверки нет. Шаблоны 4–5 для
-  всех не открываются до одобрения.
+- Пилотный аккаунт видит экран «Google hasn’t verified this app» → Advanced → Go to Ketner AI:
+  согласие шаблонов просит и `gmail.send`. Новых пользователей с этим согласием — не больше 100,
+  пока проверки нет. Для пилота это нормально.
+- Шаблоны 4–5 для всех не открываются до одобрения Gmail. Календарь сам по себе проверки не
+  требует; открыть его всем раньше Gmail можно только отдельным согласием без `gmail.send` (иначе
+  предупреждение и лимит увидят все) — это отдельное решение владельца, сейчас не делается.
 - Одобрено → шаг 8 (шаблоны для всех). При каждом новом разрешении, при смене текста письма по
   существу или новом использовании данных Google — новая проверка.
 - Отказ → Google пишет причину. Чаще всего это:
@@ -260,8 +273,12 @@ Gmail прямо советует `gmail.send` приложениям, кото�
 2. Проект — тот же project-ketner-english, клиент — отдельный «Ketner Google Templates»
    (раздел 2.3).
 3. Контакт разработчика — ketner.support@gmail.com.
+4. (08.12.2026) Консоль: `calendar.app.created` — Non-sensitive, `gmail.send` — Sensitive. Подача —
+   только `gmail.send`. Предупреждение «не проверено» и лимит 100 пользователей до проверки — для
+   пилота нормально.
 
-Следующее — шаг 7b (минимальное подключение Календаря и Gmail на пилотном аккаунте).
+Шаг 7b-2 (подключение Google, шаблон Календаря, карточки на пилоте) — PR этого шага; 7b-3 — Gmail
+с ограничениями отправки (N8N_GOOGLE_TEMPLATES, 4.1).
 
 ## 9. Источники (справка Google, 06.12.2026)
 

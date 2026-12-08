@@ -20,8 +20,13 @@ import type { NotionStateStore } from '../n8n/notion-state-store.js';
 import { n8nConfigFromEnv } from '../n8n/adapter.js';
 import { n8nSchemaInMigrations, n8nTemplatesEnabledFor } from '../n8n/switch.js';
 import type { AutomationDeployment, AutomationDeploymentStore } from '../n8n/deployment-store.js';
-import { DeploymentError, type DeploymentErrorCode, type Deployments } from '../n8n/deployments.js';
-import type { N8nDelivery } from '../n8n/delivery.js';
+import {
+  DeploymentError,
+  templateSpec,
+  type DeploymentErrorCode,
+  type Deployments,
+} from '../n8n/deployments.js';
+import { providerOf, type N8nDelivery } from '../n8n/delivery.js';
 
 export interface N8nIntegrationRouterDeps {
   store: IntegrationConnectionStore;
@@ -37,7 +42,7 @@ export interface N8nIntegrationRouterDeps {
   tiers?: {
     enforced: () => boolean;
     tierOf: (userId: string) => TierId | null;
-    /** Другие подключённые внешние сервисы аккаунта (Google Таблицы). */
+    /** Другие подключённые внешние сервисы аккаунта (аккаунты Google: Таблица и шаблоны). */
     otherServices?: (userId: string) => number;
   };
   /** Шаблоны у агентов и доставка заявок (шаг 5b); без них адреса шаблонов отвечают 404. */
@@ -51,7 +56,7 @@ export interface N8nIntegrationRouterDeps {
 const UNAVAILABLE_MESSAGE = 'Подключение Notion пока недоступно.';
 
 /** Шаблон у агента для сайта: без id копии в n8n, адреса и секрета вебхука. */
-function publicDeployment(deployment: AutomationDeployment) {
+export function publicDeployment(deployment: AutomationDeployment) {
   return {
     id: deployment.id,
     solutionId: deployment.solutionId,
@@ -86,6 +91,8 @@ const DEPLOYMENT_ERRORS: Record<DeploymentErrorCode, [number, string, string]> =
     'База не найдена или Ketner не дан к ней доступ. Выберите базу из списка.',
   ],
   notion_unavailable: [502, 'notion_unavailable', 'Notion не ответил. Попробуйте через минуту.'],
+  scope_missing: [409, 'scope_missing', 'Нужное разрешение не выдано. Подключите снова.'],
+  google_unavailable: [502, 'google_unavailable', 'Google не ответил. Попробуйте через минуту.'],
   n8n_unavailable: [
     502,
     'n8n_unavailable',
@@ -95,7 +102,7 @@ const DEPLOYMENT_ERRORS: Record<DeploymentErrorCode, [number, string, string]> =
   storage_failed: [500, 'not_saved', 'Не сохранено. Попробуйте ещё раз через минуту.'],
 };
 
-function sendDeploymentError(response: Response, error: unknown): void {
+export function sendDeploymentError(response: Response, error: unknown): void {
   if (!(error instanceof DeploymentError)) throw error;
   const [status, code, message] = DEPLOYMENT_ERRORS[error.code];
   response.status(status).json({
@@ -150,8 +157,9 @@ export function createN8nIntegrationRouter({
   const base = '/integrations/notion';
 
   const notionUsed = (userId: string) => (store.activeOf(userId, 'notion') ? 1 : 0);
+  // Подключения Google для шаблонов считает otherServices (по аккаунту Google, вместе с Таблицей).
   const servicesUsed = (userId: string) =>
-    store.activeCount(userId) + (tiers?.otherServices?.(userId) ?? 0);
+    notionUsed(userId) + (tiers?.otherServices?.(userId) ?? 0);
   const tierView = (userId: string) => {
     if (!tiers?.enforced()) return null;
     const tier = tiers.tierOf(userId);
@@ -385,6 +393,7 @@ export function createN8nIntegrationRouter({
       typeof request.query.solutionId === 'string' ? request.query.solutionId : null;
     const list = templates.store
       .listOf(request.user!.id)
+      .filter((item) => providerOf(item) === 'notion')
       .filter((item) => item.status !== 'removed' && item.status !== 'pending')
       .filter((item) => !solutionId || item.solutionId === solutionId)
       .map(publicDeployment);
@@ -398,6 +407,10 @@ export function createN8nIntegrationRouter({
       const userId = request.user!.id;
       if (tierInactive(userId, response)) return;
       const body = (request.body ?? {}) as { fields?: unknown };
+      if (templateSpec(String(request.params.templateId))?.provider !== 'notion') {
+        sendDeploymentError(response, new DeploymentError('template_unknown'));
+        return;
+      }
       try {
         const deployment = await templates.service.enable(
           userId,
@@ -433,8 +446,8 @@ export function createN8nIntegrationRouter({
     const raw = typeof request.query.leadIds === 'string' ? request.query.leadIds : '';
     const leadIds = [...new Set(raw.split(',').filter(Boolean))].slice(0, 200);
     response.json({
-      deliveries: await templates.delivery.states(userId, leadIds),
-      pending: await templates.delivery.pending(userId),
+      deliveries: await templates.delivery.states(userId, leadIds, 'notion'),
+      pending: await templates.delivery.pending(userId, 'notion'),
     });
   });
 
@@ -459,7 +472,7 @@ export function createN8nIntegrationRouter({
   router.post(`${base}/backfill`, requireAuth, async (request: Request, response: Response) => {
     const userId = request.user!.id;
     if (tierInactive(userId, response)) return;
-    response.json({ retried: await templates.delivery.backfill(userId) });
+    response.json({ retried: await templates.delivery.backfill(userId, 'notion') });
   });
 
   return router;

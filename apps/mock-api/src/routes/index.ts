@@ -31,7 +31,12 @@ import {
   notionConnections as defaultNotionConnections,
   automationDeploymentStore as defaultAutomationDeploymentStore,
   n8nDeployments as defaultN8nDeployments,
+  googleTemplatesStateStore as defaultGoogleTemplatesStateStore,
+  googleTemplateConnections as defaultGoogleTemplateConnections,
 } from '../store/index.js';
+import type { GoogleTemplatesStateStore } from '../n8n/google-state-store.js';
+import type { GoogleConnections } from '../n8n/google-connections.js';
+import { createGoogleTemplatesRouter } from './google-templates-integration.js';
 import type { IntegrationConnectionStore } from '../n8n/connection-store.js';
 import type { NotionStateStore } from '../n8n/notion-state-store.js';
 import type { NotionConnections } from '../n8n/notion-connections.js';
@@ -172,6 +177,14 @@ export interface ApiDeps {
       service: Deployments;
       delivery: N8nDelivery;
     };
+  };
+  /** Подключение Google для шаблонов n8n (docs/N8N_GOOGLE_TEMPLATES.md); в тестах — своё. */
+  googleTemplates?: {
+    states: GoogleTemplatesStateStore;
+    connections: GoogleConnections;
+    settings?: () => GoogleOAuthSettings | null;
+    n8nConfigured?: () => boolean;
+    fetchImpl?: typeof fetch;
   };
   /** Запросы к Bot API Telegram для ботов владельцев; в тестах подменяется. */
   telegramChannelFetch?: typeof fetch;
@@ -655,6 +668,8 @@ export function createApiRouter(deps: ApiDeps): Router {
         connections: defaultIntegrationConnectionStore,
         n8n: () => n8nAdapter(),
         refresh: (connectionId) => defaultNotionConnections.refresh(connectionId),
+        google: () => defaultGoogleTemplateConnections,
+        timeZoneOf: (userId) => activeGooglePrefs.timeZoneOf(userId),
         siteUrl,
         tierActive: (userId) => !tierEnforced() || activeAccountTiers.tierOf(userId) !== null,
         ownerEmail: (userId) => activeUserStore.findById(userId)?.email ?? null,
@@ -672,11 +687,26 @@ export function createApiRouter(deps: ApiDeps): Router {
   if (n8nTemplates && !deps.n8nConnections && n8nSchemaInMigrations()) {
     startN8nDeliverySweep(n8nTemplates.delivery, platformStores);
   }
-  // Внешние сервисы аккаунта для места в тарифе: Google считает подключения n8n, n8n — Google.
-  const n8nServicesOf = (userId: string) => n8nDeps.store.activeCount(userId);
-  const googleServicesOf = (userId: string) => {
+  // Внешние сервисы аккаунта для места в тарифе: один аккаунт Google — одно место, Таблица и шаблоны
+  // на нём — тоже одно (docs/N8N_GOOGLE_TEMPLATES.md, 1.3); Notion — своё место.
+  const notionServicesOf = (userId: string) => (n8nDeps.store.activeOf(userId, 'notion') ? 1 : 0);
+  const sheetsSubOf = (userId: string) => {
     const connection = activeGoogleStore.get(userId);
-    return connection && connection.status !== 'disconnected' ? 1 : 0;
+    return connection && connection.status !== 'disconnected' ? connection.googleSub : null;
+  };
+  const googleAccountsOf = (userId: string) => {
+    const subs = new Set<string>();
+    const sheets = sheetsSubOf(userId);
+    if (sheets) subs.add(sheets);
+    const templates = n8nDeps.store.activeOf(userId, 'google');
+    if (templates) subs.add(templates.accountRef);
+    return [...subs];
+  };
+  /** Для Таблицы: всё, кроме её собственного места (шаблоны на том же аккаунте — не в счёт). */
+  const besidesSheetsOf = (userId: string) => {
+    const sheets = sheetsSubOf(userId);
+    const templates = n8nDeps.store.activeOf(userId, 'google');
+    return notionServicesOf(userId) + (templates && templates.accountRef !== sheets ? 1 : 0);
   };
   // Google Таблицы (этап F): выключено переключателем googleSheets — все адреса отвечают 503,
   // заявки в таблицу не пишутся, обход не идёт.
@@ -694,7 +724,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         enforced: tierEnforced,
         tierOf: (userId) => activeAccountTiers.tierOf(userId),
         otherServices: (userId) =>
-          n8nServicesOf(userId) + (deps.otherExternalServices?.(userId) ?? 0),
+          besidesSheetsOf(userId) + (deps.otherExternalServices?.(userId) ?? 0),
       },
     }),
   );
@@ -707,7 +737,28 @@ export function createApiRouter(deps: ApiDeps): Router {
         enforced: tierEnforced,
         tierOf: (userId) => activeAccountTiers.tierOf(userId),
         otherServices: (userId) =>
-          googleServicesOf(userId) + (deps.otherExternalServices?.(userId) ?? 0),
+          googleAccountsOf(userId).length + (deps.otherExternalServices?.(userId) ?? 0),
+      },
+    }),
+  );
+  // Подключение Google для шаблонов и «Заявка → Google Календарь» (шаг 7b-2): пилот
+  // (n8n/google-switch.ts) и всё, что нужно разделу n8n; иначе 503.
+  router.use(
+    createGoogleTemplatesRouter({
+      store: n8nDeps.store,
+      ...(deps.googleTemplates ?? {
+        states: defaultGoogleTemplatesStateStore,
+        connections: defaultGoogleTemplateConnections,
+      }),
+      ...(n8nDeps.templates ? { templates: n8nDeps.templates } : {}),
+      tiers: {
+        enforced: tierEnforced,
+        tierOf: (userId) => activeAccountTiers.tierOf(userId),
+        servicesUsed: (userId) =>
+          notionServicesOf(userId) +
+          googleAccountsOf(userId).length +
+          (deps.otherExternalServices?.(userId) ?? 0),
+        googleAccounts: googleAccountsOf,
       },
     }),
   );

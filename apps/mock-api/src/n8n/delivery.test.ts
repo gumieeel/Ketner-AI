@@ -290,7 +290,9 @@ describe('доставка заявки через шаблон', () => {
     // Вторая заявка ждёт без запуска.
     assert.equal(h.n8n.runs.length, 1);
     assert.equal((await h.latest(deployment.id, second.id))?.resultMeta.code, 'reconnect_required');
-    assert.deepEqual(h.notices, [{ userId: OWNER, notice: 'reconnect_required' }]);
+    assert.deepEqual(h.notices, [
+      { userId: OWNER, notice: 'reconnect_required', provider: 'notion' },
+    ]);
     const states = await h.delivery.states(OWNER, [first.id, second.id]);
     assert.equal(states[first.id]![0]!.state, 'waiting');
     assert.equal(await h.delivery.pending(OWNER), 2);
@@ -311,7 +313,9 @@ describe('доставка заявки через шаблон', () => {
     assert.equal(h.deployments.get(deployment.id)?.status, 'needs_attention');
     assert.equal(h.deployments.get(deployment.id)?.lastErrorCode, 'database_missing');
     assert.equal(h.n8n.runs.length, 1);
-    assert.deepEqual(h.notices, [{ userId: OWNER, notice: 'database_missing' }]);
+    assert.deepEqual(h.notices, [
+      { userId: OWNER, notice: 'database_missing', provider: 'notion' },
+    ]);
     assert.equal(await h.delivery.retryLead(OWNER, deployment.id, first.id), 'needs_attention');
 
     await h.enable();
@@ -327,7 +331,7 @@ describe('доставка заявки через шаблон', () => {
     const effect = await h.latest(deployment.id, lead.id);
     assert.equal(effect?.resultMeta.code, 'fields_rejected');
     assert.equal(effect?.resultMeta.retry, false);
-    assert.deepEqual(h.notices, [{ userId: OWNER, notice: 'fields_rejected' }]);
+    assert.deepEqual(h.notices, [{ userId: OWNER, notice: 'fields_rejected', provider: 'notion' }]);
   });
 
   it('неясный исход: без слепого повтора; сверка по «ID заявки» через 2 минуты', async () => {

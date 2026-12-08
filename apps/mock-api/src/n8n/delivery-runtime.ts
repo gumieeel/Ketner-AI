@@ -7,13 +7,44 @@ import type { DiscoveryStores } from '../discovery/runtime.js';
 import { PostgresDeliveryJournal } from '../google/delivery-journal.js';
 import { sendOwnerNotice, type OwnerNoticeDeps } from '../google/delivery-runtime.js';
 import type { N8nAdapter } from './adapter.js';
+import type { N8nProvider } from './catalogue.js';
+import type { GoogleTokenSource } from './deployments.js';
+import { googleTemplatesEnabledFor } from './google-switch.js';
 import type { IntegrationConnectionStore } from './connection-store.js';
 import { N8nDelivery, type N8nNotice } from './delivery.js';
 import type { AutomationDeploymentStore } from './deployment-store.js';
 import type { RefreshResult } from './notion-connections.js';
 import { n8nSchemaInMigrations, n8nTemplatesEnabledFor } from './switch.js';
 
-export function n8nNoticeText(notice: N8nNotice, link: string): { subject: string; text: string } {
+function googleNoticeText(notice: N8nNotice, link: string): { subject: string; text: string } {
+  const kept =
+    'Новые заявки сохраняются в Ketner и приходят вам как раньше; в Google Календарь они попадут после исправления — кнопкой «Дописать пропущенные».';
+  if (notice === 'calendar_missing') {
+    return {
+      subject: 'Календарь «Заявки Ketner» удалён',
+      text: [
+        'Календарь «Заявки Ketner», в который Ketner ставил события по заявкам, удалён или недоступен.',
+        kept,
+        `Нажмите «Создать календарь снова» в кабинете агента: ${link}`,
+      ].join('\n'),
+    };
+  }
+  return {
+    subject: 'Заявки не попадают в Google Календарь',
+    text: [
+      'Ketner не может ставить события в Google Календарь: доступ к Google отозван или устарел.',
+      kept,
+      `Подключите Google снова в кабинете агента: ${link}`,
+    ].join('\n'),
+  };
+}
+
+export function n8nNoticeText(
+  notice: N8nNotice,
+  link: string,
+  provider: N8nProvider = 'notion',
+): { subject: string; text: string } {
+  if (provider === 'google') return googleNoticeText(notice, link);
   const kept =
     'Новые заявки сохраняются в Ketner и приходят вам как раньше; в Notion они отправятся после исправления — кнопкой «Дописать пропущенные».';
   switch (notice) {
@@ -35,6 +66,7 @@ export function n8nNoticeText(notice: N8nNotice, link: string): { subject: strin
           `Выберите базу заново в кабинете агента: ${link}`,
         ].join('\n'),
       };
+    case 'calendar_missing':
     case 'fields_rejected':
       return {
         subject: 'Notion не принимает заявки',
@@ -53,6 +85,8 @@ export interface N8nDeliveryRuntimeDeps extends OwnerNoticeDeps {
   connections: IntegrationConnectionStore;
   n8n: () => N8nAdapter | null;
   refresh: (connectionId: string) => Promise<RefreshResult>;
+  google?: () => GoogleTokenSource | null;
+  timeZoneOf?: (userId: string) => string | null;
   siteUrl: () => string;
   tierActive?: (userId: string) => boolean;
   /** Подмена переключателя в тестах; по умолчанию — пилот (n8n/switch.ts) и таблицы 0018. */
@@ -76,18 +110,22 @@ export function createN8nDelivery(deps: N8nDeliveryRuntimeDeps): N8nDelivery {
     connections: deps.connections,
     n8n: deps.n8n,
     refresh: deps.refresh,
+    ...(deps.google ? { google: deps.google } : {}),
+    ...(deps.timeZoneOf ? { timeZoneOf: deps.timeZoneOf } : {}),
+    providerEnabled: (provider, userId) =>
+      provider === 'notion' || (provider === 'google' && googleTemplatesEnabledFor(userId)),
     enabled: deps.enabled ?? enabledByDefault,
     siteUrl: deps.siteUrl,
     ...(deps.tierActive ? { tierActive: deps.tierActive } : {}),
     ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
     ...(deps.now ? { now: deps.now } : {}),
     ...(deps.log ? { log: deps.log } : {}),
-    notify: async (userId, notice) => {
+    notify: async (userId, notice, provider) => {
       await sendOwnerNotice(
         deps,
         userId,
         `[n8n] уведомление владельцу ${userId} (${notice})`,
-        n8nNoticeText(notice, `${deps.siteUrl()}/solutions`),
+        n8nNoticeText(notice, `${deps.siteUrl()}/solutions`, provider),
       );
     },
   });
