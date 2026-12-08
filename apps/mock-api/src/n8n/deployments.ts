@@ -20,8 +20,10 @@ import {
   TemplateFieldsError,
   leadCalendarName,
   loadTemplateDefinition,
+  parseGmailOwnerFields,
   parseGoogleCalendarOwnerFields,
   parseNotionLeadFields,
+  storedGmailFields,
   storedGoogleCalendarFields,
   type GoogleCalendarOwnerFields,
   type NotionLeadFields,
@@ -35,6 +37,14 @@ import {
   leadCalendarExists,
 } from './google-calendar-api.js';
 import { grantsOf } from './google-oauth.js';
+import { templateApprovalInMigrations } from './google-switch.js';
+import {
+  confirmationText,
+  previewClientName,
+  renderConfirmation,
+  type Confirmation,
+  type GmailOwnerFields,
+} from './gmail-message.js';
 import type { IntegrationConnection, IntegrationConnectionStore } from './connection-store.js';
 import type { AutomationDeployment, AutomationDeploymentStore } from './deployment-store.js';
 import {
@@ -57,6 +67,10 @@ export type DeploymentErrorCode =
   | 'notion_unavailable'
   /** Google: разрешение на Календарь не выдано в согласии. */
   | 'scope_missing'
+  /** Gmail: письмо, которое показали владельцу, не совпадает с тем, что уйдёт (сменились поля). */
+  | 'preview_changed'
+  /** Gmail: миграции 0019 нет в списке миграций — письма по шаблону не записать в журнал. */
+  | 'approval_unavailable'
   | 'google_unavailable'
   | 'n8n_unavailable'
   | 'not_configured'
@@ -88,6 +102,8 @@ export interface DeploymentsDeps {
   getSolution: (userId: string, solutionId: string) => Promise<Solution | null>;
   fetchImpl?: typeof fetch;
   log?: (message: string) => void;
+  /** Часы (время одобрения письма Gmail). */
+  now?: () => number;
 }
 
 /** Типы свойств базы Notion для полей «Заявка → Notion». */
@@ -192,11 +208,28 @@ export async function withGoogleToken<T>(
 /** Как включить шаблон: язык текстов (название календаря, событие) — язык кабинета. */
 export interface EnableOptions {
   language?: TemplateLanguage;
+  /**
+   * Gmail: текст письма (тема и тело), который владелец увидел и одобрил кнопкой «Включить и
+   * отправлять это письмо». Должен совпасть с текстом по полям — иначе `preview_changed`.
+   */
+  approvedText?: string;
+}
+
+/** Письмо, которое увидит владелец перед включением (имя клиента — пример). */
+export interface GmailPreview extends Confirmation {
+  text: string;
 }
 
 export interface Deployments {
   /** Базы Notion, к которым владелец дал доступ (выбор базы в кабинете). */
   databases(userId: string): Promise<NotionDatabaseSummary[]>;
+  /** Текст письма Gmail для показа владельцу перед одобрением. */
+  gmailPreview(
+    userId: string,
+    solutionId: string,
+    fields: unknown,
+    language: TemplateLanguage,
+  ): Promise<GmailPreview>;
   /** Включить шаблон у агента или сменить поля включённого. */
   enable(
     userId: string,
@@ -420,7 +453,87 @@ export function createDeployments(deps: DeploymentsDeps): Deployments {
     return create(userId, solutionId, spec, connection, fields);
   };
 
+  const ownSolution = async (userId: string, solutionId: string) => {
+    const solution = await deps.getSolution(userId, solutionId);
+    if (!solution || solution.ownerId !== userId) throw new DeploymentError('solution_not_found');
+    return solution;
+  };
+
+  const gmailOwnerFields = (raw: unknown): GmailOwnerFields => {
+    try {
+      return parseGmailOwnerFields(raw);
+    } catch (error) {
+      throw new DeploymentError(
+        'fields_invalid',
+        error instanceof TemplateFieldsError ? error.field : '*',
+      );
+    }
+  };
+
+  const previewOf = (
+    owner: GmailOwnerFields,
+    language: TemplateLanguage,
+    agentName: string,
+  ): GmailPreview => {
+    const confirmation = renderConfirmation({
+      ...owner,
+      language,
+      clientName: previewClientName(language),
+      agentName,
+    });
+    return { ...confirmation, text: confirmationText(confirmation) };
+  };
+
+  /**
+   * «Подтверждение клиенту из Gmail»: одобрение владельцем — это включение с тем текстом, что он
+   * видел. Новый текст или подпись — новое одобрение (`approvedAt`); заявки до него писем не получают.
+   */
+  const enableGmail = async (
+    userId: string,
+    solution: Solution,
+    spec: N8nTemplateSpec,
+    owner: GmailOwnerFields,
+    options: EnableOptions,
+  ): Promise<AutomationDeployment> => {
+    if (!templateApprovalInMigrations()) throw new DeploymentError('approval_unavailable');
+    if (!deps.google?.()) throw new DeploymentError('not_configured');
+    const connection = activeConnection(userId, 'google');
+    if (!grantsOf(connection.scopes).gmail) throw new DeploymentError('scope_missing');
+    const language = options.language ?? 'ru';
+    const preview = previewOf(owner, language, solution.name);
+    if (options.approvedText !== preview.text) throw new DeploymentError('preview_changed');
+    const fields = storedGmailFields({
+      ...owner,
+      language,
+      approvedAt: new Date((deps.now ?? Date.now)()).toISOString(),
+    });
+    const existing = deps.deployments
+      .liveOf(solution.id)
+      .find((deployment) => deployment.templateId === spec.id && deployment.userId === userId);
+    if (existing && existing.status !== 'pending' && existing.connectionId === connection.id) {
+      let updated: AutomationDeployment | undefined;
+      try {
+        updated = await deps.deployments.setFields(existing.id, fields);
+      } catch {
+        throw new DeploymentError('storage_failed');
+      }
+      if (!updated) throw new DeploymentError('not_found');
+      log(`[n8n] Gmail: владелец одобрил новый текст письма (${existing.id})`);
+      return updated;
+    }
+    if (existing) {
+      await removeWorkflow(existing, 'n8n_unavailable');
+      await deps.deployments.markRemoved(existing.id).catch(() => undefined);
+    }
+    return create(userId, solution.id, spec, connection, fields);
+  };
+
   return {
+    async gmailPreview(userId, solutionId, rawFields, language) {
+      const solution = await ownSolution(userId, solutionId);
+      return previewOf(gmailOwnerFields(rawFields), language, solution.name);
+    },
+
     async databases(userId) {
       const connection = activeConnection(userId, 'notion');
       try {
@@ -437,9 +550,9 @@ export function createDeployments(deps: DeploymentsDeps): Deployments {
       if (!spec || (spec.provider !== 'notion' && spec.provider !== 'google')) {
         throw new DeploymentError('template_unknown');
       }
-      const solution = await deps.getSolution(userId, solutionId);
-      if (!solution || solution.ownerId !== userId) {
-        throw new DeploymentError('solution_not_found');
+      const solution = await ownSolution(userId, solutionId);
+      if (spec.action === 'message.send') {
+        return enableGmail(userId, solution, spec, gmailOwnerFields(rawFields), options);
       }
       if (spec.provider === 'google') {
         let owner: GoogleCalendarOwnerFields;

@@ -241,6 +241,112 @@ describe('Google Календарь и Gmail в кабинете агента (�
     expect(calls.filter((call) => call.method === 'PUT')).toHaveLength(1);
     expect(within(card).getByRole('button', { name: 'Дописать пропущенные' })).toBeVisible();
   });
+
+  it('Gmail: 0019 ещё нет — «появится позже»; есть — письмо, одобрение этим текстом, отметки', async () => {
+    let available = false;
+    let gmail: Record<string, unknown> | null = null;
+    const preview = {
+      subject: 'Агент: мы получили вашу заявку',
+      body: 'Здравствуйте, Анна!\n\nМы получили вашу заявку и скоро свяжемся с вами.\n\nСтудия',
+      text: 'Агент: мы получили вашу заявку\n\nЗдравствуйте, Анна!…',
+    };
+    const calls = cabinet((call) => {
+      if (base(call) === '') return json(200, { ...CONNECTED, gmailAvailable: available });
+      if (base(call) === '/templates') return json(200, { templates: gmail ? [gmail] : [] });
+      if (base(call) === '/deliveries') {
+        return json(200, {
+          deliveries: {
+            l1: [
+              {
+                deploymentId: 'dep_g',
+                templateId: 'lead_to_gmail_confirmation',
+                state: 'unknown',
+                code: null,
+                url: null,
+              },
+            ],
+            l2: [
+              {
+                deploymentId: 'dep_g',
+                templateId: 'lead_to_gmail_confirmation',
+                state: 'skipped',
+                code: 'no_email',
+                url: null,
+              },
+            ],
+          },
+          pending: 0,
+        });
+      }
+      if (base(call) === '/templates/b1/lead_to_gmail_confirmation/preview') {
+        return json(200, preview);
+      }
+      if (call.method === 'PUT' && base(call) === '/templates/b1/lead_to_gmail_confirmation') {
+        gmail = {
+          ...TEMPLATE,
+          id: 'dep_g',
+          templateId: 'lead_to_gmail_confirmation',
+          fields: {
+            variant: 'detailed',
+            signature: 'Студия',
+            language: 'ru',
+            approvedAt: '2026-12-08T11:00:00.000Z',
+          },
+          lastOkAt: null,
+        };
+        return json(200, gmail);
+      }
+      if (base(call) === '/deliveries/retry') return json(200, { result: 'retrying' });
+      return null;
+    });
+    const first = renderRoute('/solutions/b1');
+    const closedCard = await screen.findByTestId('gt-card');
+    expect(await within(closedCard).findByTestId('gt-gmail-soon')).toBeVisible();
+    expect(within(closedCard).queryByTestId('gt-gmail')).toBeNull();
+    first.unmount();
+
+    available = true;
+    renderRoute('/solutions/b1');
+    const block = await screen.findByTestId('gt-gmail');
+    expect(within(block).getByText(/не больше 30 писем в день/)).toBeVisible();
+    fireEvent.change(within(block).getByLabelText('Текст письма'), {
+      target: { value: 'detailed' },
+    });
+    fireEvent.change(within(block).getByLabelText('Подпись'), { target: { value: 'Студия' } });
+    expect(
+      within(block).queryByRole('button', { name: 'Включить и отправлять это письмо' }),
+    ).toBeNull();
+    fireEvent.click(within(block).getByRole('button', { name: 'Показать письмо' }));
+    const shown = await within(block).findByTestId('gt-gmail-preview');
+    expect(within(shown).getByText('Тема: Агент: мы получили вашу заявку')).toBeVisible();
+    expect(within(shown).getByText(/Мы получили вашу заявку и скоро свяжемся/)).toBeVisible();
+    fireEvent.click(
+      within(shown).getByRole('button', { name: 'Включить и отправлять это письмо' }),
+    );
+    expect(await screen.findByText('Письмо будет уходить клиентам новых заявок.')).toBeVisible();
+    const put = calls.find((call) => call.method === 'PUT');
+    expect(put?.body).toEqual({
+      fields: { variant: 'detailed', signature: 'Студия' },
+      language: 'ru',
+      approvedText: preview.text,
+    });
+    expect(
+      calls.find((call) => base(call) === '/templates/b1/lead_to_gmail_confirmation/preview')?.body,
+    ).toEqual({ fields: { variant: 'detailed', signature: 'Студия' }, language: 'ru' });
+
+    const marks = await screen.findAllByTestId('gmail-lead-mark');
+    expect(marks.map((mark) => mark.textContent)).toEqual([
+      'письмо, возможно, не отправленоОтправить ещё раз',
+      'письмо не отправлялось: в заявке нет почты',
+    ]);
+    fireEvent.click(within(marks[0]!).getByRole('button', { name: 'Отправить ещё раз' }));
+    await waitFor(() =>
+      expect(calls.find((call) => base(call) === '/deliveries/retry')?.body).toEqual({
+        deploymentId: 'dep_g',
+        leadId: 'l1',
+      }),
+    );
+  });
 });
 
 function botDetails(): SolutionDetails {

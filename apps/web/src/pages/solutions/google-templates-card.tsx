@@ -4,12 +4,17 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import {
   ApiError,
+  CALENDAR_TEMPLATE_ID,
+  GMAIL_DAILY_LIMIT,
+  GMAIL_TEMPLATE_ID,
   GOOGLE_CALENDAR_URL,
   clearGoogleTemplatesReturn,
   googleTemplatesApi,
   readGoogleTemplatesReturn,
   type CalendarFields,
   type CalendarTemplate,
+  type GmailFields,
+  type GmailPreview,
   type GoogleTemplatesStatus,
 } from '@/features/google-templates/api';
 import { useTranslation } from '@/i18n';
@@ -26,10 +31,192 @@ function fieldsOf(template: CalendarTemplate | null): CalendarFields {
   };
 }
 
+function gmailFieldsOf(template: CalendarTemplate | null): GmailFields {
+  return {
+    variant: template?.fields.variant === 'detailed' ? 'detailed' : 'short',
+    signature: template?.fields.signature ?? '',
+  };
+}
+
+function sameLocalDay(iso: string | null): boolean {
+  if (!iso) return false;
+  const at = new Date(iso);
+  const now = new Date();
+  return (
+    at.getFullYear() === now.getFullYear() &&
+    at.getMonth() === now.getMonth() &&
+    at.getDate() === now.getDate()
+  );
+}
+
 /**
- * «Google Календарь и Gmail» в «Заявках» (docs/N8N_GOOGLE_TEMPLATES.md, 2; шаг 7b-2): подключение
- * Google (одно на аккаунт, частичное согласие допускается) и шаблон «Заявка → Google Календарь» у
- * этого агента. Gmail появится в 7b-3.
+ * «Подтверждение клиенту из Gmail» у агента (docs/N8N_GOOGLE_TEMPLATES.md, 2 и 4; шаг 7b-3): вариант
+ * текста и подпись → точный текст письма → «Включить и отправлять это письмо» — одобрение этого
+ * текста. Сменили текст или подпись — письмо показывается и одобряется заново.
+ */
+function GmailBlock({
+  solutionId,
+  template,
+  busy,
+  run,
+  onError,
+}: {
+  solutionId: string;
+  template: CalendarTemplate | null;
+  busy: boolean;
+  run: (action: () => Promise<unknown>, notice?: string) => Promise<void>;
+  onError: (error: unknown) => void;
+}) {
+  const { t, language } = useTranslation();
+  const lang = language === 'en' ? 'en' : 'ru';
+  const approvedAt = template?.fields.approvedAt ?? null;
+  const saved = gmailFieldsOf(template);
+  const [fields, setFields] = useState<GmailFields>(saved);
+  const [preview, setPreview] = useState<GmailPreview | null>(null);
+  const [loading, setLoading] = useState(false);
+  const variantId = useId();
+  const signatureId = useId();
+
+  useEffect(() => {
+    setFields(gmailFieldsOf(template));
+    setPreview(null);
+    // Новое одобрение или другой шаблон — поля с сервера, показ заново.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [template?.id, approvedAt]);
+
+  const changed = fields.variant !== saved.variant || fields.signature !== saved.signature;
+  const change = (next: GmailFields) => {
+    setFields(next);
+    setPreview(null);
+  };
+  const show = async () => {
+    setLoading(true);
+    try {
+      setPreview(await googleTemplatesApi.previewGmail(solutionId, fields, lang));
+    } catch (error) {
+      onError(error);
+    } finally {
+      setLoading(false);
+    }
+  };
+  const limited =
+    template?.lastErrorCode === 'daily_limit' && sameLocalDay(template.lastErrorAt ?? null);
+
+  return (
+    <div className="mt-3 rounded-lg border border-stroke px-4 py-3" data-testid="gt-gmail">
+      <p className="text-[14px] font-medium text-text">{t('googleTemplates.gmail.title')}</p>
+      <p className="mt-1 text-[14px] leading-6 text-muted">{t('googleTemplates.gmail.about')}</p>
+      <p className="mt-1 text-[13px] leading-5 text-subtle">
+        {t('googleTemplates.gmail.limits', { limit: String(GMAIL_DAILY_LIMIT) })}
+      </p>
+      {limited ? (
+        <p
+          role="status"
+          className="mt-2 rounded-lg bg-warning-soft px-4 py-3 text-[14px] text-text"
+        >
+          {t('googleTemplates.gmail.dailyLimit', { limit: String(GMAIL_DAILY_LIMIT) })}
+        </p>
+      ) : null}
+      <div className="mt-3 flex flex-wrap items-end gap-4">
+        <label className="flex flex-col gap-1 text-[13px] text-muted" htmlFor={variantId}>
+          {t('googleTemplates.gmail.variant')}
+          <select
+            id={variantId}
+            className="rounded-lg border border-stroke bg-surface px-3 py-2 text-[14px] text-text"
+            value={fields.variant}
+            disabled={busy}
+            onChange={(event) =>
+              change({
+                ...fields,
+                variant: event.target.value === 'detailed' ? 'detailed' : 'short',
+              })
+            }
+          >
+            <option value="short">{t('googleTemplates.gmail.variant.short')}</option>
+            <option value="detailed">{t('googleTemplates.gmail.variant.detailed')}</option>
+          </select>
+        </label>
+        <label
+          className="flex min-w-[220px] flex-1 flex-col gap-1 text-[13px] text-muted"
+          htmlFor={signatureId}
+        >
+          {t('googleTemplates.gmail.signature')}
+          <input
+            id={signatureId}
+            className="rounded-lg border border-stroke bg-surface px-3 py-2 text-[14px] text-text"
+            value={fields.signature}
+            maxLength={100}
+            placeholder={t('googleTemplates.gmail.signaturePlaceholder')}
+            disabled={busy}
+            onChange={(event) => change({ ...fields, signature: event.target.value })}
+          />
+        </label>
+      </div>
+      {template && changed && !preview ? (
+        <p className="mt-2 text-[13px] text-subtle">{t('googleTemplates.gmail.changed')}</p>
+      ) : null}
+
+      {preview ? (
+        <div
+          className="mt-3 rounded-lg border border-stroke bg-surface px-4 py-3"
+          data-testid="gt-gmail-preview"
+        >
+          <p className="text-[13px] text-subtle">{t('googleTemplates.gmail.previewTitle')}</p>
+          <p className="mt-2 text-[14px] font-medium text-text">
+            {t('googleTemplates.gmail.subject', { subject: preview.subject })}
+          </p>
+          <p className="mt-2 whitespace-pre-wrap text-[14px] leading-6 text-text">{preview.body}</p>
+          <Button
+            className="mt-3"
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              void run(
+                () => googleTemplatesApi.enableGmail(solutionId, fields, lang, preview.text),
+                template ? t('googleTemplates.gmail.saved') : t('googleTemplates.gmail.enabled'),
+              )
+            }
+          >
+            {template ? t('googleTemplates.gmail.save') : t('googleTemplates.gmail.enable')}
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        {!preview && (!template || changed) ? (
+          <Button size="sm" disabled={busy || loading} onClick={() => void show()}>
+            {t('googleTemplates.gmail.preview')}
+          </Button>
+        ) : null}
+        {template ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() =>
+              void run(
+                () => googleTemplatesApi.disable(template.id),
+                t('googleTemplates.gmail.disabled'),
+              )
+            }
+          >
+            {t('googleTemplates.gmail.disable')}
+          </Button>
+        ) : null}
+      </div>
+      {template?.lastOkAt ? (
+        <p className="mt-2 text-[13px] text-subtle">
+          {t('googleTemplates.gmail.lastOk', { at: formatDateTime(template.lastOkAt, language) })}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * «Google Календарь и Gmail» в «Заявках» (docs/N8N_GOOGLE_TEMPLATES.md, 2; шаги 7b-2 и 7b-3):
+ * подключение Google (одно на аккаунт, частичное согласие допускается), шаблоны «Заявка → Google
+ * Календарь» и «Подтверждение клиенту из Gmail» у этого агента. Gmail — после миграции 0019.
  *
  * Закрыто для аккаунта (503: пилот, настройки) — карточки нет. Закрыто, а Google подключён
  * (`available: false`) — только предупреждение и «Отключить Google». Возврат от Google приходит
@@ -47,6 +234,7 @@ export function GoogleTemplatesCard({
   const { t, language } = useTranslation();
   const [status, setStatus] = useState<GoogleTemplatesStatus | null>(null);
   const [template, setTemplate] = useState<CalendarTemplate | null>(null);
+  const [gmailTemplate, setGmailTemplate] = useState<CalendarTemplate | null>(null);
   const [fields, setFields] = useState<CalendarFields>(fieldsOf(null));
   const [pending, setPending] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -85,6 +273,7 @@ export function GoogleTemplatesCard({
     onAvailable(next.available !== false);
     if (next.available === false || !next.connected) {
       setTemplate(null);
+      setGmailTemplate(null);
       setPending(0);
       return;
     }
@@ -93,8 +282,9 @@ export function GoogleTemplatesCard({
         googleTemplatesApi.templates(solutionId),
         googleTemplatesApi.deliveries([]),
       ]);
-      const current = templates[0] ?? null;
+      const current = templates.find((item) => item.templateId === CALENDAR_TEMPLATE_ID) ?? null;
       setTemplate(current);
+      setGmailTemplate(templates.find((item) => item.templateId === GMAIL_TEMPLATE_ID) ?? null);
       setFields(fieldsOf(current));
       setPending(deliveries.pending);
     } catch (error) {
@@ -399,6 +589,22 @@ export function GoogleTemplatesCard({
                 </p>
               ) : null}
             </div>
+          ) : null}
+
+          {status.grants.gmail ? (
+            status.gmailAvailable ? (
+              <GmailBlock
+                solutionId={solutionId}
+                template={gmailTemplate}
+                busy={busy}
+                run={(action, notice) => run(action, notice)}
+                onError={fail}
+              />
+            ) : (
+              <p className="mt-3 text-[14px] leading-6 text-muted" data-testid="gt-gmail-soon">
+                {t('googleTemplates.gmail.soon')}
+              </p>
+            )
           ) : null}
 
           {pending > 0 ? (

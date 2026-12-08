@@ -1151,7 +1151,17 @@ export async function initDatabaseSync(): Promise<boolean> {
         console.log(message),
       );
       setMigrationState({ status: 'ok', result });
-      attachDiscoveryDriver(codeRunner);
+      // Транзакция — для лимитов писем Gmail (проверка и отправка под одной блокировкой).
+      attachDiscoveryDriver(
+        codeRunner,
+        async (run) =>
+          (await sql.begin((tx) =>
+            run({
+              query: async <R>(text: string, params?: unknown[]) =>
+                (await tx.unsafe(text, (params ?? []) as never[])) as unknown as R[],
+            }),
+          )) as never,
+      );
       // Подключения Google — таблица из миграции 0016, поэтому после миграций.
       try {
         await attachGoogleStores(codeRunner, {

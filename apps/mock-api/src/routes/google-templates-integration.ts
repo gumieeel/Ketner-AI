@@ -24,7 +24,7 @@ import {
   readGoogleTemplatesState,
 } from '../n8n/google-oauth.js';
 import type { GoogleTemplatesStateStore } from '../n8n/google-state-store.js';
-import { googleTemplatesEnabledFor } from '../n8n/google-switch.js';
+import { googleTemplatesEnabledFor, templateApprovalInMigrations } from '../n8n/google-switch.js';
 import { n8nConfigFromEnv } from '../n8n/adapter.js';
 import { n8nSchemaInMigrations, n8nTemplatesEnabledFor } from '../n8n/switch.js';
 import type { AutomationDeploymentStore } from '../n8n/deployment-store.js';
@@ -77,9 +77,19 @@ const ERRORS: Partial<Record<DeploymentErrorCode, [number, string, string]>> = {
   scope_missing: [
     409,
     'google_scope_missing',
-    'Доступ к Календарю не разрешён. Подключите Google снова и отметьте Календарь.',
+    'Нужное разрешение Google не выдано. Подключите Google снова и отметьте его.',
   ],
-  fields_invalid: [400, 'fields_invalid', 'Проверьте время и длительность события.'],
+  fields_invalid: [400, 'fields_invalid', 'Проверьте поля шаблона.'],
+  preview_changed: [
+    409,
+    'preview_changed',
+    'Текст письма изменился (поменялись поля или название агента). Посмотрите письмо ещё раз.',
+  ],
+  approval_unavailable: [
+    503,
+    'gmail_unavailable',
+    'Подтверждение клиенту из Gmail пока недоступно.',
+  ],
   google_unavailable: [502, 'google_unavailable', 'Google не ответил. Попробуйте через минуту.'],
   n8n_unavailable: [
     502,
@@ -113,6 +123,8 @@ function publicStatus(connection: IntegrationConnection | undefined, available: 
     grants: active && connection ? grantsOf(connection.scopes) : { calendar: false, gmail: false },
     lastErrorCode: connection?.lastErrorCode ?? null,
     connectedAt: connection?.connectedAt ?? null,
+    /** Шаблон Gmail открыт: миграция 0019 в списке миграций. */
+    gmailAvailable: available && templateApprovalInMigrations(),
   };
 }
 
@@ -408,16 +420,53 @@ export function createGoogleTemplatesRouter({
         sendTemplateError(response, new DeploymentError('template_unknown'));
         return;
       }
-      const body = (request.body ?? {}) as { fields?: unknown; language?: unknown };
+      const body = (request.body ?? {}) as {
+        fields?: unknown;
+        language?: unknown;
+        approvedText?: unknown;
+      };
       try {
         const deployment = await templates.service.enable(
           userId,
           String(request.params.solutionId),
           templateId,
           body.fields,
-          body.language === 'en' || body.language === 'ru' ? { language: body.language } : {},
+          {
+            ...(body.language === 'en' || body.language === 'ru'
+              ? { language: body.language }
+              : {}),
+            ...(typeof body.approvedText === 'string' && body.approvedText.length <= 5000
+              ? { approvedText: body.approvedText }
+              : {}),
+          },
         );
         response.json(publicDeployment(deployment));
+      } catch (error) {
+        sendTemplateError(response, error);
+      }
+    },
+  );
+
+  /** Точный текст письма Gmail перед одобрением (имя клиента — пример). */
+  router.post(
+    `${base}/templates/:solutionId/:templateId/preview`,
+    requireAuth,
+    async (request: Request, response: Response) => {
+      const templateId = String(request.params.templateId);
+      if (templateSpec(templateId)?.action !== 'message.send') {
+        sendTemplateError(response, new DeploymentError('template_unknown'));
+        return;
+      }
+      const body = (request.body ?? {}) as { fields?: unknown; language?: unknown };
+      try {
+        response.json(
+          await templates.service.gmailPreview(
+            request.user!.id,
+            String(request.params.solutionId),
+            body.fields,
+            body.language === 'en' ? 'en' : 'ru',
+          ),
+        );
       } catch (error) {
         sendTemplateError(response, error);
       }

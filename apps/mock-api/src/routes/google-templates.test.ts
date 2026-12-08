@@ -9,6 +9,7 @@ import {
   googleTemplatesEnabledFor,
   setGoogleTemplatesForTests,
   setGoogleTemplatesPilotForTests,
+  setTemplateApprovalReadyForTests,
 } from '../n8n/google-switch.js';
 import { createNotionStateStore } from '../n8n/notion-state-store.js';
 import {
@@ -297,4 +298,81 @@ test('тариф: один аккаунт Google — одно место вме�
   );
   assert.equal(sameAccount.status, 200);
   assert.equal((await readJson<Card>(sameAccount)).tier?.servicesUsed, 1);
+});
+
+test('Gmail: показ письма → включение этим текстом; без 0019 — 503; чужой агент — 404', async (t) => {
+  const { server, h } = await setup(t);
+  t.after(() => setTemplateApprovalReadyForTests(null));
+  const owner = await signup(server, 'vera');
+  h.solutions.set('sol-vera', {
+    id: 'sol-vera',
+    ownerId: owner.user.id,
+    name: 'Студия',
+  } as unknown as Solution);
+  const flow = await startAndCallback(server, owner);
+  const card = await readJson<Card & { gmailAvailable: boolean }>(
+    await call(server, owner, 'POST', '/confirm', flow),
+  );
+  assert.equal(card.gmailAvailable, false, '0019 нет в списке миграций');
+
+  const fields = { variant: 'detailed', signature: 'Вера, студия' };
+  const previewPath = '/templates/sol-vera/lead_to_gmail_confirmation/preview';
+  const preview = await readJson<{ subject: string; body: string; text: string }>(
+    await call(server, owner, 'POST', previewPath, { fields, language: 'ru' }),
+  );
+  assert.equal(preview.subject, 'Студия: мы получили вашу заявку');
+  assert.ok(preview.body.endsWith('\n\nВера, студия'));
+  const put = (body: unknown) =>
+    call(server, owner, 'PUT', '/templates/sol-vera/lead_to_gmail_confirmation', body);
+  const closed = await put({ fields, language: 'ru', approvedText: preview.text });
+  assert.equal(closed.status, 503);
+  assert.equal(
+    (await readJson<{ error: { code: string } }>(closed)).error.code,
+    'gmail_unavailable',
+  );
+
+  setTemplateApprovalReadyForTests(true);
+  const status = await readJson<{ gmailAvailable: boolean }>(await call(server, owner, 'GET', ''));
+  assert.equal(status.gmailAvailable, true);
+  const changed = await put({
+    fields: { ...fields, variant: 'short' },
+    language: 'ru',
+    approvedText: preview.text,
+  });
+  assert.equal(changed.status, 409);
+  assert.equal(
+    (await readJson<{ error: { code: string } }>(changed)).error.code,
+    'preview_changed',
+  );
+  const enabled = await put({ fields, language: 'ru', approvedText: preview.text });
+  assert.equal(enabled.status, 200);
+  const deployment = await readJson<{ id: string; status: string; fields: Record<string, string> }>(
+    enabled,
+  );
+  assert.equal(deployment.status, 'active');
+  assert.equal(deployment.fields.variant, 'detailed');
+
+  const lead = await h.lead({
+    solutionId: 'sol-vera',
+    ownerId: owner.user.id,
+    contact: 'kate@example.com',
+  });
+  const deliveries = await readJson<{ deliveries: Record<string, { state: string }[]> }>(
+    await call(server, owner, 'GET', `/deliveries?leadIds=${lead.id}`),
+  );
+  assert.equal(deliveries.deliveries[lead.id]?.[0]?.state, 'sent');
+
+  assert.equal(
+    (
+      await call(server, owner, 'POST', '/templates/sol-2/lead_to_gmail_confirmation/preview', {
+        fields,
+      })
+    ).status,
+    404,
+  );
+  assert.equal(
+    (await call(server, owner, 'POST', '/templates/sol-vera/lead_to_google_calendar/preview', {}))
+      .status,
+    404,
+  );
 });
