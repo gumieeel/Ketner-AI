@@ -178,7 +178,7 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
       return googleConnections.connect(userId, grant);
     },
     async enableCalendar(
-      fields: Record<string, unknown> = { delayHours: 2, durationMinutes: 30 },
+      fields: Record<string, unknown> = { delayMinutes: 120, durationMinutes: 30 },
       solutionId = SOLUTION,
       language: 'ru' | 'en' = 'ru',
     ) {

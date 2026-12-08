@@ -49,7 +49,7 @@ const TEMPLATE = {
   templateId: 'lead_to_google_calendar',
   fields: {
     calendarId: 'c1@group.calendar.google.com',
-    delayHours: '2',
+    delayMinutes: '120',
     durationMinutes: '30',
     language: 'ru',
   },
@@ -161,7 +161,10 @@ describe('Google Календарь и Gmail в кабинете агента (�
       if (base(call) === '/templates') return json(200, { templates: template ? [template] : [] });
       if (base(call) === '/deliveries') return json(200, { deliveries: {}, pending: 0 });
       if (base(call) === '/templates/b1/lead_to_google_calendar' && call.method === 'PUT') {
-        template = { ...TEMPLATE, fields: { ...TEMPLATE.fields, delayHours: '24' } };
+        template = {
+          ...TEMPLATE,
+          fields: { ...TEMPLATE.fields, delayMinutes: '0', durationMinutes: '45' },
+        };
         return json(200, template);
       }
       return null;
@@ -172,19 +175,74 @@ describe('Google Календарь и Gmail в кабинете агента (�
       await within(card).findByText('Подключён аккаунт Google owner@example.com.'),
     ).toBeVisible();
     expect(within(card).getByText(/Gmail не разрешён/)).toBeVisible();
-    fireEvent.change(within(card).getByLabelText('Через сколько после заявки'), {
-      target: { value: '24' },
-    });
+    const delay = within(card).getByLabelText('Через сколько после заявки');
+    expect(
+      within(delay)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Сразу', '15 мин', '30 мин', '1 ч', '2 ч', '4 ч', '1 день', '2 дня']);
+    const duration = within(card).getByLabelText('Длительность');
+    expect(
+      within(duration)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['15 мин', '30 мин', '45 мин', '60 мин']);
+    fireEvent.change(delay, { target: { value: '0' } });
+    fireEvent.change(duration, { target: { value: '45' } });
     fireEvent.click(within(card).getByRole('button', { name: 'Создавать события' }));
     expect(
       await within(card).findByText('События будут создаваться для новых заявок.'),
     ).toBeVisible();
     const put = calls.find((call) => call.method === 'PUT');
-    expect(put?.body).toEqual({ fields: { delayHours: 24, durationMinutes: 30 }, language: 'ru' });
+    expect(put?.body).toEqual({ fields: { delayMinutes: 0, durationMinutes: 45 }, language: 'ru' });
     expect(within(card).getByRole('link', { name: 'Открыть Google Календарь' })).toHaveAttribute(
       'href',
       'https://calendar.google.com/calendar/r',
     );
+  });
+
+  it('копия до списка в минутах (3 ч): смещение показано, сохранить — только с новым', async () => {
+    const legacy = {
+      ...TEMPLATE,
+      fields: {
+        calendarId: TEMPLATE.fields.calendarId,
+        delayHours: '3',
+        durationMinutes: '15',
+        language: 'ru',
+      },
+    };
+    const calls = cabinet((call) => {
+      if (base(call) === '')
+        return json(200, { ...CONNECTED, grants: { calendar: true, gmail: false } });
+      if (base(call) === '/templates') return json(200, { templates: [legacy] });
+      if (base(call) === '/deliveries') return json(200, { deliveries: {}, pending: 0 });
+      if (base(call) === '/templates/b1/lead_to_google_calendar' && call.method === 'PUT') {
+        return json(200, {
+          ...TEMPLATE,
+          fields: { ...TEMPLATE.fields, delayMinutes: '1440', durationMinutes: '15' },
+        });
+      }
+      return null;
+    });
+    renderRoute('/solutions/b1');
+    const card = await screen.findByTestId('gt-card');
+    const delay = await within(card).findByLabelText('Через сколько после заявки');
+    expect(delay).toHaveValue('180');
+    expect(within(delay).getByRole('option', { name: '3 ч' })).toBeDisabled();
+    expect(within(card).getByLabelText('Длительность')).toHaveValue('15');
+    expect(within(card).getByTestId('gt-legacy-delay')).toBeVisible();
+    const save = within(card).getByRole('button', { name: 'Сохранить' });
+    expect(save).toBeDisabled();
+    fireEvent.change(delay, { target: { value: '1440' } });
+    expect(within(card).queryByTestId('gt-legacy-delay')).toBeNull();
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    expect(await within(card).findByText('Сохранено.')).toBeVisible();
+    const put = calls.find((call) => call.method === 'PUT');
+    expect(put?.body).toEqual({
+      fields: { delayMinutes: 1440, durationMinutes: 15 },
+      language: 'ru',
+    });
   });
 
   it('календарь удалён: «Создать календарь снова», отметка у заявки с причиной', async () => {

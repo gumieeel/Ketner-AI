@@ -199,14 +199,15 @@ test('подключение → календарь у агента → заяв
     404,
   );
   const enabled = await call(server, owner, 'PUT', '/templates/sol-anna/lead_to_google_calendar', {
-    fields: { delayHours: 3, durationMinutes: 15 },
+    fields: { delayMinutes: 15, durationMinutes: 60 },
     language: 'en',
   });
   assert.equal(enabled.status, 200);
   const text = await enabled.text();
   assert.ok(!text.includes('n8nWorkflowId') && !text.includes('webhook') && !text.includes('ya29'));
   const deployment = JSON.parse(text) as { id: string; fields: Record<string, string> };
-  assert.equal(deployment.fields.delayHours, '3');
+  assert.equal(deployment.fields.delayMinutes, '15');
+  assert.equal(deployment.fields.durationMinutes, '60');
   assert.equal([...h.google.calendars.values()][0]?.summary, 'Ketner requests');
   const notionPut = await fetch(
     `${server.baseUrl}/api/integrations/notion/templates/sol-anna/lead_to_google_calendar`,

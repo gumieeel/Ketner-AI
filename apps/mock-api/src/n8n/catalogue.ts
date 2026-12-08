@@ -210,11 +210,18 @@ export function buildNotionLeadPage(
 
 export type TemplateLanguage = 'ru' | 'en';
 
-/** Что выбирает владелец: через сколько часов событие и его длительность. */
+/** Через сколько минут после заявки событие: сразу, 15/30 мин, 1/2/4 ч, 1/2 дня. */
+export const CALENDAR_DELAYS_MINUTES = [0, 15, 30, 60, 120, 240, 1440, 2880] as const;
+/** Длительность события, минуты. */
+export const CALENDAR_DURATIONS_MINUTES = [15, 30, 45, 60] as const;
+
+export type CalendarDurationMinutes = (typeof CALENDAR_DURATIONS_MINUTES)[number];
+
+/** Что выбирает владелец: через сколько минут после заявки событие и его длительность. */
 export interface GoogleCalendarOwnerFields {
-  /** 1–48 часов после заявки. */
-  delayHours: number;
-  durationMinutes: 15 | 30;
+  /** Из `CALENDAR_DELAYS_MINUTES`; у копий, включённых до списка, — прежние 1–48 ч. */
+  delayMinutes: number;
+  durationMinutes: CalendarDurationMinutes;
 }
 
 /** Поля шаблона у агента: выбор владельца, календарь, который создал Ketner, и язык текстов. */
@@ -223,11 +230,26 @@ export interface GoogleCalendarLeadFields extends GoogleCalendarOwnerFields {
   language: TemplateLanguage;
 }
 
-export const CALENDAR_DEFAULTS: GoogleCalendarOwnerFields = { delayHours: 2, durationMinutes: 30 };
+export const CALENDAR_DEFAULTS: GoogleCalendarOwnerFields = {
+  delayMinutes: 120,
+  durationMinutes: 30,
+};
 
 function wholeNumber(value: unknown): number | null {
-  const number = typeof value === 'string' && /^[0-9]{1,3}$/.test(value) ? Number(value) : value;
+  const number = typeof value === 'string' && /^[0-9]{1,4}$/.test(value) ? Number(value) : value;
   return typeof number === 'number' && Number.isInteger(number) ? number : null;
+}
+
+function oneOf<T extends number>(list: readonly T[], value: number | null): value is T {
+  return value !== null && (list as readonly number[]).includes(value);
+}
+
+function calendarDuration(value: unknown): CalendarDurationMinutes {
+  const duration = value === undefined ? CALENDAR_DEFAULTS.durationMinutes : wholeNumber(value);
+  if (!oneOf(CALENDAR_DURATIONS_MINUTES, duration)) {
+    throw new TemplateFieldsError('fields_invalid', 'durationMinutes');
+  }
+  return duration;
 }
 
 /** Выбор владельца строго по схеме: лишние ключи и значения вне списка — отказ. */
@@ -238,23 +260,18 @@ export function parseGoogleCalendarOwnerFields(input: unknown): GoogleCalendarOw
   }
   const record = input as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (key !== 'delayHours' && key !== 'durationMinutes') {
+    if (key !== 'delayMinutes' && key !== 'durationMinutes') {
       throw new TemplateFieldsError('fields_invalid', key);
     }
   }
-  const delayHours =
-    record.delayHours === undefined ? CALENDAR_DEFAULTS.delayHours : wholeNumber(record.delayHours);
-  if (delayHours === null || delayHours < 1 || delayHours > 48) {
-    throw new TemplateFieldsError('fields_invalid', 'delayHours');
+  const delayMinutes =
+    record.delayMinutes === undefined
+      ? CALENDAR_DEFAULTS.delayMinutes
+      : wholeNumber(record.delayMinutes);
+  if (!oneOf(CALENDAR_DELAYS_MINUTES, delayMinutes)) {
+    throw new TemplateFieldsError('fields_invalid', 'delayMinutes');
   }
-  const duration =
-    record.durationMinutes === undefined
-      ? CALENDAR_DEFAULTS.durationMinutes
-      : wholeNumber(record.durationMinutes);
-  if (duration !== 15 && duration !== 30) {
-    throw new TemplateFieldsError('fields_invalid', 'durationMinutes');
-  }
-  return { delayHours, durationMinutes: duration };
+  return { delayMinutes, durationMinutes: calendarDuration(record.durationMinutes) };
 }
 
 /** Поля для хранения в `automation_deployments.fields` (строки). */
@@ -263,10 +280,31 @@ export function storedGoogleCalendarFields(
 ): Record<string, string> {
   return {
     calendarId: fields.calendarId,
-    delayHours: String(fields.delayHours),
+    delayMinutes: String(fields.delayMinutes),
     durationMinutes: String(fields.durationMinutes),
     language: fields.language,
   };
+}
+
+/**
+ * Сохранённое смещение. Копии, включённые до списка в минутах, хранят `delayHours` (1–48, целое):
+ * они работают как прежде, пока владелец не сохранит поля заново.
+ */
+function storedDelayMinutes(record: Record<string, unknown>): number {
+  if (record.delayMinutes !== undefined) {
+    if (record.delayHours !== undefined) throw new TemplateFieldsError('fields_invalid', '*');
+    const minutes = wholeNumber(record.delayMinutes);
+    if (!oneOf(CALENDAR_DELAYS_MINUTES, minutes)) {
+      throw new TemplateFieldsError('fields_invalid', 'delayMinutes');
+    }
+    return minutes;
+  }
+  if (record.delayHours === undefined) return CALENDAR_DEFAULTS.delayMinutes;
+  const hours = wholeNumber(record.delayHours);
+  if (hours === null || hours < 1 || hours > 48) {
+    throw new TemplateFieldsError('fields_invalid', 'delayHours');
+  }
+  return hours * 60;
 }
 
 /** Сохранённые поля шаблона: id календаря — только той формы, что выдаёт Google. */
@@ -281,7 +319,17 @@ export function parseGoogleCalendarFields(input: unknown): GoogleCalendarLeadFie
   if (language !== 'ru' && language !== 'en') {
     throw new TemplateFieldsError('fields_invalid', 'language');
   }
-  return { ...parseGoogleCalendarOwnerFields(owner), calendarId, language };
+  for (const key of Object.keys(owner)) {
+    if (key !== 'delayMinutes' && key !== 'delayHours' && key !== 'durationMinutes') {
+      throw new TemplateFieldsError('fields_invalid', key);
+    }
+  }
+  return {
+    delayMinutes: storedDelayMinutes(owner),
+    durationMinutes: calendarDuration(owner.durationMinutes),
+    calendarId,
+    language,
+  };
 }
 
 /** Название календаря, который Ketner создаёт для заявок. */
@@ -300,7 +348,7 @@ const SUMMARY_MAX = 200;
 const DESCRIPTION_MAX = 4000;
 
 /**
- * Тело `POST /calendars/{id}/events` для заявки: «связаться с клиентом» через N часов после заявки.
+ * Тело `POST /calendars/{id}/events` для заявки: «связаться с клиентом» через N минут после заявки.
  * Без участников и конференции (никому, кроме владельца, ничего не уходит), напоминания — по
  * умолчанию календаря; id заявки — в `extendedProperties.private` для сверки.
  */
@@ -322,7 +370,7 @@ export function buildCalendarLeadEvent(
     .trim();
   const created = Date.parse(lead.createdAt);
   const start = new Date(
-    (Number.isNaN(created) ? Date.now() : created) + fields.delayHours * 3_600_000,
+    (Number.isNaN(created) ? Date.now() : created) + fields.delayMinutes * 60_000,
   );
   const end = new Date(start.getTime() + fields.durationMinutes * 60_000);
   const zone = context.timeZone ? { timeZone: context.timeZone } : {};

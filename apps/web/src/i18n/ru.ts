@@ -2676,6 +2676,11 @@ export const ru = {
     'По каждой заявке Ketner ставит событие «Связаться» в календарь «Заявки Ketner»: имя, контакт, вопрос и ссылка на заявку. Без участников — клиенту ничего не приходит.',
   'googleTemplates.calendar.delay': 'Через сколько после заявки',
   'googleTemplates.calendar.hours': '{hours} ч',
+  'googleTemplates.calendar.now': 'Сразу',
+  'googleTemplates.calendar.oneDay': '1 день',
+  'googleTemplates.calendar.twoDays': '2 дня',
+  'googleTemplates.calendar.legacyDelay':
+    'Такого смещения больше нет в списке: события создаются как прежде. Чтобы изменить поля, выберите другое смещение.',
   'googleTemplates.calendar.duration': 'Длительность',
   'googleTemplates.calendar.minutes': '{minutes} мин',
   'googleTemplates.calendar.enable': 'Создавать события',
