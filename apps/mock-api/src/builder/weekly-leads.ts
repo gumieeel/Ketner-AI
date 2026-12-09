@@ -2,8 +2,10 @@
  * Сводка заявок за неделю — письмо владельцу по понедельникам (строится в Ketner, без n8n).
  *
  * - Неделя — с понедельника 00:00 по понедельник 00:00 по времени UTC+5 (`WEEKLY_LEADS_UTC_OFFSET_HOURS`).
- *   Письмо уходит с понедельника 09:00 того же времени; не ушло в понедельник (сервер лежал) — уходит
- *   при следующем обходе той же недели.
+ *   Письмо за только что закончившуюся неделю уходит с понедельника 09:00 по вторник 23:59 того же
+ *   времени; не ушло в понедельник (сервер лежал) — уходит при следующем обходе до конца вторника.
+ *   Позже письма за эту неделю нет: старая сводка не приходит, например, в среду после выкладки.
+ * - Первая сводка — за неделю 07–13.12.2026, 14.12.2026 (`WEEKLY_LEADS_FIRST_WEEK`); более ранних недель нет.
  * - Только владельцам, у которых за неделю были заявки; в неделю без заявок письма нет.
  * - Отключается в настройках («Письма» → «Сводка заявок за неделю», `NotificationPrefs.weeklyLeads`).
  * - Одно письмо на владельца за неделю, и при нескольких процессах: отметка
@@ -25,6 +27,10 @@ import type { BotLead } from './types.js';
 export const WEEKLY_LEADS_UTC_OFFSET_HOURS = 5;
 /** С этого часа понедельника (по поясу выше) уходят письма. */
 export const WEEKLY_LEADS_SEND_HOUR = 9;
+/** До этого часа от начала понедельника (48 — до конца вторника) письма ещё уходят, позже — нет. */
+export const WEEKLY_LEADS_SEND_UNTIL_HOUR = 48;
+/** Первая неделя сводки (понедельник по поясу выше): первое письмо — 14.12.2026 за 07–13.12. */
+export const WEEKLY_LEADS_FIRST_WEEK = '2026-12-07';
 /** Заявок одного агента в письме — не больше; остальные — «и ещё N в кабинете». */
 export const WEEKLY_LEADS_PER_AGENT = 20;
 /** Префикс отметок «письмо за неделю ушло» в `ketner_docs` (очистка — billing/cost-counters.ts). */
@@ -41,11 +47,11 @@ export interface WeeklyWindow {
   to: string;
   /** Метка недели — дата понедельника по поясу сводки, `2026-11-30`. */
   key: string;
-  /** Время отправки уже наступило. */
+  /** Сейчас окно отправки за эту неделю (понедельник 09:00 — вторник 23:59) и неделя не раньше первой. */
   due: boolean;
 }
 
-/** Прошедшая неделя относительно `now` и пора ли слать за неё письмо. */
+/** Только что закончившаяся неделя относительно `now` и идёт ли окно отправки письма за неё. */
 export function previousWeek(now: number): WeeklyWindow {
   const offset = WEEKLY_LEADS_UTC_OFFSET_HOURS * HOUR;
   const local = new Date(now + offset);
@@ -57,11 +63,15 @@ export function previousWeek(now: number): WeeklyWindow {
   );
   const thisMonday = mondayLocal - offset;
   const from = thisMonday - 7 * DAY;
+  const key = new Date(mondayLocal - 7 * DAY).toISOString().slice(0, 10);
   return {
     from: new Date(from).toISOString(),
     to: new Date(thisMonday).toISOString(),
-    key: new Date(mondayLocal - 7 * DAY).toISOString().slice(0, 10),
-    due: now >= thisMonday + WEEKLY_LEADS_SEND_HOUR * HOUR,
+    key,
+    due:
+      key >= WEEKLY_LEADS_FIRST_WEEK &&
+      now >= thisMonday + WEEKLY_LEADS_SEND_HOUR * HOUR &&
+      now < thisMonday + WEEKLY_LEADS_SEND_UNTIL_HOUR * HOUR,
   };
 }
 
@@ -185,8 +195,9 @@ function byOwner(counts: readonly LeadCount[]): Map<string, LeadCount[]> {
 }
 
 /**
- * Разослать сводки за прошедшую неделю. До понедельника 09:00 — ничего (`null`). Можно вызывать
- * сколько угодно раз: письмо владельцу за неделю — одно.
+ * Разослать сводки за только что закончившуюся неделю. Вне окна (понедельник 09:00 — вторник 23:59
+ * по UTC+5) и до первой недели — ничего (`null`). Можно вызывать сколько угодно раз: письмо
+ * владельцу за неделю — одно.
  */
 export async function sendWeeklyLeadSummaries(
   deps: WeeklyLeadsDeps,

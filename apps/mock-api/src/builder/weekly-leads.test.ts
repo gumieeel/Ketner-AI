@@ -13,29 +13,54 @@ import {
   type WeeklyLeadsDeps,
 } from './weekly-leads.js';
 
-// Неделя 30.11–06.12.2026 по UTC+5: с 29.11 19:00 UTC по 06.12 19:00 UTC; письма — с 07.12 04:00 UTC.
-const SEND_AT = Date.parse('2026-12-07T04:00:00.000Z');
-const IN_WEEK = '2026-12-02T10:00:00.000Z';
+// Неделя 07–13.12.2026 (первая неделя сводки) по UTC+5: с 06.12 19:00 UTC по 13.12 19:00 UTC;
+// письма — с 14.12 04:00 UTC по 15.12 19:00 UTC.
+const SEND_AT = Date.parse('2026-12-14T04:00:00.000Z');
+const IN_WEEK = '2026-12-09T10:00:00.000Z';
 
-test('неделя сводки: понедельник–воскресенье по UTC+5, письма с понедельника 09:00', () => {
-  assert.deepEqual(previousWeek(Date.parse('2026-12-07T03:59:59.000Z')), {
-    from: '2026-11-29T19:00:00.000Z',
-    to: '2026-12-06T19:00:00.000Z',
-    key: '2026-11-30',
+test('неделя сводки: понедельник–воскресенье по UTC+5, письма с понедельника 09:00 по вторник 23:59', () => {
+  assert.deepEqual(previousWeek(Date.parse('2026-12-14T03:59:59.000Z')), {
+    from: '2026-12-06T19:00:00.000Z',
+    to: '2026-12-13T19:00:00.000Z',
+    key: '2026-12-07',
     due: false,
   });
   assert.equal(previousWeek(SEND_AT).due, true);
-  assert.equal(previousWeek(SEND_AT).key, '2026-11-30');
+  assert.equal(previousWeek(SEND_AT).key, '2026-12-07');
   // Понедельник 00:00 по UTC+5 — уже новая неделя, но 09:00 ещё не наступило.
-  const monday = previousWeek(Date.parse('2026-12-06T19:00:00.000Z'));
-  assert.equal(monday.key, '2026-11-30');
+  const monday = previousWeek(Date.parse('2026-12-13T19:00:00.000Z'));
+  assert.equal(monday.key, '2026-12-07');
   assert.equal(monday.due, false);
-  // Воскресенье 23:59 по UTC+5 — прошедшая неделя ещё предыдущая, и за неё письмо уже пора.
-  const sunday = previousWeek(Date.parse('2026-12-06T18:59:59.000Z'));
-  assert.equal(sunday.key, '2026-11-23');
-  assert.equal(sunday.due, true);
-  // Конец недели в среду — та же неделя (письмо, не ушедшее в понедельник, уйдёт позже).
-  assert.equal(previousWeek(Date.parse('2026-12-09T12:00:00.000Z')).key, '2026-11-30');
+  // Вторник 23:59:59 по UTC+5 — ещё окно; среда 00:00 — уже нет (поздняя сводка не приходит).
+  assert.equal(previousWeek(Date.parse('2026-12-15T18:59:59.000Z')).due, true);
+  const wednesday = previousWeek(Date.parse('2026-12-15T19:00:00.000Z'));
+  assert.equal(wednesday.key, '2026-12-07');
+  assert.equal(wednesday.due, false);
+  // Воскресенье 23:59 — прошедшая неделя ещё предыдущая, и окно за неё давно закрыто.
+  const sunday = previousWeek(Date.parse('2026-12-13T18:59:59.000Z'));
+  assert.equal(sunday.key, '2026-11-30');
+  assert.equal(sunday.due, false);
+  // Следующая неделя — своё окно: 21.12 09:00 — 22.12 23:59.
+  const next = previousWeek(Date.parse('2026-12-21T04:00:00.000Z'));
+  assert.equal(next.key, '2026-12-14');
+  assert.equal(next.due, true);
+});
+
+test('неделя сводки: до 07.12.2026 писем нет — выкладка в среду 09.12 ничего не шлёт', () => {
+  // Понедельник 07.12 09:00 — окно за 30.11–06.12, но эта неделя раньше первой.
+  const before = previousWeek(Date.parse('2026-12-07T04:00:00.000Z'));
+  assert.equal(before.key, '2026-11-30');
+  assert.equal(before.due, false);
+  // Среда 09.12 (день выкладки) — окно за 30.11–06.12 закрыто и неделя раньше первой.
+  assert.equal(previousWeek(Date.parse('2026-12-09T12:00:00.000Z')).due, false);
+});
+
+test('сводка: в среду после окна — ничего, даже если заявки были', async () => {
+  const late = await world();
+  await late.lead('s1', 'alice');
+  late.deps.now = () => Date.parse('2026-12-15T19:00:00.000Z');
+  assert.equal(await sendWeeklyLeadSummaries(late.deps), null);
+  assert.equal(late.mails.length, 0);
 });
 
 function bot(id: string, ownerId: string, name: string): Solution {
@@ -134,18 +159,18 @@ test('сводка: одно письмо владельцу с заявками
   await lead('s2', 'alice', { name: 'Ольга', contact: 'olga@example.com' });
   await lead('s3', 'bob'); // выключил сводку
   await lead('s4', 'carol'); // вход через Telegram, почты нет
-  await lead('s1', 'alice', { at: '2026-11-29T18:59:59.000Z' }); // до недели (по UTC+5)
-  await lead('s1', 'alice', { at: '2026-12-06T19:00:00.000Z' }); // уже следующая неделя
+  await lead('s1', 'alice', { at: '2026-12-06T18:59:59.000Z' }); // до недели (по UTC+5)
+  await lead('s1', 'alice', { at: '2026-12-13T19:00:00.000Z' }); // уже следующая неделя
 
   const result = await sendWeeklyLeadSummaries(deps);
-  assert.deepEqual(result, { week: '2026-11-30', sent: 1, skipped: 2, failed: 0 });
+  assert.deepEqual(result, { week: '2026-12-07', sent: 1, skipped: 2, failed: 0 });
   assert.equal(mails.length, 1);
   const [mail] = mails;
   assert.equal(mail?.to, 'alice@example.com');
   assert.equal(mail?.subject, 'Заявки за неделю: 3');
   const text = mail!.text;
   assert.match(text, /^Здравствуйте, Алиса!/);
-  assert.match(text, /За неделю с 30 ноября по 6 декабря ваши агенты получили заявок: 3\./);
+  assert.match(text, /За неделю с 7 декабря по 13 декабря ваши агенты получили заявок: 3\./);
   assert.match(text, /«Цветы <Лиза>» — 2\n«Доставка» — 1/);
   assert.match(text, /1\. Анна · \+7 701 111 22 33 · Сколько стоит\?\n2\. Иван · @ivan\n/);
   assert.match(text, /Заявки в кабинете: https:\/\/ketner\.org\/solutions\/s1/);
@@ -155,7 +180,7 @@ test('сводка: одно письмо владельцу с заявками
 
   // Повторный обход той же недели — второго письма нет.
   assert.deepEqual(await sendWeeklyLeadSummaries(deps), {
-    week: '2026-11-30',
+    week: '2026-12-07',
     sent: 0,
     skipped: 3,
     failed: 0,
@@ -182,7 +207,7 @@ test('сводка: письмо не ушло — отметка снята, с
   const { lead, deps, mails, logs } = await world({ mailError: smtpError });
   await lead('s1', 'alice');
   assert.deepEqual(await sendWeeklyLeadSummaries(deps), {
-    week: '2026-11-30',
+    week: '2026-12-07',
     sent: 0,
     skipped: 0,
     failed: 1,
@@ -221,7 +246,7 @@ test('сводка: что ввёл посетитель — в одну стр�
 
 test('письмо сводки без имени владельца и без заявок у агента в списке', () => {
   const letter = weeklyLeadsLetter({
-    week: { from: '2026-11-29T19:00:00.000Z', to: '2026-12-06T19:00:00.000Z' },
+    week: { from: '2026-12-06T19:00:00.000Z', to: '2026-12-13T19:00:00.000Z' },
     agents: [{ solutionId: 's9', name: 'Бот', count: 1, leads: [] }],
     site: 'https://ketner.org',
   });
