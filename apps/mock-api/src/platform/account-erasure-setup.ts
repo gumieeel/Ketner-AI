@@ -11,6 +11,8 @@ import type { GooglePrefsStore } from '../google/prefs.js';
 import { registerWaitlistErasure, type WaitlistStore } from '../discovery/waitlist.js';
 import type { TelegramChannelStore } from '../telegram-channel/channel-store.js';
 import { registerTelegramChannelErasure } from '../telegram-channel/erasure.js';
+import type { WhatsAppChannelStore } from '../whatsapp-channel/channel-store.js';
+import { registerWhatsAppChannelErasure } from '../whatsapp-channel/erasure.js';
 import { registerN8nErasure, type N8nErasureDeps } from '../n8n/erasure.js';
 import type { AccountErasure } from './account-erasure.js';
 
@@ -26,6 +28,8 @@ export interface AccountErasureDeps {
   waitlist?: WaitlistStore;
   /** Каналы Telegram владельца (docs/TELEGRAM_CHANNEL.md, раздел 7). */
   telegramChannels?: TelegramChannelStore;
+  /** Каналы WhatsApp (docs/WHATSAPP_CHANNEL.md, раздел 10). */
+  whatsappChannels?: WhatsAppChannelStore;
   /** Подключения шаблонов n8n (docs/N8N_TEMPLATES.md, 3.4). */
   n8n?: N8nErasureDeps;
 }
@@ -34,6 +38,7 @@ export function registerAccountErasure(registry: AccountErasure, deps: AccountEr
   registerGoogleErasure(registry, deps.google);
   if (deps.waitlist) registerWaitlistErasure(registry, deps.waitlist);
   if (deps.telegramChannels) registerTelegramChannelErasure(registry, deps.telegramChannels);
+  if (deps.whatsappChannels) registerWhatsAppChannelErasure(registry, deps.whatsappChannels);
   if (deps.n8n) registerN8nErasure(registry, deps.n8n);
 }
 

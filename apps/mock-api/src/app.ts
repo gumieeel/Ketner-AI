@@ -58,6 +58,9 @@ import type { WaitlistStore } from './discovery/waitlist.js';
 import type { TelegramChannelStore } from './telegram-channel/channel-store.js';
 import type { TelegramChatStore } from './telegram-channel/chat-store.js';
 import type { TelegramChannelRuntime } from './telegram-channel/runtime.js';
+import type { WhatsAppChannelStore } from './whatsapp-channel/channel-store.js';
+import type { WhatsAppChatStore } from './whatsapp-channel/chat-store.js';
+import type { WhatsAppChannelRuntime } from './whatsapp-channel/runtime.js';
 import type { SheetsDelivery } from './google/delivery.js';
 import type { InvoiceStore } from './store/invoice-store.js';
 import type { BillingService } from './billing/billing-service.js';
@@ -132,6 +135,14 @@ export interface AppDeps {
   telegramWebhookBase?: () => string;
   /** Приём сообщений каналов Telegram (тесты ждут фоновую обработку). */
   onTelegramRuntime?: (runtime: TelegramChannelRuntime) => void;
+  /** Каналы WhatsApp (docs/WHATSAPP_CHANNEL.md); в тестах — в памяти. */
+  whatsappChannelStore?: WhatsAppChannelStore;
+  /** Чаты клиентов в каналах WhatsApp; в тестах — в памяти. */
+  whatsappChatStore?: WhatsAppChatStore;
+  /** Запросы к WhatsApp Cloud API; в тестах подменяется. */
+  whatsappChannelFetch?: typeof fetch;
+  /** Приём сообщений канала WhatsApp (тесты ждут фоновую обработку). */
+  onWhatsAppRuntime?: (runtime: WhatsAppChannelRuntime) => void;
   /** Счета на оплату; в тестах — временный файл, чтобы не трогать рабочие данные. */
   invoiceStore?: InvoiceStore;
   /** Платежи, подписки и возвраты. */

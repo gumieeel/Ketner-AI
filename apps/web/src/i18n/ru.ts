@@ -2422,6 +2422,29 @@ export const ru = {
   'telegramChannel.reconnectedNotice':
     'Подключение восстановлено: сообщения снова приходят в Ketner.',
   'telegramChannel.error': 'Не получилось. Попробуйте ещё раз.',
+  'whatsappChannel.title': 'WhatsApp (пилот)',
+  'whatsappChannel.lead':
+    'Клиенты пишут на номер WhatsApp — отвечает этот агент, заявки приходят сюда же. Пока это тестовый номер Ketner: написать на него могут только номера, добавленные в приложение Meta.',
+  'whatsappChannel.connect': 'Подключить номер',
+  'whatsappChannel.connecting': 'Подключаем…',
+  'whatsappChannel.connected': 'Агент отвечает в WhatsApp на номер {phone}.',
+  'whatsappChannel.lastOk': 'Последний ответ клиенту: {date}',
+  'whatsappChannel.open': 'Открыть чат в WhatsApp',
+  'whatsappChannel.disconnect': 'Отключить',
+  'whatsappChannel.reconnect': 'Подключить снова',
+  'whatsappChannel.payment':
+    'Meta не доставляет ответы: у номера нет способа оплаты, а бесплатные сообщения месяца закончились.',
+  'whatsappChannel.unauthorized':
+    'Ключ доступа WhatsApp для номера {phone} больше не действует — клиенты не получают ответов.',
+  'whatsappChannel.unregistered':
+    'Номер {phone} снят с WhatsApp Business Platform — клиенты не получают ответов.',
+  'whatsappChannel.restricted':
+    'Meta ограничила аккаунт WhatsApp Business номера {phone} — клиенты не получают ответов.',
+  'whatsappChannel.switchedOff':
+    'WhatsApp в Ketner сейчас выключен: номер {phone} клиентам не отвечает. Его можно отключить.',
+  'whatsappChannel.connectedNotice': 'Номер подключён.',
+  'whatsappChannel.disconnectedNotice': 'Номер отключён.',
+  'whatsappChannel.error': 'Не получилось. Попробуйте ещё раз.',
   'wizard.connections.telegramChannel.title': 'Ваш бот в Telegram',
   'wizard.connections.telegramChannel.description':
     'Агент будет отвечать клиентам в вашем Telegram-боте. Появится позже.',

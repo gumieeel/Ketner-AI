@@ -17,6 +17,8 @@ import { createGoogleConnectionStore } from '../google/connection-store.js';
 import { attachGoogleStores } from '../google/db.js';
 import { createTelegramChannelStore } from '../telegram-channel/channel-store.js';
 import { attachTelegramChannelStore } from '../telegram-channel/db.js';
+import { createWhatsAppChannelStore } from '../whatsapp-channel/channel-store.js';
+import { attachWhatsAppChannelStore } from '../whatsapp-channel/db.js';
 import { createGooglePrefsStore } from '../google/prefs.js';
 import { createGoogleVerifierStore } from '../google/verifier-store.js';
 import { createWaitlistStore } from '../discovery/waitlist.js';
@@ -75,6 +77,8 @@ export async function runEraseAccount(
   await attachDocStoreSql(deps.sql, waitlist.docs);
   const telegramChannels = createTelegramChannelStore({ secret: deps.secret });
   await attachTelegramChannelStore(deps.sql, telegramChannels);
+  const whatsappChannels = createWhatsAppChannelStore();
+  await attachWhatsAppChannelStore(deps.sql, whatsappChannels);
   // Таблицы 0018 есть только после миграции с согласия владельца.
   let n8n;
   if (n8nSchemaInMigrations()) {
@@ -112,6 +116,7 @@ export async function runEraseAccount(
     google: { store: connections, verifiers, prefs, fetchImpl: deps.fetchImpl, log: deps.log },
     waitlist,
     telegramChannels,
+    whatsappChannels,
     n8n,
   });
 

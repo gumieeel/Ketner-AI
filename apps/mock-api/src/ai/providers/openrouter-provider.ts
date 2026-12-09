@@ -31,6 +31,11 @@ import type {
 } from '../gateway-types.js';
 import { ContextOptimizer } from '../context.js';
 import { promptCachePolicy } from '../prompt-cache.js';
+import { OPENROUTER_NO_TRAINING, noTrainingRequired } from '../no-training.js';
+
+/** Без обучения на запросах (канал WhatsApp): только провайдеры OpenRouter без сбора данных. */
+const noTrainingProvider = (): { provider?: typeof OPENROUTER_NO_TRAINING } =>
+  noTrainingRequired() ? { provider: OPENROUTER_NO_TRAINING } : {};
 
 export interface OpenRouterProviderConfig {
   apiKey: string;
@@ -334,6 +339,7 @@ export class OpenRouterProvider implements AIProvider, AgentCapableProvider {
       stream,
       max_tokens: Math.min(options.maxTokens ?? 4096, MAX_COMPLETION_TOKENS),
       usage: { include: true },
+      ...noTrainingProvider(),
     };
     if (options.reasoning) {
       body.reasoning = options.reasoning;
@@ -352,6 +358,7 @@ export class OpenRouterProvider implements AIProvider, AgentCapableProvider {
       stream: true,
       max_tokens: Math.min(options.maxTokens ?? 8192, MAX_COMPLETION_TOKENS),
       usage: { include: true },
+      ...noTrainingProvider(),
     };
     if (options.tools && options.tools.length > 0) {
       body.tools = options.tools;
@@ -801,6 +808,7 @@ export class OpenRouterProvider implements AIProvider, AgentCapableProvider {
       stream: true,
       max_tokens: Math.min(request.maxTokens, MAX_COMPLETION_TOKENS),
       usage: { include: true },
+      ...noTrainingProvider(),
     };
     if (request.tools && request.tools.length > 0) {
       body.tools = request.tools;

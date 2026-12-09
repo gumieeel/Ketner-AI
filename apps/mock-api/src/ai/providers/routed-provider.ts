@@ -31,6 +31,7 @@ import type { CircuitBreaker } from '../circuit-breaker.js';
 import type { ModelRegistry } from '../model-registry.js';
 import { directRequestCost } from '../engine-pricing.js';
 import type { OpenRouterProvider } from './openrouter-provider.js';
+import { noTrainingRequired } from '../no-training.js';
 
 type DirectProvider = AIProvider & Partial<AgentCapableProvider>;
 
@@ -74,6 +75,9 @@ export class RoutedProvider implements AIProvider, AgentCapableProvider {
 
   /** Прямой путь для движка OpenRouter, если он настроен и не закрыт предохранителем. */
   private choose(engineId: string, needsAgent = false): DirectChoice | null {
+    // Без обучения на запросах (канал WhatsApp, ai/no-training.ts) — только OpenRouter с запретом
+    // сбора данных: прямой путь к вендору не идёт.
+    if (noTrainingRequired()) return null;
     const entry = this.registry
       .getAllIncludingDisabled()
       .find((candidate) => candidate.providerModelId === engineId && candidate.direct);

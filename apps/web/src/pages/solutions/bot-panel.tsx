@@ -38,6 +38,7 @@ import {
   type CalendarLeadDelivery,
 } from '@/features/google-templates/api';
 import { TelegramChannelCard } from './telegram-channel-card';
+import { WhatsAppChannelCard } from './whatsapp-channel-card';
 import { ProcessDiagram } from './process-diagram';
 import { googleSheetsApi, type LeadDeliveryState } from '@/features/google/api';
 import { notionApi, type NotionLeadDelivery } from '@/features/notion/api';
@@ -191,6 +192,8 @@ function ShareSection({
       <BotSiteInstall overview={overview} onCheck={onRefresh} />
       {/* Свой бот в Telegram (канал закрыт для аккаунта — 503 — карточки нет). */}
       <TelegramChannelCard solutionId={details.solution.id} />
+      {/* WhatsApp — пока пилот (канал закрыт для аккаунта — 503 — карточки нет). */}
+      <WhatsAppChannelCard solutionId={details.solution.id} />
 
       <h3 className="mt-8 text-[16px] font-medium text-text">{t('builder.bot.today.title')}</h3>
       <dl className="mt-3 grid grid-cols-2 gap-3">

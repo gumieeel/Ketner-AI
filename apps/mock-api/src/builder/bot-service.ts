@@ -372,6 +372,8 @@ export class BotService {
     userMessage: BotMessage;
     executionId: string;
     triggerRef: string;
+    /** Строго по теме бизнеса (WhatsApp, docs/WHATSAPP_CHANNEL.md, раздел 9a). */
+    strictTopic?: boolean;
   }): Promise<ChannelReply> {
     const { solution, conversation, userMessage } = input;
     const config = await this.activeConfig(solution);
@@ -402,6 +404,7 @@ export class BotService {
       userMessage,
       { triggerKind: 'channel_event', triggerRef: input.triggerRef },
       input.executionId,
+      input.strictTopic === true,
     );
     return {
       text: reply.saved.content,
@@ -428,6 +431,7 @@ export class BotService {
     userMessage: BotMessage,
     trigger: Pick<BotAgentInput, 'triggerKind' | 'triggerRef' | 'idempotencyKey'>,
     runningExecutionId?: string,
+    strictTopic = false,
   ): Promise<{
     saved: BotMessage;
     modelCalled: boolean;
@@ -532,6 +536,7 @@ export class BotService {
       tierFunded ? 'tier' : undefined,
       contactState,
       runningExecutionId,
+      strictTopic,
     );
     // На тарифе баланс не списывается; суточный потолок бота считается по стоимости ответа.
     const replyCostUsd = tierFunded ? answer.costUsd : answer.creditsUsd;
@@ -638,6 +643,7 @@ export class BotService {
     funding?: BotAgentInput['funding'],
     contactState?: ContactState,
     runningExecutionId?: string,
+    strictTopic = false,
   ): Promise<BotAnswer> {
     const platform = this.deps.platform;
     if (platform && solution.bot && platform.enabled(solution.id)) {
@@ -656,6 +662,7 @@ export class BotService {
           ...(funding ? { funding } : {}),
           ...(contactState ? { contactState } : {}),
           ...(runningExecutionId ? { runningExecutionId } : {}),
+          ...(strictTopic ? { strictTopic } : {}),
         });
         // Путь платформы сам закрывает исполнение (в том числе принятое каналом).
         return { ...answer, journaled: true };
@@ -676,7 +683,7 @@ export class BotService {
         caller,
         null,
         gatewayConversationId,
-        buildBotInstructions(config, solution.bot!, contactState),
+        buildBotInstructions(config, solution.bot!, contactState, { strictTopic }),
         messages,
         {
           solutionId: solution.id,

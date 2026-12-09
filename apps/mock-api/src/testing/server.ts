@@ -7,6 +7,15 @@ import {
   type TelegramChatStore,
 } from '../telegram-channel/chat-store.js';
 import type { TelegramChannelRuntime } from '../telegram-channel/runtime.js';
+import {
+  createWhatsAppChannelStore,
+  type WhatsAppChannelStore,
+} from '../whatsapp-channel/channel-store.js';
+import {
+  createMemoryWhatsAppChatStore,
+  type WhatsAppChatStore,
+} from '../whatsapp-channel/chat-store.js';
+import type { WhatsAppChannelRuntime } from '../whatsapp-channel/runtime.js';
 import { CompareVoteStore } from '../store/compare-vote-store.js';
 import { mkdtempSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -71,6 +80,10 @@ export interface TestServer {
   telegramChatStore: TelegramChatStore;
   /** Приём сообщений каналов Telegram (тесты ждут фоновую обработку: `idle()`). */
   telegramRuntime: () => TelegramChannelRuntime | null;
+  /** Каналы и чаты WhatsApp этого сервера (в памяти); приём — `whatsappRuntime().idle()`. */
+  whatsappChannelStore: WhatsAppChannelStore;
+  whatsappChatStore: WhatsAppChatStore;
+  whatsappRuntime: () => WhatsAppChannelRuntime | null;
   /** Платежи и кредиты этого сервера. */
   billing: BillingService;
   /** Счета этого сервера: тесты вебхуков и статусов заводят прежние счета напрямую. */
@@ -127,6 +140,9 @@ export async function startTestServer(
   const testTelegramChannels = createTelegramChannelStore({ secret: 'test-telegram-secret' });
   const testTelegramChats = createMemoryTelegramChatStore();
   let testTelegramRuntime: TelegramChannelRuntime | null = null;
+  const testWhatsAppChannels = createWhatsAppChannelStore();
+  const testWhatsAppChats = createMemoryWhatsAppChatStore();
+  let testWhatsAppRuntime: WhatsAppChannelRuntime | null = null;
   const testGithubStore = createGithubConnectionStore({
     file: join(tempDir, 'github-connections.json'),
     secret: 'test-github-secret',
@@ -192,6 +208,11 @@ export async function startTestServer(
     onTelegramRuntime: (runtime: TelegramChannelRuntime) => {
       testTelegramRuntime = runtime;
     },
+    whatsappChannelStore: testWhatsAppChannels,
+    whatsappChatStore: testWhatsAppChats,
+    onWhatsAppRuntime: (runtime: WhatsAppChannelRuntime) => {
+      testWhatsAppRuntime = runtime;
+    },
     invoiceStore: testInvoiceStore,
     supportStore: testSupportStore,
     supportBotService: testSupportBotService,
@@ -234,6 +255,9 @@ export async function startTestServer(
     telegramChannelStore: extra.telegramChannelStore ?? testTelegramChannels,
     telegramChatStore: extra.telegramChatStore ?? testTelegramChats,
     telegramRuntime: () => testTelegramRuntime,
+    whatsappChannelStore: extra.whatsappChannelStore ?? testWhatsAppChannels,
+    whatsappChatStore: extra.whatsappChatStore ?? testWhatsAppChats,
+    whatsappRuntime: () => testWhatsAppRuntime,
     billing: testBilling,
     invoiceStore: testInvoiceStore,
     grantPack,
