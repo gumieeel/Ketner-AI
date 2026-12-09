@@ -49,7 +49,7 @@ import {
   startOfDayIn,
 } from './gmail-message.js';
 import { grantsOf } from './google-oauth.js';
-import { templateApprovalInMigrations } from './google-switch.js';
+import { gmailTemplateEnabledFor, templateApprovalInMigrations } from './google-switch.js';
 import type { IntegrationConnectionStore } from './connection-store.js';
 import type { AutomationDeployment, AutomationDeploymentStore } from './deployment-store.js';
 import {
@@ -210,10 +210,13 @@ export class N8nDelivery {
     return this.deps.providerEnabled?.(provider, userId) ?? provider === 'notion';
   }
 
-  /** Шаблон открыт аккаунту: провайдер, а письмам Gmail — ещё и миграция 0019. */
+  /** Шаблон открыт аккаунту: провайдер, а письмам Gmail — ещё пилот Gmail и миграция 0019. */
   private templateOpen(deployment: AutomationDeployment, userId: string): boolean {
     if (!this.providerEnabled(providerOf(deployment), userId)) return false;
-    return !sendsMessage(deployment) || templateApprovalInMigrations();
+    return (
+      !sendsMessage(deployment) ||
+      (templateApprovalInMigrations() && gmailTemplateEnabledFor(userId))
+    );
   }
 
   private tierActive(userId: string): boolean {

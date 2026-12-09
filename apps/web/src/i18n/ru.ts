@@ -130,7 +130,7 @@ export const ru = {
     'Ответ решения посетителю или запуск по событию. Ваши проверки в конструкторе и сбои на нашей стороне не считаются.',
   'pricing.terms.service': 'Внешний сервис',
   'pricing.terms.serviceText':
-    'Система данных вне Ketner, подключённая вашим аккаунтом: Google Таблицы, Notion, CRM, календарь. Каналы (страница бота, кнопка на сайте, ваш бот в Telegram) сервисами не считаются и есть на любом тарифе.',
+    'Система данных вне Ketner, подключённая вашим аккаунтом: Google Таблицы, Google Календарь, Notion, CRM. Каналы (страница бота, кнопка на сайте, ваш бот в Telegram) сервисами не считаются и есть на любом тарифе.',
   'pricing.teamTitle': 'Работа команды',
   'pricing.teamText':
     'Интеграции с вашими системами делает команда Ketner — только на платном тарифе. Предварительную оценку покажет отчёт анализа, точную — команда после проверки задачи.',
@@ -2241,7 +2241,7 @@ export const ru = {
   'builder.bot.activate': 'Включить агента',
   'builder.bot.openPage': 'Открыть страницу агента',
   'builder.bot.lead':
-    'Агент отвечает клиентам на своей странице, на вашем сайте и в вашем боте Telegram, если он подключён. Ответы засчитываются в обращения тарифа. Заявки бесплатны и приходят вам на почту и в Telegram — как настроено ниже в «Уведомлениях о новых заявках», а если подключены Google Таблица или Notion — ещё и в них.',
+    'Агент отвечает клиентам на своей странице, на вашем сайте и в вашем боте Telegram, если он подключён. Ответы засчитываются в обращения тарифа. Заявки бесплатны и приходят вам на почту и в Telegram — как настроено ниже в «Уведомлениях о новых заявках», а если подключены Google Таблица, Google Календарь или Notion — ещё и в них.',
   'builder.bot.share.title': 'Где живёт агент',
   'builder.bot.share.link': 'Ссылка на страницу агента',
   'builder.bot.share.copyLink': 'Скопировать ссылку',
@@ -2365,7 +2365,7 @@ export const ru = {
     '«Заявка → таблица» выключена на шаге «Настройка» — таблицу можно не подключать.',
   'wizard.connections.crm.title': 'CRM и календарь',
   'wizard.connections.crm.description':
-    'amoCRM, Bitrix24 и запись в календарь появятся позже. Сейчас заявки — в кабинете, на почте, в Telegram, в Google Таблице и в Notion (Notion подключается на странице агента, в разделе «Заявки»).',
+    'amoCRM, Bitrix24 и онлайн-запись клиентов появятся позже. Сейчас заявки — в кабинете, на почте, в Telegram, в Google Таблице, в Google Календаре и в Notion (Календарь и Notion подключаются на странице агента, в разделе «Заявки»).',
   'wizard.connections.notify.title': 'Уведомления вам',
   'wizard.connections.notify.lead': 'О каждой новой заявке. Не считаются в тарифе.',
   'wizard.connections.notify.change': 'Какие уведомления присылать — на шаге',
@@ -2646,14 +2646,14 @@ export const ru = {
   'notion.lead.retry': 'Повторить',
   'googleTemplates.title': 'Google Календарь и Gmail',
   'googleTemplates.offer':
-    'Ketner попросит у Google два разрешения: создать свой календарь «Заявки Ketner» и события в нём (к другим календарям доступа нет) и отправлять письма от вашего имени (подтверждение клиенту). Можно разрешить только одно.',
+    'Ketner попросит у Google одно разрешение: создать свой календарь «Заявки Ketner» и события в нём. К другим вашим календарям и событиям доступа нет.',
   'googleTemplates.connect': 'Подключить Google',
   'googleTemplates.reconnect': 'Подключить снова',
   'googleTemplates.connected': 'Google подключён.',
   'googleTemplates.connectedAs': 'Подключён аккаунт Google {email}.',
   'googleTemplates.connectedNotice': 'Google подключён.',
+  'googleTemplates.gmailGrantedNotice': 'Gmail разрешён — можно включить подтверждение клиенту.',
   'googleTemplates.noCalendar': 'Календарь не разрешён — события по заявкам создавать нельзя.',
-  'googleTemplates.noGmail': 'Gmail не разрешён — подтверждение клиенту будет недоступно.',
   'googleTemplates.revoked':
     'Доступ к Google отозван или устарел — подключите снова. Заявки сохраняются в Ketner.',
   'googleTemplates.switchedOff':
@@ -2715,6 +2715,9 @@ export const ru = {
   'googleTemplates.gmail.limits':
     'Письмо уходит, только если в заявке почта. Одно письмо на адрес за сутки и не больше {limit} писем в день у агента — это защищает ваш аккаунт Google.',
   'googleTemplates.gmail.soon': 'Подтверждение клиенту из Gmail появится чуть позже.',
+  'googleTemplates.gmail.allowText':
+    'Для этого Ketner попросит у Google ещё одно разрешение — отправлять письма от вашего имени. Читать вашу почту Ketner не сможет. Календарь останется как есть.',
+  'googleTemplates.gmail.allow': 'Разрешить Gmail',
   'googleTemplates.gmail.variant': 'Текст письма',
   'googleTemplates.gmail.variant.short': 'Короткий',
   'googleTemplates.gmail.variant.detailed': 'Подробный',
@@ -2759,7 +2762,7 @@ export const ru = {
   'builder.bot.conversations.bot': 'Агент',
   'builder.bot.conversations.delete': 'Удалить разговор',
   'builder.bot.conversations.deleteConfirm':
-    'Удалить разговор без возврата? Удалятся его сообщения и заявки из него, а для Telegram — и запись о чате клиента. Копии заявок, которые уже пришли вам на почту, в Telegram, в Google Таблицу или в Notion, останутся у вас. Если клиент напишет снова, начнётся новый разговор.',
+    'Удалить разговор без возврата? Удалятся его сообщения и заявки из него, а для Telegram — и запись о чате клиента. Копии заявок, которые уже пришли вам на почту, в Telegram, в Google Таблицу, в Google Календарь или в Notion, останутся у вас. Если клиент напишет снова, начнётся новый разговор.',
   'builder.bot.conversations.deleteYes': 'Удалить',
   'builder.bot.conversations.deleteNo': 'Отмена',
   'builder.bot.conversations.deleted': 'Разговор удалён.',

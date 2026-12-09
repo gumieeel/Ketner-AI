@@ -144,7 +144,9 @@ describe('Google Календарь и Gmail в кабинете агента (�
     });
     renderRoute('/solutions/b1');
     const card = await screen.findByTestId('gt-card');
-    expect(within(card).getByText(/календарь «Заявки Ketner»/)).toBeVisible();
+    expect(
+      within(card).getByText(/одно разрешение: создать свой календарь «Заявки Ketner»/),
+    ).toBeVisible();
     fireEvent.click(within(card).getByRole('button', { name: 'Подключить Google' }));
     await waitFor(() =>
       expect(assign).toHaveBeenCalledWith('https://accounts.google.com/o/oauth2/v2/auth?x=1'),
@@ -153,7 +155,7 @@ describe('Google Календарь и Gmail в кабинете агента (�
     expect(start?.body).toEqual({ returnTo: 'http://localhost/solutions/b1' });
   });
 
-  it('подключено, Gmail не разрешён: предупреждение; включение Календаря — PUT с полями и языком', async () => {
+  it('подключено (только Календарь), не пилот Gmail: Gmail «появится позже»; включение Календаря — PUT', async () => {
     let template: typeof TEMPLATE | null = null;
     const calls = cabinet((call) => {
       if (base(call) === '')
@@ -174,7 +176,9 @@ describe('Google Календарь и Gmail в кабинете агента (�
     expect(
       await within(card).findByText('Подключён аккаунт Google owner@example.com.'),
     ).toBeVisible();
-    expect(within(card).getByText(/Gmail не разрешён/)).toBeVisible();
+    expect(within(card).getByTestId('gt-gmail-soon')).toBeVisible();
+    expect(within(card).queryByTestId('gt-gmail-allow')).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Подключить снова' })).toBeNull();
     const delay = within(card).getByLabelText('Через сколько после заявки');
     expect(
       within(delay)
@@ -199,6 +203,73 @@ describe('Google Календарь и Gmail в кабинете агента (�
       'href',
       'https://calendar.google.com/calendar/r',
     );
+  });
+
+  it('пилот Gmail, Gmail не выдан: «Разрешить Gmail» — отдельное согласие; возврат — «Gmail разрешён»', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', {
+      ...window.location,
+      assign,
+      href: 'http://localhost/solutions/b1',
+    });
+    const calls = cabinet((call) => {
+      if (base(call) === '')
+        return json(200, {
+          ...CONNECTED,
+          grants: { calendar: true, gmail: false },
+          gmailAvailable: true,
+        });
+      if (base(call) === '/templates') return json(200, { templates: [] });
+      if (base(call) === '/deliveries') return json(200, { deliveries: {}, pending: 0 });
+      if (base(call) === '/start')
+        return json(200, { url: 'https://accounts.google.com/o/oauth2/v2/auth?gmail=1' });
+      return null;
+    });
+    renderRoute('/solutions/b1');
+    const card = await screen.findByTestId('gt-card');
+    const allow = await within(card).findByTestId('gt-gmail-allow');
+    expect(within(allow).getByText(/отправлять письма от вашего имени/)).toBeVisible();
+    expect(within(card).queryByTestId('gt-gmail')).toBeNull();
+    expect(within(card).queryByTestId('gt-gmail-soon')).toBeNull();
+    fireEvent.click(within(allow).getByRole('button', { name: 'Разрешить Gmail' }));
+    await waitFor(() =>
+      expect(assign).toHaveBeenCalledWith('https://accounts.google.com/o/oauth2/v2/auth?gmail=1'),
+    );
+    expect(calls.find((call) => base(call) === '/start')?.body).toEqual({
+      returnTo: 'http://localhost/solutions/b1',
+      gmail: true,
+    });
+  });
+
+  it('возврат с шага Gmail: код подтверждается, «Gmail разрешён», блок письма', async () => {
+    window.history.replaceState(null, '', '/solutions/b1#gt_code=c1&gt_state=s1');
+    let granted = false;
+    const calls = cabinet((call) => {
+      const status = {
+        ...CONNECTED,
+        grants: { calendar: true, gmail: granted },
+        gmailAvailable: true,
+      };
+      if (base(call) === '/confirm' && call.method === 'POST') {
+        granted = true;
+        return json(200, { ...status, grants: { calendar: true, gmail: true }, granted: 'gmail' });
+      }
+      if (base(call) === '') return json(200, status);
+      if (base(call) === '/templates') return json(200, { templates: [] });
+      if (base(call) === '/deliveries') return json(200, { deliveries: {}, pending: 0 });
+      return null;
+    });
+    renderRoute('/solutions/b1');
+    const card = await screen.findByTestId('gt-card');
+    expect(
+      await within(card).findByText('Gmail разрешён — можно включить подтверждение клиенту.'),
+    ).toBeVisible();
+    expect(await within(card).findByTestId('gt-gmail')).toBeVisible();
+    expect(calls.find((call) => base(call) === '/confirm')?.body).toEqual({
+      code: 'c1',
+      state: 's1',
+    });
+    expect(window.location.hash).toBe('');
   });
 
   it('копия до списка в минутах (3 ч): смещение показано, сохранить — только с новым', async () => {

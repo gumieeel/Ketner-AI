@@ -24,7 +24,11 @@ import {
   readGoogleTemplatesState,
 } from '../n8n/google-oauth.js';
 import type { GoogleTemplatesStateStore } from '../n8n/google-state-store.js';
-import { googleTemplatesEnabledFor, templateApprovalInMigrations } from '../n8n/google-switch.js';
+import {
+  gmailTemplateEnabledFor,
+  googleTemplatesEnabledFor,
+  templateApprovalInMigrations,
+} from '../n8n/google-switch.js';
 import { n8nConfigFromEnv } from '../n8n/adapter.js';
 import { n8nSchemaInMigrations, n8nTemplatesEnabledFor } from '../n8n/switch.js';
 import type { AutomationDeploymentStore } from '../n8n/deployment-store.js';
@@ -112,8 +116,17 @@ function sendTemplateError(response: Response, error: unknown): void {
   });
 }
 
+/** Шаблон Gmail открыт аккаунту: пилот Gmail (до проверки Google) и миграция 0019. */
+function gmailOpenFor(userId: string): boolean {
+  return gmailTemplateEnabledFor(userId) && templateApprovalInMigrations();
+}
+
 /** Что видит сайт: без токенов и id объектов n8n. */
-function publicStatus(connection: IntegrationConnection | undefined, available: boolean) {
+function publicStatus(
+  connection: IntegrationConnection | undefined,
+  available: boolean,
+  gmailOpen: boolean,
+) {
   const active = Boolean(connection && connection.status !== 'disconnected');
   return {
     available,
@@ -123,8 +136,8 @@ function publicStatus(connection: IntegrationConnection | undefined, available: 
     grants: active && connection ? grantsOf(connection.scopes) : { calendar: false, gmail: false },
     lastErrorCode: connection?.lastErrorCode ?? null,
     connectedAt: connection?.connectedAt ?? null,
-    /** Шаблон Gmail открыт: миграция 0019 в списке миграций. */
-    gmailAvailable: available && templateApprovalInMigrations(),
+    /** Шаблон Gmail открыт аккаунту: пилот Gmail и миграция 0019. */
+    gmailAvailable: available && gmailOpen,
   };
 }
 
@@ -203,7 +216,7 @@ export function createGoogleTemplatesRouter({
   };
 
   const cardStatus = (userId: string, connection = current(userId), available = true) => ({
-    ...publicStatus(connection, available),
+    ...publicStatus(connection, available, gmailOpenFor(userId)),
     tier: available ? tierView(userId) : null,
   });
   const switchedOff = (response: Response) => response.locals.googleTemplatesOff === true;
@@ -250,15 +263,55 @@ export function createGoogleTemplatesRouter({
     response.json(cardStatus(request.user!.id, undefined, !switchedOff(response)));
   });
 
+  /** Шаг «Разрешить Gmail» возможен: пилот Gmail, 0019, подключение Google работает. */
+  const refusedGmailStep = (userId: string, response: Response) => {
+    if (!gmailOpenFor(userId)) {
+      sendError(
+        response,
+        503,
+        'gmail_unavailable',
+        'Подтверждение клиенту из Gmail пока недоступно.',
+      );
+      return true;
+    }
+    if (current(userId)?.status !== 'connected') {
+      sendError(response, 409, 'google_not_connected', 'Сначала подключите Google.');
+      return true;
+    }
+    return false;
+  };
+
+  /**
+   * Подключение просит Календарь (и Gmail, если он уже был выдан этому подключению — повторное
+   * подключение); `gmail: true` — шаг «Разрешить Gmail» (N8N_GOOGLE_TEMPLATES, 1.4).
+   */
   router.post(`${base}/start`, requireAuth, async (request: Request, response: Response) => {
     const userId = request.user!.id;
     if (refusedByTier(userId, response)) return;
-    const body = (request.body ?? {}) as { returnTo?: unknown };
+    const body = (request.body ?? {}) as { returnTo?: unknown; gmail?: unknown };
+    const purpose = body.gmail === true ? 'gmail' : 'connect';
+    if (purpose === 'gmail' && refusedGmailStep(userId, response)) return;
+    const existing = current(userId);
+    const active = existing && existing.status !== 'disconnected' ? existing : undefined;
+    const gmail =
+      purpose === 'gmail' ||
+      (Boolean(active && grantsOf(active.scopes).gmail) && gmailOpenFor(userId));
     const returnTo = safeReturnTo(body.returnTo) ?? fallbackReturnTo();
-    const { state, nonce, expiresAt } = createGoogleTemplatesState(userId, returnTo);
+    const { state, nonce, expiresAt } = createGoogleTemplatesState(
+      userId,
+      returnTo,
+      undefined,
+      undefined,
+      purpose,
+    );
     const verifier = createCodeVerifier();
     await states.put({ id: nonce, userId, verifier, expiresAt });
-    response.json({ url: googleTemplatesAuthorizeUrl(settings()!, state, verifier) });
+    response.json({
+      url: googleTemplatesAuthorizeUrl(settings()!, state, verifier, {
+        gmail,
+        ...(active ? { loginHint: active.accountRef } : {}),
+      }),
+    });
   });
 
   router.get(`${base}/callback`, (request: Request, response: Response) => {
@@ -305,6 +358,8 @@ export function createGoogleTemplatesRouter({
       return;
     }
     if (refusedByTier(userId, response)) return;
+    const gmailStep = state.purpose === 'gmail';
+    if (gmailStep && refusedGmailStep(userId, response)) return;
 
     let grant: GoogleGrant;
     try {
@@ -314,19 +369,30 @@ export function createGoogleTemplatesRouter({
         verifier,
         fetchImpl,
         Date.now(),
-        checkTemplateScopes,
+        (raw) => checkTemplateScopes(raw, state.purpose),
+        // Шаг Gmail — согласие на тот же аккаунт: отзыв снял бы и работающий Календарь.
+        !gmailStep,
       );
     } catch (error) {
       if (!(error instanceof GoogleOAuthError)) throw error;
       log(`[n8n] Google: обмен кода для аккаунта ${userId} не удался: ${error.code}`);
-      const messages: Record<string, string> = {
-        excess_scope:
-          'Google выдал больше разрешений, чем нужно. Подключение отменено, доступ отозван. Попробуйте ещё раз.',
-        missing_scope:
-          'Вы не разрешили ни Календарь, ни Gmail. Подключите снова и отметьте хотя бы одно.',
-        no_refresh_token: 'Google не выдал постоянный доступ. Попробуйте подключить ещё раз.',
-        unavailable: 'Google не ответил. Попробуйте ещё раз через минуту.',
-      };
+      const messages: Record<string, string> = gmailStep
+        ? {
+            excess_scope:
+              'Google выдал больше разрешений, чем нужно. Gmail не подключён, подключение Google осталось как было.',
+            missing_scope:
+              'Нужно разрешить и Календарь, и Gmail. Gmail не подключён, подключение Google осталось как было — попробуйте ещё раз и отметьте оба.',
+            no_refresh_token:
+              'Google не выдал постоянный доступ. Gmail не подключён — попробуйте ещё раз.',
+            unavailable: 'Google не ответил. Попробуйте ещё раз через минуту.',
+          }
+        : {
+            excess_scope:
+              'Google выдал больше разрешений, чем нужно. Подключение отменено, доступ отозван. Попробуйте ещё раз.',
+            missing_scope: 'Вы не разрешили Календарь. Подключите снова и отметьте его.',
+            no_refresh_token: 'Google не выдал постоянный доступ. Попробуйте подключить ещё раз.',
+            unavailable: 'Google не ответил. Попробуйте ещё раз через минуту.',
+          };
       sendError(
         response,
         error.code === 'unavailable' ? 502 : 400,
@@ -335,15 +401,16 @@ export function createGoogleTemplatesRouter({
       );
       return;
     }
-    // Точная проверка места: другой аккаунт Google — новое место.
-    if (refusedByTier(userId, response, grant.identity.sub)) {
+    // Точная проверка места: другой аккаунт Google — новое место. Шаг Gmail — тот же аккаунт
+    // (другой отклонит connect, отозвав только новый доступ): место уже занято им.
+    if (!gmailStep && refusedByTier(userId, response, grant.identity.sub)) {
       await revokeGoogleToken(grant.refreshToken, fetchImpl);
       return;
     }
 
     try {
       const saved = await connections.connect(userId, grant);
-      response.json(cardStatus(userId, saved));
+      response.json({ ...cardStatus(userId, saved), ...(gmailStep ? { granted: 'gmail' } : {}) });
     } catch (error) {
       const code = error instanceof GoogleConnectionError ? error.code : 'storage_failed';
       log(`[n8n] Google: подключение аккаунта ${userId} не сохранено: ${code}`);
