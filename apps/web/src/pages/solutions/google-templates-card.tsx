@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import {
   ApiError,
+  CALENDAR_DELAYS,
+  CALENDAR_DURATIONS,
   CALENDAR_TEMPLATE_ID,
   GMAIL_DAILY_LIMIT,
   GMAIL_TEMPLATE_ID,
@@ -17,18 +19,41 @@ import {
   type GmailPreview,
   type GoogleTemplatesStatus,
 } from '@/features/google-templates/api';
-import { useTranslation } from '@/i18n';
+import { useTranslation, type Translator } from '@/i18n';
 import { formatDateTime } from '@/lib/format-date';
 
-const HOURS = [1, 2, 3, 4, 6, 8, 12, 24, 48] as const;
+/** Смещение из списка — его можно сохранить; у копий до списка в минутах бывает другое. */
+function listedDelay(minutes: number): boolean {
+  return (CALENDAR_DELAYS as readonly number[]).includes(minutes);
+}
+
+/** Смещение копии: `delayMinutes`, у копий до списка в минутах — `delayHours` (1–48 ч). */
+function storedDelay(fields: Record<string, string> | undefined): number {
+  const minutes = Number(fields?.delayMinutes);
+  if (fields?.delayMinutes !== undefined && listedDelay(minutes)) return minutes;
+  const hours = Number(fields?.delayHours);
+  if (fields?.delayHours !== undefined && Number.isInteger(hours) && hours >= 1 && hours <= 48) {
+    return hours * 60;
+  }
+  return 120;
+}
 
 function fieldsOf(template: CalendarTemplate | null): CalendarFields {
-  const hours = Number(template?.fields.delayHours ?? 2);
   const duration = Number(template?.fields.durationMinutes ?? 30);
   return {
-    delayHours: Number.isInteger(hours) && hours >= 1 && hours <= 48 ? hours : 2,
-    durationMinutes: duration === 15 ? 15 : 30,
+    delayMinutes: storedDelay(template?.fields),
+    durationMinutes: CALENDAR_DURATIONS.find((value) => value === duration) ?? 30,
   };
+}
+
+type Translate = Translator['t'];
+
+function delayLabel(t: Translate, minutes: number): string {
+  if (minutes === 0) return t('googleTemplates.calendar.now');
+  if (minutes === 1440) return t('googleTemplates.calendar.oneDay');
+  if (minutes === 2880) return t('googleTemplates.calendar.twoDays');
+  if (minutes < 60) return t('googleTemplates.calendar.minutes', { minutes: String(minutes) });
+  return t('googleTemplates.calendar.hours', { hours: String(minutes / 60) });
 }
 
 function gmailFieldsOf(template: CalendarTemplate | null): GmailFields {
@@ -503,15 +528,20 @@ export function GoogleTemplatesCard({
                   <select
                     id={hoursId}
                     className="rounded-lg border border-stroke bg-surface px-3 py-2 text-[14px] text-text"
-                    value={fields.delayHours}
+                    value={fields.delayMinutes}
                     disabled={busy}
                     onChange={(event) =>
-                      setFields({ ...fields, delayHours: Number(event.target.value) })
+                      setFields({ ...fields, delayMinutes: Number(event.target.value) })
                     }
                   >
-                    {HOURS.map((hours) => (
-                      <option key={hours} value={hours}>
-                        {t('googleTemplates.calendar.hours', { hours: String(hours) })}
+                    {listedDelay(fields.delayMinutes) ? null : (
+                      <option value={fields.delayMinutes} disabled>
+                        {delayLabel(t, fields.delayMinutes)}
+                      </option>
+                    )}
+                    {CALENDAR_DELAYS.map((minutes) => (
+                      <option key={minutes} value={minutes}>
+                        {delayLabel(t, minutes)}
                       </option>
                     ))}
                   </select>
@@ -526,25 +556,32 @@ export function GoogleTemplatesCard({
                     onChange={(event) =>
                       setFields({
                         ...fields,
-                        durationMinutes: event.target.value === '15' ? 15 : 30,
+                        durationMinutes:
+                          CALENDAR_DURATIONS.find(
+                            (value) => value === Number(event.target.value),
+                          ) ?? 30,
                       })
                     }
                   >
-                    <option value={15}>
-                      {t('googleTemplates.calendar.minutes', { minutes: '15' })}
-                    </option>
-                    <option value={30}>
-                      {t('googleTemplates.calendar.minutes', { minutes: '30' })}
-                    </option>
+                    {CALENDAR_DURATIONS.map((minutes) => (
+                      <option key={minutes} value={minutes}>
+                        {t('googleTemplates.calendar.minutes', { minutes: String(minutes) })}
+                      </option>
+                    ))}
                   </select>
                 </label>
               </div>
+              {listedDelay(fields.delayMinutes) ? null : (
+                <p className="mt-2 text-[13px] text-muted" data-testid="gt-legacy-delay">
+                  {t('googleTemplates.calendar.legacyDelay')}
+                </p>
+              )}
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 {template ? (
                   <>
                     <Button
                       size="sm"
-                      disabled={busy}
+                      disabled={busy || !listedDelay(fields.delayMinutes)}
                       onClick={() => void enable(t('googleTemplates.calendar.saved'))}
                     >
                       {t('googleTemplates.calendar.save')}

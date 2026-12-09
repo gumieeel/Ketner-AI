@@ -47,16 +47,24 @@ export interface GmailPreview {
   text: string;
 }
 
+/** Через сколько минут после заявки событие (как на сервере). */
+export const CALENDAR_DELAYS = [0, 15, 30, 60, 120, 240, 1440, 2880] as const;
+/** Длительность события, минуты. */
+export const CALENDAR_DURATIONS = [15, 30, 45, 60] as const;
+
 export interface CalendarFields {
-  delayHours: number;
-  durationMinutes: 15 | 30;
+  delayMinutes: number;
+  durationMinutes: (typeof CALENDAR_DURATIONS)[number];
 }
 
 export interface CalendarTemplate {
   id: string;
   solutionId: string;
   templateId: string;
-  /** Строки, как хранит сервер: `delayHours`, `durationMinutes`, `calendarId`, `language`. */
+  /**
+   * Строки, как хранит сервер: `delayMinutes` (у копий до списка в минутах — `delayHours`),
+   * `durationMinutes`, `calendarId`, `language`.
+   */
   fields: Record<string, string>;
   status: 'active' | 'paused' | 'needs_attention' | 'pending' | 'removed';
   lastErrorCode: string | null;

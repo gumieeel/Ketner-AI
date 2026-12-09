@@ -2692,6 +2692,11 @@ export const en: Record<TranslationKey, string> = {
     'For every request Ketner adds a “Contact” event to the “Ketner requests” calendar: name, contact, question and a link to the request. No attendees — the client receives nothing.',
   'googleTemplates.calendar.delay': 'How long after the request',
   'googleTemplates.calendar.hours': '{hours} h',
+  'googleTemplates.calendar.now': 'Immediately',
+  'googleTemplates.calendar.oneDay': '1 day',
+  'googleTemplates.calendar.twoDays': '2 days',
+  'googleTemplates.calendar.legacyDelay':
+    'This offset is no longer in the list: events are still created as before. To change the fields, pick another offset.',
   'googleTemplates.calendar.duration': 'Duration',
   'googleTemplates.calendar.minutes': '{minutes} min',
   'googleTemplates.calendar.enable': 'Create events',

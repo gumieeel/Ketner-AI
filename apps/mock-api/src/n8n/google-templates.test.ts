@@ -95,29 +95,49 @@ describe('шаблон «Заявка → Google Календарь»: JSON и �
     assert.equal(approvalRequirement('calendar.create_event'), 'none');
   });
 
-  it('поля владельца: 1–48 часов, 15 или 30 минут; лишнее — отказ', () => {
+  it('поля владельца: смещение и длительность только из списка; лишнее — отказ', () => {
     assert.deepEqual(parseGoogleCalendarOwnerFields(undefined), {
-      delayHours: 2,
+      delayMinutes: 120,
       durationMinutes: 30,
     });
-    assert.deepEqual(parseGoogleCalendarOwnerFields({ delayHours: '24', durationMinutes: 15 }), {
-      delayHours: 24,
-      durationMinutes: 15,
+    for (const delay of [0, 15, 30, 60, 120, 240, 1440, 2880]) {
+      for (const duration of [15, 30, 45, 60]) {
+        assert.deepEqual(
+          parseGoogleCalendarOwnerFields({ delayMinutes: delay, durationMinutes: duration }),
+          { delayMinutes: delay, durationMinutes: duration },
+        );
+      }
+    }
+    assert.deepEqual(parseGoogleCalendarOwnerFields({ delayMinutes: '0', durationMinutes: '45' }), {
+      delayMinutes: 0,
+      durationMinutes: 45,
     });
-    for (const bad of [
-      { delayHours: 0 },
-      { delayHours: 49 },
-      { delayHours: 1.5 },
-      { durationMinutes: 45 },
-      { calendarId: 'x@group.calendar.google.com' },
-    ]) {
-      assert.throws(() => parseGoogleCalendarOwnerFields(bad), /fields/i);
+    for (const [bad, field] of [
+      [{ delayMinutes: 45 }, 'delayMinutes'],
+      [{ delayMinutes: 90 }, 'delayMinutes'],
+      [{ delayMinutes: 2881 }, 'delayMinutes'],
+      [{ delayMinutes: -15 }, 'delayMinutes'],
+      [{ delayMinutes: 15.5 }, 'delayMinutes'],
+      [{ delayMinutes: '1e3' }, 'delayMinutes'],
+      [{ delayMinutes: '' }, 'delayMinutes'],
+      [{ delayMinutes: null }, 'delayMinutes'],
+      [{ durationMinutes: 20 }, 'durationMinutes'],
+      [{ durationMinutes: 90 }, 'durationMinutes'],
+      [{ durationMinutes: 0 }, 'durationMinutes'],
+      // Прежнее поле в часах от владельца больше не принимается.
+      [{ delayHours: 2 }, 'delayHours'],
+      [{ calendarId: 'x@group.calendar.google.com' }, 'calendarId'],
+    ] as const) {
+      assert.throws(
+        () => parseGoogleCalendarOwnerFields(bad),
+        (error: unknown) => (error as { field?: string }).field === field,
+      );
     }
     assert.throws(
       () =>
         parseGoogleCalendarFields({
           calendarId: 'primary',
-          delayHours: '2',
+          delayMinutes: '120',
           durationMinutes: '30',
           language: 'ru',
         }),
@@ -125,7 +145,34 @@ describe('шаблон «Заявка → Google Календарь»: JSON и �
     );
   });
 
-  it('событие: через N часов после заявки, без участников, id заявки в private', () => {
+  it('сохранённые поля: новые в минутах, у прежних копий — часы 1–48', () => {
+    const base = { calendarId: 'c1@group.calendar.google.com', language: 'ru' };
+    assert.deepEqual(
+      parseGoogleCalendarFields({ ...base, delayMinutes: '0', durationMinutes: '60' }),
+      { ...base, delayMinutes: 0, durationMinutes: 60 },
+    );
+    // Копия, включённая до списка в минутах: 3 ч (теперь такого пункта нет) работают как прежде.
+    assert.deepEqual(
+      parseGoogleCalendarFields({ ...base, delayHours: '3', durationMinutes: '15' }),
+      { ...base, delayMinutes: 180, durationMinutes: 15 },
+    );
+    assert.deepEqual(
+      parseGoogleCalendarFields({ ...base, delayHours: '48', durationMinutes: '30' }),
+      { ...base, delayMinutes: 2880, durationMinutes: 30 },
+    );
+    for (const bad of [
+      { delayHours: '0', durationMinutes: '30' },
+      { delayHours: '49', durationMinutes: '30' },
+      { delayMinutes: '90', durationMinutes: '30' },
+      { delayMinutes: '60', delayHours: '1', durationMinutes: '30' },
+      { delayMinutes: '60', durationMinutes: '20' },
+      { delayMinutes: '60', durationMinutes: '30', extra: 'x' },
+    ]) {
+      assert.throws(() => parseGoogleCalendarFields({ ...base, ...bad }), /fields/i);
+    }
+  });
+
+  it('событие: через N минут после заявки, без участников, id заявки в private', () => {
     const lead = {
       id: 'lead-1',
       name: 'Анна',
@@ -135,7 +182,7 @@ describe('шаблон «Заявка → Google Календарь»: JSON и �
     };
     const fields = {
       calendarId: 'c1@group.calendar.google.com',
-      delayHours: 2,
+      delayMinutes: 120,
       durationMinutes: 30 as const,
       language: 'ru' as const,
     };
@@ -280,7 +327,7 @@ describe('шаблон «Заявка → Google Календарь» у аге�
     assert.deepEqual(calendar, { summary: 'Заявки Ketner', timeZone: 'Europe/Moscow' });
     assert.deepEqual(deployment.fields, {
       calendarId,
-      delayHours: '2',
+      delayMinutes: '120',
       durationMinutes: '30',
       language: 'ru',
     });
@@ -300,9 +347,10 @@ describe('шаблон «Заявка → Google Календарь» у аге�
     } as unknown as Solution);
     const second = await h.enableCalendar(undefined, 'sol-3');
     assert.equal(second.fields.calendarId, deployment.fields.calendarId);
-    const changed = await h.enableCalendar({ delayHours: 24, durationMinutes: 15 });
+    const changed = await h.enableCalendar({ delayMinutes: 1440, durationMinutes: 45 });
     assert.equal(changed.id, deployment.id);
-    assert.equal(changed.fields.delayHours, '24');
+    assert.equal(changed.fields.delayMinutes, '1440');
+    assert.equal(changed.fields.durationMinutes, '45');
     assert.equal(h.google.calendars.size, 1);
   });
 
@@ -312,7 +360,7 @@ describe('шаблон «Заявка → Google Календарь» у аге�
     h.google.grant = { ...h.google.grant, scope: `openid email ${GOOGLE_GMAIL_SEND_SCOPE}` };
     await h.connectGoogle();
     await rejects(h.enableCalendar(), 'scope_missing');
-    await rejects(h.enableCalendar({ delayHours: 100 }), 'fields_invalid', 'delayHours');
+    await rejects(h.enableCalendar({ delayMinutes: 100 }), 'fields_invalid', 'delayMinutes');
     h.google.grant = { ...h.google.grant, scope: FULL_SCOPE };
     await h.connectGoogle();
     await h.enableCalendar(undefined, SOLUTION, 'en');
@@ -356,6 +404,34 @@ describe('доставка заявки в Google Календарь', () => {
     const states = await h.delivery.states(OWNER, [lead.id], 'google');
     assert.equal(states[lead.id]?.[0]?.url, 'https://calendar.google.com/calendar/r');
     assert.deepEqual(await h.delivery.states(OWNER, [lead.id], 'notion'), {});
+  });
+
+  it('смещение «сразу» и 45 минут; прежняя копия в часах доставляет как раньше', async () => {
+    const { h, deployment } = await ready();
+    const createdAt = '2026-12-08T10:00:00.000Z';
+    type Payload = { event: { start: { dateTime: string }; end: { dateTime: string } } };
+    await h.enableCalendar({ delayMinutes: 0, durationMinutes: 45 });
+    await h.lead({ createdAt });
+    const now = (h.n8n.runs.at(-1)!.payload as Payload).event;
+    assert.equal(now.start.dateTime, createdAt);
+    assert.equal(now.end.dateTime, '2026-12-08T10:45:00.000Z');
+    // Копия, включённая до списка в минутах, хранит delayHours (3 ч — пункта больше нет).
+    await h.deployments.setFields(deployment.id, {
+      calendarId: deployment.fields.calendarId!,
+      delayHours: '3',
+      durationMinutes: '15',
+      language: 'ru',
+    });
+    const legacy = await h.lead({ createdAt });
+    const event = (h.n8n.runs.at(-1)!.payload as Payload).event;
+    assert.equal(event.start.dateTime, '2026-12-08T13:00:00.000Z');
+    assert.equal(event.end.dateTime, '2026-12-08T13:15:00.000Z');
+    assert.equal((await h.latest(deployment.id, legacy.id))?.status, 'committed');
+    // Владелец сохраняет поля — копия переходит на минуты, часы не остаются.
+    const saved = await h.enableCalendar({ delayMinutes: 240, durationMinutes: 60 });
+    assert.equal(saved.id, deployment.id);
+    assert.equal('delayHours' in saved.fields, false);
+    assert.equal(saved.fields.delayMinutes, '240');
   });
 
   it('срок токена истёк — Ketner обновляет его до запуска', async () => {
