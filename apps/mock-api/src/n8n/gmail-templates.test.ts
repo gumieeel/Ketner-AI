@@ -12,7 +12,9 @@ import { DeploymentError } from './deployments.js';
 import { SKIP_CODES } from './delivery.js';
 import {
   GMAIL_DAILY_LIMIT_PER_AGENT,
+  CLIENT_NAME_MAX,
   buildRawMessage,
+  clientNameOf,
   recipientOf,
   renderConfirmation,
   startOfDayIn,
@@ -47,6 +49,14 @@ async function rejects(promise: Promise<unknown>, code: string) {
   });
 }
 
+const letterInput = {
+  variant: 'short',
+  signature: 'Студия\n«Ромашка»',
+  language: 'ru',
+  clientName: '',
+  agentName: 'Помощник студии',
+} as const;
+
 async function ready() {
   const h = createN8nTemplatesHarness();
   await h.connectGoogle();
@@ -74,19 +84,78 @@ describe('Письмо Gmail: адрес, текст, RFC 2822', () => {
     }
   });
 
+  it('имя клиента: только похожее на имя, иначе приветствие без имени', () => {
+    for (const [input, name] of [
+      ['Анна', 'Анна'],
+      ['  Анна  ', 'Анна'],
+      ['Мария Иванова', 'Мария Иванова'],
+      ['Мария  Иванова', 'Мария Иванова'],
+      ['Анна-Мария', 'Анна-Мария'],
+      ['Jean-Luc', 'Jean-Luc'],
+      ["O'Brien", "O'Brien"],
+      ['д’Артаньян', 'д’Артаньян'],
+      ['Ёлка Йошкина', 'Ёлка Йошкина'],
+      ['Zoë', 'Zoë'],
+      // «й» из двух кодовых точек (и + знак) — после NFC одна буква.
+      ['Андрей'.normalize('NFD'), 'Андрей'],
+      ['А'.repeat(CLIENT_NAME_MAX), 'А'.repeat(CLIENT_NAME_MAX)],
+    ] as const) {
+      assert.equal(clientNameOf(input), name, input);
+    }
+    for (const input of [
+      '',
+      '   ',
+      'А'.repeat(CLIENT_NAME_MAX + 1),
+      'Купите окна недорого звоните прямо сейчас',
+      'Анна 2',
+      'Анна１',
+      'anna@example.com',
+      'Анна @anna',
+      'https://spam.example',
+      'spam.example',
+      'www.spam.example',
+      'Анна http://x',
+      'Анна, скидки',
+      'Анна!',
+      'Анна\r\nBcc: x@example.com',
+      'Анна\tИванова',
+      'Анна <a href=x>',
+      'Анна/Иванова',
+      'Анна--Мария',
+      '-Анна',
+      "Анна'",
+      'Анна 😀',
+    ]) {
+      assert.equal(clientNameOf(input), null, input);
+    }
+  });
+
   it('текст: имя, агент и подпись — в одну строку; без имени — просто приветствие', () => {
     const letter = renderConfirmation({
       variant: 'short',
       signature: 'Студия\n«Ромашка»',
       language: 'ru',
-      clientName: 'Анна\r\nBcc: x@example.com',
+      clientName: ' Анна ',
       agentName: 'Помощник студии',
     });
     assert.equal(letter.subject, 'Помощник студии: мы получили вашу заявку');
     assert.equal(
       letter.body,
-      'Здравствуйте, Анна Bcc: x@example.com!\n\nМы получили вашу заявку и скоро свяжемся с вами.\n\nСтудия «Ромашка»',
+      'Здравствуйте, Анна!\n\nМы получили вашу заявку и скоро свяжемся с вами.\n\nСтудия «Ромашка»',
     );
+    // Ссылка или реклама вместо имени — приветствие без имени, остальной текст тот же.
+    for (const clientName of ['Анна\r\nBcc: x@example.com', 'Скидки тут: https://spam.example']) {
+      assert.equal(
+        renderConfirmation({ ...letterInput, clientName }).body,
+        'Здравствуйте!\n\nМы получили вашу заявку и скоро свяжемся с вами.\n\nСтудия «Ромашка»',
+      );
+    }
+    const enSpam = renderConfirmation({
+      ...letterInput,
+      language: 'en',
+      clientName: 'Cheap loans at bit.ly/x',
+    });
+    assert.match(enSpam.body, /^Hello!\n/);
     const en = renderConfirmation({
       variant: 'detailed',
       signature: '',
@@ -152,8 +221,9 @@ describe('Письмо Gmail: адрес, текст, RFC 2822', () => {
 describe('Шаблон Gmail: включение', () => {
   afterEach(() => setTemplateApprovalReadyForTests(null));
 
-  it('без 0019 в списке миграций — не включается', async () => {
-    assert.equal(templateApprovalInMigrations(), false);
+  it('0019 в списке миграций — шаблон открыт; без неё — не включается', async () => {
+    assert.equal(templateApprovalInMigrations(), true);
+    setTemplateApprovalReadyForTests(false);
     const h = createN8nTemplatesHarness();
     await h.connectGoogle();
     await rejects(h.enableGmail(), 'approval_unavailable');
@@ -225,6 +295,21 @@ describe('Шаблон Gmail: отправка и ограничения', () =>
     assert.deepEqual(states[lead.id], [
       { deploymentId: deployment.id, templateId: TEMPLATE, state: 'sent', code: null, url: null },
     ]);
+  });
+
+  it('реклама в поле имени: письмо уходит без имени, ссылки в нём нет', async () => {
+    const { h } = await ready();
+    await h.lead({ name: 'Займы без отказа https://spam.example', contact: 'a@example.com' });
+    await h.lead({ name: 'Скидка 50% звоните', contact: 'b@example.com' });
+    await h.lead({ name: 'Ольга', contact: 'c@example.com' });
+    const bodies = h.n8n.runs.map((run) => readRaw((run.payload as { raw: string }).raw).body);
+    assert.equal(bodies.length, 3);
+    assert.match(bodies[0]!, /^Здравствуйте!\r\n/);
+    assert.match(bodies[1]!, /^Здравствуйте!\r\n/);
+    assert.match(bodies[2]!, /^Здравствуйте, Ольга!\r\n/);
+    for (const body of bodies) {
+      assert.ok(!/spam|https?:|50%|звоните/i.test(body), body);
+    }
   });
 
   it('нет почты в контакте или заявка до одобрения — письма нет, отметка «пропущено»', async () => {

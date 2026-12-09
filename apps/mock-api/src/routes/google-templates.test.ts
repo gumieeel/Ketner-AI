@@ -311,10 +311,13 @@ test('Gmail: показ письма → включение этим текст�
     name: 'Студия',
   } as unknown as Solution);
   const flow = await startAndCallback(server, owner);
-  const card = await readJson<Card & { gmailAvailable: boolean }>(
+  const opened = await readJson<Card & { gmailAvailable: boolean }>(
     await call(server, owner, 'POST', '/confirm', flow),
   );
-  assert.equal(card.gmailAvailable, false, '0019 нет в списке миграций');
+  assert.equal(opened.gmailAvailable, true, '0019 в списке миграций');
+  setTemplateApprovalReadyForTests(false);
+  const card = await readJson<{ gmailAvailable: boolean }>(await call(server, owner, 'GET', ''));
+  assert.equal(card.gmailAvailable, false, 'без 0019');
 
   const fields = { variant: 'detailed', signature: 'Вера, студия' };
   const previewPath = '/templates/sol-vera/lead_to_gmail_confirmation/preview';

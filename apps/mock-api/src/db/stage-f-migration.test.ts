@@ -17,12 +17,12 @@ function reviewedBody(): string {
   return proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
 }
 
-test('0016: текст после заголовка дословно совпадает с проверенным на ревью; дальше — только 0017 и 0018', () => {
+test('0016: текст после заголовка дословно совпадает с проверенным на ревью; дальше — только 0017–0019', () => {
   const index = MIGRATIONS.findIndex((item) => item.id === '0016_google_sheets');
   const last = MIGRATIONS[index]!;
   assert.deepEqual(
     MIGRATIONS.slice(index + 1).map((item) => item.id),
-    ['0017_telegram_channels', '0018_n8n_templates'],
+    ['0017_telegram_channels', '0018_n8n_templates', '0019_template_approval'],
   );
   assert.ok(proposal.includes(MARKER));
   const body = last.sql.slice(last.sql.indexOf(MARKER)).replace(/\n+$/, '');

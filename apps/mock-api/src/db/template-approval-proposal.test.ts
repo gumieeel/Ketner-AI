@@ -5,22 +5,26 @@ import { openTestSql } from '../testing/sql.js';
 import { runMigrations } from './migrate.js';
 import { MIGRATIONS } from './migration-list.js';
 
-// Предложение 0019 (docs/n8n/0019_template_approval.proposal.sql): одобрение владельцем письма клиенту
-// для шаблона Gmail — новое значение execution_effects.authorized_by. В migration-list.ts его нет до
-// одобрения владельца; тест применяет текущий список миграций, затем предложение и откат.
+// 0019 (docs/n8n/0019_template_approval.proposal.sql): одобрение владельцем письма клиенту для шаблона
+// Gmail — новое значение execution_effects.authorized_by. Запись в migration-list.ts — дословно текст,
+// одобренный владельцем (с раздела «1.»). Тест применяет миграции до 0019, затем весь список, откат и
+// повторное применение.
 const doc = (name: string) =>
   readFileSync(new URL(`../../../../docs/n8n/${name}`, import.meta.url), 'utf8');
 const proposal = doc('0019_template_approval.proposal.sql');
 const rollback = doc('0019_template_approval.rollback.sql');
 
+const MARKER = '-- 1. Источник разрешения эффекта';
+
 const DEPLOYMENT = 'dep_gmail_aaaaaaaaaaaa';
 
-test('0019 ещё не в списке миграций: вносится только с одобрения владельца', () => {
-  assert.equal(
-    MIGRATIONS.some((migration) => migration.id.startsWith('0019')),
-    false,
-  );
-  assert.ok(proposal.includes('-- 1. Источник разрешения эффекта'));
+test('0019: последняя запись, текст после заголовка дословно совпадает с одобренным', () => {
+  const last = MIGRATIONS.at(-1)!;
+  assert.equal(last.id, '0019_template_approval');
+  assert.equal(MIGRATIONS.at(-2)?.id, '0018_n8n_templates');
+  assert.ok(proposal.includes(MARKER));
+  const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
+  assert.equal(last.sql.slice(last.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);
 });
 
 test('0019 в Postgres: template_approval принимается, прочее — нет; откат', async (t) => {
@@ -30,7 +34,10 @@ test('0019 в Postgres: template_approval принимается, прочее �
     return;
   }
   t.after(() => sql.close());
-  await runMigrations(sql.db, MIGRATIONS);
+  // Сначала — база как сейчас в работе (до 0019).
+  const before = MIGRATIONS.filter((migration) => migration.id !== '0019_template_approval');
+  assert.equal(before.length, MIGRATIONS.length - 1);
+  await runMigrations(sql.db, before);
   const q = (text: string) => sql.runner.query(text, []);
   const rejects = async (label: string, text: string) => {
     await assert.rejects(() => q(text), /violates/, label);
@@ -54,7 +61,9 @@ test('0019 в Postgres: template_approval принимается, прочее �
   // Эффект с прежним значением — строка, которую проверка 0019 должна принять без изменений.
   await q(effect('l1', 'calendar.create_event', 'risk_low'));
 
-  await q(proposal);
+  // 0019 — тем же путём, что при запуске сервера: применяется только она.
+  const result = await runMigrations(sql.db, MIGRATIONS);
+  assert.deepEqual(result.applied, ['0019_template_approval']);
 
   await q(effect('l2', 'message.send', `template_approval:${DEPLOYMENT}`));
   await q(effect('l3', 'reply.send_in_session', 'legacy_bot_enablement:sol-g'));

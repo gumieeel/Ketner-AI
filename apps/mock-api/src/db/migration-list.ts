@@ -1217,4 +1217,24 @@ BEGIN
 END $$;
 `,
   },
+  {
+    // Одобрение владельцем письма клиенту для шаблона «Подтверждение клиенту из Gmail»
+    // (docs/N8N_GOOGLE_TEMPLATES.md, 5): execution_effects.authorized_by принимает
+    // 'template_approval:<id шаблона у агента>'. Текст с раздела «1.» — дословно предложение, одобренное
+    // владельцем (docs/n8n/0019_template_approval.proposal.sql; проверка —
+    // db/template-approval-proposal.test.ts), откат — docs/n8n/0019_template_approval.rollback.sql.
+    // String.raw: в регулярном выражении SQL могут быть обратные косые черты.
+    id: '0019_template_approval',
+    sql: String.raw`
+-- =================================================================================================
+-- 0019_template_approval — одобрение владельцем письма клиенту для шаблона Gmail
+-- =================================================================================================
+
+-- 1. Источник разрешения эффекта: добавлено одобрение шаблона владельцем.
+ALTER TABLE execution_effects DROP CONSTRAINT execution_effects_authorized_by_check;
+ALTER TABLE execution_effects ADD CONSTRAINT execution_effects_authorized_by_check CHECK (
+  authorized_by ~ '^legacy_bot_enablement:.+$|^risk_low$|^template_approval:[A-Za-z0-9_-]{16,64}$'
+);
+`,
+  },
 ];

@@ -57,9 +57,9 @@ export function googleTemplatesEnabledForAnyone(): boolean {
 
 /**
  * «Подтверждение клиенту из Gmail» пишет в журнал `authorized_by = 'template_approval:<id>'`; база
- * принимает это значение только после миграции 0019 (docs/n8n/0019_template_approval.proposal.sql).
- * Пока её нет в migration-list.ts (вносится с согласия владельца и после свежей резервной копии),
- * шаблон Gmail не включается и не отправляет; Календарь работает.
+ * принимает это значение только после миграции 0019 (docs/n8n/0019_template_approval.proposal.sql,
+ * внесена в migration-list.ts с согласия владельца). Без неё шаблон Gmail не включается и не
+ * отправляет; Календарь работает.
  */
 export const TEMPLATE_APPROVAL_MIGRATION_ID = '0019_template_approval';
 
