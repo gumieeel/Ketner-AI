@@ -244,9 +244,11 @@ Gmail прямо советует `gmail.send` приложениям, кото�
 2. ~~Data access → Add or remove scopes: добавить выбранные разрешения (2.1, 2.2).~~ **Сделано
    08.12.2026:** `calendar.app.created` — Non-sensitive, `gmail.send` — Sensitive (обоснование
    пока пустое).
-3. Видео загружено в YouTube, видимость Unlisted. Проверить ссылку в окне без входа.
+3. Видео загружено в YouTube, видимость Unlisted. Проверить ссылку в окне без входа. Как записать —
+   [GOOGLE_VERIFICATION_VIDEO.md](GOOGLE_VERIFICATION_VIDEO.md), разделы 1–2.
 4. Verification Center → Data access verification → **Prepare for verification**:
-   - только для `gmail.send` — обоснование из раздела 4.3 (Календарь не подаётся: Non-sensitive);
+   - только для `gmail.send` — обоснование: готовый текст в GOOGLE_VERIFICATION_VIDEO.md, раздел 3
+     (это 4.3 с уточнением про отдельное согласие; Календарь не подаётся: Non-sensitive);
    - ссылка на видео;
    - контакт — ketner.support@gmail.com (её читают каждый день, пока идёт проверка).
 5. **Submit for verification**. Сообщить мне дату и что показал статус.
