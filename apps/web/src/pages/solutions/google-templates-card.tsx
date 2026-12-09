@@ -239,9 +239,10 @@ function GmailBlock({
 }
 
 /**
- * «Google Календарь и Gmail» в «Заявках» (docs/N8N_GOOGLE_TEMPLATES.md, 2; шаги 7b-2 и 7b-3):
- * подключение Google (одно на аккаунт, частичное согласие допускается), шаблоны «Заявка → Google
- * Календарь» и «Подтверждение клиенту из Gmail» у этого агента. Gmail — после миграции 0019.
+ * «Google Календарь и Gmail» в «Заявках» (docs/N8N_GOOGLE_TEMPLATES.md, 1.4 и 2): подключение Google
+ * (одно на аккаунт) просит только Календарь; шаблоны «Заявка → Google Календарь» и «Подтверждение
+ * клиенту из Gmail» у этого агента. Gmail — пилоту Gmail (`gmailAvailable`): кнопка «Разрешить
+ * Gmail» просит у Google отдельное согласие на отправку писем; остальным — «появится чуть позже».
  *
  * Закрыто для аккаунта (503: пилот, настройки) — карточки нет. Закрыто, а Google подключён
  * (`available: false`) — только предупреждение и «Отключить Google». Возврат от Google приходит
@@ -340,7 +341,13 @@ export function GoogleTemplatesCard({
       .confirm(returned.code, returned.state)
       .then((next) => {
         setStatus(next);
-        setMessage({ tone: 'ok', text: t('googleTemplates.connectedNotice') });
+        setMessage({
+          tone: 'ok',
+          text:
+            next.granted === 'gmail'
+              ? t('googleTemplates.gmailGrantedNotice')
+              : t('googleTemplates.connectedNotice'),
+        });
         onChange();
       }, fail)
       .finally(() => {
@@ -364,11 +371,11 @@ export function GoogleTemplatesCard({
     }
   };
 
-  const connect = async () => {
+  const connect = async (options: { gmail?: boolean } = {}) => {
     setBusy(true);
     setMessage(null);
     try {
-      const { url } = await googleTemplatesApi.start(window.location.href.split('#')[0]!);
+      const { url } = await googleTemplatesApi.start(window.location.href.split('#')[0]!, options);
       window.location.assign(url);
     } catch (error) {
       fail(error);
@@ -483,13 +490,9 @@ export function GoogleTemplatesCard({
               ? t('googleTemplates.connectedAs', { email: status.email })
               : t('googleTemplates.connected')}
           </p>
-          {!status.grants.calendar || !status.grants.gmail ? (
+          {!status.grants.calendar ? (
             <div role="status" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
-              <p className="text-[14px] leading-6 text-text">
-                {!status.grants.calendar
-                  ? t('googleTemplates.noCalendar')
-                  : t('googleTemplates.noGmail')}
-              </p>
+              <p className="text-[14px] leading-6 text-text">{t('googleTemplates.noCalendar')}</p>
               <Button className="mt-2" size="sm" disabled={busy} onClick={() => void connect()}>
                 {t('googleTemplates.reconnect')}
               </Button>
@@ -628,21 +631,42 @@ export function GoogleTemplatesCard({
             </div>
           ) : null}
 
-          {status.grants.gmail ? (
-            status.gmailAvailable ? (
-              <GmailBlock
-                solutionId={solutionId}
-                template={gmailTemplate}
-                busy={busy}
-                run={(action, notice) => run(action, notice)}
-                onError={fail}
-              />
-            ) : (
-              <p className="mt-3 text-[14px] leading-6 text-muted" data-testid="gt-gmail-soon">
-                {t('googleTemplates.gmail.soon')}
+          {!status.gmailAvailable ? (
+            <p className="mt-3 text-[14px] leading-6 text-muted" data-testid="gt-gmail-soon">
+              {t('googleTemplates.gmail.soon')}
+            </p>
+          ) : status.grants.gmail ? (
+            <GmailBlock
+              solutionId={solutionId}
+              template={gmailTemplate}
+              busy={busy}
+              run={(action, notice) => run(action, notice)}
+              onError={fail}
+            />
+          ) : (
+            <div
+              className="mt-3 rounded-lg border border-stroke px-4 py-3"
+              data-testid="gt-gmail-allow"
+            >
+              <p className="text-[14px] font-medium text-text">
+                {t('googleTemplates.gmail.title')}
               </p>
-            )
-          ) : null}
+              <p className="mt-1 text-[14px] leading-6 text-muted">
+                {t('googleTemplates.gmail.about')}
+              </p>
+              <p className="mt-1 text-[14px] leading-6 text-muted">
+                {t('googleTemplates.gmail.allowText')}
+              </p>
+              <Button
+                className="mt-2"
+                size="sm"
+                disabled={busy}
+                onClick={() => void connect({ gmail: true })}
+              >
+                {t('googleTemplates.gmail.allow')}
+              </Button>
+            </div>
+          )}
 
           {pending > 0 ? (
             <div className="mt-3 flex flex-wrap items-center gap-3">

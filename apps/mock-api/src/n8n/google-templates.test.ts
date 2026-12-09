@@ -44,44 +44,71 @@ async function ready() {
 }
 
 describe('OAuth Google для шаблонов', () => {
-  it('разрешения: полное и частичное согласие — да; лишнее или ни одного — отказ', () => {
+  it('разрешения: подключение — нужен Календарь; шаг Gmail — Календарь и Gmail; лишнее — отказ', () => {
+    const calendarOnly = `openid email ${GOOGLE_CALENDAR_SCOPE}`;
+    const gmailOnly = `openid email ${GOOGLE_GMAIL_SEND_SCOPE}`;
+    const missing = { ok: false, code: 'missing_scope' };
+    // Подключение: Календарь обязателен, Gmail — если владелец его оставил (повторное подключение).
+    assert.ok(checkTemplateScopes(calendarOnly).ok);
     assert.ok(checkTemplateScopes(FULL_SCOPE).ok);
-    assert.ok(checkTemplateScopes(`openid email ${GOOGLE_CALENDAR_SCOPE}`).ok);
-    assert.ok(checkTemplateScopes(`openid email ${GOOGLE_GMAIL_SEND_SCOPE}`).ok);
-    assert.deepEqual(checkTemplateScopes('openid email'), { ok: false, code: 'missing_scope' });
-    assert.deepEqual(
-      checkTemplateScopes(`${FULL_SCOPE} https://www.googleapis.com/auth/drive.file`),
-      { ok: false, code: 'excess_scope' },
-    );
+    assert.deepEqual(checkTemplateScopes(gmailOnly), missing);
+    assert.deepEqual(checkTemplateScopes('openid email'), missing);
+    // Шаг «Разрешить Gmail»: нужны оба.
+    assert.ok(checkTemplateScopes(FULL_SCOPE, 'gmail').ok);
+    assert.deepEqual(checkTemplateScopes(calendarOnly, 'gmail'), missing);
+    assert.deepEqual(checkTemplateScopes(gmailOnly, 'gmail'), missing);
+    // drive.file Таблицы (тот же проект Google) — лишнее при любом шаге.
+    for (const purpose of ['connect', 'gmail'] as const) {
+      assert.deepEqual(
+        checkTemplateScopes(`${FULL_SCOPE} https://www.googleapis.com/auth/drive.file`, purpose),
+        { ok: false, code: 'excess_scope' },
+      );
+    }
   });
 
   it('state: своя метка подписи — state Таблиц не подходит; подмена и срок — отказ', () => {
     const now = Date.parse('2026-12-08T10:00:00Z');
     const { state } = createGoogleTemplatesState('u1', '/solutions', 'secret', now);
     assert.equal(readGoogleTemplatesState(state, 'secret', now)?.userId, 'u1');
+    assert.equal(readGoogleTemplatesState(state, 'secret', now)?.purpose, 'connect');
+    const gmail = createGoogleTemplatesState('u1', '/solutions', 'secret', now, 'gmail').state;
+    assert.equal(readGoogleTemplatesState(gmail, 'secret', now)?.purpose, 'gmail');
+    // Шаг Gmail не приписать к state подключения: метка внутри подписанного тела.
+    const [body] = state.split('.');
+    const forged = Buffer.from(
+      JSON.stringify({ ...JSON.parse(Buffer.from(body!, 'base64url').toString()), g: 1 }),
+    ).toString('base64url');
+    assert.equal(readGoogleTemplatesState(`${forged}.${state.split('.')[1]}`, 'secret', now), null);
     assert.equal(readGoogleTemplatesState(state, 'secret', now + 11 * MINUTE), null);
     assert.equal(readGoogleTemplatesState(state, 'other', now), null);
     const sheets = createGoogleState('u1', '/solutions', 'secret', now).state;
     assert.equal(readGoogleTemplatesState(sheets, 'secret', now), null);
   });
 
-  it('адрес согласия: свой клиент, четыре разрешения, offline, PKCE S256', () => {
-    const url = new URL(
-      googleTemplatesAuthorizeUrl(
-        { clientId: 'cid', clientSecret: 's', redirectUri: 'https://ketner.org/cb' },
-        'st',
-        'v'.repeat(43),
-      ),
-    );
+  it('адрес согласия: подключение — только Календарь; шаг Gmail — оба явно, без include_granted_scopes', () => {
+    const settings = { clientId: 'cid', clientSecret: 's', redirectUri: 'https://ketner.org/cb' };
+    const url = new URL(googleTemplatesAuthorizeUrl(settings, 'st', 'v'.repeat(43)));
     assert.equal(url.searchParams.get('client_id'), 'cid');
-    assert.equal(
-      url.searchParams.get('scope'),
-      `openid email ${GOOGLE_CALENDAR_SCOPE} ${GOOGLE_GMAIL_SEND_SCOPE}`,
-    );
+    assert.equal(url.searchParams.get('scope'), `openid email ${GOOGLE_CALENDAR_SCOPE}`);
     assert.equal(url.searchParams.get('access_type'), 'offline');
+    assert.equal(url.searchParams.get('prompt'), 'consent');
     assert.equal(url.searchParams.get('include_granted_scopes'), 'false');
     assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
     assert.equal(url.searchParams.get('client_secret'), null);
+    assert.equal(url.searchParams.get('login_hint'), null);
+    const gmail = new URL(
+      googleTemplatesAuthorizeUrl(settings, 'st', 'v'.repeat(43), {
+        gmail: true,
+        loginHint: 'google-sub-1',
+      }),
+    );
+    assert.equal(
+      gmail.searchParams.get('scope'),
+      `openid email ${GOOGLE_CALENDAR_SCOPE} ${GOOGLE_GMAIL_SEND_SCOPE}`,
+    );
+    // Согласие в Google общее для клиентов проекта: с true пришёл бы и drive.file Таблицы.
+    assert.equal(gmail.searchParams.get('include_granted_scopes'), 'false');
+    assert.equal(gmail.searchParams.get('login_hint'), 'google-sub-1');
   });
 });
 
@@ -354,11 +381,23 @@ describe('шаблон «Заявка → Google Календарь» у аге�
     assert.equal(h.google.calendars.size, 1);
   });
 
-  it('английский кабинет — «Ketner requests»; без Календаря в согласии — scope_missing', async () => {
+  it('английский кабинет — «Ketner requests»; без Календаря в согласии — отказ или scope_missing', async () => {
     const h = createN8nTemplatesHarness();
     await rejects(h.enableCalendar(), 'not_connected');
+    // Подключение без Календаря не принимается, выданный доступ отзывается.
     h.google.grant = { ...h.google.grant, scope: `openid email ${GOOGLE_GMAIL_SEND_SCOPE}` };
-    await h.connectGoogle();
+    await assert.rejects(h.connectGoogle(), (error: unknown) => {
+      assert.equal((error as { code?: string }).code, 'missing_scope');
+      return true;
+    });
+    assert.ok(h.google.revoked.includes(h.google.grant.refreshToken));
+    await rejects(h.enableCalendar(), 'not_connected');
+    // Подключение пилота, где Календарь не отмечен (до этого шага), — scope_missing.
+    h.google.grant = { ...h.google.grant, scope: FULL_SCOPE };
+    const legacy = await h.connectGoogle();
+    await h.connections.replaceTokens(legacy.id, h.connections.tokensOf(legacy.id)!, {
+      scopes: `openid email ${GOOGLE_GMAIL_SEND_SCOPE}`,
+    });
     await rejects(h.enableCalendar(), 'scope_missing');
     await rejects(h.enableCalendar({ delayMinutes: 100 }), 'fields_invalid', 'delayMinutes');
     h.google.grant = { ...h.google.grant, scope: FULL_SCOPE };

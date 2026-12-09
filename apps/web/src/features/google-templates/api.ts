@@ -20,8 +20,10 @@ export interface GoogleTemplatesStatus {
   grants: { calendar: boolean; gmail: boolean };
   lastErrorCode: string | null;
   connectedAt: string | null;
-  /** Шаблон Gmail открыт (миграция 0019 применена). */
+  /** Шаблон Gmail открыт аккаунту (пилот Gmail до проверки Google, миграция 0019). */
   gmailAvailable?: boolean;
+  /** Ответ на «Разрешить Gmail»: `gmail` — разрешение выдано. */
+  granted?: 'gmail';
   tier?: {
     active: boolean;
     name: string | null;
@@ -116,8 +118,15 @@ async function request<T>(
 
 export const googleTemplatesApi = {
   status: () => request<GoogleTemplatesStatus>(''),
-  start: (returnTo: string) =>
-    request<{ url: string }>('/start', { method: 'POST', body: { returnTo } }),
+  /**
+   * Подключение просит Календарь; `gmail` — шаг «Разрешить Gmail» (отдельное согласие Google на тот
+   * же аккаунт, N8N_GOOGLE_TEMPLATES, 1.4).
+   */
+  start: (returnTo: string, options: { gmail?: boolean } = {}) =>
+    request<{ url: string }>('/start', {
+      method: 'POST',
+      body: { returnTo, ...(options.gmail ? { gmail: true } : {}) },
+    }),
   confirm: (code: string, state: string) =>
     request<GoogleTemplatesStatus>('/confirm', { method: 'POST', body: { code, state } }),
   /** Отключение снимает шаблоны Google у всех агентов и отзывает доступ. */

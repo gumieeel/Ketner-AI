@@ -132,7 +132,7 @@ export const en: Record<TranslationKey, string> = {
     'A solution answering a visitor or a run on an event. Your own tests in the builder and failures on our side do not count.',
   'pricing.terms.service': 'External service',
   'pricing.terms.serviceText':
-    'A data system outside Ketner connected with your account: Google Sheets, Notion, CRM, calendar. Channels (the bot page, the button on your site and your Telegram bot) are not services and are available on every plan.',
+    'A data system outside Ketner connected with your account: Google Sheets, Google Calendar, Notion, CRM. Channels (the bot page, the button on your site and your Telegram bot) are not services and are available on every plan.',
   'pricing.teamTitle': 'Team work',
   'pricing.teamText':
     'Integrations with your systems are built by the Ketner team, on a paid plan only. The analysis report shows a preliminary estimate; the team gives an exact one after checking the task.',
@@ -2256,7 +2256,7 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.activate': 'Turn the agent on',
   'builder.bot.openPage': 'Open the agent page',
   'builder.bot.lead':
-    'The agent answers your customers on its own page, on your website and in your Telegram bot if you connect one. Replies count towards your plan’s requests; requests from customers are free and come to you by email and Telegram, as set in “New request notifications” below, and into your Google Sheet or Notion if they are connected.',
+    'The agent answers your customers on its own page, on your website and in your Telegram bot if you connect one. Replies count towards your plan’s requests; requests from customers are free and come to you by email and Telegram, as set in “New request notifications” below, and into your Google Sheet, Google Calendar or Notion if they are connected.',
   'builder.bot.share.title': 'Where the agent lives',
   'builder.bot.share.link': 'Agent page link',
   'builder.bot.share.copyLink': 'Copy link',
@@ -2380,7 +2380,7 @@ export const en: Record<TranslationKey, string> = {
     '“Request → spreadsheet” is off at the Setup step, so a sheet is optional.',
   'wizard.connections.crm.title': 'CRM and calendar',
   'wizard.connections.crm.description':
-    'amoCRM, Bitrix24 and calendar booking are coming later. For now requests go to your account, email, Telegram, Google Sheet and Notion (Notion is connected on the agent page, in the Requests section).',
+    'amoCRM, Bitrix24 and online booking are coming later. For now requests go to your account, email, Telegram, Google Sheet, Google Calendar and Notion (Calendar and Notion are connected on the agent page, in the Requests section).',
   'wizard.connections.notify.title': 'Notifications to you',
   'wizard.connections.notify.lead': 'About every new request. They do not count towards your plan.',
   'wizard.connections.notify.change': 'Which notifications to send is set at the step',
@@ -2661,14 +2661,15 @@ export const en: Record<TranslationKey, string> = {
   'notion.lead.retry': 'Retry',
   'googleTemplates.title': 'Google Calendar and Gmail',
   'googleTemplates.offer':
-    'Ketner will ask Google for two permissions: create its own “Ketner requests” calendar and events in it (no access to your other calendars), and send email on your behalf (the client confirmation). You can allow just one.',
+    'Ketner will ask Google for one permission: to create its own “Ketner requests” calendar and events in it. It has no access to your other calendars or events.',
   'googleTemplates.connect': 'Connect Google',
   'googleTemplates.reconnect': 'Connect again',
   'googleTemplates.connected': 'Google is connected.',
   'googleTemplates.connectedAs': 'Google account {email} is connected.',
   'googleTemplates.connectedNotice': 'Google is connected.',
+  'googleTemplates.gmailGrantedNotice':
+    'Gmail is allowed — you can turn on the client confirmation.',
   'googleTemplates.noCalendar': 'Calendar is not allowed — events for requests can’t be created.',
-  'googleTemplates.noGmail': 'Gmail is not allowed — the client confirmation will be unavailable.',
   'googleTemplates.revoked':
     'Access to Google was revoked or expired — connect again. Requests are kept in Ketner.',
   'googleTemplates.switchedOff':
@@ -2731,6 +2732,9 @@ export const en: Record<TranslationKey, string> = {
   'googleTemplates.gmail.limits':
     'The email goes out only if the request has an email address. One email per address per day and no more than {limit} emails a day per agent — this protects your Google account.',
   'googleTemplates.gmail.soon': 'The client confirmation from Gmail is coming a little later.',
+  'googleTemplates.gmail.allowText':
+    'For this, Ketner will ask Google for one more permission: to send email on your behalf. Ketner can’t read your mail. The calendar stays as it is.',
+  'googleTemplates.gmail.allow': 'Allow Gmail',
   'googleTemplates.gmail.variant': 'Email text',
   'googleTemplates.gmail.variant.short': 'Short',
   'googleTemplates.gmail.variant.detailed': 'Detailed',
@@ -2776,7 +2780,7 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.conversations.bot': 'Agent',
   'builder.bot.conversations.delete': 'Delete conversation',
   'builder.bot.conversations.deleteConfirm':
-    'Delete this conversation for good? Its messages and the requests left in it will be deleted, and for Telegram also the record of the customer’s chat. Copies of requests already sent to your email, Telegram, Google Sheet or Notion stay with you. If the customer writes again, a new conversation starts.',
+    'Delete this conversation for good? Its messages and the requests left in it will be deleted, and for Telegram also the record of the customer’s chat. Copies of requests already sent to your email, Telegram, Google Sheet, Google Calendar or Notion stay with you. If the customer writes again, a new conversation starts.',
   'builder.bot.conversations.deleteYes': 'Delete',
   'builder.bot.conversations.deleteNo': 'Cancel',
   'builder.bot.conversations.deleted': 'Conversation deleted.',

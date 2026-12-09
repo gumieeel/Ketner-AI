@@ -19,10 +19,18 @@ import {
   renderConfirmation,
   startOfDayIn,
 } from './gmail-message.js';
-import { setTemplateApprovalReadyForTests, templateApprovalInMigrations } from './google-switch.js';
+import {
+  setGmailTemplateForTests,
+  setGmailTemplatePilotForTests,
+  setTemplateApprovalReadyForTests,
+  templateApprovalInMigrations,
+} from './google-switch.js';
 import { checkTemplate } from './template.js';
 import { actionRisk, approvalRequirement } from '../platform/risk.js';
 import { MESSAGE_SEND_ACTION } from '../google/delivery-journal.js';
+
+// Gmail открыт только пилоту Gmail (до проверки Google): здесь — всем, пилот проверяет свой тест.
+setGmailTemplateForTests(true);
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -227,6 +235,26 @@ describe('Шаблон Gmail: включение', () => {
     const h = createN8nTemplatesHarness();
     await h.connectGoogle();
     await rejects(h.enableGmail(), 'approval_unavailable');
+  });
+
+  it('не в пилоте Gmail — ни показа письма, ни включения, ни отправки; Календарь работает', async (t) => {
+    setTemplateApprovalReadyForTests(true);
+    const { h, deployment } = await ready();
+    setGmailTemplateForTests(null);
+    setGmailTemplatePilotForTests(['someone-else']);
+    t.after(() => {
+      setGmailTemplateForTests(true);
+      setGmailTemplatePilotForTests(null);
+    });
+    await rejects(h.service.gmailPreview(OWNER, SOLUTION, undefined, 'ru'), 'approval_unavailable');
+    await rejects(h.enableGmail(), 'approval_unavailable');
+    const lead = await h.lead({ contact: 'anna@example.com' });
+    assert.equal(h.n8n.runs.length, 0);
+    assert.equal(await h.latest(deployment.id, lead.id), null);
+    assert.equal((await h.enableCalendar()).status, 'active');
+    // Пилот Gmail — снова можно.
+    setGmailTemplatePilotForTests([OWNER]);
+    assert.equal((await h.enableGmail()).id, deployment.id);
   });
 
   it('Gmail не разрешён в согласии — scope_missing; Календарь при этом работает', async () => {

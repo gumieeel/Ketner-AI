@@ -305,6 +305,11 @@ export async function exchangeGoogleCode(
     raw: unknown,
   ) =>
     { ok: true; scopes: string[] } | { ok: false; code: GoogleOAuthErrorCode } = checkGrantedScopes,
+  /**
+   * Отзывать ли выданный доступ при отказе. Шаг «Разрешить Gmail» шаблонов — нет: согласие на тот
+   * же аккаунт, и отзыв снял бы работающее подключение.
+   */
+  revokeOnReject = true,
 ): Promise<GoogleGrant> {
   let response: Response;
   try {
@@ -349,7 +354,9 @@ export async function exchangeGoogleCode(
       `scope: ${typeof body.scope === 'string' ? body.scope : '-'}`,
   );
   // Отзыв refresh-токена снимает и выданный доступ; без него — отзываем access-токен.
-  const revokeGranted = () => revokeGoogleToken(refreshToken || accessToken, fetchImpl);
+  const revokeGranted = async () => {
+    if (revokeOnReject) await revokeGoogleToken(refreshToken || accessToken, fetchImpl);
+  };
 
   const granted = check(body.scope);
   if (!granted.ok) {

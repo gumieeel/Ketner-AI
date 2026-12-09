@@ -37,7 +37,7 @@ import {
   leadCalendarExists,
 } from './google-calendar-api.js';
 import { grantsOf } from './google-oauth.js';
-import { templateApprovalInMigrations } from './google-switch.js';
+import { gmailTemplateEnabledFor, templateApprovalInMigrations } from './google-switch.js';
 import {
   confirmationText,
   previewClientName,
@@ -495,7 +495,9 @@ export function createDeployments(deps: DeploymentsDeps): Deployments {
     owner: GmailOwnerFields,
     options: EnableOptions,
   ): Promise<AutomationDeployment> => {
-    if (!templateApprovalInMigrations()) throw new DeploymentError('approval_unavailable');
+    if (!templateApprovalInMigrations() || !gmailTemplateEnabledFor(userId)) {
+      throw new DeploymentError('approval_unavailable');
+    }
     if (!deps.google?.()) throw new DeploymentError('not_configured');
     const connection = activeConnection(userId, 'google');
     if (!grantsOf(connection.scopes).gmail) throw new DeploymentError('scope_missing');
@@ -530,6 +532,7 @@ export function createDeployments(deps: DeploymentsDeps): Deployments {
 
   return {
     async gmailPreview(userId, solutionId, rawFields, language) {
+      if (!gmailTemplateEnabledFor(userId)) throw new DeploymentError('approval_unavailable');
       const solution = await ownSolution(userId, solutionId);
       return previewOf(gmailOwnerFields(rawFields), language, solution.name);
     },

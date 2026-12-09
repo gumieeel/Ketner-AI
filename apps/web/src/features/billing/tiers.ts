@@ -41,6 +41,14 @@ export const CUSTOMER_TELEGRAM_CHANNEL_LIVE = true;
  * (docs/N8N_TEMPLATES.md, раздел 12).
  */
 export const NOTION_TEMPLATE_LIVE = true;
+
+/**
+ * Шаблон «Заявка → Google Календарь» (docs/N8N_GOOGLE_TEMPLATES.md) открыт всем: тексты сайта называют
+ * Google Календарь среди мест, куда приходят заявки, — это проверяет tests/product-texts.test.tsx.
+ * Вместе с `GOOGLE_TEMPLATES_ENABLED` на сервере (n8n/google-switch.ts): выключили — `false` и
+ * тексты обратно (docs/N8N_GOOGLE_TEMPLATES.md, раздел 9).
+ */
+export const GOOGLE_CALENDAR_TEMPLATE_LIVE = true;
 export const TIER_WARN_RATE = planFacts.tiers.warnRate;
 export const TIER_GRACE_RATE = planFacts.tiers.graceRate;
 

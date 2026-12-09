@@ -83,7 +83,7 @@ describe('правовые страницы и контакты', () => {
   });
 
   it.each([
-    ['/privacy', 'Privacy Policy', 'December 6, 2026'],
+    ['/privacy', 'Privacy Policy', 'December 9, 2026'],
     ['/terms', 'Terms of Service and Public Offer', 'December 6, 2026'],
     ['/payment-terms', 'Payments and Refunds', 'November 20, 2026'],
   ])('%s на английском: заголовок, дата редакции и навигация переведены', (path, title, date) => {
@@ -199,33 +199,43 @@ describe('правовые страницы и контакты', () => {
     expect(ru).toMatch(/тариф \(или пакет кредитов — для покупок до 20 ноября 2026 г\.\)/);
   });
 
-  it('политика: Google Календарь и Gmail — узкие разрешения, Limited Use, не для обучения ИИ, появятся позже', () => {
+  it('политика: Google Календарь и Gmail — узкие разрешения, Limited Use, не для обучения ИИ; Gmail — позже', () => {
     for (const [language, patterns] of [
       [
         'ru',
         [
-          /Google Календарь и Gmail — если вы подключите их .* Ketner не читает ваши письма, другие календари и события\. Эта возможность появится позже\./,
-          /Google Календарь — только если вы сами подключите его .*«Заявки Ketner».*Участников у событий нет.*calendar\.app\.created.*Эта возможность появится позже\./,
-          /Gmail — только если вы сами подключите его .*одно письмо с вашего адреса Gmail.*gmail\.send.*не читает, не ищет, не помечает и не удаляет ваши письма/,
+          /Google Календарь и Gmail — если вы подключите их .* Ketner не читает ваши письма, другие календари и события\. Подтверждение клиенту из Gmail появится позже\./,
+          /Google Календарь — только если вы сами подключите его .*«Заявки Ketner».*Участников у событий нет.*calendar\.app\.created.*в зашифрованном виде\.$/,
+          /Gmail — только если вы сами подключите его .*одно письмо с вашего адреса Gmail.*gmail\.send.*не читает, не ищет, не помечает и не удаляет ваши письма\. Эта возможность появится позже\./,
           /Данные из API Google \(Google Таблицы, Google Календарь, Gmail\).*Google API Services User Data Policy, включая требования Limited Use.*не использует для рекламы и для обучения моделей ИИ/,
-          /Google Календарь и Gmail: когда вы отключаете Google в кабинете.*отзывается у Google.*не дольше 7 дней/,
+          /Google Календарь и Gmail: когда вы отключаете Google в кабинете.*отзывается у Google.*не дольше 7 дней.*Подтверждение клиенту из Gmail появится позже\./,
         ],
       ],
       [
         'en',
         [
-          /Google Calendar and Gmail — if you connect them .* Ketner does not read your emails, your other calendars or their events\. This feature is coming later\./,
-          /Google Calendar — only if you connect it yourself .*“Ketner requests”.*no attendees.*calendar\.app\.created.*This feature is coming later\./,
-          /Gmail — only if you connect it yourself .*one email to that address from your Gmail address.*gmail\.send.*does not read, search, label or delete your emails/,
+          /Google Calendar and Gmail — if you connect them .* Ketner does not read your emails, your other calendars or their events\. The confirmation from Gmail is coming later\./,
+          /Google Calendar — only if you connect it yourself .*“Ketner requests”.*no attendees.*calendar\.app\.created.*keeps the access key encrypted\.$/,
+          /Gmail — only if you connect it yourself .*one email to that address from your Gmail address.*gmail\.send.*does not read, search, label or delete your emails\. This feature is coming later\./,
           /data from Google APIs \(Google Sheets, Google Calendar, Gmail\).*Google API Services User Data Policy, including the Limited Use requirements.*does not use it for advertising or to train AI models/,
-          /Google Calendar and Gmail: when you disconnect Google in your dashboard.*revoked at Google.*no more than 7 days/,
+          /Google Calendar and Gmail: when you disconnect Google in your dashboard.*revoked at Google.*no more than 7 days.*The confirmation from Gmail is coming later\./,
         ],
       ],
     ] as const) {
       const text = getLegalDocument('privacy', language)
         .sections.flatMap((section) => [...(section.paragraphs ?? []), ...(section.items ?? [])])
         .join(' ');
-      for (const pattern of patterns) expect(text).toMatch(pattern);
+      // По пунктам: пункт Календаря кончается без «появится позже» (Календарь открыт всем).
+      for (const pattern of patterns) {
+        const items = getLegalDocument('privacy', language).sections.flatMap((section) => [
+          ...(section.paragraphs ?? []),
+          ...(section.items ?? []),
+        ]);
+        expect(
+          items.some((item) => pattern.test(item)),
+          String(pattern),
+        ).toBe(true);
+      }
       // Широкого разрешения на весь календарь в политике нет.
       expect(text).not.toMatch(/calendar\.events/);
     }

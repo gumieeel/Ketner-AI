@@ -5,12 +5,16 @@ import { AccountTiers, type AccountTier } from '../billing/account-tiers.js';
 import { setTierEnforcedForTests } from '../billing/tier-usage.js';
 import { createGoogleTemplatesStateStore } from '../n8n/google-state-store.js';
 import {
+  GMAIL_TEMPLATE_ENABLED,
   GOOGLE_TEMPLATES_ENABLED,
+  gmailTemplateEnabledFor,
   googleTemplatesEnabledFor,
+  setGmailTemplatePilotForTests,
   setGoogleTemplatesForTests,
   setGoogleTemplatesPilotForTests,
   setTemplateApprovalReadyForTests,
 } from '../n8n/google-switch.js';
+import { GOOGLE_CALENDAR_SCOPE, GOOGLE_GMAIL_SEND_SCOPE } from '../n8n/google-oauth.js';
 import { createNotionStateStore } from '../n8n/notion-state-store.js';
 import {
   setN8nSchemaReadyForTests,
@@ -19,7 +23,7 @@ import {
 } from '../n8n/switch.js';
 import { DocStore } from '../store/doc-store.js';
 import { FAKE_NOTION_SETTINGS } from '../testing/fake-notion.js';
-import { FAKE_TEMPLATES_SETTINGS } from '../testing/fake-google-templates.js';
+import { FAKE_TEMPLATES_SETTINGS, FULL_SCOPE } from '../testing/fake-google-templates.js';
 import { createN8nTemplatesHarness } from '../testing/n8n-templates.js';
 import { readJson, startTestServer, type TestServer } from '../testing/server.js';
 import { signupAndVerify } from '../testing/signup.js';
@@ -27,8 +31,10 @@ import type { AuthSession } from '../types.js';
 
 /**
  * Подключение Google для шаблонов и «Заявка → Google Календарь» через API кабинета (шаг 7b-2):
- * только пилот; поток как у Notion; одно место в тарифе на аккаунт Google; в ответах нет токенов,
- * id объектов n8n, адресов и секретов вебхуков.
+ * поток как у Notion; одно место в тарифе на аккаунт Google; в ответах нет токенов, id объектов
+ * n8n, адресов и секретов вебхуков. В коде раздел открыт всем; здесь он выключен для всех, и
+ * доступ дают списки пилота — так проверяется закрытое состояние. Подключение просит Календарь,
+ * Gmail — отдельный шаг для пилота Gmail (N8N_GOOGLE_TEMPLATES, 1.4).
  */
 
 setTierEnforcedForTests(false);
@@ -81,6 +87,7 @@ async function setup(
   t.after(async () => {
     console.warn = originalWarn;
     setGoogleTemplatesPilotForTests(null);
+    setGmailTemplatePilotForTests(null);
     setN8nTemplatesPilotForTests(null);
     await server.close();
   });
@@ -88,7 +95,13 @@ async function setup(
 }
 
 const pilots: string[] = [];
-async function signup(server: TestServer, name: string, pilot = true): Promise<AuthSession> {
+const gmailPilots: string[] = [];
+async function signup(
+  server: TestServer,
+  name: string,
+  pilot = true,
+  gmail = false,
+): Promise<AuthSession> {
   const session = await readJson<AuthSession>(
     await signupAndVerify(server.baseUrl, {
       method: 'POST',
@@ -101,7 +114,9 @@ async function signup(server: TestServer, name: string, pilot = true): Promise<A
     }),
   );
   if (pilot) pilots.push(session.user.id);
+  if (gmail) gmailPilots.push(session.user.id);
   setGoogleTemplatesPilotForTests([...pilots]);
+  setGmailTemplatePilotForTests([...gmailPilots]);
   return session;
 }
 
@@ -124,8 +139,13 @@ function call(
 }
 
 /** Начать подключение и пройти колбэк: код и state из фрагмента адреса возврата. */
-async function startAndCallback(server: TestServer, session: AuthSession, code = 'code-1') {
-  const start = await call(server, session, 'POST', '/start', { returnTo: '/solutions' });
+async function startAndCallback(
+  server: TestServer,
+  session: AuthSession,
+  code = 'code-1',
+  body: Record<string, unknown> = {},
+) {
+  const start = await call(server, session, 'POST', '/start', { returnTo: '/solutions', ...body });
   assert.equal(start.status, 200);
   const url = new URL((await readJson<{ url: string }>(start)).url);
   const state = url.searchParams.get('state')!;
@@ -137,15 +157,23 @@ async function startAndCallback(server: TestServer, session: AuthSession, code =
   );
   assert.equal(callback.status, 302);
   const fragment = new URLSearchParams(new URL(callback.headers.get('location')!).hash.slice(1));
-  return { code: fragment.get('gt_code'), state: fragment.get('gt_state') };
+  return { code: fragment.get('gt_code'), state: fragment.get('gt_state'), url };
 }
 
-test('в коде шаблоны Google выключены для всех — открыты только пилоту', () => {
-  assert.equal(GOOGLE_TEMPLATES_ENABLED, false);
+test('в коде Google и Календарь открыты всем, Gmail — только пилоту Gmail', () => {
+  assert.equal(GOOGLE_TEMPLATES_ENABLED, true);
+  assert.equal(GMAIL_TEMPLATE_ENABLED, false);
   setGoogleTemplatesForTests(null);
+  setGmailTemplatePilotForTests(null);
   assert.equal(googleTemplatesEnabledFor('c4b78d88-6aee-4183-bd19-33a40e9ffece'), true);
-  assert.equal(googleTemplatesEnabledFor('someone-else'), false);
+  assert.equal(googleTemplatesEnabledFor('someone-else'), true);
+  assert.equal(gmailTemplateEnabledFor('c4b78d88-6aee-4183-bd19-33a40e9ffece'), true);
+  assert.equal(gmailTemplateEnabledFor('someone-else'), false);
+  // Google выключен для всех — Gmail закрыт и пилоту Gmail.
   setGoogleTemplatesForTests(false);
+  setGoogleTemplatesPilotForTests([]);
+  assert.equal(gmailTemplateEnabledFor('c4b78d88-6aee-4183-bd19-33a40e9ffece'), false);
+  setGoogleTemplatesPilotForTests(null);
 });
 
 test('не пилоту и без настроек — 503 на все адреса', async (t) => {
@@ -301,10 +329,130 @@ test('тариф: один аккаунт Google — одно место вме�
   assert.equal((await readJson<Card>(sameAccount)).tier?.servicesUsed, 1);
 });
 
+test('подключение просит только Календарь; «Разрешить Gmail» — только пилоту Gmail', async (t) => {
+  const { server, h } = await setup(t);
+  t.after(() => setTemplateApprovalReadyForTests(null));
+  setTemplateApprovalReadyForTests(true);
+  const owner = await signup(server, 'calendar-only');
+  h.google.grant = { ...h.google.grant, scope: `openid email ${GOOGLE_CALENDAR_SCOPE}` };
+  const flow = await startAndCallback(server, owner);
+  assert.equal(flow.url.searchParams.get('scope'), `openid email ${GOOGLE_CALENDAR_SCOPE}`);
+  assert.equal(flow.url.searchParams.get('include_granted_scopes'), 'false');
+  assert.equal(flow.url.searchParams.get('login_hint'), null);
+  const card = await readJson<Card & { gmailAvailable: boolean }>(
+    await call(server, owner, 'POST', '/confirm', { code: flow.code, state: flow.state }),
+  );
+  assert.deepEqual(card.grants, { calendar: true, gmail: false });
+  assert.equal(card.gmailAvailable, false, 'не в пилоте Gmail');
+  const gmail = await call(server, owner, 'POST', '/start', {
+    returnTo: '/solutions',
+    gmail: true,
+  });
+  assert.equal(gmail.status, 503);
+  assert.equal(
+    (await readJson<{ error: { code: string } }>(gmail)).error.code,
+    'gmail_unavailable',
+  );
+  // Повторное подключение без Gmail в прежнем согласии Gmail не просит.
+  const again = await startAndCallback(server, owner);
+  assert.equal(again.url.searchParams.get('scope'), `openid email ${GOOGLE_CALENDAR_SCOPE}`);
+  assert.equal(again.url.searchParams.get('login_hint'), 'google-sub-1');
+});
+
+test('«Разрешить Gmail»: тот же аккаунт, новый токен в Ketner и n8n; отказ шага не трогает подключение', async (t) => {
+  const { server, h } = await setup(t);
+  t.after(() => setTemplateApprovalReadyForTests(null));
+  setTemplateApprovalReadyForTests(true);
+  const owner = await signup(server, 'gmail-step', true, true);
+  const calendarOnly = `openid email ${GOOGLE_CALENDAR_SCOPE}`;
+  h.google.grant = { ...h.google.grant, scope: calendarOnly, refreshToken: '1//refresh-cal' };
+  const first = await startAndCallback(server, owner);
+  const connected = await readJson<Card & { gmailAvailable: boolean }>(
+    await call(server, owner, 'POST', '/confirm', { code: first.code, state: first.state }),
+  );
+  assert.deepEqual(connected.grants, { calendar: true, gmail: false });
+  assert.equal(connected.gmailAvailable, true);
+  const connection = h.connections.activeOf(owner.user.id, 'google')!;
+  const credentialId = connection.n8nCredentialId!;
+
+  const step = () => startAndCallback(server, owner, 'code-gmail', { gmail: true });
+  const confirm = (flow: { code: string | null; state: string | null }) =>
+    call(server, owner, 'POST', '/confirm', { code: flow.code, state: flow.state });
+
+  // Адрес шага: оба разрешения явно, без include_granted_scopes, тот же аккаунт подсказкой.
+  const unchecked = await step();
+  assert.equal(
+    unchecked.url.searchParams.get('scope'),
+    `openid email ${GOOGLE_CALENDAR_SCOPE} ${GOOGLE_GMAIL_SEND_SCOPE}`,
+  );
+  assert.equal(unchecked.url.searchParams.get('include_granted_scopes'), 'false');
+  assert.equal(unchecked.url.searchParams.get('login_hint'), 'google-sub-1');
+
+  // Владелец снял галочку с Gmail: отказ, новый доступ не отзывается (отзыв снял бы Календарь),
+  // подключение и токен прежние.
+  h.google.grant = { ...h.google.grant, scope: calendarOnly, refreshToken: '1//refresh-no-gmail' };
+  const refused = await confirm(unchecked);
+  assert.equal(refused.status, 400);
+  assert.equal(
+    (await readJson<{ error: { code: string } }>(refused)).error.code,
+    'google_missing_scope',
+  );
+  assert.deepEqual(h.google.revoked, []);
+  assert.equal(h.connections.tokensOf(connection.id)?.refreshToken, '1//refresh-cal');
+  assert.equal(h.connections.get(connection.id)?.scopes, calendarOnly);
+
+  // Другой аккаунт на шаге Gmail: отказ, отзывается только новый доступ того аккаунта.
+  h.google.grant = {
+    ...h.google.grant,
+    scope: FULL_SCOPE,
+    sub: 'google-sub-2',
+    refreshToken: '1//refresh-other',
+  };
+  const other = await confirm(await step());
+  assert.equal(other.status, 409);
+  assert.deepEqual(h.google.revoked, ['1//refresh-other']);
+  assert.equal(h.connections.tokensOf(connection.id)?.refreshToken, '1//refresh-cal');
+
+  // Оба отмечены: тот же аккаунт, новый refresh-токен в Ketner, новый access-токен и Gmail в n8n.
+  h.google.grant = {
+    ...h.google.grant,
+    scope: FULL_SCOPE,
+    sub: 'google-sub-1',
+    refreshToken: '1//refresh-both',
+  };
+  const granted = await confirm(await step());
+  assert.equal(granted.status, 200);
+  const card = await readJson<Card & { granted?: string }>(granted);
+  assert.equal(card.granted, 'gmail');
+  assert.deepEqual(card.grants, { calendar: true, gmail: true });
+  const after = h.connections.get(connection.id)!;
+  assert.equal(after.id, connection.id);
+  assert.equal(after.n8nCredentialId, credentialId);
+  assert.equal(h.connections.tokensOf(connection.id)?.refreshToken, '1//refresh-both');
+  const credential = h.n8n.credentials.get(credentialId)!;
+  assert.equal(
+    (credential.data as { scope: string }).scope,
+    `${GOOGLE_CALENDAR_SCOPE} ${GOOGLE_GMAIL_SEND_SCOPE}`,
+  );
+  assert.ok(!JSON.stringify(credential.data).includes('1//refresh-both'));
+  assert.equal(h.google.revoked.length, 1);
+
+  // Повторное подключение, когда Gmail уже выдан, просит и Gmail — иначе шаблон его потерял бы.
+  const reconnect = await startAndCallback(server, owner);
+  assert.equal(
+    reconnect.url.searchParams.get('scope'),
+    `openid email ${GOOGLE_CALENDAR_SCOPE} ${GOOGLE_GMAIL_SEND_SCOPE}`,
+  );
+  // Без подключения шаг Gmail недоступен.
+  await call(server, owner, 'DELETE', '/connection');
+  const disconnected = await call(server, owner, 'POST', '/start', { gmail: true });
+  assert.equal(disconnected.status, 409);
+});
+
 test('Gmail: показ письма → включение этим текстом; без 0019 — 503; чужой агент — 404', async (t) => {
   const { server, h } = await setup(t);
   t.after(() => setTemplateApprovalReadyForTests(null));
-  const owner = await signup(server, 'vera');
+  const owner = await signup(server, 'vera', true, true);
   h.solutions.set('sol-vera', {
     id: 'sol-vera',
     ownerId: owner.user.id,

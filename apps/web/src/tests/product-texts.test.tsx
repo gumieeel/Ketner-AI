@@ -4,6 +4,7 @@ import { useAuth } from '@/features/auth/auth-store';
 import { FAQ_ITEMS } from '@/features/content/faq';
 import {
   CUSTOMER_TELEGRAM_CHANNEL_LIVE,
+  GOOGLE_CALENDAR_TEMPLATE_LIVE,
   NOTION_TEMPLATE_LIVE,
   STARTING_PRICE,
   TIERS,
@@ -117,9 +118,23 @@ describe('тексты о продукте', () => {
     expect(ru['analysis.groups.other']).toBe('Что ещё можно сделать');
   });
 
-  it('«Что нового»: последняя запись — заявки в Notion', () => {
+  it('«Что нового»: последняя запись — заявки в Google Календарь', () => {
     const [latest] = RELEASES;
-    expect(latest?.date).toBe('2026-12-06');
+    expect(latest?.date).toBe('2026-12-09');
+    expect(latest?.title).toBe('Заявки — в ваш Google Календарь');
+    const text = latest!.items.map((item) => item.text).join(' ');
+    expect(text).toMatch(/«Подключить Google»/);
+    expect(text).toMatch(/«Создавать события»/);
+    expect(text).toMatch(/«Заявки Ketner»/);
+    expect(text).toMatch(/«Создать календарь снова»/);
+    expect(text).toMatch(/«Дописать пропущенные»/);
+    expect(text).toMatch(/Таблица и Календарь на одном аккаунте Google занимают одно место/);
+    // Gmail ждёт проверки Google — запись его не обещает как готовый.
+    expect(text).toMatch(/Gmail появится позже/);
+  });
+
+  it('«Что нового»: заявки в Notion (06.12)', () => {
+    const latest = RELEASES.find((item) => item.date === '2026-12-06');
     expect(latest?.title).toBe('Заявки — в вашу базу Notion');
     const text = latest!.items.map((item) => item.text).join(' ');
     expect(text).toMatch(/«Подключить Notion»/);
@@ -215,6 +230,33 @@ describe('тексты о продукте', () => {
       for (const text of named) expect(text).not.toMatch(/Notion/);
       expect(JSON.stringify(leads ?? '')).not.toMatch(/Notion/);
     }
+  });
+
+  it('шаблон «Заявка → Google Календарь»: открыт — Календарь назван в тарифах, FAQ и кабинете (RU/EN)', () => {
+    const named = [
+      ru['pricing.terms.serviceText'],
+      en['pricing.terms.serviceText'],
+      ru['builder.bot.lead'],
+      en['builder.bot.lead'],
+      ru['wizard.connections.crm.description'],
+      en['wizard.connections.crm.description'],
+      ru['builder.bot.conversations.deleteConfirm'],
+      en['builder.bot.conversations.deleteConfirm'],
+    ];
+    const leads = FAQ_ITEMS.find((item) => item.id === 'leads');
+    if (GOOGLE_CALENDAR_TEMPLATE_LIVE) {
+      for (const text of named) expect(text).toMatch(/Google (Календар|Calendar)/);
+      expect(leads?.a.ru).toMatch(/событием «Связаться» в Google Календаре/);
+      expect(leads?.a.en).toMatch(/a “Contact” event in Google Calendar/);
+      expect(leads?.a.ru).toMatch(/Таблица и Календарь на одном аккаунте Google — одно место/);
+    } else {
+      // Выключили для всех (N8N_GOOGLE_TEMPLATES.md, раздел 9): сайт не обещает Календарь.
+      for (const text of named) expect(text).not.toMatch(/Google (Календар|Calendar)/);
+      expect(JSON.stringify(leads ?? '')).not.toMatch(/Google (Календар|Calendar)/);
+    }
+    // Gmail открывается отдельно, после проверки Google: публичные тексты его не обещают.
+    for (const text of named) expect(text).not.toMatch(/Gmail/);
+    expect(JSON.stringify(leads ?? '')).not.toMatch(/Gmail/);
   });
 
   it('«Что нового»: заявки в Google Таблицу (шаг 5b)', () => {
