@@ -118,8 +118,18 @@ describe('тексты о продукте', () => {
     expect(ru['analysis.groups.other']).toBe('Что ещё можно сделать');
   });
 
-  it('«Что нового»: последняя запись — заявки в Google Календарь', () => {
+  it('«Что нового»: последняя запись — сводка заявок за неделю', () => {
     const [latest] = RELEASES;
+    expect(latest?.date).toBe('2026-12-09');
+    expect(latest?.title).toBe('Сводка заявок за неделю на почту');
+    const text = latest!.items.map((item) => item.text).join(' ');
+    expect(text).toMatch(/По понедельникам/);
+    expect(text).toMatch(/В неделю без заявок письма нет/);
+    expect(text).toMatch(/в настройках, в разделе «Письма»/);
+  });
+
+  it('«Что нового»: заявки в Google Календарь (09.12)', () => {
+    const latest = RELEASES.find((item) => item.title === 'Заявки — в ваш Google Календарь');
     expect(latest?.date).toBe('2026-12-09');
     expect(latest?.title).toBe('Заявки — в ваш Google Календарь');
     const text = latest!.items.map((item) => item.text).join(' ');

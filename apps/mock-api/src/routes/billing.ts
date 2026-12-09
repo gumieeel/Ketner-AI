@@ -354,6 +354,21 @@ export function createBillingRouter({
     response.json({ subscription });
   });
 
+  // Письма владельцу из настроек: пока одно — сводка заявок за неделю (builder/weekly-leads.ts).
+  router.get('/billing/notifications', (request: Request, response: Response) => {
+    response.json({ weeklyLeads: billing.prefsOf(getUserId(request)).weeklyLeads !== false });
+  });
+
+  router.put('/billing/notifications', (request: Request, response: Response) => {
+    const body = (request.body ?? {}) as { weeklyLeads?: unknown };
+    if (typeof body.weeklyLeads !== 'boolean') {
+      sendError(response, 400, 'invalid_request', 'Нужно weeklyLeads: true или false.');
+      return;
+    }
+    const prefs = billing.setPrefs(getUserId(request), { weeklyLeads: body.weeklyLeads });
+    response.json({ weeklyLeads: prefs.weeklyLeads !== false });
+  });
+
   router.post('/billing/cancel', (request: Request, response: Response) => {
     const userId = getUserId(request);
 
