@@ -8,7 +8,9 @@ import { PostgresDeliveryJournal } from '../google/delivery-journal.js';
 import { sendOwnerNotice, type OwnerNoticeDeps } from '../google/delivery-runtime.js';
 import type { N8nAdapter } from './adapter.js';
 import type { N8nProvider } from './catalogue.js';
-import type { GoogleTokenSource } from './deployments.js';
+import type { AmocrmTokenSource, GoogleTokenSource } from './deployments.js';
+import { amocrmOAuthSettings } from './amocrm-oauth.js';
+import { amocrmTemplateEnabledFor } from './amocrm-switch.js';
 import { googleTemplatesEnabledFor } from './google-switch.js';
 import { GMAIL_DAILY_LIMIT_PER_AGENT } from './gmail-message.js';
 import type { IntegrationConnectionStore } from './connection-store.js';
@@ -48,12 +50,57 @@ function googleNoticeText(notice: N8nNotice, link: string): { subject: string; t
   };
 }
 
+function amocrmNoticeText(notice: N8nNotice, link: string): { subject: string; text: string } {
+  const kept =
+    'Новые заявки сохраняются в Ketner и приходят вам как раньше; в amoCRM они отправятся после исправления — кнопкой «Дописать пропущенные».';
+  switch (notice) {
+    case 'amocrm_unpaid':
+      return {
+        subject: 'amoCRM не принимает заявки: подписка закончилась',
+        text: [
+          'amoCRM отказывает в записи: оплаченный период аккаунта amoCRM закончился.',
+          kept,
+          `После оплаты amoCRM нажмите «Дописать пропущенные» в кабинете агента: ${link}`,
+        ].join('\n'),
+      };
+    case 'amocrm_forbidden':
+      return {
+        subject: 'amoCRM запретила доступ Ketner',
+        text: [
+          'amoCRM отказывает Ketner в доступе: у интеграции нет прав на сделки или аккаунт amoCRM заблокирован.',
+          kept,
+          `Проверьте интеграцию Ketner AI в amoCRM (Настройки → Интеграции) и подключите amoCRM снова: ${link}`,
+        ].join('\n'),
+      };
+    case 'fields_rejected':
+    case 'database_missing':
+      return {
+        subject: 'amoCRM не принимает заявки',
+        text: [
+          'amoCRM отклоняет заявки: воронка или этап, выбранные для заявок, удалены или изменены.',
+          kept,
+          `Выберите воронку и этап заново в кабинете агента: ${link}`,
+        ].join('\n'),
+      };
+    default:
+      return {
+        subject: 'Заявки не отправляются в amoCRM',
+        text: [
+          'Ketner не может отправлять заявки в amoCRM: доступ отключён или устарел.',
+          kept,
+          `Подключите amoCRM снова в кабинете агента: ${link}`,
+        ].join('\n'),
+      };
+  }
+}
+
 export function n8nNoticeText(
   notice: N8nNotice,
   link: string,
   provider: N8nProvider = 'notion',
 ): { subject: string; text: string } {
   if (provider === 'google') return googleNoticeText(notice, link);
+  if (provider === 'amocrm') return amocrmNoticeText(notice, link);
   const kept =
     'Новые заявки сохраняются в Ketner и приходят вам как раньше; в Notion они отправятся после исправления — кнопкой «Дописать пропущенные».';
   switch (notice) {
@@ -77,6 +124,8 @@ export function n8nNoticeText(
       };
     case 'calendar_missing':
     case 'daily_limit':
+    case 'amocrm_unpaid':
+    case 'amocrm_forbidden':
     case 'fields_rejected':
       return {
         subject: 'Notion не принимает заявки',
@@ -96,6 +145,7 @@ export interface N8nDeliveryRuntimeDeps extends OwnerNoticeDeps {
   n8n: () => N8nAdapter | null;
   refresh: (connectionId: string) => Promise<RefreshResult>;
   google?: () => GoogleTokenSource | null;
+  amocrm?: () => AmocrmTokenSource | null;
   timeZoneOf?: (userId: string) => string | null;
   siteUrl: () => string;
   tierActive?: (userId: string) => boolean;
@@ -121,9 +171,13 @@ export function createN8nDelivery(deps: N8nDeliveryRuntimeDeps): N8nDelivery {
     n8n: deps.n8n,
     refresh: deps.refresh,
     ...(deps.google ? { google: deps.google } : {}),
+    ...(deps.amocrm ? { amocrm: deps.amocrm } : {}),
     ...(deps.timeZoneOf ? { timeZoneOf: deps.timeZoneOf } : {}),
     providerEnabled: (provider, userId) =>
-      provider === 'notion' || (provider === 'google' && googleTemplatesEnabledFor(userId)),
+      provider === 'notion' ||
+      (provider === 'google' && googleTemplatesEnabledFor(userId)) ||
+      // amoCRM без AMOCRM_CLIENT_SECRET в окружении — выключена и для отправки, не только для карточки.
+      (provider === 'amocrm' && amocrmTemplateEnabledFor(userId) && amocrmOAuthSettings() !== null),
     enabled: deps.enabled ?? enabledByDefault,
     siteUrl: deps.siteUrl,
     ...(deps.tierActive ? { tierActive: deps.tierActive } : {}),

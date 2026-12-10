@@ -20,6 +20,10 @@ import { notionOAuthSettings } from '../n8n/notion-oauth.js';
 import { createGoogleTemplatesStateStore } from '../n8n/google-state-store.js';
 import { createGoogleConnections } from '../n8n/google-connections.js';
 import { googleTemplatesOAuthSettings } from '../n8n/google-oauth.js';
+import { createAmocrmConnections } from '../n8n/amocrm-connections.js';
+import { amocrmOAuthSettings } from '../n8n/amocrm-oauth.js';
+import { DocStore } from './doc-store.js';
+import type { NotionStateDoc } from '../n8n/notion-state-store.js';
 import { n8nAdapter, n8nPurgeQueue } from '../n8n/runtime.js';
 import { accountErasure } from '../platform/account-erasure.js';
 import { registerAccountErasure } from '../platform/account-erasure-setup.js';
@@ -106,6 +110,18 @@ export const googleTemplateConnections = createGoogleConnections({
   purge: n8nPurgeQueue,
   deployments: () => n8nDeployments,
 });
+/** Незавершённые подключения amoCRM: `ketner_docs`, пространство `amocrm_oauth`. */
+export const amocrmStateStore = createNotionStateStore(
+  new DocStore<NotionStateDoc>('amocrm_oauth'),
+);
+/** Подключение amoCRM для шаблона «Заявка → amoCRM» (docs/N8N_AMOCRM.md, 2–3). */
+export const amocrmConnections = createAmocrmConnections({
+  store: integrationConnectionStore,
+  n8n: () => n8nAdapter(),
+  settings: () => amocrmOAuthSettings(),
+  purge: n8nPurgeQueue,
+  deployments: () => n8nDeployments,
+});
 export const n8nDeployments = createDeployments({
   deployments: automationDeploymentStore,
   connections: integrationConnectionStore,
@@ -113,6 +129,7 @@ export const n8nDeployments = createDeployments({
   purge: n8nPurgeQueue,
   refresh: (connectionId) => notionConnections.refresh(connectionId),
   google: () => googleTemplateConnections,
+  amocrm: () => amocrmConnections,
   timeZoneOf: (userId) => googlePrefsStore.timeZoneOf(userId),
   getSolution: async (userId, solutionId) =>
     (await getDiscoveryStores()?.builder.getSolution(userId, solutionId)) ?? null,
@@ -130,6 +147,8 @@ registerAccountErasure(accountErasure, {
     states: notionStateStore,
     google: googleTemplateConnections,
     googleStates: googleTemplatesStateStore,
+    amocrm: amocrmConnections,
+    amocrmStates: amocrmStateStore,
   },
 });
 

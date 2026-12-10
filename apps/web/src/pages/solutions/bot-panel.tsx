@@ -32,6 +32,8 @@ import { BotPreviewChat } from './bot-preview-chat';
 import { GoogleSheetCard } from './google-sheet-card';
 import { NotionTemplateCard } from './notion-card';
 import { GoogleTemplatesCard } from './google-templates-card';
+import { AmocrmCard } from './amocrm-card';
+import { amocrmApi, type AmocrmLeadDelivery } from '@/features/amocrm/api';
 import {
   GMAIL_TEMPLATE_ID,
   googleTemplatesApi,
@@ -379,6 +381,32 @@ function LeadsSection({
     loadCalendarDeliveries();
   };
 
+  // «Заявка → amoCRM» (шаг C2): только пилот; 503 — ни карточки, ни отметок.
+  const [amocrm, setAmocrm] = useState(false);
+  const [amocrmDeliveries, setAmocrmDeliveries] = useState<Record<string, AmocrmLeadDelivery[]>>(
+    {},
+  );
+  const loadAmocrmDeliveries = useCallback(() => {
+    if (!amocrm || !leadIds) return;
+    amocrmApi.deliveries(leadIds.split(',')).then(
+      (result) => setAmocrmDeliveries(result.deliveries),
+      () => setAmocrmDeliveries({}),
+    );
+  }, [amocrm, leadIds]);
+  useEffect(() => {
+    loadAmocrmDeliveries();
+  }, [loadAmocrmDeliveries]);
+
+  const retryAmocrm = async (deploymentId: string, leadId: string) => {
+    setError(null);
+    try {
+      await amocrmApi.retry(deploymentId, leadId);
+    } catch (caught) {
+      setError(caught);
+    }
+    loadAmocrmDeliveries();
+  };
+
   const retryDelivery = async (leadId: string) => {
     setError(null);
     try {
@@ -409,6 +437,7 @@ function LeadsSection({
         onChange={loadCalendarDeliveries}
         onAvailable={setGoogleTemplates}
       />
+      <AmocrmCard solutionId={id} onChange={loadAmocrmDeliveries} onAvailable={setAmocrm} />
       {error ? (
         <div className="mt-4">
           <ErrorNotice error={error} redirect={`/solutions/${id}`} />
@@ -485,6 +514,15 @@ function LeadsSection({
                         />
                       ),
                     )
+                  : null}
+                {amocrm
+                  ? (amocrmDeliveries[lead.id] ?? []).map((delivery) => (
+                      <AmocrmDeliveryMark
+                        key={delivery.deploymentId}
+                        delivery={delivery}
+                        onRetry={() => void retryAmocrm(delivery.deploymentId, lead.id)}
+                      />
+                    ))
                   : null}
               </div>
             </li>
@@ -1251,5 +1289,61 @@ function SettingsSection({
         </div>
       </form>
     </Section>
+  );
+}
+
+/** Причина, по которой заявка не попала в amoCRM, по коду журнала. */
+const AMOCRM_REASON: Record<string, TranslationKey> = {
+  fields_rejected: 'amocrm.reason.fieldsRejected',
+  fields_invalid: 'amocrm.reason.fieldsRejected',
+  amocrm_unpaid: 'amocrm.reason.unpaid',
+  amocrm_forbidden: 'amocrm.reason.forbidden',
+  reconnect_required: 'amocrm.reason.noAccess',
+  disconnected: 'amocrm.reason.noAccess',
+  auth: 'amocrm.reason.noAccess',
+  token_unavailable: 'amocrm.reason.busy',
+  rate_limit: 'amocrm.reason.busy',
+  provider_5xx: 'amocrm.reason.busy',
+  not_written: 'amocrm.reason.busy',
+  no_status: 'amocrm.reason.busy',
+  tier_inactive: 'amocrm.reason.tierInactive',
+  stale_event: 'amocrm.reason.stale',
+  template_removed: 'amocrm.reason.removed',
+  feature_off: 'amocrm.reason.removed',
+};
+
+/** Отметка «в amoCRM» (со ссылкой на сделку) / «отправляется» / «не в amoCRM: причина». */
+function AmocrmDeliveryMark({
+  delivery,
+  onRetry,
+}: {
+  delivery: AmocrmLeadDelivery;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+  const reason = t(AMOCRM_REASON[delivery.code ?? ''] ?? 'amocrm.reason.other');
+  return (
+    <span className="flex items-center gap-2" data-testid="amocrm-lead-mark">
+      <Badge tone={MAIL_TONE[delivery.state]}>
+        {delivery.state === 'failed' || delivery.state === 'waiting'
+          ? t(`amocrm.mark.${delivery.state}`, { reason })
+          : t(delivery.state === 'sent' ? 'amocrm.mark.sent' : 'amocrm.mark.sending')}
+      </Badge>
+      {delivery.state === 'sent' && delivery.url ? (
+        <a
+          href={delivery.url}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="text-[13px] font-medium text-accent underline-offset-4 hover:underline"
+        >
+          {t('amocrm.mark.open')}
+        </a>
+      ) : null}
+      {delivery.state === 'failed' ? (
+        <Button variant="ghost" size="sm" onClick={onRetry}>
+          {t('amocrm.mark.retry')}
+        </Button>
+      ) : null}
+    </span>
   );
 }

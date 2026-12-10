@@ -14,8 +14,22 @@
 
 import { randomBytes } from 'node:crypto';
 import { openToken, sealToken } from '../platform/token-crypto.js';
-import type { NotionTokens } from './notion-oauth.js';
 import type { N8nProvider } from './catalogue.js';
+
+/**
+ * Пара токенов подключения. amoCRM добавляет срок access-токена, адрес аккаунта и время выдачи пары
+ * (docs/N8N_AMOCRM.md, 2–3) — всё в той же зашифрованной строке `token_enc`.
+ */
+export interface ConnectionTokens {
+  accessToken: string;
+  refreshToken: string | null;
+  /** Срок access-токена, мс с эпохи. */
+  expiresAt?: number;
+  /** Адрес аккаунта провайдера (amoCRM: `<поддомен>.amocrm.ru`). */
+  host?: string;
+  /** Когда выдана пара, мс с эпохи. */
+  issuedAt?: number;
+}
 
 export type IntegrationConnectionStatus = 'connected' | 'reconnect_required' | 'disconnected';
 
@@ -61,9 +75,11 @@ export interface IntegrationConnectionStore {
   listOf(userId: string): IntegrationConnection[];
   /** Действующее (не отключённое) подключение провайдера у аккаунта. */
   activeOf(userId: string, provider: N8nProvider): IntegrationConnection | undefined;
+  /** Все действующие подключения провайдера (суточный обход amoCRM). */
+  allActive(provider: N8nProvider): IntegrationConnection[];
   /** Действующих подключений у аккаунта (место в тарифе). */
   activeCount(userId: string): number;
-  tokensOf(id: string): NotionTokens | undefined;
+  tokensOf(id: string): ConnectionTokens | undefined;
   hasStoredToken(id: string): boolean;
   create(
     input: {
@@ -72,7 +88,7 @@ export interface IntegrationConnectionStore {
       accountRef: string;
       accountLabel: string | null;
       scopes: string;
-      tokens: NotionTokens;
+      tokens: ConnectionTokens;
       n8nCredentialId: string;
       id?: string;
     },
@@ -81,7 +97,7 @@ export interface IntegrationConnectionStore {
   /** Новая пара токенов (обновление, повторное согласие). Подключение снова `connected`. */
   replaceTokens(
     id: string,
-    tokens: NotionTokens,
+    tokens: ConnectionTokens,
     extra?: { accountLabel?: string | null; n8nCredentialId?: string; scopes?: string },
     now?: Date,
   ): Promise<IntegrationConnection | undefined>;
@@ -118,9 +134,15 @@ export function createIntegrationConnectionStore(options: {
   const byId = new Map<string, StoredIntegrationConnection>();
   let dbDriver: IntegrationConnectionDbDriver | null = null;
 
-  const seal = (tokens: NotionTokens) =>
+  const seal = (tokens: ConnectionTokens) =>
     sealToken(
-      JSON.stringify({ a: tokens.accessToken, r: tokens.refreshToken }),
+      JSON.stringify({
+        a: tokens.accessToken,
+        r: tokens.refreshToken,
+        ...(tokens.expiresAt !== undefined ? { e: tokens.expiresAt } : {}),
+        ...(tokens.host !== undefined ? { h: tokens.host } : {}),
+        ...(tokens.issuedAt !== undefined ? { i: tokens.issuedAt } : {}),
+      }),
       options.secret,
       'n8n-connection',
     );
@@ -152,6 +174,12 @@ export function createIntegrationConnectionStore(options: {
       return record ? toPublic(record) : undefined;
     },
 
+    allActive(provider) {
+      return [...byId.values()]
+        .filter((item) => item.provider === provider && active(item))
+        .map(toPublic);
+    },
+
     activeCount(userId) {
       return [...byId.values()].filter((item) => item.userId === userId && active(item)).length;
     },
@@ -162,11 +190,20 @@ export function createIntegrationConnectionStore(options: {
       const opened = openToken(sealed, options.secret, 'n8n-connection');
       if (!opened) return undefined;
       try {
-        const parsed = JSON.parse(opened) as { a?: unknown; r?: unknown };
+        const parsed = JSON.parse(opened) as {
+          a?: unknown;
+          r?: unknown;
+          e?: unknown;
+          h?: unknown;
+          i?: unknown;
+        };
         if (typeof parsed.a !== 'string' || !parsed.a) return undefined;
         return {
           accessToken: parsed.a,
           refreshToken: typeof parsed.r === 'string' && parsed.r ? parsed.r : null,
+          ...(typeof parsed.e === 'number' ? { expiresAt: parsed.e } : {}),
+          ...(typeof parsed.h === 'string' ? { host: parsed.h } : {}),
+          ...(typeof parsed.i === 'number' ? { issuedAt: parsed.i } : {}),
         };
       } catch {
         return undefined;

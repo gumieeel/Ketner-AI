@@ -1335,4 +1335,21 @@ BEGIN
 END $$;
 `,
   },
+  {
+    // Провайдер amoCRM для шаблона «Заявка → amoCRM» (docs/N8N_AMOCRM.md). Одобрено владельцем
+    // 09.12.2026 (копия базы от 09.12.2026). Текст — как в предложении
+    // docs/amocrm/0021_amocrm_provider.proposal.sql (тест db/amocrm-provider-proposal.test.ts),
+    // откат — docs/amocrm/0021_amocrm_provider.rollback.sql.
+    id: '0021_amocrm_provider',
+    sql: `
+-- =================================================================================================
+-- 0021_amocrm_provider — подключение amoCRM для шаблона «Заявка → amoCRM»
+-- =================================================================================================
+
+-- 1. Провайдер amoCRM.
+ALTER TABLE integration_connections DROP CONSTRAINT integration_connections_provider_check;
+ALTER TABLE integration_connections ADD CONSTRAINT integration_connections_provider_check
+  CHECK (provider IN ('notion', 'slack', 'trello', 'google', 'amocrm'));
+`,
+  },
 ];

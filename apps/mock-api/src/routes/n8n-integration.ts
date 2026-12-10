@@ -93,6 +93,7 @@ const DEPLOYMENT_ERRORS: Record<DeploymentErrorCode, [number, string, string]> =
   notion_unavailable: [502, 'notion_unavailable', 'Notion не ответил. Попробуйте через минуту.'],
   scope_missing: [409, 'scope_missing', 'Нужное разрешение не выдано. Подключите снова.'],
   google_unavailable: [502, 'google_unavailable', 'Google не ответил. Попробуйте через минуту.'],
+  amocrm_unavailable: [502, 'amocrm_unavailable', 'amoCRM не ответила. Попробуйте через минуту.'],
   preview_changed: [409, 'preview_changed', 'Текст письма изменился. Посмотрите его ещё раз.'],
   approval_unavailable: [503, 'feature_unavailable', 'Шаблон пока недоступен.'],
   n8n_unavailable: [

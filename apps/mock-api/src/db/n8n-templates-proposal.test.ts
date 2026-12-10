@@ -15,12 +15,12 @@ const rollback = doc('0018_n8n_templates.rollback.sql');
 
 const MARKER = '-- 1. Подключение аккаунта провайдера';
 
-test('0018: текст после заголовка дословно совпадает с одобренным; дальше — только 0019 и 0020', () => {
+test('0018: текст после заголовка дословно совпадает с одобренным; дальше — только 0019–0021', () => {
   const index = MIGRATIONS.findIndex((item) => item.id === '0018_n8n_templates');
   const last = MIGRATIONS[index]!;
   assert.deepEqual(
     MIGRATIONS.slice(index + 1).map((item) => item.id),
-    ['0019_template_approval', '0020_whatsapp_channels'],
+    ['0019_template_approval', '0020_whatsapp_channels', '0021_amocrm_provider'],
   );
   assert.ok(proposal.includes(MARKER));
   const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');

@@ -14,6 +14,7 @@ import type { TemplateRules } from './template.js';
 import leadToNotionV1 from './templates/lead_to_notion.v1.json' with { type: 'json' };
 import leadToGoogleCalendarV1 from './templates/lead_to_google_calendar.v1.json' with { type: 'json' };
 import leadToGmailConfirmationV1 from './templates/lead_to_gmail_confirmation.v1.json' with { type: 'json' };
+import leadToAmocrmV1 from './templates/lead_to_amocrm.v1.json' with { type: 'json' };
 import { CALENDAR_ID } from './google-calendar-api.js';
 import {
   GMAIL_VARIANTS,
@@ -23,7 +24,7 @@ import {
   type GmailVariant,
 } from './gmail-message.js';
 
-export type N8nProvider = 'notion' | 'slack' | 'trello' | 'google';
+export type N8nProvider = 'notion' | 'slack' | 'trello' | 'google' | 'amocrm';
 
 export interface N8nTemplateSpec extends TemplateRules {
   id: string;
@@ -69,10 +70,26 @@ export const LEAD_TO_GMAIL_CONFIRMATION: N8nTemplateSpec = {
   action: 'message.send',
 };
 
+/**
+ * «Заявка → amoCRM» (docs/N8N_AMOCRM.md, 4): сделка с контактом и примечание в аккаунте владельца.
+ * Адрес аккаунта у каждого свой: шаблон собирает его из `host` в теле запуска. `host` Ketner берёт
+ * только из своего подключения (проверен при OAuth), а учётные данные в n8n разрешают запросы
+ * только на этот адрес (`allowedDomains`) — поэтому в списке адресов одна схема.
+ */
+export const LEAD_TO_AMOCRM: N8nTemplateSpec = {
+  id: 'lead_to_amocrm',
+  version: 1,
+  provider: 'amocrm',
+  credentialType: 'httpHeaderAuth',
+  allowedUrls: ['https://'],
+  action: 'record.create_external',
+};
+
 export const N8N_TEMPLATES: readonly N8nTemplateSpec[] = [
   LEAD_TO_NOTION,
   LEAD_TO_GOOGLE_CALENDAR,
   LEAD_TO_GMAIL_CONFIRMATION,
+  LEAD_TO_AMOCRM,
 ];
 
 /** Одобренные JSON процессов: ключ — `<id>.v<версия>`, как имя файла в `templates/`. */
@@ -80,6 +97,7 @@ const DEFINITIONS: Readonly<Record<string, unknown>> = {
   'lead_to_notion.v1': leadToNotionV1,
   'lead_to_google_calendar.v1': leadToGoogleCalendarV1,
   'lead_to_gmail_confirmation.v1': leadToGmailConfirmationV1,
+  'lead_to_amocrm.v1': leadToAmocrmV1,
 };
 
 /** Одобренный JSON процесса из репозитория; каждый вызов — своя копия. */
@@ -444,4 +462,127 @@ export function parseGmailFields(input: unknown): GmailLeadFields {
     throw new TemplateFieldsError('fields_invalid', 'approvedAt');
   }
   return { ...parseGmailOwnerFields(owner), language, approvedAt };
+}
+
+// --- «Заявка → amoCRM» -------------------------------------------------------------------------
+
+/** Поля шаблона у агента: воронка и этап из списков аккаунта; язык текстов сделки. */
+export interface AmocrmLeadFields {
+  pipelineId: number;
+  statusId: number;
+  language: TemplateLanguage;
+}
+
+const AMOCRM_ID = /^[1-9][0-9]{0,11}$/;
+
+function amocrmId(value: unknown, field: string): number {
+  const text = typeof value === 'number' ? String(value) : value;
+  if (typeof text !== 'string' || !AMOCRM_ID.test(text)) {
+    throw new TemplateFieldsError('fields_invalid', field);
+  }
+  return Number(text);
+}
+
+/** Выбор владельца строго по схеме: id воронки и этапа (сервер сверяет их со списками аккаунта). */
+export function parseAmocrmOwnerFields(input: unknown): { pipelineId: number; statusId: number } {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new TemplateFieldsError('fields_invalid', '*');
+  }
+  const record = input as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== 'pipelineId' && key !== 'statusId') {
+      throw new TemplateFieldsError('fields_invalid', key);
+    }
+  }
+  return {
+    pipelineId: amocrmId(record.pipelineId, 'pipelineId'),
+    statusId: amocrmId(record.statusId, 'statusId'),
+  };
+}
+
+export function storedAmocrmFields(fields: AmocrmLeadFields): Record<string, string> {
+  return {
+    pipelineId: String(fields.pipelineId),
+    statusId: String(fields.statusId),
+    language: fields.language,
+  };
+}
+
+/** Сохранённые поля шаблона. */
+export function parseAmocrmFields(input: unknown): AmocrmLeadFields {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new TemplateFieldsError('fields_invalid', '*');
+  }
+  const { language, ...owner } = input as Record<string, unknown>;
+  if (language !== 'ru' && language !== 'en') {
+    throw new TemplateFieldsError('fields_invalid', 'language');
+  }
+  return { ...parseAmocrmOwnerFields(owner), language };
+}
+
+/** Метка заявки в названии сделки: по ней Ketner находит сделку при неясном исходе. */
+export function amocrmLeadMark(leadId: string): string {
+  return `K-${leadId.replace(/[^A-Za-z0-9]/g, '').slice(0, 12)}`;
+}
+
+const AMOCRM_NAME_MAX = 255;
+const AMOCRM_NOTE_MAX = 4000;
+const EMAIL = /^[^\s@<>",;]{1,64}@[^\s@<>",;]{1,190}\.[^\s@<>",;]{2,}$/;
+
+/** Вид контакта клиента: телефон, почта или другое (ник, ссылка) — в примечание. */
+export function amocrmContactKind(contact: string): 'PHONE' | 'EMAIL' | null {
+  const value = contact.trim();
+  if (EMAIL.test(value)) return 'EMAIL';
+  const digits = value.replace(/[\s()+.-]/g, '');
+  if (/^[0-9]{7,15}$/.test(digits) && /^\+?[0-9\s().-]+$/.test(value)) return 'PHONE';
+  return null;
+}
+
+export interface AmocrmLeadContext {
+  agentName: string;
+  leadUrl: string;
+}
+
+/**
+ * Тело запуска «Заявка → amoCRM»: сделка с контактом для `POST /api/v4/leads/complex` и текст
+ * примечания. Только поля заявки — без разговора и без чего-либо из Ketner сверх этого.
+ */
+export function buildAmocrmLead(
+  lead: Pick<BotLead, 'id' | 'name' | 'contact' | 'question'>,
+  fields: AmocrmLeadFields,
+  context: AmocrmLeadContext,
+): { lead: Record<string, unknown>; note: string } {
+  const en = fields.language === 'en';
+  const name = lead.name.trim() || lead.contact.trim() || (en ? 'client' : 'клиент');
+  const mark = amocrmLeadMark(lead.id);
+  const prefix = en ? 'Ketner request' : 'Заявка Ketner';
+  const tail = ` · ${mark}`;
+  const title = `${prefix}: ${name}`.slice(0, AMOCRM_NAME_MAX - tail.length) + tail;
+  const contact = lead.contact.trim();
+  const kind = amocrmContactKind(contact);
+  const person: Record<string, unknown> = { name: name.slice(0, AMOCRM_NAME_MAX) };
+  if (kind) {
+    person.custom_fields_values = [
+      { field_code: kind, values: [{ enum_code: 'WORK', value: contact.slice(0, 200) }] },
+    ];
+  }
+  const note = [
+    lead.question.trim(),
+    '',
+    ...(contact && !kind ? [`${en ? 'Contact' : 'Контакт'}: ${contact}`] : []),
+    `${en ? 'Agent' : 'Агент'}: ${context.agentName}`,
+    `${en ? 'Request' : 'Заявка'}: ${context.leadUrl}`,
+  ]
+    .join('\n')
+    .trim()
+    .slice(0, AMOCRM_NOTE_MAX);
+  return {
+    lead: {
+      name: title,
+      pipeline_id: fields.pipelineId,
+      status_id: fields.statusId,
+      _embedded: { tags: [{ name: 'Ketner' }], contacts: [person] },
+    },
+    note,
+  };
 }
