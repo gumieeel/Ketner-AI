@@ -299,7 +299,11 @@ test('окно 24 часа: старое сообщение — без отве�
   // Процесс «умер» до обработки; обход — через сутки с лишним.
   t.clock.now = NOW + SERVICE_WINDOW_MS + 60_000;
   for (const id of t.journal.queuedAt.keys()) t.journal.queuedAt.set(id, Date.now() - 120_000);
-  const [queued] = await t.journal.listQueued({ triggerKind: 'channel_event', olderThanMs: 0 });
+  const [queued] = await t.journal.listQueued({
+    triggerKind: 'channel_event',
+    olderThanMs: 0,
+    limit: 10,
+  });
   await t.runtime.process(queued!);
   assert.equal(t.api.sent.length, 0);
   assert.equal(t.requests.length, 0, 'модель не вызывалась');
