@@ -7,6 +7,8 @@ import { MemoryBuilderStore } from './store.js';
 import type { Solution } from './types.js';
 import {
   WEEKLY_LEADS_PER_AGENT,
+  WEEKLY_UNANSWERED_PER_AGENT,
+  groupQuestions,
   previousWeek,
   sendWeeklyLeadSummaries,
   weeklyLeadsLetter,
@@ -145,7 +147,53 @@ async function world(options: { mailError?: Error; mailKind?: Mailer['kind'] } =
     now: () => SEND_AT,
     log: (message) => logs.push(message),
   };
-  return { store, counters, lead, deps, mails, logs };
+  let conversations = 0;
+  /** Разговор: вопрос клиента и ответ бота «ответа нет в данных» (или обычный ответ). */
+  const unanswered = async (
+    solutionId: string,
+    ownerId: string,
+    question: string,
+    options: { at?: string; noAnswer?: boolean } = {},
+  ) => {
+    const id = `c${++conversations}`;
+    const at = options.at ?? IN_WEEK;
+    await store.createConversation({
+      id,
+      solutionId,
+      ownerId,
+      visitorId: `v-${id}`,
+      messageCount: 0,
+      createdAt: at,
+      updatedAt: at,
+    });
+    const base = {
+      conversationId: id,
+      solutionId,
+      ownerId,
+      creditsUsd: 0,
+      status: 'complete' as const,
+    };
+    await store.addBotMessage({
+      ...base,
+      id: `${id}-q`,
+      role: 'user',
+      content: question,
+      model: null,
+      offerContact: false,
+      createdAt: at,
+    });
+    await store.addBotMessage({
+      ...base,
+      id: `${id}-a`,
+      role: 'assistant',
+      content: 'Это уточнит сотрудник.',
+      model: { id: 'auto', name: 'Auto' },
+      offerContact: true,
+      ...(options.noAnswer === false ? {} : { noAnswer: true }),
+      createdAt: new Date(Date.parse(at) + 1000).toISOString(),
+    });
+  };
+  return { store, counters, lead, unanswered, deps, mails, logs };
 }
 
 test('сводка: одно письмо владельцу с заявками; выключил, без почты, без заявок — без письма', async () => {
@@ -247,9 +295,97 @@ test('сводка: что ввёл посетитель — в одну стр�
 test('письмо сводки без имени владельца и без заявок у агента в списке', () => {
   const letter = weeklyLeadsLetter({
     week: { from: '2026-12-06T19:00:00.000Z', to: '2026-12-13T19:00:00.000Z' },
-    agents: [{ solutionId: 's9', name: 'Бот', count: 1, leads: [] }],
+    agents: [{ solutionId: 's9', name: 'Бот', count: 1, leads: [], unanswered: 0, questions: [] }],
     site: 'https://ketner.org',
   });
   assert.match(letter.text, /^Здравствуйте!/);
   assert.match(letter.text, /И ещё 1 — в кабинете: https:\/\/ketner\.org\/solutions\/s9/);
+});
+
+// ── Вопросы без ответа ────────────────────────────────────────────────────────────────────────
+
+test('сводка: владелец без заявок, но с вопросами без ответа — письмо с вопросами', async () => {
+  const { unanswered, deps, mails } = await world();
+  await unanswered('s5', 'dave', 'Возите в Астану?');
+  await unanswered('s5', 'dave', 'возите в астану', { at: '2026-12-08T10:00:00.000Z' });
+  await unanswered('s5', 'dave', 'Есть парковка?');
+  await unanswered('s5', 'dave', 'Обычный вопрос', { noAnswer: false }); // ответ нашёлся
+  await unanswered('s5', 'dave', 'Старый вопрос', { at: '2026-12-06T18:00:00.000Z' }); // до недели
+  await unanswered('s3', 'bob', 'Где вы?'); // Боб выключил сводку
+
+  const result = await sendWeeklyLeadSummaries(deps);
+  assert.deepEqual(result, { week: '2026-12-07', sent: 1, skipped: 1, failed: 0 });
+  const mail = mails[0]!;
+  assert.equal(mail.to, 'dave@example.com');
+  assert.equal(mail.subject, 'Вопросы без ответа за неделю: 3');
+  assert.match(
+    mail.text,
+    /За неделю с 7 декабря по 13 декабря вопросов, на которые агенты не нашли ответа в ваших данных: 3\./,
+  );
+  assert.doesNotMatch(mail.text, /получили заявок/);
+  assert.match(mail.text, /«Бот без заявок» — заявок: 0, без ответа: 3/);
+  assert.match(
+    mail.text,
+    /Вопросы без ответа \(3\):\n— Возите в Астану\? ×2\n— Есть парковка\?\nДобавьте ответы/,
+  );
+  assert.doesNotMatch(mail.text, /Заявки в кабинете/);
+  assert.doesNotMatch(mail.text, /Обычный вопрос|Старый вопрос/);
+  assert.match(
+    mail.text,
+    /в «Диалогах» или в «Исправленных ответах»: https:\/\/ketner\.org\/solutions\/s5/,
+  );
+  assert.match(mail.text, /если за неделю были заявки или вопросы без ответа\./);
+});
+
+test('сводка: заявки и вопросы без ответа — в одном письме; вопрос посетителя экранирован', async () => {
+  const { lead, unanswered, deps, mails } = await world();
+  await lead('s1', 'alice', { name: 'Анна', contact: '@anna', question: 'Букет?' });
+  await lead('s2', 'alice');
+  await unanswered('s1', 'alice', '<script>alert(1)</script> есть доставка ночью?');
+
+  await sendWeeklyLeadSummaries(deps);
+  assert.equal(mails.length, 1);
+  const mail = mails[0]!;
+  assert.equal(mail.subject, 'Заявки за неделю: 2, вопросов без ответа: 1');
+  assert.match(
+    mail.text,
+    /ваши агенты получили заявок: 2\.\nВопросов, на которые агенты не нашли ответа в ваших данных: 1\./,
+  );
+  assert.match(
+    mail.text,
+    /«Цветы <Лиза>» — заявок: 1, без ответа: 1\n«Доставка» — заявок: 1, без ответа: 0/,
+  );
+  assert.match(
+    mail.text,
+    /1\. Анна · @anna · Букет\?\nЗаявки в кабинете: https:\/\/ketner\.org\/solutions\/s1\nВопросы без ответа \(1\):/,
+  );
+  assert.ok(!mail.html.includes('<script>'));
+  assert.match(mail.html, /&#60;script&#62;alert\(1\)&#60;\/script&#62; есть доставка ночью\?/);
+});
+
+test('вопросы без ответа: одинаковые — вместе, сначала частые; не больше лимита', () => {
+  const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
+  const grouped = groupQuestions(
+    [
+      { question: 'Где вы?', createdAt: at(9) },
+      { question: 'Есть парковка?', createdAt: at(8) },
+      { question: '  есть   ПАРКОВКА!! ', createdAt: at(7) },
+      { question: 'Ёлки продаёте?', createdAt: at(6) },
+      { question: 'елки продаете', createdAt: at(5) },
+      { question: 'Есть парковка', createdAt: at(4) },
+      { question: '???', createdAt: at(3) },
+      ...Array.from({ length: 8 }, (_, index) => ({
+        question: `Вопрос ${index}`,
+        createdAt: at(index),
+      })),
+    ],
+    WEEKLY_UNANSWERED_PER_AGENT,
+  );
+  assert.deepEqual(grouped, [
+    { question: 'Есть парковка?', times: 3 },
+    { question: 'Ёлки продаёте?', times: 2 },
+    { question: 'Где вы?', times: 1 },
+    { question: 'Вопрос 7', times: 1 },
+    { question: 'Вопрос 6', times: 1 },
+  ]);
 });

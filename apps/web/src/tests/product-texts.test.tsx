@@ -118,11 +118,18 @@ describe('тексты о продукте', () => {
     expect(ru['analysis.groups.other']).toBe('Что ещё можно сделать');
   });
 
-  it('«Что нового»: последняя запись — сводка заявок за неделю', () => {
-    const [latest] = RELEASES;
-    expect(latest?.date).toBe('2026-12-09');
-    expect(latest?.title).toBe('Сводка заявок за неделю на почту');
-    const text = latest!.items.map((item) => item.text).join(' ');
+  it('«Что нового»: последняя запись — вопросы без ответа в сводке за неделю', () => {
+    const [latest, summary] = RELEASES;
+    expect(latest?.date).toBe('2026-12-11');
+    expect(latest?.title).toBe('Вопросы без ответа — в сводке за неделю');
+    const added = latest!.items.map((item) => item.text).join(' ');
+    expect(added).toMatch(/«Вопросы без ответа»/);
+    expect(added).toMatch(/в «Диалогах» или в «Исправленных ответах»/);
+    expect(added).toMatch(/Вопросы считаются с этого обновления/);
+
+    expect(summary?.date).toBe('2026-12-09');
+    expect(summary?.title).toBe('Сводка заявок за неделю на почту');
+    const text = summary!.items.map((item) => item.text).join(' ');
     expect(text).toMatch(/По понедельникам/);
     expect(text).toMatch(/В неделю без заявок письма нет/);
     expect(text).toMatch(/в настройках, в разделе «Письма»/);

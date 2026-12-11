@@ -232,6 +232,7 @@ test('этап D, обязательный: неизвестный вопрос 
     input({ messages: [{ role: 'user', content: 'Возите в Астану?' }] }),
   );
   assert.equal(result.offerContact, true);
+  assert.equal(result.noAnswer, true, 'ответа нет в данных — вопрос в «Вопросы без ответа»');
   assert.equal(result.text, 'Это уточнит сотрудник.');
   assert.equal(result.error, null);
   assert.equal(env.calls.length, 1, 'после эскалации модель не вызывается');
@@ -682,6 +683,7 @@ test('форма: найденное не про то — повторный off
     input({ messages: [{ role: 'user', content: 'Хочу заказать доставку, позовите менеджера' }] }),
   );
   assert.equal(asked.offerContact, true);
+  assert.equal(asked.noAnswer, undefined, 'просьба о человеке — не «вопрос без ответа»');
   assert.equal(human.calls.length, 1, 'просьба о человеке — без проверки данных');
 });
 

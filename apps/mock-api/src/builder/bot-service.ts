@@ -142,6 +142,8 @@ export interface BotServiceDeps {
 /** Ответ модели в общем виде: у прежнего пути `offerContact` нет, у платформы — признак эскалации. */
 type BotAnswer = Awaited<ReturnType<BuilderService['answer']>> & {
   offerContact?: boolean;
+  /** Путь платформы: offer_contact с причиной `unknown_answer` — ответа нет в данных владельца. */
+  noAnswer?: boolean;
   /** Исполнение записал и закрыл путь платформы (builder/bot-agent.ts). */
   journaled?: boolean;
 };
@@ -575,11 +577,14 @@ export class BotService {
     }
     const parsed = parseBotReply(answer.text);
     const offer = contact(parsed.offerContact || answer.offerContact === true);
+    // «Ответа нет в данных владельца» — для сводки владельцу, форму не показывает.
+    const noAnswer = parsed.noAnswer || answer.noAnswer === true;
     const saved = await this.save(solution, conversation, {
       role: 'assistant',
       content: applyContactNote(parsed.text, offer.note, language),
       model: answer.model,
       offerContact: offer.offerContact,
+      ...(noAnswer ? { noAnswer: true } : {}),
       creditsUsd: replyCostUsd,
       status: 'complete',
     });

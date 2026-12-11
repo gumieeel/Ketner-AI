@@ -121,6 +121,27 @@ export interface BuilderStore {
   leadCountsBetween(from: string, to: string): Promise<LeadCount[]>;
   /** Первые `limit` заявок решения за `[from, to)`, по времени (индекс `bot_leads_solution`). */
   listLeadsBetween(solutionId: string, from: string, to: string, limit: number): Promise<BotLead[]>;
+  /**
+   * Сколько ответов «ответа нет в данных владельца» (`noAnswer`) было за `[from, to)` у каждого
+   * решения всех владельцев — «Вопросы без ответа» еженедельной сводки. Решения без них не попадают.
+   */
+  unansweredCountsBetween(from: string, to: string): Promise<LeadCount[]>;
+  /**
+   * Вопросы клиентов, на которые у решения не нашлось ответа за `[from, to)`: последнее сообщение
+   * клиента перед таким ответом, новые первыми, не больше `limit`.
+   */
+  listUnansweredBetween(
+    solutionId: string,
+    from: string,
+    to: string,
+    limit: number,
+  ): Promise<UnansweredQuestion[]>;
+}
+
+/** Вопрос клиента без ответа в данных владельца (builder/weekly-leads.ts). */
+export interface UnansweredQuestion {
+  question: string;
+  createdAt: string;
 }
 
 /** Заявок у решения за период (builder/weekly-leads.ts). */
@@ -465,6 +486,48 @@ export class MemoryBuilderStore implements BuilderStore {
       .map(clone);
   }
 
+  async unansweredCountsBetween(from: string, to: string) {
+    const counts = new Map<string, LeadCount>();
+    for (const message of this.botMessages) {
+      if (message.role !== 'assistant' || message.noAnswer !== true) continue;
+      if (message.createdAt < from || message.createdAt >= to) continue;
+      const solution = this.solutions.get(message.solutionId);
+      if (!solution) continue;
+      const current = counts.get(solution.id) ?? {
+        ownerId: solution.ownerId,
+        solutionId: solution.id,
+        solutionName: solution.name,
+        count: 0,
+      };
+      counts.set(solution.id, { ...current, count: current.count + 1 });
+    }
+    return [...counts.values()];
+  }
+
+  async listUnansweredBetween(solutionId: string, from: string, to: string, limit: number) {
+    const questions: UnansweredQuestion[] = [];
+    for (const [index, message] of this.botMessages.entries()) {
+      if (message.solutionId !== solutionId || message.role !== 'assistant') continue;
+      if (message.noAnswer !== true || message.createdAt < from || message.createdAt >= to)
+        continue;
+      const asked = this.botMessages
+        .slice(0, index)
+        .filter(
+          (item) =>
+            item.conversationId === message.conversationId &&
+            item.role === 'user' &&
+            item.createdAt <= message.createdAt,
+        )
+        .at(-1);
+      if (asked) questions.push({ question: asked.content, createdAt: message.createdAt });
+    }
+    // Новые первыми; при равном времени — добавленные позже.
+    return questions
+      .reverse()
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, limit);
+  }
+
   async listLeads(ownerId: string, solutionId: string, limit: number) {
     if (!this.owns(ownerId, solutionId)) return [];
     return [...this.leads.values()]
@@ -700,7 +763,7 @@ const BOT_MESSAGE_COLUMNS =
   'id, conversation_id, solution_id, user_id, role, content, data, credits_usd, status, created_at';
 
 const toBotMessage = (row: BotMessageRow): BotMessage => {
-  const data = json<Pick<BotMessage, 'model' | 'offerContact'>>(row.data, {
+  const data = json<Pick<BotMessage, 'model' | 'offerContact' | 'noAnswer'>>(row.data, {
     model: null,
     offerContact: false,
   });
@@ -713,6 +776,7 @@ const toBotMessage = (row: BotMessageRow): BotMessage => {
     content: row.content,
     model: data.model ?? null,
     offerContact: Boolean(data.offerContact),
+    ...(data.noAnswer === true ? { noAnswer: true } : {}),
     creditsUsd: Number(row.credits_usd),
     status: row.status,
     createdAt: iso(row.created_at),
@@ -1105,7 +1169,11 @@ export class PostgresBuilderStore implements BuilderStore {
         message.ownerId,
         message.role,
         message.content,
-        JSON.stringify({ model: message.model, offerContact: message.offerContact }),
+        JSON.stringify({
+          model: message.model,
+          offerContact: message.offerContact,
+          ...(message.noAnswer === true ? { noAnswer: true } : {}),
+        }),
         message.creditsUsd,
         message.status,
         message.createdAt,
@@ -1240,6 +1308,48 @@ export class PostgresBuilderStore implements BuilderStore {
       [solutionId, from, to, limit],
     );
     return rows.map(toLead);
+  }
+
+  async unansweredCountsBetween(from: string, to: string) {
+    // От решений к сообщениям: индекс bot_messages_solution_day (solution_id, created_at).
+    const rows = await this.db.query<{
+      user_id: string;
+      solution_id: string;
+      name: string;
+      count: string | number;
+    }>(
+      `SELECT s.user_id, s.id AS solution_id, s.name, count(*) AS count
+       FROM solutions s JOIN bot_messages a ON a.solution_id = s.id
+       WHERE a.created_at >= $1::timestamptz AND a.created_at < $2::timestamptz
+         AND a.role = 'assistant' AND a.data ->> 'noAnswer' = 'true'
+       GROUP BY s.user_id, s.id, s.name`,
+      [from, to],
+    );
+    return rows.map((row) => ({
+      ownerId: row.user_id,
+      solutionId: row.solution_id,
+      solutionName: row.name,
+      count: Number(row.count),
+    }));
+  }
+
+  async listUnansweredBetween(solutionId: string, from: string, to: string, limit: number) {
+    // Вопрос — последнее сообщение клиента в том же разговоре до ответа (индекс bot_messages_conversation).
+    const rows = await this.db.query<{ question: string; created_at: string | Date }>(
+      `SELECT u.content AS question, a.created_at
+       FROM bot_messages a
+       CROSS JOIN LATERAL (
+         SELECT content FROM bot_messages
+         WHERE conversation_id = a.conversation_id AND role = 'user'
+           AND created_at <= a.created_at
+         ORDER BY created_at DESC LIMIT 1
+       ) u
+       WHERE a.solution_id = $1 AND a.created_at >= $2::timestamptz AND a.created_at < $3::timestamptz
+         AND a.role = 'assistant' AND a.data ->> 'noAnswer' = 'true'
+       ORDER BY a.created_at DESC LIMIT $4`,
+      [solutionId, from, to, limit],
+    );
+    return rows.map((row) => ({ question: row.question, createdAt: iso(row.created_at) }));
   }
 
   async listLeads(ownerId: string, solutionId: string, limit: number) {

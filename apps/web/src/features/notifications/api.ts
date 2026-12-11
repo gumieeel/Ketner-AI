@@ -4,7 +4,7 @@ import { API_BASE } from '@/lib/api-config';
 
 /** Письма владельцу из настроек (сервер: routes/billing.ts, `/billing/notifications`). */
 export interface EmailPrefs {
-  /** Сводка заявок за неделю — по понедельникам, если были заявки. */
+  /** Сводка заявок за неделю — по понедельникам, если были заявки или вопросы без ответа. */
   weeklyLeads: boolean;
 }
 
