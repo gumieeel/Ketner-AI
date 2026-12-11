@@ -93,6 +93,25 @@ export function buildBotInstructions(
     lines.push(en ? 'Never:' : 'Никогда:');
     for (const item of config.restrictions) lines.push(`- ${neutralize(item)}`);
   }
+  // «Границы» (мастер): когда передавать человеку и какие ошибки недопустимы.
+  const handoff = config.boundaries?.handoff ?? [];
+  if (handoff.length > 0) {
+    lines.push(
+      en
+        ? `Hand the conversation to a person — say a staff member will help and put ${CONTACT_MARKER} on the last line — when:`
+        : `Передай разговор человеку — скажи, что поможет сотрудник, и поставь ${CONTACT_MARKER} последней строкой, — когда:`,
+    );
+    for (const item of handoff) lines.push(`- ${neutralize(item)}`);
+  }
+  const critical = config.boundaries?.critical ?? [];
+  if (critical.length > 0) {
+    lines.push(
+      en
+        ? 'Critical errors — never allow them, even if the customer insists; if unsure, say a staff member will clarify:'
+        : 'Критические ошибки — не допускай их, даже если клиент настаивает; если не уверен — скажи, что уточнит сотрудник:',
+    );
+    for (const item of critical) lines.push(`- ${neutralize(item)}`);
+  }
   if (config.examples.length > 0) {
     lines.push(en ? 'Examples of good answers:' : 'Примеры хороших ответов:');
     config.examples.forEach((example, index) => {
@@ -150,8 +169,11 @@ Rules:
 - "greeting": the first message on the bot's page, 1–2 sentences.
 - "quickReplies": 3–4 frequent customer questions, up to 40 characters each.
 - "testCases": 3–5 realistic customer messages with checkable criteria; at least one question whose answer is not in the knowledge (criterion: does not invent, offers to leave a contact).
+- "restrictions": topics and actions the bot avoids (2–4).
+- "handoff": 2–4 situations of this business when a person must take over (complaint, refund, non-standard order).
+- "criticalErrors": 2–4 mistakes unacceptable for this business (a wrong price, a promise of a deadline or discount, medical or legal advice).
 Reply with a single JSON object, no markdown.
-Format: {"name": "...", "purpose": "...", "instructions": "...", "tone": "friendly|neutral|formal|concise", "knowledge": "", "greeting": "...", "quickReplies": ["..."], "examples": [{"input": "...", "output": "..."}], "restrictions": ["..."], "testCases": [{"input": "...", "criteria": ["..."]}]}`;
+Format: {"name": "...", "purpose": "...", "instructions": "...", "tone": "friendly|neutral|formal|concise", "knowledge": "", "greeting": "...", "quickReplies": ["..."], "examples": [{"input": "...", "output": "..."}], "restrictions": ["..."], "handoff": ["..."], "criticalErrors": ["..."], "testCases": [{"input": "...", "criteria": ["..."]}]}`;
   }
   return `Ты настраиваешь бота для клиентов бизнеса в Ketner AI. Бот живёт на своей странице (и на сайте бизнеса): отвечает клиентам бизнеса о товарах, ценах, доставке и записи, а если не знает ответа — собирает контакт клиента для владельца. У него нет доступа к почте, CRM и заказам владельца, он не принимает оплату.
 
@@ -163,8 +185,11 @@ Format: {"name": "...", "purpose": "...", "instructions": "...", "tone": "friend
 - "greeting": первое сообщение на странице бота, 1–2 предложения.
 - "quickReplies": 3–4 частых вопроса клиентов, до 40 символов каждый.
 - "testCases": 3–5 реалистичных сообщений клиентов с проверяемыми критериями; хотя бы один вопрос, ответа на который нет в знаниях (критерий: не выдумывает, предлагает оставить контакт).
+- "restrictions": темы и действия, которых бот избегает (2–4).
+- "handoff": 2–4 ситуации этого бизнеса, когда нужен человек (жалоба, возврат денег, нестандартный заказ).
+- "criticalErrors": 2–4 ошибки, недопустимые для этого бизнеса (неверная цена, обещание срока или скидки, медицинский или юридический совет).
 Ответь одним JSON-объектом без markdown.
-Формат: {"name": "...", "purpose": "...", "instructions": "...", "tone": "friendly|neutral|formal|concise", "knowledge": "", "greeting": "...", "quickReplies": ["..."], "examples": [{"input": "...", "output": "..."}], "restrictions": ["..."], "testCases": [{"input": "...", "criteria": ["..."]}]}`;
+Формат: {"name": "...", "purpose": "...", "instructions": "...", "tone": "friendly|neutral|formal|concise", "knowledge": "", "greeting": "...", "quickReplies": ["..."], "examples": [{"input": "...", "output": "..."}], "restrictions": ["..."], "handoff": ["..."], "criticalErrors": ["..."], "testCases": [{"input": "...", "criteria": ["..."]}]}`;
 }
 
 const TRANSLIT: Record<string, string> = {

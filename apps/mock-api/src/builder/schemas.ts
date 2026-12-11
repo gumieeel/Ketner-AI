@@ -37,28 +37,51 @@ const list = <T extends z.ZodType>(item: T, max: number) =>
 
 export const toneSchema = z.enum(['friendly', 'neutral', 'formal', 'concise']);
 
+/** Пункт «Границ» — как пункт «Чего избегать»: до 8 строк по 200 символов. */
+const boundaryList = z
+  .array(z.string().trim().min(1).max(LIMITS.restrictionChars))
+  .max(LIMITS.restrictions);
+
 /** Настройки от пользователя: строго по длине (лишнее — ошибка, а не обрезка). */
-export const assistantConfigBodySchema = z.object({
-  name: z.string().trim().min(1).max(LIMITS.name),
-  purpose: z.string().trim().max(LIMITS.purpose).default(''),
-  instructions: z.string().trim().max(LIMITS.instructions).default(''),
-  tone: toneSchema.default('friendly'),
-  knowledge: z.string().trim().max(LIMITS.knowledge).default(''),
-  examples: z
-    .array(
-      z.object({
-        input: z.string().trim().min(1).max(LIMITS.exampleChars),
-        output: z.string().trim().min(1).max(LIMITS.exampleChars),
-      }),
-    )
-    .max(LIMITS.examples)
-    .default([]),
-  restrictions: z
-    .array(z.string().trim().min(1).max(LIMITS.restrictionChars))
-    .max(LIMITS.restrictions)
-    .default([]),
-  language: z.enum(['ru', 'en']).default('ru'),
-});
+export const assistantConfigBodySchema = z
+  .object({
+    name: z.string().trim().min(1).max(LIMITS.name),
+    purpose: z.string().trim().max(LIMITS.purpose).default(''),
+    instructions: z.string().trim().max(LIMITS.instructions).default(''),
+    tone: toneSchema.default('friendly'),
+    knowledge: z.string().trim().max(LIMITS.knowledge).default(''),
+    examples: z
+      .array(
+        z.object({
+          input: z.string().trim().min(1).max(LIMITS.exampleChars),
+          output: z.string().trim().min(1).max(LIMITS.exampleChars),
+        }),
+      )
+      .max(LIMITS.examples)
+      .default([]),
+    restrictions: z
+      .array(z.string().trim().min(1).max(LIMITS.restrictionChars))
+      .max(LIMITS.restrictions)
+      .default([]),
+    /** «Границы»: оба списка пусты — поля нет (настройки без границ не дают новой версии). */
+    boundaries: z
+      .object({
+        handoff: boundaryList.default([]),
+        critical: boundaryList.default([]),
+      })
+      .optional()
+      .transform((value) =>
+        value && (value.handoff.length > 0 || value.critical.length > 0) ? value : undefined,
+      ),
+    language: z.enum(['ru', 'en']).default('ru'),
+  })
+  .transform(
+    ({
+      boundaries,
+      ...config
+    }): typeof config & { boundaries?: { handoff: string[]; critical: string[] } } =>
+      boundaries ? { ...config, boundaries } : config,
+  );
 
 export const testCaseBodySchema = z.object({
   input: z.string().trim().min(1).max(LIMITS.caseInput),
@@ -111,6 +134,9 @@ export const draftOutputSchema = z.object({
     LIMITS.examples,
   ),
   restrictions: list(requiredText(LIMITS.restrictionChars), LIMITS.restrictions),
+  /** Только у бота для клиентов: «Границы» — когда передавать человеку, критические ошибки. */
+  handoff: list(requiredText(LIMITS.restrictionChars), LIMITS.restrictions),
+  criticalErrors: list(requiredText(LIMITS.restrictionChars), LIMITS.restrictions),
   /** Только у бота для клиентов: приветствие и кнопки частых вопросов. */
   greeting: text(300).default(''),
   quickReplies: list(requiredText(60), 4),

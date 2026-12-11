@@ -85,6 +85,13 @@ export const agentSpecSchema = z.strictObject({
   /** Id действий из словаря platform/risk.ts. Риск и одобрение — из кода, не отсюда. */
   allowedActions: z.array(z.string().min(1).max(64)).max(20),
   restrictions: z.array(requiredText(LIMITS.restrictionChars)).max(LIMITS.restrictions),
+  /** «Границы» владельца (мастер): когда передавать человеку, критические ошибки. Нет — не заданы. */
+  boundaries: z
+    .strictObject({
+      handoff: z.array(requiredText(LIMITS.restrictionChars)).max(LIMITS.restrictions),
+      critical: z.array(requiredText(LIMITS.restrictionChars)).max(LIMITS.restrictions),
+    })
+    .optional(),
   escalation: z.array(escalationRuleSchema).max(10),
   input: dataShapeSchema,
   output: dataShapeSchema,
@@ -254,6 +261,14 @@ export function agentSpecFromLegacy(source: LegacyAgentSource): AgentSpec {
     },
     allowedActions: [...defaults.allowedActions],
     restrictions: [...config.restrictions],
+    ...(config.boundaries
+      ? {
+          boundaries: {
+            handoff: [...config.boundaries.handoff],
+            critical: [...config.boundaries.critical],
+          },
+        }
+      : {}),
     escalation: defaults.escalation.map((rule) => ({ ...rule })),
     input: TEXT_SHAPE,
     output: TEXT_SHAPE,
@@ -292,6 +307,14 @@ export function agentSpecToLegacy(
     knowledge: spec.knowledge.inline,
     examples: spec.knowledge.examples.map((example) => ({ ...example })),
     restrictions: [...spec.restrictions],
+    ...(spec.boundaries
+      ? {
+          boundaries: {
+            handoff: [...spec.boundaries.handoff],
+            critical: [...spec.boundaries.critical],
+          },
+        }
+      : {}),
     language: spec.language,
   };
   if (template === 'personal_assistant') {

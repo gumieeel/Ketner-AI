@@ -81,6 +81,19 @@ export const legacySources: Array<{ title: string; source: LegacyAgentSource }> 
     },
   },
   {
+    title: 'бот с «Границами» (мастер)',
+    source: {
+      template: 'customer_bot',
+      config: assistantConfig({
+        boundaries: {
+          handoff: ['Жалоба на заказ', 'Возврат денег'],
+          critical: ['Назвать цену, которой нет в знаниях'],
+        },
+      }),
+      bot: botSettings(),
+    },
+  },
+  {
     title: 'бот без кнопок, приветствия и исправлений, минимальный потолок',
     source: {
       template: 'customer_bot',

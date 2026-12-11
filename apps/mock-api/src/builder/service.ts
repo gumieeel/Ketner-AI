@@ -586,6 +586,9 @@ export class BuilderService {
       knowledge: draft.knowledge,
       examples: draft.examples,
       restrictions: draft.restrictions,
+      ...(isBot && (draft.handoff.length > 0 || draft.criticalErrors.length > 0)
+        ? { boundaries: { handoff: draft.handoff, critical: draft.criticalErrors } }
+        : {}),
       language,
     };
     const fromAnalysis = templatesFromFlow(opportunity.flow);

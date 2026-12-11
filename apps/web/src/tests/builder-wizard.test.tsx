@@ -384,6 +384,41 @@ describe('мастер решения: шаги 1–2', () => {
     });
   });
 
+  it('шаг 2: «Границы» — чего избегать, когда передавать человеку, критические ошибки', async () => {
+    const calls = server();
+    renderRoute('/solutions/b1/setup');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Границы' }));
+    expect(screen.getByText(/Эти правила сильнее остальных настроек/)).toBeVisible();
+    // «Чего избегать» переехало из «Поведения» в «Границы».
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить запрет' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Чего избегать 1' }), {
+      target: { value: 'Не обсуждать конкурентов' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить случай' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Когда передавать человеку 1' }), {
+      target: { value: 'Жалоба на заказ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить ошибку' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Критическая ошибка 1' }), {
+      target: { value: 'Назвать цену, которой нет в знаниях' },
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Поведение' }));
+    expect(screen.queryByRole('textbox', { name: /Чего избегать/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить как новую версию' }));
+
+    await waitFor(() =>
+      expect(calls.some((call) => call.path === '/api/solutions/b1/config')).toBe(true),
+    );
+    const put = calls.find((call) => call.path === '/api/solutions/b1/config')!;
+    expect(put.body!.config).toMatchObject({
+      restrictions: expect.arrayContaining(['Не обсуждать конкурентов']),
+      boundaries: {
+        handoff: ['Жалоба на заказ'],
+        critical: ['Назвать цену, которой нет в знаниях'],
+      },
+    });
+  });
+
   it('шаг 2: автоматизации — переключатель сохраняется сразу, недоступная — с причиной', async () => {
     const calls = server();
     renderRoute('/solutions/b1/setup');

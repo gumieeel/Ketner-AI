@@ -2490,6 +2490,22 @@ export const en: Record<TranslationKey, string> = {
   'wizard.setup.label': 'Agent setup',
   'wizard.setup.tab.behavior': 'Behaviour',
   'wizard.setup.tab.knowledge': 'Knowledge',
+  'wizard.setup.tab.boundaries': 'Boundaries',
+  'wizard.boundaries.lead':
+    'What the agent must not do, when to call a person and which errors to avoid. These rules override the other settings.',
+  'wizard.boundaries.avoid': 'What to avoid',
+  'wizard.boundaries.avoidHint': 'Forbidden topics and actions, e.g. "Do not discuss competitors".',
+  'wizard.boundaries.avoidItem': 'What to avoid',
+  'wizard.boundaries.handoff': 'When to hand off to a person',
+  'wizard.boundaries.handoffHint':
+    'The agent will say a staff member will help and offer to leave a contact, e.g. "Order complaint", "Refund".',
+  'wizard.boundaries.handoffItem': 'When to hand off',
+  'wizard.boundaries.addHandoff': 'Add a case',
+  'wizard.boundaries.critical': 'Critical errors',
+  'wizard.boundaries.criticalHint':
+    'What the agent must never do, e.g. "Name a price that is not in the knowledge".',
+  'wizard.boundaries.criticalItem': 'Critical error',
+  'wizard.boundaries.addCritical': 'Add an error',
   'wizard.setup.tab.automations': 'Automations',
   'wizard.setup.tone': 'Tone of voice',
   'wizard.panel.label': 'Agent check',
