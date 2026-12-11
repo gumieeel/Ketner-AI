@@ -21,15 +21,20 @@ import type { AmocrmConnections } from './amocrm-connections.js';
 
 export const N8N_ERASURE_STEP = 'n8n';
 
+/**
+ * Всё, что стирается у аккаунта в разделе шаблонов n8n. Поля обязательны: сервер (store/index.ts) и
+ * скрипт поддержки (scripts/erase-account.ts) передают каждое — хранилище или явный `null`, — так
+ * новый провайдер, забытый в одном из мест, не соберётся.
+ */
 export interface N8nErasureDeps {
   store: IntegrationConnectionStore;
   connections: NotionConnections;
-  deployments?: AutomationDeploymentStore;
-  states?: NotionStateStore;
-  google?: GoogleConnections;
-  googleStates?: GoogleTemplatesStateStore;
-  amocrm?: AmocrmConnections;
-  amocrmStates?: NotionStateStore;
+  deployments: AutomationDeploymentStore | null;
+  states: NotionStateStore | null;
+  google: GoogleConnections | null;
+  googleStates: GoogleTemplatesStateStore | null;
+  amocrm: AmocrmConnections | null;
+  amocrmStates: NotionStateStore | null;
 }
 
 export function registerN8nErasure(registry: AccountErasure, deps: N8nErasureDeps): void {

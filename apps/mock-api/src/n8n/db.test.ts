@@ -111,7 +111,12 @@ test('подключения Notion в Postgres (миграция 0018)', async 
   registerN8nErasure(registry, {
     store: reloaded.store,
     connections: reloaded.service,
+    deployments: null,
     states,
+    google: null,
+    googleStates: null,
+    amocrm: null,
+    amocrmStates: null,
   });
   const report = await eraseAccount('u-a', registry);
   assert.equal(report.complete, true);

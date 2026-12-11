@@ -31,8 +31,12 @@ import { createNotionConnections } from '../n8n/notion-connections.js';
 import { notionOAuthSettings } from '../n8n/notion-oauth.js';
 import { createNotionStateStore, type NotionStateDoc } from '../n8n/notion-state-store.js';
 import { createAmocrmConnections } from '../n8n/amocrm-connections.js';
+import { createGoogleConnections } from '../n8n/google-connections.js';
+import { googleTemplatesOAuthSettings } from '../n8n/google-oauth.js';
+import { createGoogleTemplatesStateStore } from '../n8n/google-state-store.js';
 import { amocrmOAuthSettings } from '../n8n/amocrm-oauth.js';
 import { DocStore } from '../store/doc-store.js';
+import type { N8nErasureDeps } from '../n8n/erasure.js';
 import { n8nAdapter } from '../n8n/runtime.js';
 import { n8nSchemaInMigrations } from '../n8n/switch.js';
 import {
@@ -83,7 +87,7 @@ export async function runEraseAccount(
   const whatsappChannels = createWhatsAppChannelStore();
   await attachWhatsAppChannelStore(deps.sql, whatsappChannels);
   // Таблицы 0018 есть только после миграции с согласия владельца.
-  let n8n;
+  let n8n: N8nErasureDeps | null = null;
   if (n8nSchemaInMigrations()) {
     const store = createIntegrationConnectionStore({ secret: deps.secret });
     const deployments = createAutomationDeploymentStore({ secret: deps.secret });
@@ -123,7 +127,29 @@ export async function runEraseAccount(
       fetchImpl: deps.fetchImpl,
       log: deps.log,
     });
-    n8n = { store, connections, states, deployments, amocrm, amocrmStates };
+    // Google для шаблонов: отзыв доступа у Google, учётные данные в n8n, строки, незавершённые
+    // подключения (google_templates_oauth).
+    const googleStates = createGoogleTemplatesStateStore();
+    await attachDocStoreSql(deps.sql, googleStates.docs);
+    const google = createGoogleConnections({
+      store,
+      n8n: () => n8nAdapter(),
+      settings: () => googleTemplatesOAuthSettings(),
+      purge: () => purge,
+      deployments: () => flows,
+      fetchImpl: deps.fetchImpl,
+      log: deps.log,
+    });
+    n8n = {
+      store,
+      connections,
+      deployments,
+      states,
+      google,
+      googleStates,
+      amocrm,
+      amocrmStates,
+    };
   }
 
   const registry = new AccountErasure();
