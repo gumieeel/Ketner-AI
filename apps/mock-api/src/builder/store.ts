@@ -114,6 +114,21 @@ export interface BuilderStore {
   countNewLeads(ownerId: string, solutionId: string): Promise<number>;
   /** Заявка владельца по id (доставка в Google Таблицу, google/delivery.ts). */
   getLead(ownerId: string, leadId: string): Promise<BotLead | null>;
+  /**
+   * Сколько заявок пришло за `[from, to)` у каждого решения всех владельцев — еженедельная сводка
+   * (builder/weekly-leads.ts). Решения без заявок не попадают.
+   */
+  leadCountsBetween(from: string, to: string): Promise<LeadCount[]>;
+  /** Первые `limit` заявок решения за `[from, to)`, по времени (индекс `bot_leads_solution`). */
+  listLeadsBetween(solutionId: string, from: string, to: string, limit: number): Promise<BotLead[]>;
+}
+
+/** Заявок у решения за период (builder/weekly-leads.ts). */
+export interface LeadCount {
+  ownerId: string;
+  solutionId: string;
+  solutionName: string;
+  count: number;
 }
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -421,6 +436,33 @@ export class MemoryBuilderStore implements BuilderStore {
 
   async createLead(lead: BotLead) {
     this.leads.set(lead.id, clone(lead));
+  }
+
+  async leadCountsBetween(from: string, to: string) {
+    const counts = new Map<string, LeadCount>();
+    for (const lead of this.leads.values()) {
+      if (lead.createdAt < from || lead.createdAt >= to) continue;
+      const solution = this.solutions.get(lead.solutionId);
+      if (!solution) continue;
+      const current = counts.get(solution.id) ?? {
+        ownerId: solution.ownerId,
+        solutionId: solution.id,
+        solutionName: solution.name,
+        count: 0,
+      };
+      counts.set(solution.id, { ...current, count: current.count + 1 });
+    }
+    return [...counts.values()];
+  }
+
+  async listLeadsBetween(solutionId: string, from: string, to: string, limit: number) {
+    return [...this.leads.values()]
+      .filter(
+        (item) => item.solutionId === solutionId && item.createdAt >= from && item.createdAt < to,
+      )
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(0, limit)
+      .map(clone);
   }
 
   async listLeads(ownerId: string, solutionId: string, limit: number) {
@@ -1167,6 +1209,37 @@ export class PostgresBuilderStore implements BuilderStore {
         lead.updatedAt,
       ],
     );
+  }
+
+  async leadCountsBetween(from: string, to: string) {
+    const rows = await this.db.query<{
+      user_id: string;
+      solution_id: string;
+      name: string;
+      count: string | number;
+    }>(
+      `SELECT s.user_id, s.id AS solution_id, s.name, count(*) AS count
+       FROM bot_leads l JOIN solutions s ON s.id = l.solution_id
+       WHERE l.created_at >= $1::timestamptz AND l.created_at < $2::timestamptz
+       GROUP BY s.user_id, s.id, s.name`,
+      [from, to],
+    );
+    return rows.map((row) => ({
+      ownerId: row.user_id,
+      solutionId: row.solution_id,
+      solutionName: row.name,
+      count: Number(row.count),
+    }));
+  }
+
+  async listLeadsBetween(solutionId: string, from: string, to: string, limit: number) {
+    const rows = await this.db.query<LeadRow>(
+      `SELECT ${LEAD_COLUMNS} FROM bot_leads
+       WHERE solution_id = $1 AND created_at >= $2::timestamptz AND created_at < $3::timestamptz
+       ORDER BY created_at LIMIT $4`,
+      [solutionId, from, to, limit],
+    );
+    return rows.map(toLead);
   }
 
   async listLeads(ownerId: string, solutionId: string, limit: number) {

@@ -627,3 +627,78 @@ test('миграция 0011: код до 0007 вставляет помощни�
     await sql.close();
   }
 });
+
+/** Еженедельная сводка (builder/weekly-leads.ts): заявки всех владельцев за период. */
+async function weeklyContract(store: BuilderStore): Promise<void> {
+  for (const [id, ownerId, slug] of [
+    ['w1', 'alice', 'w-one'],
+    ['w2', 'alice', 'w-two'],
+    ['w3', 'bob', 'w-three'],
+  ] as const) {
+    await store.createSolution(
+      botSolution(id, ownerId, slug),
+      { solutionId: id, number: 1, config: defaultConfig('Бот', 'ru'), createdAt: NOW },
+      [],
+    );
+  }
+  const lead = (id: string, solutionId: string, ownerId: string, createdAt: string) =>
+    store.createLead({
+      id,
+      solutionId,
+      ownerId,
+      conversationId: null,
+      name: `Клиент ${id}`,
+      contact: `+7 700 ${id}`,
+      question: '',
+      status: 'new',
+      createdAt,
+      updatedAt: createdAt,
+    });
+  await lead('a1', 'w1', 'alice', '2026-11-30T00:00:00.000Z'); // ровно начало — входит
+  await lead('a2', 'w1', 'alice', '2026-12-03T12:00:00.000Z');
+  await lead('a3', 'w2', 'alice', '2026-12-05T12:00:00.000Z');
+  await lead('b1', 'w3', 'bob', '2026-12-06T23:59:59.000Z');
+  await lead('old', 'w1', 'alice', '2026-11-29T23:59:59.000Z'); // до недели
+  await lead('next', 'w1', 'alice', '2026-12-07T00:00:00.000Z'); // конец — не входит
+
+  const from = '2026-11-30T00:00:00.000Z';
+  const to = '2026-12-07T00:00:00.000Z';
+  const counts = (await store.leadCountsBetween(from, to)).sort((a, b) =>
+    a.solutionId.localeCompare(b.solutionId),
+  );
+  assert.deepEqual(counts, [
+    { ownerId: 'alice', solutionId: 'w1', solutionName: 'Бот w1', count: 2 },
+    { ownerId: 'alice', solutionId: 'w2', solutionName: 'Бот w2', count: 1 },
+    { ownerId: 'bob', solutionId: 'w3', solutionName: 'Бот w3', count: 1 },
+  ]);
+  assert.deepEqual(
+    (await store.listLeadsBetween('w1', from, to, 10)).map((item) => item.id),
+    ['a1', 'a2'],
+  );
+  assert.deepEqual(
+    (await store.listLeadsBetween('w1', from, to, 1)).map((item) => item.id),
+    ['a1'],
+  );
+  assert.deepEqual(
+    await store.leadCountsBetween('2026-01-01T00:00:00.000Z', '2026-01-08T00:00:00.000Z'),
+    [],
+  );
+}
+
+test('сводка за неделю в памяти: число заявок по решениям и заявки за период', async () => {
+  await weeklyContract(new MemoryBuilderStore());
+});
+
+test('сводка за неделю в Postgres: та же логика', async (t) => {
+  const sql = await openTestSql();
+  if (!sql) {
+    t.skip('нет PGlite и TEST_DATABASE_URL');
+    return;
+  }
+  try {
+    await runMigrations(sql.db, MIGRATIONS);
+    await weeklyContract(new PostgresBuilderStore(sql.runner));
+  } finally {
+    await sql.close();
+  }
+});

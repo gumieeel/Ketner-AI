@@ -300,3 +300,34 @@ test('billing (C5): в production заглушки оплаты выключен
   assert.equal(report.purchased, false);
   assert.equal(report.granted, TRIAL_CREDITS);
 });
+
+test('настройки писем: сводка заявок за неделю включена по умолчанию, выключается и включается', async (t) => {
+  const server = await startTestServer();
+  t.after(() => server.close());
+  const url = `${server.baseUrl}/api/billing/notifications`;
+  assert.equal((await fetch(url)).status, 401);
+  const { token } = await signup(server.baseUrl, 'weekly-leads@example.com');
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+  const read = async () => readJson<{ weeklyLeads: boolean }>(await fetch(url, { headers }));
+  assert.deepEqual(await read(), { weeklyLeads: true });
+
+  const off = await fetch(url, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ weeklyLeads: false }),
+  });
+  assert.equal(off.status, 200);
+  assert.deepEqual(await readJson(off), { weeklyLeads: false });
+  assert.deepEqual(await read(), { weeklyLeads: false });
+
+  const bad = await fetch(url, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ weeklyLeads: 'no' }),
+  });
+  assert.equal(bad.status, 400);
+  assert.deepEqual(await read(), { weeklyLeads: false });
+
+  await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ weeklyLeads: true }) });
+  assert.deepEqual(await read(), { weeklyLeads: true });
+});
