@@ -243,6 +243,11 @@ test('шаблоны n8n у агентов и их запуски в Postgres (�
     store: second.store,
     connections: second.connections,
     deployments: second.deployments,
+    states: null,
+    google: null,
+    googleStates: null,
+    amocrm: null,
+    amocrmStates: null,
   });
   const report = await eraseAccount(USER, registry);
   assert.equal(report.complete, true);
