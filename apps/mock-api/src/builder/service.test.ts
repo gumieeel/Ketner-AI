@@ -8,6 +8,7 @@ import type { AssistantConfig } from './types.js';
 import { BuilderService, judgeVerdict, type BuilderCaller } from './service.js';
 import { MemoryBuilderStore } from './store.js';
 import { isToolConfig } from './types.js';
+import { assistantConfigBodySchema } from './schemas.js';
 import { BuildAllowance } from '../billing/build-allowance.js';
 import { MemoryCounterStore } from '../billing/cost-counters.js';
 
@@ -19,6 +20,8 @@ const DRAFT = JSON.stringify({
   knowledge: '',
   examples: [{ input: 'Где заказ?', output: 'Подскажите номер заказа.' }],
   restrictions: ['Не выдумывай сроки'],
+  handoff: ['Жалоба на качество'],
+  criticalErrors: ['Назвать неверную цену'],
   testCases: [
     { input: 'Где мой заказ?', criteria: ['Просит номер заказа'] },
     { input: 'Сколько стоит доставка?', criteria: ['Не выдумывает цену'] },
@@ -571,4 +574,65 @@ test('запуск: тарифы выключены или это помощни
   await service.whenIdle();
   const assistant = await service.activate(alice, created.solution.id);
   assert.equal(assistant.ok, true, 'помощник для себя — не активное решение тарифа');
+});
+
+test('«Границы»: бот из возможности получает их из черновика, помощник — нет; пустые не дают версии', async () => {
+  const { service, store } = await setup();
+  const bot = await service.createFromOpportunity(alice, {
+    analysisId: 'an-1',
+    opportunityId: 'o-bot',
+    confirm: true,
+  });
+  if (!bot.ok) return assert.fail('бот не создан');
+  const botConfig = (await store.getVersion('alice', bot.solution.id, 1))
+    ?.config as AssistantConfig;
+  assert.deepEqual(botConfig.boundaries, {
+    handoff: ['Жалоба на качество'],
+    critical: ['Назвать неверную цену'],
+  });
+
+  const assistant = await service.createFromOpportunity(alice, {
+    analysisId: 'an-1',
+    opportunityId: 'o-ok',
+    confirm: true,
+  });
+  if (!assistant.ok) return assert.fail('помощник не создан');
+  const assistantConfig = (await store.getVersion('alice', assistant.solution.id, 1))
+    ?.config as AssistantConfig;
+  assert.equal('boundaries' in assistantConfig, false, 'у помощника в чате границ нет');
+
+  // Те же настройки после схемы (пустые границы убраны) — новой версии нет.
+  const body = assistantConfigBodySchema.parse({
+    ...assistantConfig,
+    boundaries: { handoff: [], critical: [] },
+  });
+  assert.equal('boundaries' in body, false);
+  const same = await service.updateConfig(alice, assistant.solution.id, body as AssistantConfig);
+  assert.equal(same.ok && same.changed, false);
+});
+
+test('«Границы» в теле настроек: строго по длине, пустые строки — ошибка', () => {
+  const base = { name: 'Бот' };
+  assert.deepEqual(
+    assistantConfigBodySchema.parse({ ...base, boundaries: { handoff: ['  Жалоба  '] } })
+      .boundaries,
+    { handoff: ['Жалоба'], critical: [] },
+  );
+  assert.equal(assistantConfigBodySchema.parse(base).boundaries, undefined);
+  assert.equal(
+    assistantConfigBodySchema.safeParse({ ...base, boundaries: { critical: ['x'.repeat(201)] } })
+      .success,
+    false,
+  );
+  assert.equal(
+    assistantConfigBodySchema.safeParse({ ...base, boundaries: { handoff: ['   '] } }).success,
+    false,
+  );
+  assert.equal(
+    assistantConfigBodySchema.safeParse({
+      ...base,
+      boundaries: { handoff: Array.from({ length: 9 }, (_, i) => `п${i}`) },
+    }).success,
+    false,
+  );
 });

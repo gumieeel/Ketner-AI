@@ -27,9 +27,21 @@ export interface AssistantConfig {
   knowledge: string;
   /** Примеры «вопрос → хороший ответ». */
   examples: AssistantExample[];
-  /** Чего не делать никогда. */
+  /** Чего не делать никогда (в мастере — «Границы» → «Чего избегать»). */
   restrictions: string[];
+  /**
+   * «Границы» агента для клиентов (мастер, шаг «Настройка»): когда передавать разговор человеку и
+   * какие ошибки недопустимы. Нет поля — границы не заданы (так у всех версий до этого шага).
+   */
+  boundaries?: AssistantBoundaries;
   language: Language;
+}
+
+export interface AssistantBoundaries {
+  /** Когда передавать человеку: агент отвечает, что поможет сотрудник, и предлагает форму. */
+  handoff: string[];
+  /** Критические ошибки: чего агент не должен допустить ни при каких условиях. */
+  critical: string[];
 }
 
 export type SolutionStatus = 'draft' | 'active' | 'paused';
