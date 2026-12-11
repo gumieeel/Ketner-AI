@@ -5,9 +5,10 @@ import { openTestSql } from '../testing/sql.js';
 import { runMigrations } from './migrate.js';
 import { MIGRATIONS } from './migration-list.js';
 
-// 0020 (docs/whatsapp-channel/0020_whatsapp_channels.proposal.sql) — предложение на одобрение
-// владельцу, в migration-list.ts его нет. Тест применяет файл поверх 0000–0019, проверяет, что
-// принимается и что отвергается, откат и повторное применение.
+// 0020 (docs/whatsapp-channel/0020_whatsapp_channels.proposal.sql) одобрена владельцем 09.12.2026:
+// запись в migration-list.ts — дословно текст предложения с раздела «1. Канал». Тест проверяет
+// совпадение, применяет список миграций, что принимается и что отвергается, откат и повторное
+// применение файла предложения.
 const doc = (name: string) =>
   readFileSync(new URL(`../../../../docs/whatsapp-channel/${name}`, import.meta.url), 'utf8');
 const proposal = doc('0020_whatsapp_channels.proposal.sql');
@@ -15,25 +16,32 @@ const rollback = doc('0020_whatsapp_channels.rollback.sql');
 
 const SEALED = 'v1.aaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbb.cccccccccccc';
 
-test('0020: ещё не в списке миграций (ждёт одобрения владельца)', () => {
-  assert.ok(MIGRATIONS.every((migration) => !migration.id.startsWith('0020')));
-  assert.equal(MIGRATIONS.at(-1)?.id, '0019_template_approval');
+const MARKER = '-- 1. Канал: один номер WhatsApp Business — одно решение Ketner.';
+
+test('0020: после 0019, текст после заголовка дословно совпадает с одобренным', () => {
+  const index = MIGRATIONS.findIndex((migration) => migration.id === '0020_whatsapp_channels');
+  const entry = MIGRATIONS[index]!;
+  assert.equal(MIGRATIONS[index - 1]?.id, '0019_template_approval');
+  assert.ok(proposal.includes(MARKER));
+  const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
+  assert.equal(entry.sql.slice(entry.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);
+  // String.raw: обратные косые черты регулярного выражения формы токена не потерялись.
+  assert.ok(entry.sql.includes(String.raw`'^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'`));
 });
 
-test('0020 в Postgres: каналы и чаты WhatsApp — что принимается и что нет; откат', async (t) => {
+test('0020 в Postgres (из списка миграций): каналы и чаты WhatsApp — что принимается и что нет; откат', async (t) => {
   const sql = await openTestSql();
   if (!sql) {
     t.skip('нет PGlite и TEST_DATABASE_URL');
     return;
   }
   t.after(() => sql.close());
+  // 0020 — тем же путём, что при запуске сервера.
   await runMigrations(sql.db, MIGRATIONS);
   const q = (text: string) => sql.runner.query(text, []);
   const rejects = async (label: string, text: string) => {
     await assert.rejects(() => q(text), /violates|duplicate key/, label);
   };
-
-  await q(proposal);
   for (const [id, user] of [
     ['sol-a', 'u-a'],
     ['sol-b', 'u-a'],

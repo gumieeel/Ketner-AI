@@ -8,6 +8,8 @@ import { createGooglePrefsStore } from '../google/prefs.js';
 import { createWaitlistStore } from '../discovery/waitlist.js';
 import { createTelegramChannelStore } from '../telegram-channel/channel-store.js';
 import { createTelegramChatStore } from '../telegram-channel/chat-store.js';
+import { createWhatsAppChannelStore } from '../whatsapp-channel/channel-store.js';
+import { createWhatsAppChatStore } from '../whatsapp-channel/chat-store.js';
 import { createIntegrationConnectionStore } from '../n8n/connection-store.js';
 import { createNotionStateStore } from '../n8n/notion-state-store.js';
 import { createNotionConnections } from '../n8n/notion-connections.js';
@@ -70,6 +72,10 @@ export const telegramChannelStore = createTelegramChannelStore({
 });
 /** Чаты клиентов в каналах Telegram: Postgres (миграция 0017) после миграций, до того — память. */
 export const telegramChatStore = createTelegramChatStore();
+/** Каналы WhatsApp (docs/WHATSAPP_CHANNEL.md): Postgres (миграция 0020); на пилоте токена в базе нет. */
+export const whatsappChannelStore = createWhatsAppChannelStore();
+/** Чаты клиентов в каналах WhatsApp: Postgres (миграция 0020) после миграций, до того — память. */
+export const whatsappChatStore = createWhatsAppChatStore();
 /**
  * Подключения для шаблонов n8n (docs/N8N_TEMPLATES.md, 3): только Postgres (миграция 0018), без
  * неё раздел закрыт (n8n/switch.ts). Токены зашифрованы ключом из BETTER_AUTH_SECRET.
@@ -116,6 +122,7 @@ registerAccountErasure(accountErasure, {
   google: { store: googleConnectionStore, verifiers: googleVerifierStore, prefs: googlePrefsStore },
   waitlist: waitlistStore,
   telegramChannels: telegramChannelStore,
+  whatsappChannels: whatsappChannelStore,
   n8n: {
     store: integrationConnectionStore,
     connections: notionConnections,

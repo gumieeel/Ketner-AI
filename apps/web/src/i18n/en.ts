@@ -2443,6 +2443,29 @@ export const en: Record<TranslationKey, string> = {
     'The Telegram channel is temporarily switched off in Ketner: your bot @{username} is not answering customers right now. You can wait: once the channel is back on, the bot works again by itself. Or disconnect the bot: Ketner removes the webhook and erases the token, and you can connect the bot again once the channel is back.',
   'telegramChannel.reconnectedNotice': 'Connection restored: messages reach Ketner again.',
   'telegramChannel.error': 'Something went wrong. Please try again.',
+  'whatsappChannel.title': 'WhatsApp (pilot)',
+  'whatsappChannel.lead':
+    'Customers write to a WhatsApp number, this agent replies, and requests arrive here. For now this is a Ketner test number: only numbers added to the Meta app can write to it.',
+  'whatsappChannel.connect': 'Connect the number',
+  'whatsappChannel.connecting': 'Connecting…',
+  'whatsappChannel.connected': 'The agent replies on WhatsApp at {phone}.',
+  'whatsappChannel.lastOk': 'Last reply to a customer: {date}',
+  'whatsappChannel.open': 'Open the chat in WhatsApp',
+  'whatsappChannel.disconnect': 'Disconnect',
+  'whatsappChannel.reconnect': 'Connect again',
+  'whatsappChannel.payment':
+    'Meta is not delivering replies: the number has no payment method and this month’s free messages are used up.',
+  'whatsappChannel.unauthorized':
+    'The WhatsApp access key for {phone} no longer works, so customers get no replies.',
+  'whatsappChannel.unregistered':
+    '{phone} was removed from the WhatsApp Business Platform, so customers get no replies.',
+  'whatsappChannel.restricted':
+    'Meta restricted the WhatsApp Business account of {phone}, so customers get no replies.',
+  'whatsappChannel.switchedOff':
+    'WhatsApp is switched off in Ketner: {phone} does not reply to customers. You can disconnect it.',
+  'whatsappChannel.connectedNotice': 'The number is connected.',
+  'whatsappChannel.disconnectedNotice': 'The number is disconnected.',
+  'whatsappChannel.error': 'Something went wrong. Please try again.',
   'wizard.connections.telegramChannel.title': 'Your Telegram bot',
   'wizard.connections.telegramChannel.description':
     'The agent will answer customers in your own Telegram bot. Coming later.',

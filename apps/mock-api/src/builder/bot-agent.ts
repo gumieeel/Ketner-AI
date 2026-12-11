@@ -72,6 +72,8 @@ export interface BotAgentInput {
   funding?: 'allowance' | 'tier';
   /** Форма заявки уже была / заявка уже оставлена в этом разговоре (builder/contact-policy.ts). */
   contactState?: ContactState;
+  /** Строго по теме бизнеса (канал WhatsApp, docs/WHATSAPP_CHANNEL.md, раздел 9a). */
+  strictTopic?: boolean;
 }
 
 export interface BotAgentDeps {
@@ -340,7 +342,9 @@ export class BotAgentRuntime {
       assistant: {
         id: input.solutionId,
         instructions:
-          buildBotInstructions(config, bot, input.contactState) + toolInstructions(language),
+          buildBotInstructions(config, bot, input.contactState, {
+            strictTopic: input.strictTopic === true,
+          }) + toolInstructions(language),
         maxOutputTokens: input.maxOutputTokens,
         maxChargeUsd: input.replyCapUsd,
         replaceSystemPrompt: true,

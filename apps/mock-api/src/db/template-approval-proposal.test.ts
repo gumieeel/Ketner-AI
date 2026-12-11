@@ -18,10 +18,11 @@ const MARKER = '-- 1. Источник разрешения эффекта';
 
 const DEPLOYMENT = 'dep_gmail_aaaaaaaaaaaa';
 
-test('0019: последняя запись, текст после заголовка дословно совпадает с одобренным', () => {
-  const last = MIGRATIONS.at(-1)!;
-  assert.equal(last.id, '0019_template_approval');
-  assert.equal(MIGRATIONS.at(-2)?.id, '0018_n8n_templates');
+const INDEX = MIGRATIONS.findIndex((migration) => migration.id === '0019_template_approval');
+
+test('0019: после 0018, текст после заголовка дословно совпадает с одобренным', () => {
+  const last = MIGRATIONS[INDEX]!;
+  assert.equal(MIGRATIONS[INDEX - 1]?.id, '0018_n8n_templates');
   assert.ok(proposal.includes(MARKER));
   const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
   assert.equal(last.sql.slice(last.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);
@@ -35,8 +36,7 @@ test('0019 в Postgres: template_approval принимается, прочее �
   }
   t.after(() => sql.close());
   // Сначала — база как сейчас в работе (до 0019).
-  const before = MIGRATIONS.filter((migration) => migration.id !== '0019_template_approval');
-  assert.equal(before.length, MIGRATIONS.length - 1);
+  const before = MIGRATIONS.slice(0, INDEX);
   await runMigrations(sql.db, before);
   const q = (text: string) => sql.runner.query(text, []);
   const rejects = async (label: string, text: string) => {
@@ -62,7 +62,7 @@ test('0019 в Postgres: template_approval принимается, прочее �
   await q(effect('l1', 'calendar.create_event', 'risk_low'));
 
   // 0019 — тем же путём, что при запуске сервера: применяется только она.
-  const result = await runMigrations(sql.db, MIGRATIONS);
+  const result = await runMigrations(sql.db, MIGRATIONS.slice(0, INDEX + 1));
   assert.deepEqual(result.applied, ['0019_template_approval']);
 
   await q(effect('l2', 'message.send', `template_approval:${DEPLOYMENT}`));

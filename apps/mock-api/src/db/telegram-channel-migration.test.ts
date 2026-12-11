@@ -13,12 +13,12 @@ const proposal = doc('0017_telegram_channels.proposal.sql');
 const rollback = doc('0017_telegram_channels.rollback.sql');
 const MARKER = '-- 1. Канал: один бот Telegram владельца';
 
-test('0017: текст после заголовка дословно совпадает с одобренным; дальше — только 0018 и 0019', () => {
+test('0017: текст после заголовка дословно совпадает с одобренным; дальше — только 0018–0020', () => {
   const index = MIGRATIONS.findIndex((item) => item.id === '0017_telegram_channels');
   const last = MIGRATIONS[index]!;
   assert.deepEqual(
     MIGRATIONS.slice(index + 1).map((item) => item.id),
-    ['0018_n8n_templates', '0019_template_approval'],
+    ['0018_n8n_templates', '0019_template_approval', '0020_whatsapp_channels'],
   );
   assert.ok(proposal.includes(MARKER));
   const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');

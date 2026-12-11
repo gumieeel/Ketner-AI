@@ -28,6 +28,8 @@ import {
   waitlistStore as defaultWaitlistStore,
   telegramChannelStore as defaultTelegramChannelStore,
   telegramChatStore as defaultTelegramChatStore,
+  whatsappChannelStore as defaultWhatsAppChannelStore,
+  whatsappChatStore as defaultWhatsAppChatStore,
   integrationConnectionStore as defaultIntegrationConnectionStore,
   notionStateStore as defaultNotionStateStore,
   notionConnections as defaultNotionConnections,
@@ -73,6 +75,16 @@ import { createGithubRouter } from './github.js';
 import { createGoogleIntegrationRouter } from './google-integration.js';
 import { channelWebhookUrl, createTelegramChannelRouter } from './telegram-channel.js';
 import { notifyBrokenChannel } from '../telegram-channel/notices.js';
+import type { WhatsAppChannelStore } from '../whatsapp-channel/channel-store.js';
+import type { WhatsAppChatStore } from '../whatsapp-channel/chat-store.js';
+import { WhatsAppChannelRuntime, startWhatsAppChannelSweep } from '../whatsapp-channel/runtime.js';
+import {
+  whatsappChannelEnabledFor,
+  whatsappChannelEnabledForAnyone,
+  whatsappPilotConfig,
+} from '../whatsapp-channel/switch.js';
+import { notifyBrokenWhatsApp } from '../whatsapp-channel/notices.js';
+import { createWhatsAppChannelRouter } from './whatsapp-channel.js';
 import { createSheetsDelivery, startSheetsSweep } from '../google/delivery-runtime.js';
 import type { SheetsDelivery } from '../google/delivery.js';
 import { googleOAuthSettings } from '../google/oauth.js';
@@ -196,6 +208,14 @@ export interface ApiDeps {
   telegramWebhookBase?: () => string;
   /** Приём сообщений каналов Telegram этого сервера (тесты ждут фоновую обработку). */
   onTelegramRuntime?: (runtime: TelegramChannelRuntime) => void;
+  /** Каналы WhatsApp (docs/WHATSAPP_CHANNEL.md); в тестах — в памяти. */
+  whatsappChannelStore?: WhatsAppChannelStore;
+  /** Чаты клиентов в каналах WhatsApp; в тестах — в памяти. */
+  whatsappChatStore?: WhatsAppChatStore;
+  /** Запросы к WhatsApp Cloud API; в тестах подменяется. */
+  whatsappChannelFetch?: typeof fetch;
+  /** Приём сообщений канала WhatsApp (тесты ждут фоновую обработку). */
+  onWhatsAppRuntime?: (runtime: WhatsAppChannelRuntime) => void;
   /** Платежи, подписки и возвраты. */
   billingService?: BillingService;
   ai: AiConfig;
@@ -874,8 +894,10 @@ export function createApiRouter(deps: ApiDeps): Router {
     onSolutionDeleted: async (userId, solutionId) => {
       await n8nTemplates?.service.forgetSolution(userId, solutionId);
     },
-    onConversationDeleted: (conversationId) =>
-      (deps.telegramChatStore ?? defaultTelegramChatStore).forgetConversation(conversationId),
+    onConversationDeleted: async (conversationId) => {
+      await (deps.telegramChatStore ?? defaultTelegramChatStore).forgetConversation(conversationId);
+      await (deps.whatsappChatStore ?? defaultWhatsAppChatStore).forgetConversation(conversationId);
+    },
     // Схема бота: Google Таблица подключена, требует действия или на паузе из-за тарифа.
     googleSheetState: (userId) => {
       const connection = activeGoogleStore.get(userId);
@@ -954,6 +976,43 @@ export function createApiRouter(deps: ApiDeps): Router {
       fetchImpl: deps.telegramChannelFetch,
       runtime: () => telegramRuntime,
       ...(deps.telegramWebhookBase ? { webhookBase: deps.telegramWebhookBase } : {}),
+    }),
+  );
+  // Канал WhatsApp для клиентов (docs/WHATSAPP_CHANNEL.md): пилот, whatsapp-channel/switch.ts. Без
+  // пилота или переменных окружения — кабинет 503, вебхук `200` без действий, обхода нет.
+  const activeWhatsAppChannels = deps.whatsappChannelStore ?? defaultWhatsAppChannelStore;
+  const whatsappRuntime = new WhatsAppChannelRuntime({
+    channels: activeWhatsAppChannels,
+    chats: deps.whatsappChatStore ?? defaultWhatsAppChatStore,
+    bots: builderRuntime.bots,
+    journal: () => platformStores()?.journal ?? null,
+    config: whatsappPilotConfig,
+    enabledFor: whatsappChannelEnabledFor,
+    notifyBroken: (channel, code) =>
+      notifyBrokenWhatsApp(
+        {
+          siteUrl,
+          ownerEmail: (userId) => activeUserStore.findById(userId)?.email ?? null,
+          mailer: ownerMailer(deps),
+          telegram: {
+            canNotify: (userId) => (deps.botService ?? telegramBotService).canNotifyUser(userId),
+            notifyOwner: (userId, text) =>
+              (deps.botService ?? telegramBotService).notifyOwner(userId, text),
+          },
+        },
+        channel,
+        code,
+      ),
+    ...(deps.whatsappChannelFetch ? { fetchImpl: deps.whatsappChannelFetch } : {}),
+  });
+  deps.onWhatsAppRuntime?.(whatsappRuntime);
+  if (whatsappChannelEnabledForAnyone()) startWhatsAppChannelSweep(whatsappRuntime, platformStores);
+  router.use(
+    createWhatsAppChannelRouter({
+      store: activeWhatsAppChannels,
+      solutions: () => platformStores()?.builder ?? null,
+      runtime: () => whatsappRuntime,
+      ...(deps.whatsappChannelFetch ? { fetchImpl: deps.whatsappChannelFetch } : {}),
     }),
   );
   router.use(

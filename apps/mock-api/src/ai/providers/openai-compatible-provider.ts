@@ -65,7 +65,14 @@ export class OpenAICompatibleProvider extends OpenRouterProvider {
     body: Record<string, unknown>,
     reasoning: ProviderRequestOptions['reasoning'],
   ): Record<string, unknown> {
-    const { usage: _usage, reasoning: _reasoning, max_tokens: maxTokens, ...rest } = body;
+    // `provider` — поле OpenRouter (ai/no-training.ts); прямому API его не отправляем.
+    const {
+      usage: _usage,
+      reasoning: _reasoning,
+      provider: _provider,
+      max_tokens: maxTokens,
+      ...rest
+    } = body;
     const adapted: Record<string, unknown> = { ...rest, max_completion_tokens: maxTokens };
     if (rest.stream) adapted.stream_options = { include_usage: true };
     if (reasoning) {

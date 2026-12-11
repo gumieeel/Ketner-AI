@@ -6,7 +6,7 @@ import { runMigrations } from './migrate.js';
 import { MIGRATIONS } from './migration-list.js';
 
 // 0021 (docs/amocrm/0021_amocrm_provider.proposal.sql) — предложение на одобрение владельцу, в
-// migration-list.ts его нет. Тест применяет файл поверх 0000–0019: amoCRM принимается, прочее — как
+// migration-list.ts его нет. Тест применяет файл поверх списка миграций: amoCRM принимается, прочее — как
 // было; откат при строке amoCRM останавливается, без неё — проходит; повторное применение.
 const doc = (name: string) =>
   readFileSync(new URL(`../../../../docs/amocrm/${name}`, import.meta.url), 'utf8');
