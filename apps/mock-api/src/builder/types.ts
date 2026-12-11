@@ -226,6 +226,12 @@ export interface BotMessage {
   model: { id: string; name: string } | null;
   /** Бот предложил оставить контакт (не знает ответа, клиент просит человека, кончились кредиты). */
   offerContact: boolean;
+  /**
+   * Ответа на вопрос клиента нет в данных владельца (метка [[NO_ANSWER]] или offer_contact с
+   * причиной `unknown_answer`): вопрос попадает в «Вопросы без ответа» еженедельной сводки.
+   * Отмечается с этой версии; у прежних сообщений признака нет.
+   */
+  noAnswer?: boolean;
   /** Списано с кредитов владельца, $. */
   creditsUsd: number;
   status: 'complete' | 'error';

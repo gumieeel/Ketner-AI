@@ -47,7 +47,9 @@ describe('настройки → «Письма»: сводка заявок з�
       name: /Сводка заявок за неделю/,
     });
     expect(toggle).toBeChecked();
-    expect(within(section).getByText(/В неделю без заявок письма нет\./)).toBeInTheDocument();
+    expect(
+      within(section).getByText(/В неделю без заявок и таких вопросов письма нет\./),
+    ).toBeInTheDocument();
 
     const put = vi.fn();
     const base = globalThis.fetch;

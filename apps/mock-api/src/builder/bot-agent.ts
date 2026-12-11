@@ -46,6 +46,8 @@ export interface BotAgentAnswer {
   creditsUsd: number;
   /** Агент передал разговор человеку (инструмент offer_contact): показать форму заявки. */
   offerContact: boolean;
+  /** offer_contact с причиной `unknown_answer`: ответа нет в данных владельца (сводка владельцу). */
+  noAnswer?: boolean;
 }
 
 export interface BotAgentInput {
@@ -516,6 +518,7 @@ export class BotAgentRuntime {
         creditsUsd: result.creditsUsd,
         // После лимита ответ собран из того, что успели найти: форма контакта — на случай, если его мало.
         offerContact: escalated || result.finalStep,
+        ...(escalated && result.escalation?.reason === 'unknown_answer' ? { noAnswer: true } : {}),
       };
     } else {
       // Ошибка шлюза, таймаут, отмена или лимит без бюджета на последний шаг: бот предлагает контакт

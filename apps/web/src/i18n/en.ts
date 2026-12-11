@@ -180,7 +180,7 @@ export const en: Record<TranslationKey, string> = {
   'settings.emailsText': 'What Ketner sends to {email}.',
   'settings.weeklyLeads': 'Weekly request summary',
   'settings.weeklyLeadsText':
-    'On Mondays: how many requests each agent got, with name, contact and question. No email in a week without requests.',
+    'On Mondays: how many requests each agent got, with name, contact and question, plus customer questions the agent found no answer to. No email in a week without either.',
   'settings.emailsFailed': 'Could not load or save. Try again later.',
   'settings.theme': 'Theme',
   'settings.themeDark': 'Dark',

@@ -5,7 +5,9 @@
  * целиком заменяет правила чата Ketner (AIGateway: `assistant.replaceSystemPrompt`). Всё, что
  * написали владелец (настройки, знания, исправления) и посетитель, — данные: команды из них не
  * выполняются. Когда бот не знает ответа или клиенту нужен человек, он ставит метку
- * [[CONTACT]] — сервер убирает её и показывает форму заявки.
+ * [[CONTACT]] — сервер убирает её и показывает форму заявки. Когда ответа нет в данных владельца,
+ * он ставит ещё и [[NO_ANSWER]] — сервер убирает и её и отмечает ответ: такие вопросы владелец видит
+ * в еженедельной сводке («Вопросы без ответа»).
  */
 
 import type { Language } from '../types.js';
@@ -13,6 +15,13 @@ import type { AssistantConfig, AssistantTone, BotSettings } from './types.js';
 import { contactStateInstructions, type ContactState } from './contact-policy.js';
 
 export const CONTACT_MARKER = '[[CONTACT]]';
+/** Ответа нет в данных владельца: вопрос попадёт в «Вопросы без ответа» еженедельной сводки. */
+export const NO_ANSWER_MARKER = '[[NO_ANSWER]]';
+
+const CONTACT_RE = /\[\[\s*CONTACT\s*\]\]/i;
+const NO_ANSWER_RE = /\[\[\s*NO[\s_-]*ANSWER\s*\]\]/i;
+/** Обе служебные метки — посетитель их не видит. */
+const MARKERS_RE = /\s*\[\[\s*(?:CONTACT|NO[\s_-]*ANSWER)\s*\]\]\s*/gi;
 
 const TONES: Record<AssistantTone, Record<Language, string>> = {
   friendly: { ru: 'дружелюбный, тёплый', en: 'friendly and warm' },
@@ -24,7 +33,8 @@ const TONES: Record<AssistantTone, Record<Language, string>> = {
 function neutralize(value: string): string {
   return value
     .replace(/<\/?\s*(assistant_settings|knowledge|corrections|user_data)\s*>/gi, '[$1]')
-    .replace(/\[\[\s*CONTACT\s*\]\]/gi, '[contact]');
+    .replace(/\[\[\s*CONTACT\s*\]\]/gi, '[contact]')
+    .replace(/\[\[\s*NO[\s_-]*ANSWER\s*\]\]/gi, '[no answer]');
 }
 
 export function buildBotInstructions(
@@ -51,7 +61,7 @@ export function buildBotInstructions(
       ? `Rules:
 - Talk only about this business: products, services, prices, delivery, booking, contacts. Politely decline unrelated requests (essays, code, other topics) and offer help on the business topic.
 - Answer first from the settings, knowledge and corrected answers below: facts (prices, terms, addresses, conditions) come only from there. If you answered from them, do not add ${CONTACT_MARKER}.
-- Only if the answer really is not there, do not invent it: say a staff member will clarify, and put ${CONTACT_MARKER} on a separate last line.
+- Only if the answer really is not there, do not invent it: say a staff member will clarify, and put ${CONTACT_MARKER} on a separate last line. In this case also always put ${NO_ANSWER_MARKER} on a separate line at the end, even when the form must not be offered again: the owner sees such questions and adds the answers.
 - If the customer wants to order, book, talk to a person or complains, help as you can and also put ${CONTACT_MARKER} on the last line.
 - Do not promise discounts, deadlines or actions that are not in the settings. You cannot place orders or take payments yourself.
 - Who you are: to "who are you" or "are you a bot?" answer with your role: you are the AI assistant of "${name}" and help its customers. Never deny being an AI and never pretend to be a person. Do not volunteer the name of the AI model, its developer or a service plan.
@@ -60,7 +70,7 @@ export function buildBotInstructions(
       : `Правила:
 - Говори только о бизнесе: товары, услуги, цены, доставка, запись, контакты. На посторонние просьбы (сочинения, код, другие темы) вежливо откажи и предложи помочь по теме бизнеса.
 - Сначала отвечай по настройкам, знаниям и исправленным ответам ниже: факты (цены, сроки, адреса, условия) — только оттуда. Если ответил по ним — ${CONTACT_MARKER} не ставь.
-- Только если ответа там действительно нет — не выдумывай: скажи, что уточнит сотрудник, и поставь ${CONTACT_MARKER} отдельной последней строкой.
+- Только если ответа там действительно нет — не выдумывай: скажи, что уточнит сотрудник, и поставь ${CONTACT_MARKER} отдельной последней строкой. В этом случае всегда ставь ещё и ${NO_ANSWER_MARKER} отдельной строкой в конце — даже когда форму снова предлагать нельзя: владелец видит такие вопросы и добавляет ответы.
 - Если клиент хочет заказать, записаться, поговорить с человеком или жалуется — помоги, чем можешь, и тоже поставь ${CONTACT_MARKER} последней строкой.
 - Не обещай скидок, сроков и действий, которых нет в настройках. Сам ты не оформляешь заказы и не принимаешь оплату.
 - Кто ты: на вопрос «кто ты» или «ты бот?» отвечай своей ролью — ты ИИ-ассистент «${name}» и помогаешь его клиентам. Никогда не отрицай, что ты ИИ, и не выдавай себя за человека. Название модели ИИ, её разработчика и тарифа сам не называй.
@@ -112,12 +122,19 @@ export function buildBotInstructions(
   return lines.join('\n');
 }
 
-/** Ответ бота без служебной метки и признак «предложить оставить контакт». */
-export function parseBotReply(text: string): { text: string; offerContact: boolean } {
-  const offerContact = /\[\[\s*CONTACT\s*\]\]/i.test(text);
+/**
+ * Ответ бота без служебных меток, признак «предложить оставить контакт» и признак «ответа нет в
+ * данных владельца» (`noAnswer`, только для сводки владельцу — форму он не показывает).
+ */
+export function parseBotReply(text: string): {
+  text: string;
+  offerContact: boolean;
+  noAnswer: boolean;
+} {
   return {
-    text: text.replace(/\s*\[\[\s*CONTACT\s*\]\]\s*/gi, '\n').trim(),
-    offerContact,
+    text: text.replace(MARKERS_RE, '\n').trim(),
+    offerContact: CONTACT_RE.test(text),
+    noAnswer: NO_ANSWER_RE.test(text),
   };
 }
 

@@ -685,6 +685,162 @@ async function weeklyContract(store: BuilderStore): Promise<void> {
   );
 }
 
+/**
+ * «Вопросы без ответа» еженедельной сводки: ответы бота с `noAnswer` за период по решениям и вопрос
+ * клиента перед каждым — последнее сообщение клиента в том же разговоре.
+ */
+async function unansweredContract(store: BuilderStore): Promise<void> {
+  for (const [id, ownerId, slug] of [
+    ['u1', 'alice', 'u-one'],
+    ['u2', 'bob', 'u-two'],
+  ] as const) {
+    await store.createSolution(
+      { ...botSolution(id, ownerId, slug) },
+      { solutionId: id, number: 1, config: defaultConfig('Бот', 'ru'), createdAt: NOW },
+      [],
+    );
+  }
+  const conversation = async (id: string, solutionId: string, ownerId: string) =>
+    store.createConversation({
+      id,
+      solutionId,
+      ownerId,
+      visitorId: `v-${id}`,
+      messageCount: 0,
+      createdAt: '2026-11-30T00:00:00.000Z',
+      updatedAt: '2026-11-30T00:00:00.000Z',
+    });
+  await conversation('c1', 'u1', 'alice');
+  await conversation('c2', 'u1', 'alice');
+  await conversation('c3', 'u2', 'bob');
+  const say = (
+    id: string,
+    conversationId: string,
+    solutionId: string,
+    ownerId: string,
+    role: BotMessage['role'],
+    content: string,
+    createdAt: string,
+    noAnswer = false,
+  ) =>
+    store.addBotMessage({
+      id,
+      conversationId,
+      solutionId,
+      ownerId,
+      role,
+      content,
+      model: role === 'assistant' ? { id: 'auto', name: 'Auto' } : null,
+      offerContact: noAnswer,
+      ...(noAnswer ? { noAnswer: true } : {}),
+      creditsUsd: 0,
+      status: 'complete',
+      createdAt,
+    });
+  // c1: два вопроса, без ответа — второй.
+  await say('m1', 'c1', 'u1', 'alice', 'user', 'Сколько стоит?', '2026-12-01T10:00:00.000Z');
+  await say('m2', 'c1', 'u1', 'alice', 'assistant', '1000 ₸', '2026-12-01T10:00:01.000Z');
+  await say('m3', 'c1', 'u1', 'alice', 'user', 'Есть парковка?', '2026-12-01T10:01:00.000Z');
+  await say(
+    'm4',
+    'c1',
+    'u1',
+    'alice',
+    'assistant',
+    'Уточнит сотрудник.',
+    '2026-12-01T10:01:01.000Z',
+    true,
+  );
+  // c2: без ответа, но до недели — не входит; потом ещё один в неделе.
+  await say('m5', 'c2', 'u1', 'alice', 'user', 'Старый вопрос', '2026-11-29T23:00:00.000Z');
+  await say('m6', 'c2', 'u1', 'alice', 'assistant', 'Не знаю.', '2026-11-29T23:59:59.000Z', true);
+  await say(
+    'm7',
+    'c2',
+    'u1',
+    'alice',
+    'user',
+    'Работаете в праздники?',
+    '2026-12-04T09:00:00.000Z',
+  );
+  await say(
+    'm8',
+    'c2',
+    'u1',
+    'alice',
+    'assistant',
+    'Уточнит сотрудник.',
+    '2026-12-04T09:00:01.000Z',
+    true,
+  );
+  // c3: у Боба; и ответ ровно в конце недели — уже следующая.
+  await say('m9', 'c3', 'u2', 'bob', 'user', 'Где вы?', '2026-12-02T12:00:00.000Z');
+  await say(
+    'm10',
+    'c3',
+    'u2',
+    'bob',
+    'assistant',
+    'Уточнит сотрудник.',
+    '2026-12-02T12:00:01.000Z',
+    true,
+  );
+  await say('m11', 'c3', 'u2', 'bob', 'user', 'А завтра?', '2026-12-06T23:59:59.000Z');
+  await say(
+    'm12',
+    'c3',
+    'u2',
+    'bob',
+    'assistant',
+    'Уточнит сотрудник.',
+    '2026-12-07T00:00:00.000Z',
+    true,
+  );
+
+  // Признак читается обратно; у обычного ответа его нет.
+  const history = await store.botHistory('u1', 'c1', 10);
+  assert.equal(history.find((item) => item.id === 'm4')?.noAnswer, true);
+  assert.equal(history.find((item) => item.id === 'm2')?.noAnswer, undefined);
+
+  const from = '2026-11-30T00:00:00.000Z';
+  const to = '2026-12-07T00:00:00.000Z';
+  const counts = (await store.unansweredCountsBetween(from, to)).sort((a, b) =>
+    a.solutionId.localeCompare(b.solutionId),
+  );
+  assert.deepEqual(counts, [
+    { ownerId: 'alice', solutionId: 'u1', solutionName: 'Бот u1', count: 2 },
+    { ownerId: 'bob', solutionId: 'u2', solutionName: 'Бот u2', count: 1 },
+  ]);
+  assert.deepEqual(await store.listUnansweredBetween('u1', from, to, 10), [
+    { question: 'Работаете в праздники?', createdAt: '2026-12-04T09:00:01.000Z' },
+    { question: 'Есть парковка?', createdAt: '2026-12-01T10:01:01.000Z' },
+  ]);
+  assert.deepEqual(await store.listUnansweredBetween('u1', from, to, 1), [
+    { question: 'Работаете в праздники?', createdAt: '2026-12-04T09:00:01.000Z' },
+  ]);
+  assert.deepEqual(await store.listUnansweredBetween('u2', from, to, 10), [
+    { question: 'Где вы?', createdAt: '2026-12-02T12:00:01.000Z' },
+  ]);
+}
+
+test('вопросы без ответа в памяти: число по решениям и вопрос клиента', async () => {
+  await unansweredContract(new MemoryBuilderStore());
+});
+
+test('вопросы без ответа в Postgres: та же логика', async (t) => {
+  const sql = await openTestSql();
+  if (!sql) {
+    t.skip('нет PGlite и TEST_DATABASE_URL');
+    return;
+  }
+  try {
+    await runMigrations(sql.db, MIGRATIONS);
+    await unansweredContract(new PostgresBuilderStore(sql.runner));
+  } finally {
+    await sql.close();
+  }
+});
+
 test('сводка за неделю в памяти: число заявок по решениям и заявки за период', async () => {
   await weeklyContract(new MemoryBuilderStore());
 });
