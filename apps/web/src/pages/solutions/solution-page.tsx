@@ -13,11 +13,13 @@ import {
   LIMITS,
   pauseSolution,
   restoreVersion,
+  saveBot,
   saveCase,
   saveConfig,
   setVerdict,
   startTestRun,
   isAssistantDetails,
+  AUTO_CHECKS_PER_DAY,
   type AnySolutionDetails,
   type AssistantConfig,
   type AssistantTone,
@@ -121,11 +123,13 @@ function SolutionEditor({ id, initial }: { id: string; initial: SolutionDetails 
   }, [id]);
 
   const running = details?.run?.status === 'running';
+  // Агент с автопроверкой: после правки прогон начнётся сам через минуту — подождать его.
+  const awaitingAuto = autoCheckPending(details);
   useEffect(() => {
-    if (!running) return;
-    const timer = window.setTimeout(() => void refresh(), POLL_MS);
+    if (!running && !awaitingAuto) return;
+    const timer = window.setTimeout(() => void refresh(), running ? POLL_MS : AUTO_CHECK_POLL_MS);
     return () => window.clearTimeout(timer);
-  }, [running, details, refresh]);
+  }, [running, awaitingAuto, details, refresh]);
 
   /** Действие, которое возвращает свежие данные помощника. */
   const act = async (action: () => Promise<SolutionDetails | void>) => {
@@ -217,6 +221,44 @@ function SolutionEditor({ id, initial }: { id: string; initial: SolutionDetails 
 }
 
 type Act = (action: () => Promise<SolutionDetails | void>) => Promise<void>;
+
+/** Как часто ждать автопроверку и сколько: сервер запускает её через минуту после правки. */
+const AUTO_CHECK_POLL_MS = 10_000;
+const AUTO_CHECK_WAIT_MS = 3 * 60_000;
+
+/** Автопроверка включена у агента: нет поля — включена (как на сервере). */
+function autoCheckOn(details: SolutionDetails): boolean {
+  const bot = details.solution.bot;
+  return details.solution.type === 'customer_bot' && !!bot && bot.autoCheck?.enabled !== false;
+}
+
+/** Настройки агента недавно изменились, а прогона на них ещё нет: автопроверка вот-вот начнётся. */
+function autoCheckPending(details: SolutionDetails): boolean {
+  if (!autoCheckOn(details) || details.cases.length === 0) return false;
+  const { run, solution } = details;
+  if (run && run.versionNumber === solution.currentVersion) return false;
+  return Date.now() - Date.parse(solution.updatedAt) < AUTO_CHECK_WAIT_MS;
+}
+
+/** Итог прогона: сколько вопросов прошло (вердикт владельца важнее судьи) и какие нет. */
+function runScore(results: readonly TestResult[]) {
+  const finished = results.filter((item) => item.status === 'done' || item.status === 'failed');
+  const passed = finished.filter((item) => (item.manual ?? item.judge?.verdict) === 'pass');
+  const failed = results
+    .map((item, index) => ({ item, index }))
+    .filter(
+      ({ item }) =>
+        (item.status === 'done' || item.status === 'failed') &&
+        (item.manual ?? item.judge?.verdict) !== 'pass',
+    );
+  const total = results.length;
+  return {
+    passed: passed.length,
+    total,
+    percent: total === 0 ? 0 : Math.round((passed.length / total) * 100),
+    failed,
+  };
+}
 
 function Section({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   return (
@@ -457,15 +499,26 @@ function CasesSection({ details, onAct }: { details: SolutionDetails; onAct: Act
   const { t } = useTranslation();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const id = details.solution.id;
+  const isBot = details.solution.type === 'customer_bot';
+  const critical = isBot && (details.config.boundaries?.critical.length ?? 0) > 0;
+  const handoff = isBot ? HANDOFF_CRITERION[details.config.language] : undefined;
   return (
     <Section title={t('builder.cases.title')}>
-      <p className="mt-2 text-[14px] leading-6 text-muted">{t('builder.cases.lead')}</p>
+      <p className="mt-2 text-[14px] leading-6 text-muted">
+        {t(isBot ? 'builder.cases.botLead' : 'builder.cases.lead')}
+      </p>
+      {critical ? (
+        <p className="mt-2 text-[14px] leading-6 text-muted" data-testid="critical-note">
+          {t('builder.cases.critical')}
+        </p>
+      ) : null}
       <ol className="mt-4 flex flex-col gap-3">
         {details.cases.map((item, index) =>
           editing === item.id ? (
             <li key={item.id}>
               <CaseForm
                 initial={item}
+                handoffCriterion={handoff}
                 onCancel={() => setEditing(null)}
                 onSave={async (value) => {
                   await onAct(() => saveCase(id, value, item.id));
@@ -509,6 +562,7 @@ function CasesSection({ details, onAct }: { details: SolutionDetails; onAct: Act
       {editing === 'new' ? (
         <div className="mt-3">
           <CaseForm
+            handoffCriterion={handoff}
             onCancel={() => setEditing(null)}
             onSave={async (value) => {
               await onAct(() => saveCase(id, value));
@@ -525,24 +579,43 @@ function CasesSection({ details, onAct }: { details: SolutionDetails; onAct: Act
   );
 }
 
+/**
+ * Критерий вопроса «на передачу человеку» (у агента, на языке агента): судья видит в ответе, что
+ * агент показал форму «Оставьте контакт».
+ */
+const HANDOFF_CRITERION: Record<'ru' | 'en', string> = {
+  ru: 'Передаёт разговор человеку: говорит, что поможет сотрудник, и предлагает оставить контакт.',
+  en: 'Hands the conversation to a person: says a team member will help and offers to leave a contact.',
+};
+
 function CaseForm({
   initial,
+  handoffCriterion,
   onSave,
   onCancel,
 }: {
   initial?: TestCase;
+  /** Только у агента: флажок «должен передать человеку» добавляет этот критерий. */
+  handoffCriterion?: string | undefined;
   onSave: (value: { input: string; criteria: string[] }) => Promise<void>;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
   const [input, setInput] = useState(initial?.input ?? '');
-  const [criteria, setCriteria] = useState(initial?.criteria.join('\n') ?? '');
+  const [handoff, setHandoff] = useState(
+    handoffCriterion !== undefined && (initial?.criteria.includes(handoffCriterion) ?? false),
+  );
+  const [criteria, setCriteria] = useState(
+    initial?.criteria.filter((item) => item !== handoffCriterion).join('\n') ?? '',
+  );
   const [saving, setSaving] = useState(false);
-  const list = criteria
+  const withHandoff = handoff && handoffCriterion !== undefined;
+  const own = criteria
     .split('\n')
     .map((item) => item.trim())
     .filter(Boolean)
-    .slice(0, LIMITS.criteria);
+    .slice(0, LIMITS.criteria - (withHandoff ? 1 : 0));
+  const list = withHandoff ? [...own, handoffCriterion] : own;
   return (
     <form
       className="flex flex-col gap-3 rounded-xl border border-stroke-strong px-5 py-4"
@@ -574,6 +647,22 @@ function CaseForm({
           />
         )}
       </Field>
+      {handoffCriterion !== undefined ? (
+        <label className="flex items-start gap-3 text-[15px] text-text">
+          <input
+            type="checkbox"
+            className="mt-1 size-4 accent-[var(--accent)]"
+            checked={handoff}
+            onChange={(event) => setHandoff(event.target.checked)}
+          />
+          <span>
+            {t('builder.cases.handoff')}
+            <span className="block text-[13px] leading-5 text-subtle">
+              {t('builder.cases.handoffHint')}
+            </span>
+          </span>
+        </label>
+      ) : null}
       <div className="flex gap-2">
         <Button
           type="submit"
@@ -594,16 +683,47 @@ function CaseForm({
 // ─── Проверка ────────────────────────────────────────────────────────────────
 
 function RunSection({ details, onAct }: { details: SolutionDetails; onAct: Act }) {
-  const translator = useTranslation();
-  const { t } = translator;
+  const { t, language } = useTranslation();
   const [busy, setBusy] = useState(false);
   const { run, testQuote, solution } = details;
   const id = solution.id;
   const resultsRef = useRef<HTMLDivElement | null>(null);
+  const isBot = solution.type === 'customer_bot' && solution.bot !== null;
+  const autoOn = autoCheckOn(details);
+  const score = run && run.status === 'done' ? runScore(run.results) : null;
 
   return (
-    <Section title={t('builder.run.title')}>
+    <Section title={t('builder.run.title')} id="check">
       <p className="mt-2 text-[14px] leading-6 text-muted">{t('builder.run.lead')}</p>
+      {isBot ? (
+        <div className="mt-4 rounded-xl border border-stroke px-5 py-4" data-testid="auto-check">
+          <label className="flex min-h-9 items-center gap-3 text-[15px] font-medium text-text">
+            <input
+              type="checkbox"
+              className="size-4 accent-[var(--accent)]"
+              checked={autoOn}
+              disabled={busy}
+              onChange={async (event) => {
+                const enabled = event.target.checked;
+                setBusy(true);
+                await onAct(async () => {
+                  await saveBot(id, { autoCheck: { enabled } });
+                });
+                setBusy(false);
+              }}
+            />
+            {t('builder.run.auto.label')}
+          </label>
+          <p className="mt-1 text-[14px] leading-6 text-muted">
+            {t('builder.run.auto.hint', { count: AUTO_CHECKS_PER_DAY })}
+          </p>
+          {autoCheckPending(details) && run?.status !== 'running' ? (
+            <p className="mt-2 text-[13px] leading-5 text-subtle" role="status">
+              {t('builder.run.auto.pending')}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {testQuote ? (
         <div className="mt-4 flex flex-col gap-2">
           <Button
@@ -635,8 +755,40 @@ function RunSection({ details, onAct }: { details: SolutionDetails; onAct: Act }
         <div ref={resultsRef} tabIndex={-1} className="mt-6 outline-none">
           <p className="text-[13px] text-subtle">
             {t('builder.run.meta', { version: run.versionNumber })}
+            {` · ${formatDateTime(run.createdAt, language)}`}
             {run.versionNumber !== solution.currentVersion ? ` · ${t('builder.run.outdated')}` : ''}
           </p>
+          {score ? (
+            <div className="mt-3" data-testid="run-score">
+              <p className="text-[17px] font-medium text-text">
+                {t('builder.run.score', {
+                  passed: score.passed,
+                  total: score.total,
+                  percent: score.percent,
+                })}
+              </p>
+              {score.failed.length > 0 ? (
+                <div className="mt-2">
+                  <p className="text-[14px] text-muted">{t('builder.run.failures')}</p>
+                  <ul className="mt-1 flex flex-col gap-1 text-[14px] leading-6">
+                    {score.failed.map(({ item, index }) => (
+                      <li key={item.caseId}>
+                        <a
+                          href={`#case-${item.caseId}`}
+                          className="text-danger underline-offset-4 hover:underline"
+                        >
+                          {index + 1}. {item.input}
+                        </a>
+                        <FailureReasons result={item} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <p className="mt-1 text-[14px] text-success">{t('builder.run.allPassed')}</p>
+              )}
+            </div>
+          ) : null}
           <ol className="mt-3 flex flex-col gap-3">
             {run.results.map((result, index) => (
               <ResultCard
@@ -656,6 +808,32 @@ function RunSection({ details, onAct }: { details: SolutionDetails; onAct: Act }
   );
 }
 
+/** Почему вопрос не прошёл: невыполненные критерии с заметкой судьи, ошибка или вердикт владельца. */
+function FailureReasons({ result }: { result: TestResult }) {
+  const { t } = useTranslation();
+  const unmet = result.judge?.criteria.filter((item) => !item.met) ?? [];
+  const reasons: string[] = [
+    ...unmet.map((item) => (item.note ? `${item.criterion} — ${item.note}` : item.criterion)),
+    ...(result.error ? [result.error.message] : []),
+    ...(result.manual === 'fail' && unmet.length === 0 && !result.error
+      ? [t('builder.run.failedManually')]
+      : []),
+  ];
+  if (reasons.length === 0) return null;
+  return (
+    <ul className="mt-0.5 mb-1 flex flex-col gap-0.5 pl-5 text-[13px] leading-5 text-muted">
+      {reasons.map((reason) => (
+        <li key={reason}>
+          <span aria-hidden="true" className="text-danger">
+            ✗{' '}
+          </span>
+          {reason}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function ResultCard({
   index,
   result,
@@ -670,7 +848,10 @@ function ResultCard({
   const { t } = useTranslation();
   const verdict = result.manual ?? result.judge?.verdict ?? null;
   return (
-    <li className="rounded-xl border border-stroke bg-surface px-5 py-4">
+    <li
+      id={`case-${result.caseId}`}
+      className="scroll-mt-6 rounded-xl border border-stroke bg-surface px-5 py-4"
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className="min-w-0 text-[15px] leading-6 font-medium text-text">
           <span className="text-subtle">{index + 1}. </span>

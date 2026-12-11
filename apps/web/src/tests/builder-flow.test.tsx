@@ -150,6 +150,34 @@ function installBuilderApi(initial: SolutionDetails) {
       };
       return json(200, state);
     }
+    if (path === '/s1/cases' && method === 'POST') {
+      state = {
+        ...state,
+        cases: [
+          ...state.cases,
+          {
+            id: `c${state.cases.length + 1}`,
+            position: state.cases.length,
+            input: String(body?.input),
+            criteria: body?.criteria as string[],
+            createdAt: '2026-10-31T10:00:00.000Z',
+            updatedAt: '2026-10-31T10:00:00.000Z',
+          },
+        ],
+      };
+      return json(201, state);
+    }
+    if (path === '/s1/bot' && method === 'PUT') {
+      const bot = state.solution.bot!;
+      state = {
+        ...state,
+        solution: {
+          ...state.solution,
+          bot: { ...bot, autoCheck: { ...bot.autoCheck, ...(body?.autoCheck as object) } },
+        },
+      } as SolutionDetails;
+      return json(200, { settings: state.solution.bot });
+    }
     if (path === '/s1/activate') {
       state = {
         ...state,
@@ -267,14 +295,104 @@ describe('Builder: помощник — настройки, проверка, в
       confirm: true,
     });
     expect(screen.getByText(/Не пройдено кейсов: 1/)).toBeVisible();
+    // Итог прогона: оценка и непройденные вопросы со ссылкой на разбор.
+    const score = screen.getByTestId('run-score');
+    expect(within(score).getByText('Оценка: 0 из 1 · 0%')).toBeVisible();
+    expect(within(score).getByRole('link', { name: '1. Сколько ехать заказу?' })).toHaveAttribute(
+      'href',
+      '#case-c1',
+    );
+    // Какой критерий не выполнен и почему — прямо в списке провалов.
+    expect(within(score).getByText('Называет срок 3 дня — Нет срока')).toBeVisible();
+    // У помощника для себя автопроверки нет.
+    expect(screen.queryByTestId('auto-check')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Засчитать' }));
     expect(await screen.findByText('Пройден · вручную')).toBeVisible();
+    expect(
+      within(screen.getByTestId('run-score')).getByText('Оценка: 1 из 1 · 100%'),
+    ).toBeVisible();
+    expect(screen.getByText('Все вопросы прошли.')).toBeVisible();
     fireEvent.click(await screen.findByRole('button', { name: 'Включить помощника' }));
     expect(await screen.findByText('Включено и работает на текущей версии.')).toBeVisible();
     expect(screen.getAllByRole('link', { name: 'Открыть чат' })[0]).toHaveAttribute(
       'href',
       '/solutions/s1/chat',
+    );
+  });
+
+  it('агент: автопроверка включена по умолчанию и выключается; критические ошибки — в каждом вопросе', async () => {
+    signIn();
+    const base = details();
+    const api = installBuilderApi(
+      details({
+        solution: {
+          ...base.solution,
+          type: 'customer_bot',
+          template: 'customer_bot',
+          bot: {
+            slug: 'lisa',
+            greeting: '',
+            quickReplies: [],
+            dailyCapCredits: 1000,
+            corrections: [],
+          },
+          // Только что сохранили настройки: прогона на этой версии ещё нет.
+          updatedAt: new Date().toISOString(),
+        },
+        config: { ...CONFIG, boundaries: { handoff: [], critical: ['Обещать скидки'] } },
+      }),
+    );
+    renderRoute('/solutions/s1');
+    await screen.findByRole('heading', { level: 1, name: CONFIG.name });
+    expect(screen.getByTestId('critical-note')).toHaveTextContent(
+      'Критические ошибки из «Границ» проверяются в каждом вопросе',
+    );
+    const auto = within(screen.getByTestId('auto-check'));
+    const toggle = auto.getByRole('checkbox', { name: 'Проверять автоматически' });
+    expect(toggle).toBeChecked();
+    expect(auto.getByText(/Не больше 5 раз в сутки/)).toBeVisible();
+    expect(auto.getByRole('status')).toHaveTextContent('проверка запустится сама');
+
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(
+        api.calls.find((call) => call.method === 'PUT' && call.path === '/api/solutions/s1/bot')
+          ?.body,
+      ).toEqual({ autoCheck: { enabled: false } }),
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId('auto-check')).getByRole('checkbox', {
+          name: 'Проверять автоматически',
+        }),
+      ).not.toBeChecked(),
+    );
+    expect(within(screen.getByTestId('auto-check')).queryByRole('status')).toBeNull();
+
+    // Вопрос на передачу человеку: флажок добавляет стандартный критерий на языке агента.
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить тест-кейс' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /Сообщение помощнику/ }), {
+      target: { value: 'Хочу пожаловаться на курьера' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: /Критерии хорошего ответа/ }), {
+      target: { value: 'Извиняется' },
+    });
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: /Агент должен передать разговор человеку/ }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить кейс' }));
+    await waitFor(() =>
+      expect(
+        api.calls.find((call) => call.method === 'POST' && call.path === '/api/solutions/s1/cases')
+          ?.body,
+      ).toEqual({
+        input: 'Хочу пожаловаться на курьера',
+        criteria: [
+          'Извиняется',
+          'Передаёт разговор человеку: говорит, что поможет сотрудник, и предлагает оставить контакт.',
+        ],
+      }),
     );
   });
 

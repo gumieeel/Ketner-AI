@@ -9,6 +9,7 @@ import { userStore } from './store/index.js';
 import { mailer } from './services/mailer.js';
 import { notificationChannelsLine } from './services/notification-channels.js';
 import { installProcessSafetyNet } from './process-safety.js';
+import { AUTO_CHECK_DELAY_MS } from './builder/auto-check.js';
 
 // Первым делом — страховка процесса: временный обрыв соединения с базой (Supabase закрыл его,
 // код 57P01) не роняет сервер; любая другая необработанная ошибка — выход с кодом 1, как раньше.
@@ -27,6 +28,8 @@ userStore.ensureSeedAdmin?.();
 // 2. Инициализируем Better Auth
 await initAuthDatabase(defaultBetterAuth);
 const app = createApp({
+  // «Проверка агента»: тест-кейсы агента прогоняются сами после изменений (builder/auto-check.ts).
+  autoCheckDelayMs: AUTO_CHECK_DELAY_MS,
   botService: telegramBotService,
   supportBotService: telegramSupportBotService,
 });

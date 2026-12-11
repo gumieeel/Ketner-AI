@@ -145,6 +145,11 @@ import { allowanceOver, budgetAlertText } from '../billing/build-allowance.js';
 /** Зависимости роутеров: подменяются в тестах. */
 export interface ApiDeps {
   store: ConversationStore;
+  /**
+   * «Проверка агента» (builder/auto-check.ts): пауза перед автопрогоном тест-кейсов, мс. Задаёт
+   * server.ts; нет — автопроверки нет (тесты приложения не запускают фоновых прогонов).
+   */
+  autoCheckDelayMs?: number;
   /** Тарифы аккаунтов, назначенные администратором (P3); в тестах — своё хранилище без файла. */
   accountTiers?: AccountTiers;
   /** Где установлен виджет бота (P10); в тестах — своё хранилище без файла. */
@@ -917,6 +922,7 @@ export function createApiRouter(deps: ApiDeps): Router {
   // на оба роутера: кабинет владельца (/solutions) и публичная страница бота (/b).
   const builderRuntime = createBuilderRuntime({
     ai: deps.ai,
+    ...(deps.autoCheckDelayMs !== undefined ? { autoCheckDelayMs: deps.autoCheckDelayMs } : {}),
     accountTiers: activeAccountTiers,
     userStore: activeUserStore,
     subscriptionStore: activeSubscriptionStore,

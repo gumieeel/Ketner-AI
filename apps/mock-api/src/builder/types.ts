@@ -84,10 +84,24 @@ export interface BotSettings {
    */
   automationsFromAnalysis?: AutomationTemplateId[];
   /**
+   * «Проверка агента»: прогон тест-кейсов сам после изменений настроек, исправлений или моделей Auto.
+   * Нет поля — проверка включена, модели ещё не записаны (бот создан до этого шага).
+   */
+  autoCheck?: BotAutoCheck;
+  /**
    * Старое поле шага «заявка → менеджер» (PR #80). Читается, пока нет `automations`; при первой
    * записи настроек переносится в `automations.lead_to_manager`. Нет и его — письмо да, Telegram нет.
    */
   leadNotify?: LeadNotifySettings;
+}
+
+export interface BotAutoCheck {
+  enabled: boolean;
+  /**
+   * Отпечаток моделей Auto на последнем завершённом прогоне (builder/auto-check.ts). Другой
+   * отпечаток при ответе посетителю — модели сменились, проверка запускается снова. Пишет сервер.
+   */
+  models?: string;
 }
 
 export interface LeadNotifySettings {

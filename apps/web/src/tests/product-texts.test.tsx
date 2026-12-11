@@ -118,8 +118,14 @@ describe('тексты о продукте', () => {
     expect(ru['analysis.groups.other']).toBe('Что ещё можно сделать');
   });
 
-  it('«Что нового»: «Границы», оценка ответов в «Диалогах», вопросы без ответа в сводке', () => {
-    const [boundaries, ratings, latest, summary] = RELEASES;
+  it('«Что нового»: «Проверка агента», «Границы», оценка ответов, вопросы без ответа в сводке', () => {
+    const [check, boundaries, ratings, latest, summary] = RELEASES;
+    expect(check?.date).toBe('2026-12-11');
+    expect(check?.title).toBe('«Проверка агента» после каждого изменения');
+    const checkText = check!.items.map((item) => item.text).join(' ');
+    expect(checkText).toMatch(/через минуту после изменения настроек/);
+    expect(checkText).toMatch(/не чаще 5 раз в сутки/);
+    expect(checkText).toMatch(/до 20/);
     expect(boundaries?.title).toBe('«Границы» агента в мастере');
     expect(boundaries!.items.map((item) => item.text).join(' ')).toMatch(
       /когда передавать разговор человеку/,
