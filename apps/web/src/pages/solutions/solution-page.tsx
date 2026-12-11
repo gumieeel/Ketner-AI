@@ -7,6 +7,7 @@ import { Modal } from '@/components/ui/modal';
 import { Spinner } from '@/components/ui/spinner';
 import {
   activateSolution,
+  configChanged,
   deleteCase,
   deleteSolution,
   fetchSolution,
@@ -290,7 +291,7 @@ function ConfigSection({ details, onAct }: { details: SolutionDetails; onAct: Ac
   const { t } = useTranslation();
   const [config, setConfig] = useState<AssistantConfig>(details.config);
   const [saving, setSaving] = useState(false);
-  const changed = JSON.stringify(config) !== JSON.stringify(details.config);
+  const changed = configChanged(config, details.config);
   const update = (patch: Partial<AssistantConfig>) =>
     setConfig((current) => ({ ...current, ...patch }));
 

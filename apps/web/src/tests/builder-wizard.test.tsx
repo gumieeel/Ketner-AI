@@ -419,6 +419,41 @@ describe('мастер решения: шаги 1–2', () => {
     });
   });
 
+  it('шаг 2: пустой пункт списка — не изменение и не уходит на сервер (иначе 400)', async () => {
+    const calls = server();
+    renderRoute('/solutions/b1/setup');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Границы' }));
+    const save = screen.getByRole('button', { name: 'Сохранить как новую версию' });
+    // Добавили пункт «Границ» и оставили пустым (или удалили) — сохранять нечего.
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить случай' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить запрет' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /Чего избегать \d/ }), {
+      target: { value: '   ' },
+    });
+    expect(save).toBeDisabled();
+    expect(screen.queryByText('Есть несохранённые изменения.')).toBeNull();
+
+    // Настоящая правка рядом с пустыми пунктами: на сервер — только заполненные.
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить ошибку' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Критическая ошибка 1' }), {
+      target: { value: 'Назвать цену, которой нет в знаниях' },
+    });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(calls.some((call) => call.path === '/api/solutions/b1/config')).toBe(true),
+    );
+    const config = calls.find((call) => call.path === '/api/solutions/b1/config')!.body!.config as {
+      restrictions: string[];
+      boundaries: unknown;
+    };
+    expect(config.restrictions.every((item) => item.trim() !== '')).toBe(true);
+    expect(config.boundaries).toEqual({
+      handoff: [],
+      critical: ['Назвать цену, которой нет в знаниях'],
+    });
+  });
+
   it('шаг 2: автоматизации — переключатель сохраняется сразу, недоступная — с причиной', async () => {
     const calls = server();
     renderRoute('/solutions/b1/setup');
