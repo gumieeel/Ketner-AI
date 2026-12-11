@@ -29,7 +29,10 @@ import { createAutomationDeploymentStore } from '../n8n/deployment-store.js';
 import { createDeployments } from '../n8n/deployments.js';
 import { createNotionConnections } from '../n8n/notion-connections.js';
 import { notionOAuthSettings } from '../n8n/notion-oauth.js';
-import { createNotionStateStore } from '../n8n/notion-state-store.js';
+import { createNotionStateStore, type NotionStateDoc } from '../n8n/notion-state-store.js';
+import { createAmocrmConnections } from '../n8n/amocrm-connections.js';
+import { amocrmOAuthSettings } from '../n8n/amocrm-oauth.js';
+import { DocStore } from '../store/doc-store.js';
 import { n8nAdapter } from '../n8n/runtime.js';
 import { n8nSchemaInMigrations } from '../n8n/switch.js';
 import {
@@ -108,7 +111,19 @@ export async function runEraseAccount(
       fetchImpl: deps.fetchImpl,
       log: deps.log,
     });
-    n8n = { store, connections, states, deployments };
+    // amoCRM: учётные данные в n8n и строки (отзыва у amoCRM нет), незавершённые подключения.
+    const amocrmStates = createNotionStateStore(new DocStore<NotionStateDoc>('amocrm_oauth'));
+    await attachDocStoreSql(deps.sql, amocrmStates.docs);
+    const amocrm = createAmocrmConnections({
+      store,
+      n8n: () => n8nAdapter(),
+      settings: () => amocrmOAuthSettings(),
+      purge: () => purge,
+      deployments: () => flows,
+      fetchImpl: deps.fetchImpl,
+      log: deps.log,
+    });
+    n8n = { store, connections, states, deployments, amocrm, amocrmStates };
   }
 
   const registry = new AccountErasure();

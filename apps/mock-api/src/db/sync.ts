@@ -28,6 +28,7 @@ import {
   integrationConnectionStore,
   automationDeploymentStore,
   notionStateStore,
+  amocrmStateStore,
   googleTemplatesStateStore,
 } from '../store/index.js';
 import { attachGoogleStores } from '../google/db.js';
@@ -1198,6 +1199,7 @@ export async function initDatabaseSync(): Promise<boolean> {
           );
           await attachDocStoreSql(codeRunner, notionStateStore.docs);
           await attachDocStoreSql(codeRunner, googleTemplatesStateStore.docs);
+          await attachDocStoreSql(codeRunner, amocrmStateStore.docs);
           setN8nPurgeQueue(sqlPurgeQueue(codeRunner));
           startN8nPurgeSweep();
         } catch (error) {

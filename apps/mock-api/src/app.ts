@@ -127,6 +127,8 @@ export interface AppDeps {
   n8nConnections?: ApiDeps['n8nConnections'];
   /** Подключение Google для шаблонов n8n (docs/N8N_GOOGLE_TEMPLATES.md); в тестах — своё. */
   googleTemplates?: ApiDeps['googleTemplates'];
+  /** Подключение amoCRM для шаблона «Заявка → amoCRM» (docs/N8N_AMOCRM.md); в тестах — своё. */
+  amocrm?: ApiDeps['amocrm'];
   /** Запросы к Bot API Telegram для ботов владельцев; в тестах подменяется. */
   telegramChannelFetch?: typeof fetch;
   /** Чаты клиентов в каналах Telegram; в тестах — в памяти. */

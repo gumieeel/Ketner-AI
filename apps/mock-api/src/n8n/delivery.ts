@@ -29,11 +29,15 @@ import {
 } from '../google/delivery-journal.js';
 import type { N8nAdapter } from './adapter.js';
 import {
+  amocrmLeadMark,
+  buildAmocrmLead,
   buildCalendarLeadEvent,
   buildNotionLeadPage,
+  parseAmocrmFields,
   parseGmailFields,
   parseGoogleCalendarFields,
   parseNotionLeadFields,
+  type AmocrmLeadFields,
   type GmailLeadFields,
   type GoogleCalendarLeadFields,
   type N8nProvider,
@@ -55,10 +59,13 @@ import type { AutomationDeployment, AutomationDeploymentStore } from './deployme
 import {
   DeploymentError,
   templateSpec,
+  withAmocrmToken,
   withGoogleToken,
   withNotionToken,
+  type AmocrmTokenSource,
   type GoogleTokenSource,
 } from './deployments.js';
+import { amocrmLeadUrl, findAmocrmLead } from './amocrm-api.js';
 import {
   GOOGLE_CALENDAR_URL,
   GOOGLE_RATE_REASONS,
@@ -73,6 +80,8 @@ import type { RefreshResult } from './notion-connections.js';
 export const RECONCILE_RESOLVER = 'reconcile:notion_lead_id';
 /** Сверка события Google Календаря по `extendedProperties.private.ketnerLeadId`. */
 export const GOOGLE_RECONCILE_RESOLVER = 'reconcile:google_lead_id';
+/** Сверка неясного исхода amoCRM: поиск сделки по метке `K-<id>` в названии. */
+export const AMOCRM_RECONCILE_RESOLVER = 'reconcile:amocrm_lead_mark';
 /** n8n недоступен дольше — заявка не отправляется сама (`stale_event`), только «повторить». */
 export const STALE_EVENT_MS = 72 * 60 * 60_000;
 /** Сверка неясного исхода — не раньше, чем через 2 минуты: Notion мог ещё не показать страницу. */
@@ -96,7 +105,11 @@ export type N8nNotice =
   /** Google: календарь «Заявки Ketner» удалён владельцем. */
   | 'calendar_missing'
   /** Gmail: у агента 30 подтверждений за сутки, дальше — завтра (одно уведомление в сутки). */
-  | 'daily_limit';
+  | 'daily_limit'
+  /** amoCRM: подписка аккаунта закончилась (402) — запись запрещена до оплаты. */
+  | 'amocrm_unpaid'
+  /** amoCRM: доступ запрещён (403) — аккаунт заблокирован или у интеграции нет прав. */
+  | 'amocrm_forbidden';
 
 export type N8nRetryResult =
   | 'started'
@@ -127,6 +140,8 @@ const WAITING_CODES = new Set([
   'scope_revoked',
   'scope_missing',
   'feature_off',
+  'amocrm_unpaid',
+  'amocrm_forbidden',
 ]);
 
 /**
@@ -152,6 +167,8 @@ export interface N8nDeliveryDeps {
   refresh: (connectionId: string) => Promise<RefreshResult>;
   /** Токен Google для шаблонов Google (n8n/google-connections.ts). */
   google?: () => GoogleTokenSource | null;
+  /** Токен и адрес аккаунта amoCRM (n8n/amocrm-connections.ts). */
+  amocrm?: () => AmocrmTokenSource | null;
   /** Открыт ли провайдер аккаунту (шаблоны Google — пилот, n8n/google-switch.ts). */
   providerEnabled?: (provider: N8nProvider, userId: string) => boolean;
   /** Часовой пояс владельца для времени события. */
@@ -300,6 +317,21 @@ export class N8nDelivery {
   }
 
   /**
+   * amoCRM отказал не из-за данных (402 — подписка, 403 — доступ): заявки ждут, владельцу — одно
+   * уведомление, пока код у шаблона не сменится (удачная запись его снимает).
+   */
+  private async amocrmBlocked(
+    deployment: AutomationDeployment,
+    code: 'amocrm_unpaid' | 'amocrm_forbidden',
+  ): Promise<void> {
+    const changed = await this.deps.deployments
+      .update(deployment.id, { lastErrorCode: code }, new Date(this.now()))
+      .catch(() => undefined);
+    if (!changed || changed.before.lastErrorCode === code) return;
+    await this.notify(deployment.userId, code, 'amocrm');
+  }
+
+  /**
    * Суточный предел писем у агента: владельцу — одно уведомление в сутки. Отметка — код
    * `daily_limit` у шаблона с временем в те же сутки (N8N_GOOGLE_TEMPLATES, 4.1).
    */
@@ -427,13 +459,15 @@ export class N8nDelivery {
       return;
     }
     const gmail = sendsMessage(deployment);
-    let fields: NotionLeadFields | GoogleCalendarLeadFields | GmailLeadFields;
+    let fields: NotionLeadFields | GoogleCalendarLeadFields | GmailLeadFields | AmocrmLeadFields;
     try {
       fields = gmail
         ? parseGmailFields(deployment.fields)
         : provider === 'google'
           ? parseGoogleCalendarFields(deployment.fields)
-          : parseNotionLeadFields(deployment.fields);
+          : provider === 'amocrm'
+            ? parseAmocrmFields(deployment.fields)
+            : parseNotionLeadFields(deployment.fields);
     } catch {
       await failBefore({ code: 'fields_invalid', retry: false });
       return;
@@ -456,7 +490,8 @@ export class N8nDelivery {
       }
     }
     const google = provider === 'google' ? this.deps.google?.() : null;
-    if (provider === 'google' && !google) {
+    const amocrm = provider === 'amocrm' ? this.deps.amocrm?.() : null;
+    if ((provider === 'google' && !google) || (provider === 'amocrm' && !amocrm)) {
       await failBefore({ code: 'n8n_not_configured', retry: false });
       return;
     }
@@ -473,9 +508,11 @@ export class N8nDelivery {
       // Иначе шаг остаётся `reserved`: обход возьмёт его, когда истечёт аренда.
       return;
     }
-    if (google) {
-      // Токен в n8n годен ещё 5 минут, иначе Ketner обновит его до запуска (N8N_GOOGLE_TEMPLATES, 1.2).
-      const ready = await google.ensureFresh(connection.id);
+    const tokens = google ?? amocrm;
+    if (tokens) {
+      // Токен в n8n годен ещё 5 минут, иначе Ketner обновит его до запуска (N8N_GOOGLE_TEMPLATES, 1.2;
+      // N8N_AMOCRM, 3).
+      const ready = await tokens.ensureFresh(connection.id);
       if (ready === 'reconnect_required') {
         await failBefore({ code: 'reconnect_required', retry: false });
         await this.connectionBroken(connection.id, effect.userId, provider);
@@ -485,6 +522,13 @@ export class N8nDelivery {
         await failBefore({ code: 'token_unavailable', retry: true });
         return;
       }
+    }
+    // Адрес аккаунта amoCRM — только из подключения (проверен при OAuth), не из заявки.
+    const amocrmHost = amocrm ? amocrm.access(connection.id)?.host : null;
+    if (amocrm && !amocrmHost) {
+      await failBefore({ code: 'reconnect_required', retry: false });
+      await this.connectionBroken(connection.id, effect.userId, provider);
+      return;
     }
     const solution = await source.getSolution(effect.userId, lead.solutionId);
     const leadUrl = `${this.deps.siteUrl()}/solutions/${encodeURIComponent(lead.solutionId)}`;
@@ -500,22 +544,31 @@ export class N8nDelivery {
             }),
           ),
         }
-      : provider === 'google'
+      : provider === 'amocrm'
         ? {
             leadId: lead.id,
-            ...buildCalendarLeadEvent(lead, fields as GoogleCalendarLeadFields, {
+            host: amocrmHost,
+            ...buildAmocrmLead(lead, fields as AmocrmLeadFields, {
               agentName: solution?.name ?? '',
               leadUrl,
-              timeZone: this.deps.timeZoneOf?.(effect.userId) ?? null,
             }),
           }
-        : {
-            leadId: lead.id,
-            page: buildNotionLeadPage(lead, fields as NotionLeadFields, {
-              agentName: solution?.name ?? '',
-              leadUrl,
-            }),
-          };
+        : provider === 'google'
+          ? {
+              leadId: lead.id,
+              ...buildCalendarLeadEvent(lead, fields as GoogleCalendarLeadFields, {
+                agentName: solution?.name ?? '',
+                leadUrl,
+                timeZone: this.deps.timeZoneOf?.(effect.userId) ?? null,
+              }),
+            }
+          : {
+              leadId: lead.id,
+              page: buildNotionLeadPage(lead, fields as NotionLeadFields, {
+                agentName: solution?.name ?? '',
+                leadUrl,
+              }),
+            };
 
     let dispatched: DeliveryEffect | null;
     if (gmail) {
@@ -612,6 +665,21 @@ export class N8nDelivery {
         .catch(() => undefined);
       return;
     }
+    if (provider === 'amocrm') {
+      // 402 — подписка amoCRM закончилась, 403 — аккаунт заблокирован или нет прав: ждём владельца.
+      if (outcome.status === 402 || outcome.status === 403) {
+        const code = outcome.status === 402 ? 'amocrm_unpaid' : 'amocrm_forbidden';
+        await journal.fail(dispatched, meta(code, false));
+        await this.amocrmBlocked(deployment, code);
+        return;
+      }
+      // Воронку или этап удалили (400/404): выбрать заново.
+      if (outcome.code === 'not_found' || outcome.code === 'validation') {
+        await journal.fail(dispatched, meta('fields_rejected', false));
+        await this.needsAttention(deployment, 'fields_rejected');
+        return;
+      }
+    }
     if (provider === 'google' && outcome.code === 'not_found') {
       await journal.fail(dispatched, meta('calendar_missing', false));
       await this.needsAttention(deployment, 'calendar_missing');
@@ -630,8 +698,8 @@ export class N8nDelivery {
         // Сервис не принял access-токен: запись не создана, повтор безопасен.
         const refreshed = afterRefresh
           ? 'unavailable'
-          : google
-            ? await google.refresh(connection.id)
+          : tokens
+            ? await tokens.refresh(connection.id)
             : await this.deps.refresh(connection.id);
         if (refreshed === 'refreshed') {
           const failed = await journal.fail(dispatched, meta('auth', true));
@@ -726,6 +794,10 @@ export class N8nDelivery {
       await this.reconcileGoogle(journal, effect, deployment, connection.id, subject.leadId);
       return;
     }
+    if (providerOf(deployment) === 'amocrm') {
+      await this.reconcileAmocrm(journal, effect, connection.id, subject.leadId);
+      return;
+    }
     let fields: NotionLeadFields;
     try {
       fields = parseNotionLeadFields(deployment.fields);
@@ -752,6 +824,31 @@ export class N8nDelivery {
         await this.connectionBroken(connection.id, effect.userId, 'notion');
       } else if (error instanceof NotionApiError && error.code === 'not_found') {
         await this.needsAttention(deployment, 'database_missing');
+      }
+      // Иначе остаётся `unknown` до следующего обхода.
+    }
+  }
+
+  private async reconcileAmocrm(
+    journal: DeliveryJournal,
+    effect: DeliveryEffect,
+    connectionId: string,
+    leadId: string,
+  ): Promise<void> {
+    const amocrm = this.deps.amocrm?.();
+    if (!amocrm) return;
+    try {
+      const found = await withAmocrmToken(amocrm, connectionId, (token, host) =>
+        findAmocrmLead(host, token, amocrmLeadMark(leadId), this.fetchImpl),
+      );
+      if (found) {
+        await journal.commit(effect, found, { http: 200 }, AMOCRM_RECONCILE_RESOLVER);
+      } else {
+        await journal.fail(effect, { code: 'not_written', retry: true }, AMOCRM_RECONCILE_RESOLVER);
+      }
+    } catch (error) {
+      if (error instanceof DeploymentError && error.code === 'reconnect_required') {
+        await this.connectionBroken(connectionId, effect.userId, 'amocrm');
       }
       // Иначе остаётся `unknown` до следующего обхода.
     }
@@ -953,13 +1050,22 @@ export class N8nDelivery {
         code: effect.status === 'failed' ? (effect.resultMeta.code ?? null) : null,
         url:
           effect.status === 'committed' && effect.resultRef && !sendsMessage(deployment)
-            ? providerOf(deployment) === 'google'
-              ? GOOGLE_CALENDAR_URL
-              : notionPageUrl(effect.resultRef)
+            ? this.resultUrl(deployment, effect.resultRef)
             : null,
       });
     }
     return result;
+  }
+
+  /** Ссылка на запись у сервиса: страница Notion, календарь Google, сделка amoCRM. */
+  private resultUrl(deployment: AutomationDeployment, ref: string): string | null {
+    const provider = providerOf(deployment);
+    if (provider === 'google') return GOOGLE_CALENDAR_URL;
+    if (provider === 'amocrm') {
+      const host = this.deps.amocrm?.()?.access(deployment.connectionId)?.host;
+      return host ? amocrmLeadUrl(host, ref) : null;
+    }
+    return notionPageUrl(ref);
   }
 
   /** Сколько заявок не отправлено шаблонами (кнопка «Дописать пропущенные»). */

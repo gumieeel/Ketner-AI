@@ -16,6 +16,15 @@ import { exchangeGoogleCode } from '../google/oauth.js';
 import { createGoogleConnections } from '../n8n/google-connections.js';
 import { checkTemplateScopes } from '../n8n/google-oauth.js';
 import { FAKE_TEMPLATES_SETTINGS, createFakeGoogleTemplates } from './fake-google-templates.js';
+import { createAmocrmConnections } from '../n8n/amocrm-connections.js';
+import { exchangeAmocrmCode } from '../n8n/amocrm-oauth.js';
+import {
+  FAKE_AMOCRM_HOST,
+  FAKE_AMOCRM_SETTINGS,
+  FAKE_PIPELINE,
+  FAKE_STAGE,
+  createFakeAmocrm,
+} from './fake-amocrm.js';
 import {
   FAKE_DATABASE_ID,
   FAKE_NOTION_SETTINGS,
@@ -48,14 +57,19 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
   const logs: string[] = [];
   const notices: Array<{ userId: string; notice: N8nNotice; provider: string }> = [];
   const google = createFakeGoogleTemplates();
-  /** Запросы Ketner: к Google — поддельный Google, остальное — поддельный Notion. */
+  const amocrm = createFakeAmocrm();
+  /** Запросы Ketner: к Google — поддельный Google, к amoCRM — поддельная amoCRM, остальное — Notion. */
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString();
+    if (/^https:\/\/[a-z0-9-]+\.(amocrm\.ru|amocrm\.com|kommo\.com)\//.test(url)) {
+      return amocrm.fetchImpl(input, init);
+    }
     return /^https:\/\/(oauth2|www)\.googleapis\.com\//.test(url)
       ? google.fetchImpl(input, init)
       : notion.fetchImpl(input, init);
   }) as typeof fetch;
   let googleEnabled = true;
+  let amocrmEnabled = true;
   let timeZone: string | null = 'Europe/Moscow';
   const leads = new Map<string, BotLead>();
   const solutions = new Map<string, Solution>([
@@ -86,6 +100,16 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
     now: clock,
     log,
   });
+  const amocrmConnections = createAmocrmConnections({
+    store: connections,
+    n8n: () => n8n.adapter,
+    settings: () => FAKE_AMOCRM_SETTINGS,
+    purge: () => purge,
+    deployments: () => service,
+    fetchImpl,
+    now: clock,
+    log,
+  });
   const getSolution = async (userId: string, id: string) => {
     const solution = solutions.get(id);
     return solution && solution.ownerId === userId ? solution : null;
@@ -97,6 +121,7 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
     purge: () => purge,
     refresh: (id) => notionConnections.refresh(id),
     google: () => googleConnections,
+    amocrm: () => amocrmConnections,
     timeZoneOf: () => timeZone,
     getSolution,
     fetchImpl,
@@ -117,8 +142,11 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
     n8n: () => n8n.adapter,
     refresh: (id) => notionConnections.refresh(id),
     google: () => googleConnections,
+    amocrm: () => amocrmConnections,
     providerEnabled: (provider) =>
-      provider === 'notion' || (provider === 'google' && googleEnabled),
+      provider === 'notion' ||
+      (provider === 'google' && googleEnabled) ||
+      (provider === 'amocrm' && amocrmEnabled),
     timeZoneOf: () => timeZone,
     enabled: () => enabled,
     siteUrl: () => 'https://ketner.org',
@@ -146,6 +174,8 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
     notionConnections,
     google,
     googleConnections,
+    amocrm,
+    amocrmConnections,
     fetchImpl,
     service,
     delivery,
@@ -161,6 +191,26 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
     },
     setGoogleEnabled(value: boolean) {
       googleEnabled = value;
+    },
+    setAmocrmEnabled(value: boolean) {
+      amocrmEnabled = value;
+    },
+    /** Подключение amoCRM: обмен кода у поддельной amoCRM. */
+    async connectAmocrm(userId = OWNER) {
+      const grant = await exchangeAmocrmCode(
+        FAKE_AMOCRM_SETTINGS,
+        FAKE_AMOCRM_HOST,
+        'amo-code',
+        fetchImpl,
+        now,
+      );
+      return amocrmConnections.connect(userId, grant);
+    },
+    async enableAmocrm(
+      fields: Record<string, unknown> = { pipelineId: FAKE_PIPELINE, statusId: FAKE_STAGE },
+      solutionId = SOLUTION,
+    ) {
+      return service.enable(OWNER, solutionId, 'lead_to_amocrm', fields, { language: 'ru' });
     },
     setTimeZone(value: string | null) {
       timeZone = value;

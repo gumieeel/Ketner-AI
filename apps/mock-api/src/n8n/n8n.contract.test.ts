@@ -12,8 +12,11 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import { N8nAdapter, N8nApiError, type RunOutcome } from './adapter.js';
+import { amocrmCredentialData } from './amocrm-connections.js';
 import {
+  LEAD_TO_AMOCRM,
   LEAD_TO_NOTION,
+  buildAmocrmLead,
   buildNotionLeadPage,
   loadTemplateDefinition,
   parseNotionLeadFields,
@@ -150,6 +153,73 @@ describe('n8n: контракт с n8n 2.46.6', { skip }, () => {
       n8n.updateCredential(credentialId, { apiKey: 'secret_x' }),
       (error: unknown) => error instanceof N8nApiError && error.code === 'not_found',
     );
+  });
+
+  it('шаблон amoCRM: чужой секрет, отказ amoCRM кодом; токен только для домена аккаунта', async () => {
+    const suffix = randomBytes(6).toString('hex');
+    const credentialName = `ketner-conn_amo_${suffix}`;
+    const host = 'ketner-contract.amocrm.ru';
+    const credentialId = await n8n.createCredential({
+      name: credentialName,
+      type: LEAD_TO_AMOCRM.credentialType,
+      data: amocrmCredentialData(host, `amo_${randomBytes(20).toString('hex')}`),
+    });
+    credentials.push(credentialId);
+    const webhookPath = randomUUID();
+    const secret = randomBytes(32).toString('base64url');
+    const workflowId = await n8n.createWorkflow(
+      instantiateTemplate(loadTemplateDefinition(LEAD_TO_AMOCRM), LEAD_TO_AMOCRM, {
+        workflowName: `ketner-dep_amo_${suffix}`,
+        webhookId: randomUUID(),
+        webhookPath,
+        webhookSecret: secret,
+        credentialId,
+        credentialName,
+      }),
+    );
+    workflows.push(workflowId);
+    await n8n.activateWorkflow(workflowId);
+
+    const built = buildAmocrmLead(
+      { id: 'lead_contract', name: 'Тест', contact: '+7 700 000 00 00', question: INJECTION },
+      { pipelineId: 7001, statusId: 8001, language: 'ru' },
+      { agentName: 'Контракт', leadUrl: 'https://ketner.org/solutions/contract' },
+    );
+    const payload = (to: string) => ({ leadId: 'lead_contract', host: to, ...built });
+
+    const stranger = await runWhenReady(
+      n8n,
+      webhookPath,
+      randomBytes(32).toString('base64url'),
+      payload(host),
+    );
+    assert.deepEqual(stranger, { kind: 'failed', code: 'forbidden', status: null });
+
+    // amoCRM отвечает 401 на ненастоящий токен; без сети до amoCRM узел падает без статуса.
+    const owner = await runWhenReady(n8n, webhookPath, secret, payload(host));
+    assert.ok(
+      (owner.kind === 'failed' && owner.code === 'auth' && owner.status === 401) ||
+        (owner.kind === 'unknown' && owner.reason === 'no_status'),
+      JSON.stringify(owner),
+    );
+
+    // Учётные данные разрешены только для домена аккаунта: на чужой адрес n8n запрос не отправляет.
+    const foreign = await runWhenReady(n8n, webhookPath, secret, payload('example.com'));
+    assert.deepEqual(foreign, { kind: 'unknown', reason: 'no_status' });
+    assert.deepEqual(await n8n.listExecutions(workflowId), []);
+    if (owner.kind === 'failed') {
+      // Сеть есть: без ограничения тот же запрос дошёл бы до чужого адреса — значит, отказ выше
+      // дало именно ограничение доменов.
+      await n8n.updateCredential(credentialId, {
+        ...amocrmCredentialData(host, 'amo_control'),
+        allowedHttpRequestDomains: 'all',
+      });
+      const control = await runWhenReady(n8n, webhookPath, secret, payload('example.com'));
+      assert.equal(control.kind, 'failed', JSON.stringify(control));
+    }
+
+    await n8n.removeWorkflow(workflowId);
+    await n8n.deleteCredential(credentialId);
   });
 
   it('выражение n8n в данных заявки не вычисляется', async () => {

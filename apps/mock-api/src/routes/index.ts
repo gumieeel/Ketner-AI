@@ -37,7 +37,13 @@ import {
   n8nDeployments as defaultN8nDeployments,
   googleTemplatesStateStore as defaultGoogleTemplatesStateStore,
   googleTemplateConnections as defaultGoogleTemplateConnections,
+  amocrmStateStore as defaultAmocrmStateStore,
+  amocrmConnections as defaultAmocrmConnections,
 } from '../store/index.js';
+import type { AmocrmConnections } from '../n8n/amocrm-connections.js';
+import type { AmocrmOAuthSettings } from '../n8n/amocrm-oauth.js';
+import { createAmocrmIntegrationRouter } from './amocrm-integration.js';
+import { startAmocrmRefreshSweep } from '../n8n/amocrm-runtime.js';
 import type { GoogleTemplatesStateStore } from '../n8n/google-state-store.js';
 import type { GoogleConnections } from '../n8n/google-connections.js';
 import { createGoogleTemplatesRouter } from './google-templates-integration.js';
@@ -199,6 +205,15 @@ export interface ApiDeps {
     settings?: () => GoogleOAuthSettings | null;
     n8nConfigured?: () => boolean;
     fetchImpl?: typeof fetch;
+  };
+  /** Подключение amoCRM для шаблона «Заявка → amoCRM» (docs/N8N_AMOCRM.md); в тестах — своё. */
+  amocrm?: {
+    states: NotionStateStore;
+    connections: AmocrmConnections;
+    settings?: () => AmocrmOAuthSettings | null;
+    n8nConfigured?: () => boolean;
+    fetchImpl?: typeof fetch;
+    now?: () => number;
   };
   /** Запросы к Bot API Telegram для ботов владельцев; в тестах подменяется. */
   telegramChannelFetch?: typeof fetch;
@@ -707,6 +722,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         n8n: () => n8nAdapter(),
         refresh: (connectionId) => defaultNotionConnections.refresh(connectionId),
         google: () => defaultGoogleTemplateConnections,
+        amocrm: () => defaultAmocrmConnections,
         timeZoneOf: (userId) => activeGooglePrefs.timeZoneOf(userId),
         siteUrl,
         tierActive: (userId) => !tierEnforced() || activeAccountTiers.tierOf(userId) !== null,
@@ -724,10 +740,15 @@ export function createApiRouter(deps: ApiDeps): Router {
   // Обход запусков шаблонов — только когда таблицы 0018 в списке миграций (с согласия владельца).
   if (n8nTemplates && !deps.n8nConnections && n8nSchemaInMigrations()) {
     startN8nDeliverySweep(n8nTemplates.delivery, platformStores);
+    // Пары токенов amoCRM старше 30 дней — обновить (refresh-токен живёт 3 месяца).
+    if (!deps.amocrm) startAmocrmRefreshSweep(defaultAmocrmConnections);
   }
   // Внешние сервисы аккаунта для места в тарифе: один аккаунт Google — одно место, Таблица и шаблоны
   // на нём — тоже одно (docs/N8N_GOOGLE_TEMPLATES.md, 1.3); Notion — своё место.
-  const notionServicesOf = (userId: string) => (n8nDeps.store.activeOf(userId, 'notion') ? 1 : 0);
+  // amoCRM — своё место (docs/N8N_AMOCRM.md, 0); считается вместе с Notion во всех разделах.
+  const notionServicesOf = (userId: string) =>
+    (n8nDeps.store.activeOf(userId, 'notion') ? 1 : 0) +
+    (n8nDeps.store.activeOf(userId, 'amocrm') ? 1 : 0);
   const sheetsSubOf = (userId: string) => {
     const connection = activeGoogleStore.get(userId);
     return connection && connection.status !== 'disconnected' ? connection.googleSub : null;
@@ -775,7 +796,29 @@ export function createApiRouter(deps: ApiDeps): Router {
         enforced: tierEnforced,
         tierOf: (userId) => activeAccountTiers.tierOf(userId),
         otherServices: (userId) =>
-          googleAccountsOf(userId).length + (deps.otherExternalServices?.(userId) ?? 0),
+          googleAccountsOf(userId).length +
+          (n8nDeps.store.activeOf(userId, 'amocrm') ? 1 : 0) +
+          (deps.otherExternalServices?.(userId) ?? 0),
+      },
+    }),
+  );
+  // Подключение amoCRM и «Заявка → amoCRM» (шаг C2): пилот (n8n/amocrm-switch.ts) и всё, что
+  // нужно разделу n8n; иначе 503.
+  router.use(
+    createAmocrmIntegrationRouter({
+      store: n8nDeps.store,
+      ...(deps.amocrm ?? {
+        states: defaultAmocrmStateStore,
+        connections: defaultAmocrmConnections,
+      }),
+      ...(n8nDeps.templates ? { templates: n8nDeps.templates } : {}),
+      tiers: {
+        enforced: tierEnforced,
+        tierOf: (userId) => activeAccountTiers.tierOf(userId),
+        servicesUsed: (userId) =>
+          notionServicesOf(userId) +
+          googleAccountsOf(userId).length +
+          (deps.otherExternalServices?.(userId) ?? 0),
       },
     }),
   );

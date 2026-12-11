@@ -20,9 +20,11 @@ import {
   TemplateFieldsError,
   leadCalendarName,
   loadTemplateDefinition,
+  parseAmocrmOwnerFields,
   parseGmailOwnerFields,
   parseGoogleCalendarOwnerFields,
   parseNotionLeadFields,
+  storedAmocrmFields,
   storedGmailFields,
   storedGoogleCalendarFields,
   type GoogleCalendarOwnerFields,
@@ -54,6 +56,7 @@ import {
   type NotionDatabaseSummary,
 } from './notion-api.js';
 import { credentialNameOf, type RefreshResult } from './notion-connections.js';
+import { AmocrmApiError, listAmocrmPipelines, type AmocrmPipeline } from './amocrm-api.js';
 import { deleteOrQueue, type N8nPurgeQueue, type N8nPurgeReason } from './purge.js';
 import { instantiateTemplate } from './template.js';
 
@@ -72,6 +75,8 @@ export type DeploymentErrorCode =
   /** Gmail: миграции 0019 нет в списке миграций — письма по шаблону не записать в журнал. */
   | 'approval_unavailable'
   | 'google_unavailable'
+  /** amoCRM не ответил или отказал (не 401). */
+  | 'amocrm_unavailable'
   | 'n8n_unavailable'
   | 'not_configured'
   | 'storage_failed'
@@ -97,6 +102,8 @@ export interface DeploymentsDeps {
   refresh: (connectionId: string) => Promise<RefreshResult>;
   /** Токен Google (n8n/google-connections.ts); без него шаблоны Google не включаются. */
   google?: () => GoogleTokenSource | null;
+  /** Токен amoCRM (n8n/amocrm-connections.ts); без него шаблон amoCRM не включается. */
+  amocrm?: () => AmocrmTokenSource | null;
   /** Часовой пояс владельца для нового календаря. */
   timeZoneOf?: (userId: string) => string | null;
   getSolution: (userId: string, solutionId: string) => Promise<Solution | null>;
@@ -205,6 +212,43 @@ export async function withGoogleToken<T>(
   }
 }
 
+/** Токен amoCRM: как у Google, плюс адрес аккаунта для прямых запросов Ketner. */
+export interface AmocrmTokenSource extends GoogleTokenSource {
+  access(connectionId: string): { accessToken: string; host: string } | null;
+}
+
+/**
+ * Запрос к amoCRM с access-токеном подключения: токен годен ещё 5 минут (иначе Ketner обновит
+ * пару), amoCRM ответил 401 — пара обновляется и запрос повторяется один раз.
+ */
+export async function withAmocrmToken<T>(
+  amocrm: AmocrmTokenSource,
+  connectionId: string,
+  run: (token: string, host: string) => Promise<T>,
+): Promise<T> {
+  const ready = await amocrm.ensureFresh(connectionId);
+  if (ready === 'reconnect_required') throw new DeploymentError('reconnect_required');
+  const first = amocrm.access(connectionId);
+  if (!first) throw new DeploymentError('reconnect_required');
+  try {
+    return await run(first.accessToken, first.host);
+  } catch (error) {
+    if (!(error instanceof AmocrmApiError) || error.code !== 'unauthorized') throw error;
+  }
+  const refreshed = await amocrm.refresh(connectionId);
+  if (refreshed === 'reconnect_required') throw new DeploymentError('reconnect_required');
+  const fresh = amocrm.access(connectionId);
+  if (refreshed !== 'refreshed' || !fresh) throw new DeploymentError('amocrm_unavailable');
+  try {
+    return await run(fresh.accessToken, fresh.host);
+  } catch (error) {
+    if (error instanceof AmocrmApiError && error.code === 'unauthorized') {
+      throw new DeploymentError('reconnect_required');
+    }
+    throw error;
+  }
+}
+
 /** Как включить шаблон: язык текстов (название календаря, событие) — язык кабинета. */
 export interface EnableOptions {
   language?: TemplateLanguage;
@@ -223,6 +267,8 @@ export interface GmailPreview extends Confirmation {
 export interface Deployments {
   /** Базы Notion, к которым владелец дал доступ (выбор базы в кабинете). */
   databases(userId: string): Promise<NotionDatabaseSummary[]>;
+  /** Воронки и этапы amoCRM (выбор в кабинете). */
+  amocrmPipelines(userId: string): Promise<AmocrmPipeline[]>;
   /** Текст письма Gmail для показа владельцу перед одобрением. */
   gmailPreview(
     userId: string,
@@ -453,6 +499,66 @@ export function createDeployments(deps: DeploymentsDeps): Deployments {
     return create(userId, solutionId, spec, connection, fields);
   };
 
+  const amocrmPipelines = async (userId: string): Promise<AmocrmPipeline[]> => {
+    const amocrm = deps.amocrm?.();
+    if (!amocrm) throw new DeploymentError('not_configured');
+    const connection = activeConnection(userId, 'amocrm');
+    try {
+      return await withAmocrmToken(amocrm, connection.id, (token, host) =>
+        listAmocrmPipelines(host, token, fetchImpl),
+      );
+    } catch (error) {
+      if (error instanceof DeploymentError) throw error;
+      throw new DeploymentError('amocrm_unavailable');
+    }
+  };
+
+  const enableAmocrm = async (
+    userId: string,
+    solutionId: string,
+    spec: N8nTemplateSpec,
+    rawFields: unknown,
+    options: EnableOptions,
+  ): Promise<AutomationDeployment> => {
+    let owner: { pipelineId: number; statusId: number };
+    try {
+      owner = parseAmocrmOwnerFields(rawFields);
+    } catch (error) {
+      throw new DeploymentError(
+        'fields_invalid',
+        error instanceof TemplateFieldsError ? error.field : '*',
+      );
+    }
+    const connection = activeConnection(userId, 'amocrm');
+    // Воронка и этап — только из списков этого аккаунта.
+    const pipeline = (await amocrmPipelines(userId)).find((item) => item.id === owner.pipelineId);
+    if (!pipeline) throw new DeploymentError('fields_invalid', 'pipelineId');
+    if (!pipeline.stages.some((stage) => stage.id === owner.statusId)) {
+      throw new DeploymentError('fields_invalid', 'statusId');
+    }
+    const existing = deps.deployments
+      .liveOf(solutionId)
+      .find((deployment) => deployment.templateId === spec.id && deployment.userId === userId);
+    const language =
+      options.language ?? (existing?.fields.language === 'en' ? 'en' : ('ru' as const));
+    const fields = storedAmocrmFields({ ...owner, language });
+    if (existing && existing.status !== 'pending' && existing.connectionId === connection.id) {
+      let updated: AutomationDeployment | undefined;
+      try {
+        updated = await deps.deployments.setFields(existing.id, fields);
+      } catch {
+        throw new DeploymentError('storage_failed');
+      }
+      if (!updated) throw new DeploymentError('not_found');
+      return updated;
+    }
+    if (existing) {
+      await removeWorkflow(existing, 'n8n_unavailable');
+      await deps.deployments.markRemoved(existing.id).catch(() => undefined);
+    }
+    return create(userId, solutionId, spec, connection, fields);
+  };
+
   const ownSolution = async (userId: string, solutionId: string) => {
     const solution = await deps.getSolution(userId, solutionId);
     if (!solution || solution.ownerId !== userId) throw new DeploymentError('solution_not_found');
@@ -537,6 +643,8 @@ export function createDeployments(deps: DeploymentsDeps): Deployments {
       return previewOf(gmailOwnerFields(rawFields), language, solution.name);
     },
 
+    amocrmPipelines,
+
     async databases(userId) {
       const connection = activeConnection(userId, 'notion');
       try {
@@ -550,10 +658,16 @@ export function createDeployments(deps: DeploymentsDeps): Deployments {
 
     async enable(userId, solutionId, templateId, rawFields, options = {}) {
       const spec = templateSpec(templateId);
-      if (!spec || (spec.provider !== 'notion' && spec.provider !== 'google')) {
+      if (
+        !spec ||
+        (spec.provider !== 'notion' && spec.provider !== 'google' && spec.provider !== 'amocrm')
+      ) {
         throw new DeploymentError('template_unknown');
       }
       const solution = await ownSolution(userId, solutionId);
+      if (spec.provider === 'amocrm') {
+        return enableAmocrm(userId, solution.id, spec, rawFields, options);
+      }
       if (spec.action === 'message.send') {
         return enableGmail(userId, solution, spec, gmailOwnerFields(rawFields), options);
       }
