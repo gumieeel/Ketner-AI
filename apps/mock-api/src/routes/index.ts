@@ -7,6 +7,8 @@ import {
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { LowCreditsNotifier } from '../services/low-credits-notifier.js';
 import { siteUrl } from '../seo/pages.js';
+import { PostgresCounterStore } from '../billing/cost-counters.js';
+import { startWeeklyLeadsSweep } from '../builder/weekly-leads.js';
 import { config, isProduction } from '../config.js';
 import type { AiConfig } from '../config.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
@@ -561,6 +563,22 @@ export function createApiRouter(deps: ApiDeps): Router {
       siteUrl: siteUrl(),
     });
     activeBilling.credits.onCharged = (userId) => notifier.check(userId);
+  }
+
+  // Сводка заявок за неделю (builder/weekly-leads.ts): обход раз в час, письма — по понедельникам.
+  // Только с хранилищами в Postgres: отметка «отправлено» должна пережить перезапуск и второй процесс.
+  if (mailer.kind !== 'none') {
+    startWeeklyLeadsSweep(
+      {
+        store: () => platformStores()?.builder ?? null,
+        claims: () => platformStores()?.counters ?? null,
+        users: activeUserStore,
+        optedOut: (userId) => activeBilling.prefsOf(userId).weeklyLeads === false,
+        mailer,
+        siteUrl,
+      },
+      () => platformStores()?.counters instanceof PostgresCounterStore,
+    );
   }
 
   router.use(

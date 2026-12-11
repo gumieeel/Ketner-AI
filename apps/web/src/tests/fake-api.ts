@@ -181,6 +181,8 @@ function streamOf(chunks: string[], delayMs: number, signal: AbortSignal | null)
 export function installFakeApi(options: FakeApiOptions = {}): FakeApi {
   const delayMs = options.chunkDelayMs ?? 1;
   const currentPlan = options.plan ?? 'free';
+  // Письма из настроек (сервер: routes/billing.ts): сводка заявок за неделю, по умолчанию включена.
+  let weeklyLeads = true;
   let githubConnected = options.github?.connected ?? false;
   const githubStatus = () => ({
     available: true,
@@ -369,6 +371,14 @@ export function installFakeApi(options: FakeApiOptions = {}): FakeApi {
           expiresAt: new Date(Date.now() + 86400000).toISOString(),
           provider,
         });
+      }
+
+      if (url === '/api/billing/notifications') {
+        if (method === 'PUT') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as { weeklyLeads?: unknown };
+          if (typeof body.weeklyLeads === 'boolean') weeklyLeads = body.weeklyLeads;
+        }
+        return json({ weeklyLeads });
       }
 
       if (url === '/api/billing/subscription' && method === 'GET') {

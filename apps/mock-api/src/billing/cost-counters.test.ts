@@ -249,14 +249,23 @@ test('счётчики в Postgres: отметка сигнала одна на 
   await age('acct:u1:2026-11', 61);
   await age('tier-alert:u1:2025-09-01:warning', 430);
   await age('tier-alert:u1:2026-12-01:warning', 20);
+  // Отметки сводки заявок за неделю (builder/weekly-leads.ts) — как суточные: 60 дней.
+  await store.claim('weekly-leads:u1:2026-08-03');
+  await store.claim('weekly-leads:u1:2026-11-30');
+  await age('weekly-leads:u1:2026-08-03', 61);
   const removed = await store.purge(COUNTER_RETENTION);
-  assert.equal(removed, 5);
+  assert.equal(removed, 6);
   const left = await sql.runner.query<{ id: string }>(
     `SELECT id FROM ketner_docs WHERE namespace = 'cost_counters' ORDER BY id`,
   );
   assert.deepEqual(
     left.map((row) => row.id),
-    ['acct-day:u1:2026-11-15', 'acct:u1:2026-11', 'tier-alert:u1:2026-12-01:warning'],
+    [
+      'acct-day:u1:2026-11-15',
+      'acct:u1:2026-11',
+      'tier-alert:u1:2026-12-01:warning',
+      'weekly-leads:u1:2026-11-30',
+    ],
     'суточные старше 60 дней и месячные старше 400 удалены; свежие и текущий месяц — нет',
   );
 });

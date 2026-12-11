@@ -176,6 +176,12 @@ export const en: Record<TranslationKey, string> = {
   'settings.guestText': 'Sign in to manage your profile and credits.',
   'settings.appearance': 'Appearance',
   'settings.appearanceText': 'Theme and interface language are stored in this browser.',
+  'settings.emailsTitle': 'Emails',
+  'settings.emailsText': 'What Ketner sends to {email}.',
+  'settings.weeklyLeads': 'Weekly request summary',
+  'settings.weeklyLeadsText':
+    'On Mondays: how many requests each agent got, with name, contact and question. No email in a week without requests.',
+  'settings.emailsFailed': 'Could not load or save. Try again later.',
   'settings.theme': 'Theme',
   'settings.themeDark': 'Dark',
   'settings.themeLight': 'Light',
