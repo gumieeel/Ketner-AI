@@ -24,14 +24,16 @@ export interface AccountErasureDeps {
     fetchImpl?: typeof fetch;
     log?: (message: string) => void;
   };
+  // Ниже поля обязательны: сервер и скрипт передают каждое — хранилище или явный `null` (раздел
+  // закрыт), — так новая очистка, забытая в одном из мест, не соберётся.
   /** Лист ожидания «Хочу это» (docs/ANALYSIS_V2.md, 4.1). */
-  waitlist?: WaitlistStore;
+  waitlist: WaitlistStore | null;
   /** Каналы Telegram владельца (docs/TELEGRAM_CHANNEL.md, раздел 7). */
-  telegramChannels?: TelegramChannelStore;
+  telegramChannels: TelegramChannelStore | null;
   /** Каналы WhatsApp (docs/WHATSAPP_CHANNEL.md, раздел 10). */
-  whatsappChannels?: WhatsAppChannelStore;
-  /** Подключения шаблонов n8n (docs/N8N_TEMPLATES.md, 3.4). */
-  n8n?: N8nErasureDeps;
+  whatsappChannels: WhatsAppChannelStore | null;
+  /** Подключения шаблонов n8n (docs/N8N_TEMPLATES.md, 3.4); `null` — до миграции 0018. */
+  n8n: N8nErasureDeps | null;
 }
 
 export function registerAccountErasure(registry: AccountErasure, deps: AccountErasureDeps): void {

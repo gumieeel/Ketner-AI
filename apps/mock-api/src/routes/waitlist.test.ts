@@ -292,6 +292,9 @@ test('удаление аккаунта стирает его отметки, ч
       store: createGoogleConnectionStore({ secret: 'test-secret-for-ci-at-least-32-chars-long' }),
     },
     waitlist,
+    telegramChannels: null,
+    whatsappChannels: null,
+    n8n: null,
   });
   assert.ok(registry.registered().includes('waitlist'));
   const preview = await registry.preview('user-1');
