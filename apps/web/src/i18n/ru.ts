@@ -175,6 +175,12 @@ export const ru = {
   'settings.guestText': 'Войдите, чтобы управлять профилем и кредитами.',
   'settings.appearance': 'Внешний вид',
   'settings.appearanceText': 'Тема и язык интерфейса сохраняются в этом браузере.',
+  'settings.emailsTitle': 'Письма',
+  'settings.emailsText': 'Что Ketner присылает на {email}.',
+  'settings.weeklyLeads': 'Сводка заявок за неделю',
+  'settings.weeklyLeadsText':
+    'По понедельникам: сколько заявок получил каждый агент, имя, контакт и вопрос. В неделю без заявок письма нет.',
+  'settings.emailsFailed': 'Не получилось загрузить или сохранить. Попробуйте позже.',
   'settings.theme': 'Тема',
   'settings.themeDark': 'Тёмная',
   'settings.themeLight': 'Светлая',

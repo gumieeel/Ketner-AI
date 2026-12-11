@@ -183,7 +183,8 @@ export class PostgresCounterStore implements CounterStore {
       `DELETE FROM ketner_docs
        WHERE namespace = $1
          AND (
-           ((id LIKE 'acct-day:%' OR id LIKE 'service-day:%' OR id LIKE 'service-day-alert:%')
+           ((id LIKE 'acct-day:%' OR id LIKE 'service-day:%' OR id LIKE 'service-day-alert:%'
+             OR id LIKE 'weekly-leads:%')
              AND updated_at < now() - make_interval(days => $2))
            OR ((id LIKE 'acct:%' OR id LIKE 'tier-alert:%')
              AND updated_at < now() - make_interval(days => $3))

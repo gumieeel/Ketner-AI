@@ -7,6 +7,7 @@ import {
   KeyIcon,
   LogoutIcon,
   MessagesIcon,
+  SendIcon,
   SunIcon,
   TelegramIcon,
   UserIcon,
@@ -26,6 +27,7 @@ import type { User } from '@/features/auth/types';
 import { ApiError } from '@/features/chat/api';
 import { isTelegramOnlyEmail, telegramSiteAuth } from '@/features/telegram/site-auth';
 import { useBilling } from '@/features/billing/billing-store';
+import { emailPrefsApi } from '@/features/notifications/api';
 import { planBadge } from '@/features/billing/plan-badge';
 import { productSwitch } from '@/lib/product-switches';
 import { useGithub } from '@/features/github/github-store';
@@ -162,6 +164,78 @@ function InfoTile({
         {children}
       </div>
     </div>
+  );
+}
+
+/**
+ * «Письма»: что Ketner присылает на почту. Пока одно — сводка заявок за неделю
+ * (сервер: builder/weekly-leads.ts). Не загрузилось — переключателя нет, только пояснение.
+ */
+function EmailPrefsSection({ email }: { email: string }) {
+  const { t } = useTranslation();
+  const [weeklyLeads, setWeeklyLeads] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    emailPrefsApi.get().then(
+      (prefs) => {
+        if (!cancelled) setWeeklyLeads(prefs.weeklyLeads);
+      },
+      () => {
+        if (!cancelled) setFailed(true);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const toggle = async (value: boolean) => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      setWeeklyLeads((await emailPrefsApi.set({ weeklyLeads: value })).weeklyLeads);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SettingsSection
+      id="emails"
+      icon={<SendIcon className="size-5" />}
+      title={t('settings.emailsTitle')}
+      description={t('settings.emailsText', { email })}
+    >
+      {weeklyLeads === null && !failed ? <Skeleton className="h-14 w-full" /> : null}
+      {weeklyLeads !== null ? (
+        <label className="flex items-start gap-3 rounded-xl border border-stroke bg-canvas px-3.5 py-3">
+          <input
+            type="checkbox"
+            className="mt-1 size-4 accent-[var(--accent)]"
+            checked={weeklyLeads}
+            disabled={busy}
+            data-testid="weekly-leads-toggle"
+            onChange={(event) => void toggle(event.target.checked)}
+          />
+          <span className="flex flex-col gap-0.5">
+            <span className="text-sm font-medium text-text">{t('settings.weeklyLeads')}</span>
+            <span className="text-[13px] leading-5 text-muted">
+              {t('settings.weeklyLeadsText')}
+            </span>
+          </span>
+        </label>
+      ) : null}
+      {failed ? (
+        <p role="alert" className="text-[13px] leading-5 text-danger">
+          {t('settings.emailsFailed')}
+        </p>
+      ) : null}
+    </SettingsSection>
   );
 }
 
@@ -317,6 +391,7 @@ export function SettingsPage() {
   const sections: Array<{ id: string; label: string; danger?: boolean }> = [
     { id: 'account', label: t('settings.account') },
     { id: 'appearance', label: t('settings.appearance') },
+    ...(user && !telegramOnly ? [{ id: 'emails', label: t('settings.emailsTitle') }] : []),
     ...(isPaid ? [{ id: 'credits', label: t('settings.legacyTitle') }] : []),
     ...(githubOpen ? [{ id: 'github', label: 'GitHub' }] : []),
     { id: 'telegram', label: 'Telegram' },
@@ -415,6 +490,9 @@ export function SettingsPage() {
               </div>
             </div>
           </SettingsSection>
+
+          {/* Письма: сводка заявок за неделю. У аккаунта Telegram без почты раздела нет. */}
+          {user && !telegramOnly ? <EmailPrefsSection email={user.email} /> : null}
 
           {/* Прежняя подписка Plus / Pro / Ultra: доживает срок, здесь — только её отмена. Кредиты
               клиенту не показываются (docs/SUBSCRIPTION_PRICING_DESIGN.md, задача 0b). */}
