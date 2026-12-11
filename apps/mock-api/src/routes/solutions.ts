@@ -45,6 +45,7 @@ import {
   botPreviewBodySchema,
   botSettingsBodySchema,
   leadStatusBodySchema,
+  messageRatingBodySchema,
   messageBodySchema,
   testCaseBodySchema,
   verdictBodySchema,
@@ -1458,6 +1459,33 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
         return;
       }
       response.json({ messages: messages.map(ownerBotMessage) });
+    }),
+  );
+
+  // 👍/👎 ответу агента: оценка владельца в «Диалогах» (`null` — снять).
+  router.put(
+    '/:id/conversations/:conversationId/messages/:messageId/rating',
+    handle(async (_builder, caller, request, response) => {
+      const bots = botsReady(response);
+      if (!bots) return;
+      const parsed = messageRatingBodySchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        sendError(response, 400, 'validation_failed', 'Ожидается { rating: good | bad | null }.');
+        return;
+      }
+      if (limited(editLimiter, response, caller.userId)) return;
+      const message = await bots.rateMessage(
+        caller.userId,
+        String(request.params.id),
+        String(request.params.conversationId),
+        String(request.params.messageId),
+        parsed.data.rating,
+      );
+      if (!message) {
+        sendError(response, 404, 'not_found', 'Ответ агента не найден');
+        return;
+      }
+      response.json({ message: ownerBotMessage(message) });
     }),
   );
 

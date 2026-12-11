@@ -562,6 +562,104 @@ describe('кабинет бота: ссылка, код для сайта, за�
     expect(await screen.findByDisplayValue('С 9 до 20 каждый день.')).toBeVisible();
   });
 
+  it('👍/👎 в «Диалогах»: оценка сохраняется, повтор снимает, 👎 открывает исправление; «ответа не было»', async () => {
+    const details = botDetails();
+    const ratings: Array<unknown> = [];
+    let failNext = false;
+    const answer = {
+      id: 'm2',
+      conversationId: 'c1',
+      role: 'assistant',
+      content: 'Это уточнит сотрудник.',
+      model: { id: 'auto', name: 'Auto' },
+      offerContact: true,
+      noAnswer: true,
+      status: 'complete',
+      chargedCredits: 0,
+      createdAt: '2026-11-01T10:00:01.000Z',
+    };
+    const calls = stubFetch((call) => {
+      const path = call.path.replace(/^\/api\/solutions/, '');
+      if (path === '/b1') return json(200, details);
+      if (path === '/b1/bot') return json(200, botOverview());
+      if (path === '/b1/leads') return json(200, { leads: [] });
+      if (path === '/b1/conversations') {
+        return json(200, {
+          conversations: [
+            {
+              id: 'c1',
+              solutionId: 'b1',
+              messageCount: 2,
+              createdAt: '2026-11-01T10:00:00.000Z',
+              updatedAt: '2026-11-01T10:00:01.000Z',
+            },
+          ],
+        });
+      }
+      if (path === '/b1/conversations/c1/messages/m2/rating' && call.method === 'PUT') {
+        if (failNext) {
+          failNext = false;
+          return json(500, { error: { code: 'internal', message: 'Сбой' } });
+        }
+        ratings.push(call.body?.rating);
+        const rating = call.body?.rating;
+        return json(200, { message: { ...answer, ...(rating ? { rating } : {}) } });
+      }
+      if (path === '/b1/conversations/c1') {
+        return json(200, {
+          messages: [
+            {
+              id: 'm1',
+              conversationId: 'c1',
+              role: 'user',
+              content: 'Работаете в праздники?',
+              model: null,
+              offerContact: false,
+              status: 'complete',
+              chargedCredits: 0,
+              createdAt: '2026-11-01T10:00:00.000Z',
+            },
+            answer,
+          ],
+        });
+      }
+      return json(404, { error: { code: 'not_found', message: '' } });
+    });
+    renderRoute('/solutions/b1');
+    fireEvent.click(await screen.findByRole('button', { name: /Сообщений: 2/ }));
+    expect(await screen.findByText(/Ответа не было в ваших данных/)).toBeVisible();
+    const group = screen.getByRole('group', { name: 'Оценка ответа' });
+    const good = within(group).getByRole('button', { name: 'Хороший ответ' });
+    const bad = within(group).getByRole('button', { name: 'Плохой ответ' });
+    // У сообщения клиента оценок нет.
+    expect(screen.getAllByRole('group', { name: 'Оценка ответа' })).toHaveLength(1);
+
+    fireEvent.click(good);
+    await waitFor(() => expect(ratings).toEqual(['good']));
+    expect(good).toHaveAttribute('aria-pressed', 'true');
+
+    // 👎: оценка и сразу форма «как надо было ответить» с подсказкой.
+    fireEvent.click(bad);
+    await waitFor(() => expect(ratings).toEqual(['good', 'bad']));
+    expect(bad).toHaveAttribute('aria-pressed', 'true');
+    expect(good).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByLabelText(/Напишите, как агент должен был ответить/)).toBeVisible();
+
+    // Повторное 👎 снимает оценку.
+    fireEvent.click(bad);
+    await waitFor(() => expect(ratings).toEqual(['good', 'bad', null]));
+    expect(bad).toHaveAttribute('aria-pressed', 'false');
+
+    // Не сохранилось — оценка возвращается, видна ошибка.
+    failNext = true;
+    fireEvent.click(good);
+    await waitFor(() => expect(good).toHaveAttribute('aria-pressed', 'false'));
+    expect(await screen.findByText('Сбой')).toBeVisible();
+    expect(
+      calls.filter((call) => call.path === '/api/solutions/b1/conversations/c1/messages/m2/rating'),
+    ).toHaveLength(4);
+  });
+
   it('«Удалить разговор»: подтверждение, отмена, удаление — разговора и заявки из него больше нет', async () => {
     const details = botDetails();
     let conversations = [

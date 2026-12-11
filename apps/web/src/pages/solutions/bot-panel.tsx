@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { buttonClasses } from '@/components/ui/button-classes';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { IconButton } from '@/components/ui/icon-button';
+import { ThumbsDownIcon, ThumbsUpIcon } from '@/components/icons';
 import { Spinner } from '@/components/ui/spinner';
 import {
   BOT_LIMITS,
@@ -12,11 +14,13 @@ import {
   fetchBotDiagram,
   listBotConversations,
   listBotLeads,
+  rateBotMessage,
   saveBot,
   setBotLeadStatus,
   type BotConversationView,
   type BotDiagram,
   type BotLeadView,
+  type BotMessageRating,
   type BotMessageView,
   type BotOverview,
   type BotSettings,
@@ -841,6 +845,15 @@ function ConversationsSection({
                         <ConversationMessage
                           key={message.id}
                           message={message}
+                          onRate={async (rating) => {
+                            const updated = await rateBotMessage(id, item.id, message.id, rating);
+                            setMessages(
+                              (current) =>
+                                current?.map((entry) =>
+                                  entry.id === updated.id ? updated : entry,
+                                ) ?? null,
+                            );
+                          }}
                           question={
                             message.role === 'assistant'
                               ? (messages
@@ -905,11 +918,14 @@ function ConversationMessage({
   question,
   canCorrect,
   onCorrect,
+  onRate,
 }: {
   message: BotMessageView;
   question: string;
   canCorrect: boolean;
   onCorrect: (question: string, answer: string) => Promise<void>;
+  /** 👍/👎 владельца; `null` — снять. 👎 открывает исправление ответа. */
+  onRate: (rating: BotMessageRating | null) => Promise<void>;
 }) {
   const translator = useTranslation();
   const { t } = translator;
@@ -919,7 +935,22 @@ function ConversationMessage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
+  const [rating, setRating] = useState<BotMessageRating | null>(message.rating ?? null);
+  const [rateError, setRateError] = useState<unknown>(null);
   const user = message.role === 'user';
+  const canFix = !user && Boolean(question) && canCorrect && !saved;
+  // Повторное нажатие снимает оценку; 👎 сразу открывает «как надо было ответить».
+  const rate = (next: BotMessageRating) => {
+    const value = rating === next ? null : next;
+    const previous = rating;
+    setRating(value);
+    setRateError(null);
+    if (value === 'bad' && canFix) setEditing(true);
+    onRate(value).catch((caught) => {
+      setRating(previous);
+      setRateError(caught);
+    });
+  };
   return (
     <li className={cn('flex flex-col gap-1', user ? 'items-end' : 'items-start')}>
       <span className="text-[12px] text-subtle">
@@ -937,11 +968,55 @@ function ConversationMessage({
       {!user && message.offerContact ? (
         <p className="text-[12px] text-subtle">{t('builder.bot.offerContact')}</p>
       ) : null}
-      {!user && question && canCorrect && !editing && !saved ? (
-        <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-          {t('builder.bot.fix')}
-        </Button>
+      {!user && message.noAnswer ? (
+        <p className="text-[12px] text-muted">{t('builder.bot.noAnswer')}</p>
       ) : null}
+      {!user && (message.status === 'complete' || (canFix && !editing)) ? (
+        <div className="flex flex-wrap items-center gap-1">
+          {message.status === 'complete' ? (
+            <div
+              className="flex items-center gap-0.5"
+              role="group"
+              aria-label={t('builder.bot.rating.group')}
+            >
+              <IconButton
+                label={t('builder.bot.rating.good')}
+                size="sm"
+                aria-pressed={rating === 'good'}
+                onClick={() => rate('good')}
+                className={cn(
+                  'transition-colors',
+                  rating === 'good'
+                    ? 'bg-success-soft text-success hover:bg-success-soft hover:text-success'
+                    : 'text-muted hover:bg-surface-2 hover:text-text',
+                )}
+              >
+                <ThumbsUpIcon className={cn('size-3.5', rating === 'good' && 'fill-current')} />
+              </IconButton>
+              <IconButton
+                label={t('builder.bot.rating.bad')}
+                size="sm"
+                aria-pressed={rating === 'bad'}
+                onClick={() => rate('bad')}
+                className={cn(
+                  'transition-colors',
+                  rating === 'bad'
+                    ? 'bg-danger-soft text-danger hover:bg-danger-soft hover:text-danger'
+                    : 'text-muted hover:bg-surface-2 hover:text-text',
+                )}
+              >
+                <ThumbsDownIcon className={cn('size-3.5', rating === 'bad' && 'fill-current')} />
+              </IconButton>
+            </div>
+          ) : null}
+          {canFix && !editing ? (
+            <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+              {t('builder.bot.fix')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {rateError ? <ErrorNotice error={rateError} redirect="/solutions" /> : null}
       {saved ? (
         <p role="status" className="text-[13px] text-success">
           {t('builder.bot.settings.saved')}
@@ -967,7 +1042,7 @@ function ConversationMessage({
           }}
         >
           <label htmlFor={answerId} className="text-[13px] leading-5 text-muted">
-            {t('builder.bot.fixHint')}
+            {rating === 'bad' ? t('builder.bot.rating.badHint') : t('builder.bot.fixHint')}
           </label>
           <textarea
             id={answerId}

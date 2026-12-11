@@ -510,10 +510,16 @@ export interface BotMessageView {
   content: string;
   model: { id: string; name: string } | null;
   offerContact: boolean;
+  /** Ответа на вопрос клиента не было в ваших данных (попадает в «Вопросы без ответа» сводки). */
+  noAnswer?: boolean;
+  /** 👍/👎 владельца; нет — не оценён. */
+  rating?: BotMessageRating;
   status: 'complete' | 'error';
   chargedCredits: number;
   createdAt: string;
 }
+
+export type BotMessageRating = 'good' | 'bad';
 
 export interface BotLeadView {
   id: string;
@@ -594,6 +600,21 @@ export async function fetchBotConversation(
   return (
     await call<{ messages: BotMessageView[] }>(`/${enc(id)}/conversations/${enc(conversationId)}`)
   ).messages;
+}
+
+/** 👍/👎 ответу агента в «Диалогах»; `null` — снять оценку. Возвращает сообщение с оценкой. */
+export async function rateBotMessage(
+  id: string,
+  conversationId: string,
+  messageId: string,
+  rating: BotMessageRating | null,
+): Promise<BotMessageView> {
+  return (
+    await call<{ message: BotMessageView }>(
+      `/${enc(id)}/conversations/${enc(conversationId)}/messages/${enc(messageId)}/rating`,
+      { method: 'PUT', ...json({ rating }) },
+    )
+  ).message;
 }
 
 /**

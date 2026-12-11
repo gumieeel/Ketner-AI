@@ -2880,6 +2880,13 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.conversations.deletedWithLeads':
     'Conversation deleted, along with requests left in it: {count}.',
   'builder.bot.fix': 'Correct the reply',
+  'builder.bot.rating.group': 'Rate the reply',
+  'builder.bot.rating.good': 'Good reply',
+  'builder.bot.rating.bad': 'Bad reply',
+  'builder.bot.rating.badHint':
+    'Write how the agent should have answered, and it will answer similar questions this way.',
+  'builder.bot.noAnswer':
+    'The answer was not in your data. Add it and the agent will answer by itself',
   'builder.bot.fixHint':
     'How should the agent have answered? It will answer similar questions this way.',
   'builder.bot.fixSave': 'Save the correction',

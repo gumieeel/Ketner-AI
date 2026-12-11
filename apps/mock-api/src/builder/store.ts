@@ -17,6 +17,7 @@ import type {
   SolutionVersion,
   TestCase,
   TestRun,
+  BotMessageRating,
 } from './types.js';
 import type { ContactState } from './contact-policy.js';
 
@@ -93,6 +94,17 @@ export interface BuilderStore {
     solutionId: string,
     conversationId: string,
   ): Promise<{ leads: number } | null>;
+  /**
+   * Оценка ответа агента владельцем (👍/👎 в «Диалогах»), `null` — снять. Только ответ агента
+   * (`assistant`) в разговоре этого решения владельца; иначе `null`. Хранится в `data` сообщения.
+   */
+  rateBotMessage(
+    ownerId: string,
+    solutionId: string,
+    conversationId: string,
+    messageId: string,
+    rating: BotMessageRating | null,
+  ): Promise<BotMessage | null>;
   /**
    * Ответы бота и списанные кредиты начиная с `since` (ISO), по сохранённым сообщениям. Запасной
    * путь: суточный потолок и «сегодня» считаются по журналу исполнений (platform/bot-spend.ts), а
@@ -420,6 +432,27 @@ export class MemoryBuilderStore implements BuilderStore {
     return this.botMessages
       .filter((item) => item.solutionId === solutionId && item.conversationId === conversationId)
       .map(clone);
+  }
+
+  async rateBotMessage(
+    ownerId: string,
+    solutionId: string,
+    conversationId: string,
+    messageId: string,
+    rating: BotMessageRating | null,
+  ) {
+    const found = this.botMessages.find(
+      (item) =>
+        item.id === messageId &&
+        item.conversationId === conversationId &&
+        item.solutionId === solutionId &&
+        item.ownerId === ownerId &&
+        item.role === 'assistant',
+    );
+    if (!found) return null;
+    if (rating) found.rating = rating;
+    else delete found.rating;
+    return clone(found);
   }
 
   async deleteConversation(ownerId: string, solutionId: string, conversationId: string) {
@@ -763,7 +796,7 @@ const BOT_MESSAGE_COLUMNS =
   'id, conversation_id, solution_id, user_id, role, content, data, credits_usd, status, created_at';
 
 const toBotMessage = (row: BotMessageRow): BotMessage => {
-  const data = json<Pick<BotMessage, 'model' | 'offerContact' | 'noAnswer'>>(row.data, {
+  const data = json<Pick<BotMessage, 'model' | 'offerContact' | 'noAnswer' | 'rating'>>(row.data, {
     model: null,
     offerContact: false,
   });
@@ -777,6 +810,7 @@ const toBotMessage = (row: BotMessageRow): BotMessage => {
     model: data.model ?? null,
     offerContact: Boolean(data.offerContact),
     ...(data.noAnswer === true ? { noAnswer: true } : {}),
+    ...(data.rating === 'good' || data.rating === 'bad' ? { rating: data.rating } : {}),
     creditsUsd: Number(row.credits_usd),
     status: row.status,
     createdAt: iso(row.created_at),
@@ -1226,6 +1260,25 @@ export class PostgresBuilderStore implements BuilderStore {
       [conversationId, solutionId, ownerId],
     );
     return rows.map(toBotMessage);
+  }
+
+  async rateBotMessage(
+    ownerId: string,
+    solutionId: string,
+    conversationId: string,
+    messageId: string,
+    rating: BotMessageRating | null,
+  ) {
+    const rows = await this.db.query<BotMessageRow>(
+      `UPDATE bot_messages
+       SET data = CASE WHEN $5::text IS NULL THEN data - 'rating'
+                       ELSE data || jsonb_build_object('rating', $5::text) END
+       WHERE id = $1 AND conversation_id = $2 AND solution_id = $3 AND user_id = $4
+         AND role = 'assistant'
+       RETURNING ${BOT_MESSAGE_COLUMNS}`,
+      [messageId, conversationId, solutionId, ownerId, rating],
+    );
+    return rows[0] ? toBotMessage(rows[0]) : null;
   }
 
   async deleteConversation(ownerId: string, solutionId: string, conversationId: string) {

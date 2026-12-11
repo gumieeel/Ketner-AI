@@ -548,3 +548,104 @@ test('«Удалить разговор»: только владелец; соо
     app.close();
   }
 });
+
+test('👍/👎 в «Диалогах»: оценка ответа агента — только владелец и только ответ агента', async () => {
+  const app = await start();
+  try {
+    const owner = await signup(app.base, 'rate-owner@example.com');
+    const now = new Date().toISOString();
+    await app.builderStore.createSolution(
+      {
+        id: 'rate-bot',
+        ownerId: owner.userId,
+        type: 'customer_bot',
+        template: 'customer_bot',
+        bot: {
+          slug: 'rate-shop',
+          greeting: 'Здравствуйте!',
+          quickReplies: [],
+          dailyCapCredits: 1000,
+          corrections: [],
+        },
+        status: 'active',
+        name: 'Лиса',
+        currentVersion: 1,
+        activeVersion: 1,
+        source: null,
+        createdAt: now,
+        updatedAt: now,
+        version: 1,
+      },
+      { solutionId: 'rate-bot', number: 1, config: defaultConfig('Лиса', 'ru'), createdAt: now },
+      [],
+    );
+    const sent = (await (
+      await fetch(`${app.base}/api/b/rate-shop/messages`, {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify({ visitorId: 'v_ratevisitor0001', content: 'Есть доставка?' }),
+      })
+    ).json()) as { conversationId: string; message: { id: string } };
+    const call = (path: string, method = 'GET', body?: unknown, headers = owner.headers) =>
+      fetch(`${app.base}/api/solutions/rate-bot${path}`, {
+        method,
+        headers,
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const messages = async () =>
+      (
+        (await (await call(`/conversations/${sent.conversationId}`)).json()) as {
+          messages: Array<{ id: string; role: string; rating?: string }>;
+        }
+      ).messages;
+    const [question, answer] = await messages();
+    assert.equal(answer?.id, sent.message.id);
+    const rate = (messageId: string, body: unknown, headers = owner.headers) =>
+      call(
+        `/conversations/${sent.conversationId}/messages/${messageId}/rating`,
+        'PUT',
+        body,
+        headers,
+      );
+
+    const good = await rate(answer!.id, { rating: 'good' });
+    assert.equal(good.status, 200);
+    assert.equal(((await good.json()) as { message: { rating?: string } }).message.rating, 'good');
+    assert.equal((await messages())[1]?.rating, 'good');
+    assert.equal((await rate(answer!.id, { rating: 'bad' })).status, 200);
+    assert.equal((await messages())[1]?.rating, 'bad');
+    // Снять оценку.
+    assert.equal((await rate(answer!.id, { rating: null })).status, 200);
+    assert.equal((await messages())[1]?.rating, undefined);
+
+    // Не тот ввод, сообщение клиента, чужой владелец, чужой разговор — нельзя.
+    assert.equal((await rate(answer!.id, { rating: 'meh' })).status, 400);
+    assert.equal((await rate(answer!.id, {})).status, 400);
+    assert.equal((await rate(question!.id, { rating: 'good' })).status, 404);
+    const stranger = await signup(app.base, 'rate-stranger@example.com');
+    assert.equal((await rate(answer!.id, { rating: 'good' }, stranger.headers)).status, 404);
+    assert.equal(
+      (await call(`/conversations/other/messages/${answer!.id}/rating`, 'PUT', { rating: 'good' }))
+        .status,
+      404,
+    );
+    assert.equal((await messages())[1]?.rating, undefined);
+
+    // Посетителю оценка не отдаётся.
+    const visitor = (await (
+      await fetch(
+        `${app.base}/api/b/rate-shop/conversations/${sent.conversationId}?visitorId=v_ratevisitor0001`,
+      )
+    ).json()) as { messages: Array<Record<string, unknown>> };
+    await rate(answer!.id, { rating: 'bad' });
+    const again = (await (
+      await fetch(
+        `${app.base}/api/b/rate-shop/conversations/${sent.conversationId}?visitorId=v_ratevisitor0001`,
+      )
+    ).json()) as { messages: Array<Record<string, unknown>> };
+    assert.ok(visitor.messages.every((item) => !('rating' in item)));
+    assert.ok(again.messages.every((item) => !('rating' in item)));
+  } finally {
+    app.close();
+  }
+});

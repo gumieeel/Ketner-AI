@@ -2861,6 +2861,13 @@ export const ru = {
   'builder.bot.conversations.deleted': 'Разговор удалён.',
   'builder.bot.conversations.deletedWithLeads': 'Разговор удалён, заявок из него удалено: {count}.',
   'builder.bot.fix': 'Исправить ответ',
+  'builder.bot.rating.group': 'Оценка ответа',
+  'builder.bot.rating.good': 'Хороший ответ',
+  'builder.bot.rating.bad': 'Плохой ответ',
+  'builder.bot.rating.badHint':
+    'Напишите, как агент должен был ответить, — на похожие вопросы он будет отвечать так.',
+  'builder.bot.noAnswer':
+    'Ответа не было в ваших данных — добавьте его, и агент будет отвечать сам',
   'builder.bot.fixHint': 'Как агент должен был ответить? На похожие вопросы он будет отвечать так.',
   'builder.bot.fixSave': 'Сохранить исправление',
   'builder.bot.settings.title': 'Страница агента',
