@@ -63,7 +63,7 @@
 
 ## 4. AgentSpec
 
-Поля: `name`, `role`, `objectives`, `instructions`, `tone`, `language`, `knowledge` (`inline`, `examples`, `corrections`, `documents`), `allowedActions` (id словаря), `restrictions`, `escalation`, `input`, `output`, `modelPolicy` (`selection: 'auto'`, `maxCreditsPerReply`), `memoryPolicy`, `limits` (шаги, вызовы действий, таймаут, суточный потолок), `channel` (`ketner_chat`, `public_page` со `slug`/`greeting`/`quickReplies`, `workflow`), `testing`.
+Поля: `name`, `role`, `objectives`, `instructions`, `tone`, `language`, `knowledge` (`inline`, `examples`, `corrections`, `documents`), `allowedActions` (id словаря), `restrictions`, `boundaries` (необязательно: `handoff` — когда передавать человеку, `critical` — критические ошибки; «Границы» мастера), `escalation`, `input`, `output`, `modelPolicy` (`selection: 'auto'`, `maxCreditsPerReply`), `memoryPolicy`, `limits` (шаги, вызовы действий, таймаут, суточный потолок), `channel` (`ketner_chat`, `public_page` со `slug`/`greeting`/`quickReplies`, `workflow`), `testing`.
 
 **Рантайма в спецификации нет** (схема строгая — поле `runtime` отклоняется).
 
@@ -76,12 +76,13 @@
 | `AssistantConfig.name / purpose / instructions / tone / language`                             | `name / role / instructions / tone / language`                                                                                                     |
 | `AssistantConfig.knowledge / examples`                                                        | `knowledge.inline / knowledge.examples`                                                                                                            |
 | `AssistantConfig.restrictions`                                                                | `restrictions`                                                                                                                                     |
+| `AssistantConfig.boundaries` (необязательно)                                                  | `boundaries`                                                                                                                                       |
 | `BotSettings.slug / greeting / quickReplies`                                                  | `channel` (`public_page`)                                                                                                                          |
 | `BotSettings.dailyCapCredits`                                                                 | `limits.dailyCapCredits`                                                                                                                           |
 | `BotSettings.corrections`                                                                     | `knowledge.corrections`                                                                                                                            |
 | Поведение бота в коде: заявка через `[[CONTACT]]`, 30 кредитов за ответ, 12 сообщений истории | `escalation`, `allowedActions`, `modelPolicy.maxCreditsPerReply`, `memoryPolicy` — значения по умолчанию шаблона `customer_bot` из тех же констант |
 
-`agentSpecToLegacy(agentSpecFromLegacy(x))` возвращает `x` в точности — проверено на шести наборах: обычный помощник, помощник с пустыми необязательными полями, помощник на пределах длины, бот, бот без кнопок, приветствия и исправлений с минимальным потолком, бот на всех пределах. Шаблон `study_assistant` — инструмент, а не агент: перевод для него не определён.
+`agentSpecToLegacy(agentSpecFromLegacy(x))` возвращает `x` в точности — проверено на семи наборах: обычный помощник, помощник с пустыми необязательными полями, помощник на пределах длины, бот, бот с «Границами», бот без кнопок, приветствия и исправлений с минимальным потолком, бот на всех пределах. Шаблон `study_assistant` — инструмент, а не агент: перевод для него не определён.
 
 ## 5. Привязка к рантайму
 

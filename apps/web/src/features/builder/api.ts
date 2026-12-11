@@ -18,7 +18,14 @@ export interface AssistantConfig {
   knowledge: string;
   examples: Array<{ input: string; output: string }>;
   restrictions: string[];
+  /** «Границы» агента для клиентов: когда передавать человеку, критические ошибки. */
+  boundaries?: AssistantBoundaries;
   language: Language;
+}
+
+export interface AssistantBoundaries {
+  handoff: string[];
+  critical: string[];
 }
 
 const PLATFORM = planFacts.platform.limits.assistants;

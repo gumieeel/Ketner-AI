@@ -2475,6 +2475,23 @@ export const ru = {
   'wizard.setup.label': 'Настройка агента',
   'wizard.setup.tab.behavior': 'Поведение',
   'wizard.setup.tab.knowledge': 'Знания',
+  'wizard.setup.tab.boundaries': 'Границы',
+  'wizard.boundaries.lead':
+    'Что агенту нельзя, когда звать человека и каких ошибок не допускать. Эти правила сильнее остальных настроек.',
+  'wizard.boundaries.avoid': 'Чего избегать',
+  'wizard.boundaries.avoidHint':
+    'Темы и действия под запретом: например, «Не обсуждать конкурентов».',
+  'wizard.boundaries.avoidItem': 'Чего избегать',
+  'wizard.boundaries.handoff': 'Когда передавать человеку',
+  'wizard.boundaries.handoffHint':
+    'Агент скажет, что поможет сотрудник, и предложит оставить контакт: например, «Жалоба на заказ», «Возврат денег».',
+  'wizard.boundaries.handoffItem': 'Когда передавать человеку',
+  'wizard.boundaries.addHandoff': 'Добавить случай',
+  'wizard.boundaries.critical': 'Критические ошибки',
+  'wizard.boundaries.criticalHint':
+    'Чего агент не должен допустить ни при каких условиях: например, «Назвать цену, которой нет в знаниях».',
+  'wizard.boundaries.criticalItem': 'Критическая ошибка',
+  'wizard.boundaries.addCritical': 'Добавить ошибку',
   'wizard.setup.tab.automations': 'Автоматизации',
   'wizard.setup.tone': 'Стиль общения',
   'wizard.panel.label': 'Проверка агента',

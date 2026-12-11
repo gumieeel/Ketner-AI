@@ -12,6 +12,7 @@ import {
   LIMITS,
   saveBotAutomations,
   saveConfig,
+  type AssistantBoundaries,
   type AssistantConfig,
   type AssistantTone,
   type AutomationsPatch,
@@ -210,6 +211,12 @@ function SettingsPanel({
   const changed = JSON.stringify(config) !== JSON.stringify(details.config);
   const update = (patch: Partial<AssistantConfig>) =>
     setConfig((current) => ({ ...current, ...patch }));
+  const boundaries = config.boundaries ?? { handoff: [], critical: [] };
+  const updateBoundaries = (patch: Partial<AssistantBoundaries>) =>
+    setConfig((current) => ({
+      ...current,
+      boundaries: { handoff: [], critical: [], ...current.boundaries, ...patch },
+    }));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -233,6 +240,7 @@ function SettingsPanel({
         <TabList aria-label={t('wizard.setup.label')}>
           <Tab value="behavior">{t('wizard.setup.tab.behavior')}</Tab>
           <Tab value="knowledge">{t('wizard.setup.tab.knowledge')}</Tab>
+          <Tab value="boundaries">{t('wizard.setup.tab.boundaries')}</Tab>
           {overview.automations ? (
             <Tab value="automations">{t('wizard.setup.tab.automations')}</Tab>
           ) : null}
@@ -311,16 +319,56 @@ function SettingsPanel({
                 />
               )}
             </Field>
+          </TabPanel>
+
+          <TabPanel value="boundaries" className="flex flex-col gap-5">
+            <p className="text-[14px] leading-6 text-muted">{t('wizard.boundaries.lead')}</p>
             <ListEditor
-              title={t('builder.config.restrictions')}
-              hint={t('builder.config.restrictionsHint')}
+              title={t('wizard.boundaries.avoid')}
+              hint={t('wizard.boundaries.avoidHint')}
               items={config.restrictions}
               max={LIMITS.restrictions}
               addLabel={t('builder.config.addRestriction')}
               onChange={(restrictions) => update({ restrictions })}
               render={(value, index, set) => (
                 <input
-                  aria-label={`${t('builder.config.restriction')} ${index + 1}`}
+                  aria-label={`${t('wizard.boundaries.avoidItem')} ${index + 1}`}
+                  value={value}
+                  maxLength={LIMITS.restrictionChars}
+                  onChange={(event) => set(event.target.value)}
+                  className={inputClass}
+                />
+              )}
+              empty=""
+            />
+            <ListEditor
+              title={t('wizard.boundaries.handoff')}
+              hint={t('wizard.boundaries.handoffHint')}
+              items={boundaries.handoff}
+              max={LIMITS.restrictions}
+              addLabel={t('wizard.boundaries.addHandoff')}
+              onChange={(handoff) => updateBoundaries({ handoff })}
+              render={(value, index, set) => (
+                <input
+                  aria-label={`${t('wizard.boundaries.handoffItem')} ${index + 1}`}
+                  value={value}
+                  maxLength={LIMITS.restrictionChars}
+                  onChange={(event) => set(event.target.value)}
+                  className={inputClass}
+                />
+              )}
+              empty=""
+            />
+            <ListEditor
+              title={t('wizard.boundaries.critical')}
+              hint={t('wizard.boundaries.criticalHint')}
+              items={boundaries.critical}
+              max={LIMITS.restrictions}
+              addLabel={t('wizard.boundaries.addCritical')}
+              onChange={(critical) => updateBoundaries({ critical })}
+              render={(value, index, set) => (
+                <input
+                  aria-label={`${t('wizard.boundaries.criticalItem')} ${index + 1}`}
                   value={value}
                   maxLength={LIMITS.restrictionChars}
                   onChange={(event) => set(event.target.value)}
