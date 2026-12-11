@@ -102,12 +102,16 @@ function GmailBlock({
   const variantId = useId();
   const signatureId = useId();
 
-  useEffect(() => {
-    setFields(gmailFieldsOf(template));
+  // Новое одобрение или другой шаблон — поля с сервера, показ заново. Сброс — при рендере, а не в
+  // useEffect: эффект после монтирования мог выполниться уже после первой правки владельца (под
+  // нагрузкой React откладывает пассивные эффекты) и откатить её — выбранный вариант терялся.
+  const resetKey = `${template?.id ?? ''}|${approvedAt ?? ''}`;
+  const [shownFor, setShownFor] = useState(resetKey);
+  if (shownFor !== resetKey) {
+    setShownFor(resetKey);
+    setFields(saved);
     setPreview(null);
-    // Новое одобрение или другой шаблон — поля с сервера, показ заново.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [template?.id, approvedAt]);
+  }
 
   const changed = fields.variant !== saved.variant || fields.signature !== saved.signature;
   const change = (next: GmailFields) => {
