@@ -823,6 +823,81 @@ async function unansweredContract(store: BuilderStore): Promise<void> {
   ]);
 }
 
+/** 👍/👎 владельца в «Диалогах»: только ответ агента своего разговора; снять — `null`. */
+async function ratingContract(store: BuilderStore): Promise<void> {
+  await store.createSolution(
+    botSolution('r1', 'alice', 'r-one'),
+    { solutionId: 'r1', number: 1, config: defaultConfig('Бот', 'ru'), createdAt: NOW },
+    [],
+  );
+  await store.createConversation({
+    id: 'rc1',
+    solutionId: 'r1',
+    ownerId: 'alice',
+    visitorId: 'v-rc1',
+    messageCount: 0,
+    createdAt: NOW,
+    updatedAt: NOW,
+  });
+  const base = { conversationId: 'rc1', solutionId: 'r1', ownerId: 'alice', creditsUsd: 0 };
+  await store.addBotMessage({
+    ...base,
+    id: 'rq',
+    role: 'user',
+    content: 'Вопрос',
+    model: null,
+    offerContact: false,
+    status: 'complete',
+    createdAt: NOW,
+  });
+  await store.addBotMessage({
+    ...base,
+    id: 'ra',
+    role: 'assistant',
+    content: 'Ответ',
+    model: { id: 'auto', name: 'Auto' },
+    offerContact: true,
+    noAnswer: true,
+    status: 'complete',
+    createdAt: NOW,
+  });
+  const rated = await store.rateBotMessage('alice', 'r1', 'rc1', 'ra', 'bad');
+  assert.equal(rated?.rating, 'bad');
+  // Остальное в data не теряется.
+  assert.deepEqual([rated?.offerContact, rated?.noAnswer, rated?.model?.id], [true, true, 'auto']);
+  const read = async () => (await store.botHistory('r1', 'rc1', 10)).find((m) => m.id === 'ra');
+  assert.equal((await read())?.rating, 'bad');
+  assert.equal((await store.rateBotMessage('alice', 'r1', 'rc1', 'ra', 'good'))?.rating, 'good');
+  const cleared = await store.rateBotMessage('alice', 'r1', 'rc1', 'ra', null);
+  assert.equal(cleared?.rating, undefined);
+  assert.equal(cleared?.noAnswer, true);
+  assert.equal((await read())?.rating, undefined);
+  // Чужой владелец, чужое решение, чужой разговор, сообщение клиента — `null`.
+  assert.equal(await store.rateBotMessage('bob', 'r1', 'rc1', 'ra', 'good'), null);
+  assert.equal(await store.rateBotMessage('alice', 'other', 'rc1', 'ra', 'good'), null);
+  assert.equal(await store.rateBotMessage('alice', 'r1', 'other', 'ra', 'good'), null);
+  assert.equal(await store.rateBotMessage('alice', 'r1', 'rc1', 'rq', 'good'), null);
+  assert.equal((await read())?.rating, undefined);
+}
+
+test('оценка ответа в памяти: 👍/👎 и снять', async () => {
+  await ratingContract(new MemoryBuilderStore());
+});
+
+test('оценка ответа в Postgres: та же логика', async (t) => {
+  const sql = await openTestSql();
+  if (!sql) {
+    t.skip('нет PGlite и TEST_DATABASE_URL');
+    return;
+  }
+  try {
+    await runMigrations(sql.db, MIGRATIONS);
+    await ratingContract(new PostgresBuilderStore(sql.runner));
+  } finally {
+    await sql.close();
+  }
+});
+
 test('вопросы без ответа в памяти: число по решениям и вопрос клиента', async () => {
   await unansweredContract(new MemoryBuilderStore());
 });

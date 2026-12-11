@@ -232,11 +232,15 @@ export interface BotMessage {
    * Отмечается с этой версии; у прежних сообщений признака нет.
    */
   noAnswer?: boolean;
+  /** Оценка ответа владельцем в «Диалогах» (👍/👎); нет — не оценён. Только у ответов агента. */
+  rating?: BotMessageRating;
   /** Списано с кредитов владельца, $. */
   creditsUsd: number;
   status: 'complete' | 'error';
   createdAt: string;
 }
+
+export type BotMessageRating = 'good' | 'bad';
 
 export interface BotLead {
   id: string;

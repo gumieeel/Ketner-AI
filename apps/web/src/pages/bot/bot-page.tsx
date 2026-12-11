@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -107,7 +108,9 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
 
   // К концу переписки — только когда появилось новое сообщение. Раскрытие и сворачивание формы
   // переписку не двигают (раскрытая форма лишь показывается целиком, если ушла за край).
-  useEffect(() => {
+  // В том же коммите, что и новое сообщение (layout effect): нет кадра, где оно ещё за краем, и
+  // прокрутка не догоняет позже — например, уже после раскрытия формы.
+  useLayoutEffect(() => {
     endRef.current?.scrollIntoView?.({ block: 'end' });
   }, [messages.length, sending]);
 

@@ -31,6 +31,7 @@ import type {
   AssistantConfig,
   BotConversation,
   BotLead,
+  BotMessageRating,
   BotMessage,
   BotSettings,
   Solution,
@@ -1069,6 +1070,18 @@ export class BotService {
   async leads(ownerId: string, id: string) {
     if (!(await this.ownBot(ownerId, id))) return null;
     return this.deps.store.listLeads(ownerId, id, 200);
+  }
+
+  /** 👍/👎 владельца ответу агента в «Диалогах»; `null` — снять оценку. */
+  async rateMessage(
+    ownerId: string,
+    id: string,
+    conversationId: string,
+    messageId: string,
+    rating: BotMessageRating | null,
+  ) {
+    if (!(await this.ownBot(ownerId, id))) return null;
+    return this.deps.store.rateBotMessage(ownerId, id, conversationId, messageId, rating);
   }
 
   async setLeadStatus(ownerId: string, id: string, leadId: string, status: BotLead['status']) {

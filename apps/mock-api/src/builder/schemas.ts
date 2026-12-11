@@ -199,6 +199,10 @@ export const botPreviewBodySchema = z.object({
 });
 
 export const leadStatusBodySchema = z.object({ status: z.enum(['new', 'done']) });
+/** 👍/👎 владельца ответу агента в «Диалогах»; `null` — снять оценку. */
+export const messageRatingBodySchema = z.strictObject({
+  rating: z.enum(['good', 'bad']).nullable(),
+});
 
 export const botMessageBodySchema = z.object({
   visitorId: z.string().regex(VISITOR_ID),
