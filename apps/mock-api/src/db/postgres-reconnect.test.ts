@@ -24,6 +24,8 @@ type Factory = (url: string, options: Record<string, unknown>) => Sql;
 
 const URL_ = process.env.TEST_DATABASE_URL;
 const HANG_MS = 5_000;
+/** Попыток поймать гонку «запрос в момент обрыва» у 3.4.9 (см. тест ниже). */
+const RACE_ATTEMPTS = 25;
 
 async function load(specifier: string): Promise<Factory> {
   return ((await import(specifier)) as { default: Factory }).default;
@@ -93,9 +95,11 @@ test('postgres.js 3.4.9: оба воспроизведения повторяю�
   assert.deepEqual(stale, { killed: 'CONNECTION_CLOSED', next1: '57P01', next2: 'ok' });
 
   // Гонка «запрос в момент обрыва»: после обрыва 3.x не приходит в себя и ко второму запросу — он
-  // зависает (локально 9 раз из 10) или получает ту же устаревшую 57P01 (так на CI). Пять попыток.
+  // зависает (локально 9 раз из 10) или получает ту же устаревшую 57P01 (так на CI). Под нагрузкой
+  // (полный прогон всех тестов) гонка складывается реже: попыток с запасом. Попытка, где гонка не
+  // сложилась, — три быстрых запроса; сложилась — выход из цикла, так что запас почти ничего не стоит.
   const attempts = [];
-  for (let attempt = 0; attempt < 5; attempt += 1) {
+  for (let attempt = 0; attempt < RACE_ATTEMPTS; attempt += 1) {
     const result = await killIdleWhileSending(postgres, admin);
     attempts.push(result);
     if (result.next2 === 'TIMEOUT' || result.next2 === '57P01') break;
