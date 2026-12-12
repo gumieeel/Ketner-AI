@@ -11,6 +11,7 @@ import {
   isAssistantDetails,
   LIMITS,
   saveBotAutomations,
+  configChanged,
   saveConfig,
   type AssistantBoundaries,
   type AssistantConfig,
@@ -208,7 +209,7 @@ function SettingsPanel({
   const [tab, setTab] = useState('behavior');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const changed = JSON.stringify(config) !== JSON.stringify(details.config);
+  const changed = configChanged(config, details.config);
   const update = (patch: Partial<AssistantConfig>) =>
     setConfig((current) => ({ ...current, ...patch }));
   const boundaries = config.boundaries ?? { handoff: [], critical: [] };

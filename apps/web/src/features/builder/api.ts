@@ -339,8 +339,36 @@ export function fetchSolution(id: string): Promise<AnySolutionDetails> {
   return call(`/${enc(id)}`);
 }
 
+/**
+ * Настройки к сохранению и к сравнению «есть ли несохранённые изменения»: без пустых пунктов
+ * списков (добавленный и оставленный пустым пункт сервер отклоняет — `min(1)`), пустые «Границы» —
+ * без поля, как их хранит сервер.
+ */
+export function normalizeConfig(config: AssistantConfig): AssistantConfig {
+  const filled = (items: readonly string[]) => items.filter((item) => item.trim() !== '');
+  const { boundaries, ...rest } = config;
+  const handoff = filled(boundaries?.handoff ?? []);
+  const critical = filled(boundaries?.critical ?? []);
+  return {
+    ...rest,
+    examples: config.examples.filter(
+      (item) => item.input.trim() !== '' || item.output.trim() !== '',
+    ),
+    restrictions: filled(config.restrictions),
+    ...(handoff.length > 0 || critical.length > 0 ? { boundaries: { handoff, critical } } : {}),
+  };
+}
+
+/** Настройки поменялись по существу (пустые пункты и пустые «Границы» — не изменение). */
+export function configChanged(next: AssistantConfig, saved: AssistantConfig): boolean {
+  return JSON.stringify(normalizeConfig(next)) !== JSON.stringify(normalizeConfig(saved));
+}
+
 export function saveConfig(id: string, config: AssistantConfig): Promise<SolutionDetails> {
-  return call(`/${enc(id)}/config`, { method: 'PUT', ...json({ config }) });
+  return call(`/${enc(id)}/config`, {
+    method: 'PUT',
+    ...json({ config: normalizeConfig(config) }),
+  });
 }
 
 export function restoreVersion(id: string, number: number): Promise<SolutionDetails> {
