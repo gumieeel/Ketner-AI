@@ -184,8 +184,11 @@ test('Builder по HTTP: только после входа; помощник и
       cases: unknown[];
       readiness: { ready: boolean };
       testQuote: { maxCredits: number };
+      autoCheck: unknown;
     };
     assert.equal(view.cases.length, 2);
+    // Автопроверка — только у бота для клиентов.
+    assert.equal(view.autoCheck, null);
     assert.equal(view.readiness.ready, false);
     assert.ok(view.testQuote.maxCredits > 0);
     assert.ok(!('ownerId' in view.solution));

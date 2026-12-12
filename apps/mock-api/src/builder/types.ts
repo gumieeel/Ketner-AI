@@ -85,7 +85,8 @@ export interface BotSettings {
   automationsFromAnalysis?: AutomationTemplateId[];
   /**
    * «Проверка агента»: прогон тест-кейсов сам после изменений настроек, исправлений или моделей Auto.
-   * Нет поля — проверка включена, модели ещё не записаны (бот создан до этого шага).
+   * Нет поля или нет `enabled` — умолчание по тарифу (builder/auto-check.ts: с тарифом включена, без
+   * тарифа выключена).
    */
   autoCheck?: BotAutoCheck;
   /**
@@ -96,7 +97,8 @@ export interface BotSettings {
 }
 
 export interface BotAutoCheck {
-  enabled: boolean;
+  /** Явный выбор владельца; нет — умолчание по тарифу. Сервер сам его не записывает. */
+  enabled?: boolean;
   /**
    * Отпечаток моделей Auto на последнем завершённом прогоне (builder/auto-check.ts). Другой
    * отпечаток при ответе посетителю — модели сменились, проверка запускается снова. Пишет сервер.

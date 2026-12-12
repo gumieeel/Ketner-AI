@@ -14,6 +14,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { newBotAutomations, templatesFromFlow } from './automations.js';
 import {
   AUTO_CHECKS_PER_DAY,
+  AUTO_CHECK_MIN_SERVICE_POOL_LEFT,
   autoCheckEnabled,
   autoModelsFingerprint,
   modelsChanged,
@@ -1085,6 +1086,11 @@ export class BuilderService {
     return true;
   }
 
+  /** Автопроверка агента включена: выбор владельца или умолчание по его тарифу (auto-check.ts). */
+  autoCheckOn(ownerId: string, bot: BotSettings | null): boolean {
+    return autoCheckEnabled(bot, this.allowance.tierOf(ownerId) !== null);
+  }
+
   /** Отпечаток моделей Auto сейчас: бот сверяет его с отпечатком последнего прогона. */
   autoModels(): string {
     return autoModelsFingerprint(this.registry);
@@ -1119,10 +1125,18 @@ export class BuilderService {
     id: string,
     reasons: Set<AutoCheckReason>,
   ): Promise<
-    'started' | 'deferred' | 'off' | 'no_cases' | 'up_to_date' | 'daily_limit' | 'refused'
+    | 'started'
+    | 'deferred'
+    | 'off'
+    | 'no_cases'
+    | 'up_to_date'
+    | 'daily_limit'
+    | 'service_pool_low'
+    | 'refused'
   > {
     const view = await this.get(caller.userId, id);
-    if (!view || view.kind !== 'assistant' || !autoCheckEnabled(view.solution.bot)) return 'off';
+    if (!view || view.kind !== 'assistant' || !this.autoCheckOn(caller.userId, view.solution.bot))
+      return 'off';
     if (view.cases.length === 0) return 'no_cases';
     if (view.run?.status === 'running') {
       // Идёт прогон (ручной или прошлый авто): проверить ещё раз после него.
@@ -1145,6 +1159,12 @@ export class BuilderService {
     const countKey = `${id}:${day}`;
     const count = this.autoCheckCounts.get(countKey) ?? 0;
     if (count >= AUTO_CHECKS_PER_DAY) return 'daily_limit';
+    // Без тарифа прогон идёт из общего бюджета сервиса: автопрогон не берёт его вторую половину.
+    // Владельцу — без ошибки (только строка в лог); ручной «Запустить» — по обычным правилам.
+    if (this.allowance.tierOf(caller.userId) === null) {
+      const pool = await this.allowance.serviceStatus();
+      if (1 - pool.share < AUTO_CHECK_MIN_SERVICE_POOL_LEFT) return 'service_pool_low';
+    }
     const started = await this.runTests(caller, id, true);
     if (!started.ok) return 'refused';
     for (const key of this.autoCheckCounts.keys())
@@ -1162,7 +1182,8 @@ export class BuilderService {
         if (!solution?.bot || solution.bot.autoCheck?.models === models) return;
         const bot: BotSettings = {
           ...solution.bot,
-          autoCheck: { enabled: solution.bot.autoCheck?.enabled ?? true, models },
+          // Выбор владельца — как был; нет выбора — не записывать его за владельца.
+          autoCheck: { ...solution.bot.autoCheck, models },
         };
         if (await this.deps.store.updateSolution({ ...solution, bot }, solution.version)) return;
       }

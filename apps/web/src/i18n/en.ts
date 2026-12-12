@@ -2245,7 +2245,7 @@ export const en: Record<TranslationKey, string> = {
   'builder.run.failedManually': 'you marked it as not passed',
   'builder.run.auto.label': 'Check automatically',
   'builder.run.auto.hint':
-    'A minute after the settings or answer corrections change, and when the Auto models change, the agent goes through these questions on its own. At most {count} times a day, from the free build and check allowance.',
+    'A minute after the settings or answer corrections change, and when the Auto models change, the agent goes through these questions on its own. At most {count} times a day, from the free build and check allowance. Off by default without a plan.',
   'builder.run.auto.pending':
     'The settings have changed — the check will start on its own within a minute.',
   'builder.run.case.pending': 'Queued',

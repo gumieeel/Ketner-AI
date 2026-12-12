@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
-import { BuildAllowance } from '../billing/build-allowance.js';
+import { BuildAllowance, SERVICE_FREE_BUILD_DAILY_USD } from '../billing/build-allowance.js';
 import { MemoryCounterStore } from '../billing/cost-counters.js';
 import { MemoryDiscoveryStore } from '../discovery/store.js';
+import type { TierId } from '../services/tiers.js';
 import {
+  AUTO_CHECK_MIN_SERVICE_POOL_LEFT,
   AUTO_CHECKS_PER_DAY,
   autoCheckEnabled,
   criticalCriterion,
@@ -67,6 +69,8 @@ async function setup(
     config?: Partial<AssistantConfig>;
     cases?: TestCase[];
     type?: Solution['type'];
+    /** Тариф владельца; нет — аккаунт без тарифа (автопроверка по умолчанию выключена). */
+    tier?: TierId;
     /** Перед каждым вызовом модели: номер вызова с единицы. */
     beforeCall?: (call: number, counters: MemoryCounterStore) => Promise<void>;
   } = {},
@@ -118,7 +122,11 @@ async function setup(
     store,
     discovery: new MemoryDiscoveryStore(),
     gateway,
-    allowance: new BuildAllowance({ counters: () => counters, now: () => NOW }),
+    allowance: new BuildAllowance({
+      counters: () => counters,
+      now: () => NOW,
+      tierOf: () => options.tier ?? null,
+    }),
     now: () => NOW,
     autoCheck: { delayMs: DELAY },
   });
@@ -130,32 +138,35 @@ async function setup(
     notifyLead: async () => undefined,
     now: () => NOW,
   });
-  const type = options.type ?? 'customer_bot';
-  const solution: Solution = {
-    id: 'bot-1',
-    ownerId: OWNER.userId,
-    type,
-    template: type === 'customer_bot' ? 'customer_bot' : 'personal_assistant',
-    bot: type === 'customer_bot' ? settings(options.bot) : null,
-    status: 'active',
-    name: 'Лиса',
-    currentVersion: 1,
-    activeVersion: 1,
-    source: null,
-    createdAt: NOW.toISOString(),
-    updatedAt: NOW.toISOString(),
-    version: 1,
-  };
-  await store.createSolution(
-    solution,
-    {
-      solutionId: 'bot-1',
-      number: 1,
-      config: config(options.config),
+  /** Ещё один агент владельца (по умолчанию — бот с одним вопросом). */
+  const addSolution = async (id: string, bot: Partial<BotSettings> = {}) => {
+    const type = options.type ?? 'customer_bot';
+    const solution: Solution = {
+      id,
+      ownerId: OWNER.userId,
+      type,
+      template: type === 'customer_bot' ? 'customer_bot' : 'personal_assistant',
+      bot: type === 'customer_bot' ? settings(bot) : null,
+      status: 'active',
+      name: 'Лиса',
+      currentVersion: 1,
+      activeVersion: 1,
+      source: null,
       createdAt: NOW.toISOString(),
-    },
-    options.cases ?? [testCase('c-1', 'Сколько стоит доставка?')],
-  );
+      updatedAt: NOW.toISOString(),
+      version: 1,
+    };
+    await store.createSolution(
+      solution,
+      { solutionId: id, number: 1, config: config(options.config), createdAt: NOW.toISOString() },
+      (options.cases ?? [testCase('c-1', 'Сколько стоит доставка?')]).map((item) => ({
+        ...item,
+        id: id === 'bot-1' ? item.id : `${id}:${item.id}`,
+        solutionId: id,
+      })),
+    );
+  };
+  await addSolution('bot-1', options.bot);
   /** Выполнить отложенные автопроверки и дождаться их прогонов. */
   const flush = async () => {
     await builder.flushAutoChecks();
@@ -163,7 +174,7 @@ async function setup(
   };
   const latest = () => store.latestRun(OWNER.userId, 'bot-1');
   const bot = async () => (await store.getSolution(OWNER.userId, 'bot-1'))?.bot ?? null;
-  return { store, builder, bots, judged, runs, flush, latest, bot, counters };
+  return { store, builder, bots, judged, runs, flush, latest, bot, counters, addSolution };
 }
 
 test('критические ошибки из «Границ» — обязательный критерий каждого вопроса прогона', async () => {
@@ -216,7 +227,7 @@ test('критерий критических ошибок: только у аг
 });
 
 test('автопроверка: правки настроек агента — один прогон после паузы, на последней версии', async () => {
-  const { builder, runs, flush, latest } = await setup();
+  const { builder, runs, flush, latest } = await setup({ tier: 'start' });
   await builder.updateConfig(CALLER, 'bot-1', config({ knowledge: 'Доставка — 1 600 ₸.' }));
   await builder.updateConfig(CALLER, 'bot-1', config({ knowledge: 'Доставка — 1 700 ₸.' }));
   // До срока ничего не запускается: серия правок не тратит лимит на каждую.
@@ -238,7 +249,7 @@ test('автопроверка: выключена, нет вопросов, н�
   await off.flush();
   assert.equal(off.runs.length, 0);
 
-  const empty = await setup({ cases: [] });
+  const empty = await setup({ cases: [], tier: 'start' });
   await empty.builder.updateConfig(CALLER, 'bot-1', config({ knowledge: 'Другое' }));
   await empty.flush();
   assert.equal(empty.runs.length, 0);
@@ -249,12 +260,17 @@ test('автопроверка: выключена, нет вопросов, н�
   await assistant.flush();
   assert.equal(assistant.runs.length, 0);
 
-  assert.equal(autoCheckEnabled(null), false);
-  assert.equal(autoCheckEnabled(settings()), true, 'нет поля — включена');
+  assert.equal(autoCheckEnabled(null, true), false);
+  // Нет выбора владельца — умолчание по тарифу; явный выбор сильнее умолчания в обе стороны.
+  assert.equal(autoCheckEnabled(settings(), true), true, 'с тарифом — включена');
+  assert.equal(autoCheckEnabled(settings(), false), false, 'без тарифа — выключена');
+  assert.equal(autoCheckEnabled(settings({ autoCheck: { models: 'm' } }), false), false);
+  assert.equal(autoCheckEnabled(settings({ autoCheck: { enabled: true } }), false), true);
+  assert.equal(autoCheckEnabled(settings({ autoCheck: { enabled: false } }), true), false);
 });
 
 test('автопроверка: исправления владельца запускают её, прочие настройки — нет', async () => {
-  const { bots, runs, flush, bot } = await setup();
+  const { bots, runs, flush, bot } = await setup({ tier: 'start' });
   const greeting = await bots.updateSettings(CALLER, 'bot-1', { greeting: 'Привет!' });
   assert.ok(greeting.ok);
   await flush();
@@ -274,7 +290,7 @@ test('автопроверка: исправления владельца зап
 });
 
 test('автопроверка: смена моделей Auto замечается на ответе посетителю', async () => {
-  const { builder, bots, store, runs, flush, bot } = await setup();
+  const { builder, bots, store, runs, flush, bot } = await setup({ tier: 'start' });
   const ask = async (content: string) => {
     const sent = await bots.send('lisa-shop', { visitorId: VISITOR, content });
     assert.ok(sent.ok);
@@ -309,7 +325,7 @@ test('автопроверка: смена моделей Auto замечает�
 
 test('автопроверка: смена моделей не переносит срок, правки владельца — переносят', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { builder, runs } = await setup();
+  const { builder, runs } = await setup({ tier: 'start' });
   const settle = async () => {
     for (let index = 0; index < 20; index += 1)
       await new Promise((resolve) => setImmediate(resolve));
@@ -335,7 +351,7 @@ test('автопроверка: смена моделей не переноси�
 });
 
 test('автопроверка: идёт прогон — проверка после него; за сутки не больше лимита', async () => {
-  const { builder, runs, flush, store } = await setup();
+  const { builder, runs, flush, store } = await setup({ tier: 'start' });
   // Прогон «идёт» (например, ручной): автопроверка переносится, а не стартует вторым.
   const started = await builder.runTests(CALLER, 'bot-1', true);
   assert.ok(started.ok);
@@ -368,6 +384,90 @@ test('автопроверка: без зависимости autoCheck ниче
     gateway: { stream: async () => undefined },
   });
   assert.equal(builder.scheduleAutoCheck(CALLER, 'bot-1', ['config']), false);
+});
+
+const SERVICE_DAY = `service-day:${NOW.toISOString().slice(0, 10)}`;
+
+test('автопроверка без тарифа: по умолчанию выключена, включённая владельцем — работает', async () => {
+  const { builder, runs, flush, bot } = await setup();
+  assert.equal(builder.autoCheckOn(OWNER.userId, await bot()), false);
+  await builder.updateConfig(CALLER, 'bot-1', config({ knowledge: 'Другое' }));
+  await flush();
+  assert.equal(runs.length, 0, 'умолчание без тарифа — прогона нет');
+
+  // Ручной прогон — как раньше; отпечаток моделей пишется, а выбор владельца за него — нет.
+  const manual = await builder.runTests(CALLER, 'bot-1', true);
+  assert.ok(manual.ok);
+  await builder.whenIdle();
+  assert.equal(runs.length, 1);
+  assert.deepEqual((await bot())?.autoCheck, { models: builder.autoModels() });
+  assert.equal(builder.autoCheckOn(OWNER.userId, await bot()), false, 'прогон её не включил');
+
+  const on = await setup({ bot: { autoCheck: { enabled: true } } });
+  await on.builder.updateConfig(CALLER, 'bot-1', config({ knowledge: 'Другое' }));
+  await on.flush();
+  assert.equal(on.runs.length, 1, 'явный выбор сильнее умолчания');
+  // Отпечаток моделей не стирает выбор владельца.
+  assert.deepEqual((await on.bot())?.autoCheck, { enabled: true, models: on.builder.autoModels() });
+});
+
+test('автопроверка без тарифа: бюджет сервиса меньше половины — автопрогона нет, ручной можно', async (t) => {
+  const logs: string[] = [];
+  t.mock.method(console, 'log', (...args: unknown[]) => logs.push(args.join(' ')));
+  const half = SERVICE_FREE_BUILD_DAILY_USD * AUTO_CHECK_MIN_SERVICE_POOL_LEFT;
+
+  // Ровно половина осталась — ещё можно.
+  const edge = await setup({ bot: { autoCheck: { enabled: true } } });
+  await edge.counters.reserve([{ key: SERVICE_DAY, limitUsd: 1e9 }], half);
+  await edge.builder.updateConfig(CALLER, 'bot-1', config({ knowledge: 'Другое' }));
+  await edge.flush();
+  assert.equal(edge.runs.length, 1);
+
+  const low = await setup({ bot: { autoCheck: { enabled: true } } });
+  await low.counters.reserve([{ key: SERVICE_DAY, limitUsd: 1e9 }], half + 0.01);
+  await low.builder.updateConfig(CALLER, 'bot-1', config({ knowledge: 'Другое' }));
+  low.builder.scheduleAutoCheck(CALLER, 'bot-1', ['corrections']);
+  await low.flush();
+  assert.equal(low.runs.length, 0, 'любая причина — не стартует');
+  assert.ok(logs.some((line) => line.includes('автопроверка bot-1: service_pool_low')));
+  // Владельцу — без ошибки, а ручной «Запустить» — по обычным правилам.
+  const manual = await low.builder.runTests(CALLER, 'bot-1', true);
+  assert.ok(manual.ok);
+  await low.builder.whenIdle();
+  assert.equal(low.runs.length, 1);
+
+  // С тарифом прогон идёт не из бюджета сервиса — порог его не касается.
+  const tier = await setup({ tier: 'start' });
+  await tier.counters.reserve([{ key: SERVICE_DAY, limitUsd: 1e9 }], SERVICE_FREE_BUILD_DAILY_USD);
+  await tier.builder.updateConfig(CALLER, 'bot-1', config({ knowledge: 'Другое' }));
+  await tier.flush();
+  assert.equal(tier.runs.length, 1);
+});
+
+test('автопроверка: смена моделей Auto у N агентов без тарифа не запускает прогонов по умолчанию', async () => {
+  const { bots, runs, flush, addSolution, builder } = await setup({
+    bot: { autoCheck: { models: 'old' } },
+  });
+  const N = 6;
+  for (let index = 2; index <= N; index += 1)
+    await addSolution(`bot-${index}`, { slug: `lisa-${index}`, autoCheck: { models: 'old' } });
+  // Один владелец сам включил проверку — только у него и будет прогон.
+  await addSolution('bot-on', { slug: 'lisa-on', autoCheck: { enabled: true, models: 'old' } });
+  const slugs = [
+    'lisa-shop',
+    ...Array.from({ length: N - 1 }, (_, i) => `lisa-${i + 2}`),
+    'lisa-on',
+  ];
+  for (const slug of slugs) {
+    const sent = await bots.send(slug, { visitorId: VISITOR, content: 'Привет' });
+    assert.ok(sent.ok, slug);
+  }
+  assert.notEqual(builder.autoModels(), 'old');
+  await flush();
+  assert.deepEqual(
+    runs.map((run) => run.solutionId),
+    ['bot-on'],
+  );
 });
 
 test('настройки бота: переключатель автопроверки, отпечаток моделей — только сервер', () => {

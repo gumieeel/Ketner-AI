@@ -68,10 +68,11 @@ export interface BotSettings {
    */
   leadNotify?: { email: boolean; telegram: boolean };
   /**
-   * «Проверка агента»: тест-кейсы прогоняются сами после изменений. Нет поля — включена.
-   * `models` пишет только сервер; в запросе — только `enabled`.
+   * «Проверка агента»: тест-кейсы прогоняются сами после изменений. Нет `enabled` — умолчание по
+   * тарифу (итог — `SolutionDetails.autoCheck.on`). `models` пишет только сервер; в запросе — только
+   * `enabled`.
    */
-  autoCheck?: { enabled: boolean; models?: string };
+  autoCheck?: { enabled?: boolean; models?: string };
 }
 
 /** Не больше стольких автопроверок агента в сутки (AUTO_CHECKS_PER_DAY на сервере). */
@@ -191,6 +192,8 @@ export interface SolutionDetails {
     typicalCredits: number;
     maxCredits: number;
   } | null;
+  /** Автопроверка агента включена: выбор владельца или умолчание по тарифу. Не бот — null. */
+  autoCheck?: { on: boolean } | null;
 }
 
 export interface ChatThread {
