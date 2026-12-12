@@ -2216,6 +2216,13 @@ export const en: Record<TranslationKey, string> = {
   'builder.remove': 'Remove',
   'builder.edit': 'Edit',
   'builder.cases.title': 'Test cases',
+  'builder.cases.handoff': 'The agent must hand the conversation to a person',
+  'builder.cases.handoffHint':
+    'Checks that the agent says a team member will help and offers to leave a contact.',
+  'builder.cases.botLead':
+    'Customer questions and what a correct answer must contain — 10–20 of them cover the essentials. The agent can be launched only when the current version passes all of them.',
+  'builder.cases.critical':
+    'Critical errors from «Boundaries» are checked in every question as a separate mandatory criterion: one slip and the question fails.',
   'builder.cases.lead':
     'Messages the assistant must handle and the criteria of a good answer. The assistant can be turned on only when the current version passes all cases.',
   'builder.cases.add': 'Add test case',
@@ -2232,6 +2239,15 @@ export const en: Record<TranslationKey, string> = {
   'builder.run.noCases': 'Add test cases first.',
   'builder.run.meta': 'Check of version {version}',
   'builder.run.outdated': 'the settings have changed since',
+  'builder.run.score': 'Score: {passed} of {total} · {percent}%',
+  'builder.run.failures': 'Failed:',
+  'builder.run.allPassed': 'All questions passed.',
+  'builder.run.failedManually': 'you marked it as not passed',
+  'builder.run.auto.label': 'Check automatically',
+  'builder.run.auto.hint':
+    'A minute after the settings or answer corrections change, and when the Auto models change, the agent goes through these questions on its own. At most {count} times a day, from the free build and check allowance.',
+  'builder.run.auto.pending':
+    'The settings have changed — the check will start on its own within a minute.',
   'builder.run.case.pending': 'Queued',
   'builder.run.case.running': 'Checking',
   'builder.run.pass': 'Passed',

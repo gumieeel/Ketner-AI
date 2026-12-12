@@ -13,6 +13,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { leadNotifyOf } from './lead-notify.js';
+import { autoCheckEnabled, modelsChanged } from './auto-check.js';
 import { botSolutionSpec } from './bot-spec.js';
 import { diagramFromSpec, type ConnectionState, type Diagram } from './diagram.js';
 import {
@@ -590,6 +591,9 @@ export class BotService {
       status: 'complete',
     });
     tierUsage?.noteCounted(owner.userId);
+    // Модели Auto сменились с последней проверки — проверить агента снова (builder/auto-check.ts).
+    if (autoCheckEnabled(bot) && modelsChanged(bot, this.deps.builder.autoModels()))
+      this.deps.builder.scheduleAutoCheck(caller, solution.id, ['models']);
     // Засчитанный ответ на тарифе: перешли 80% (или в льготный объём) — письмо владельцу один раз.
     if (tierFunded && decision?.tier) {
       this.alert(owner.userId, decide(decision.tier, decision.used + 1, decision.periodEnd));
@@ -931,7 +935,14 @@ export class BotService {
       });
       if (!automations.ok) return automationRefusal(caller.language, automations);
       const { leadNotify: _migrated, ...kept } = solution.bot;
-      const next: BotSettings = { ...kept, ...rest, automations: automations.automations };
+      const { autoCheck, ...plain } = rest;
+      const next: BotSettings = {
+        ...kept,
+        ...plain,
+        // Отпечаток моделей пишет только сервер: из запроса — только переключатель.
+        ...(autoCheck ? { autoCheck: { ...kept.autoCheck, enabled: autoCheck.enabled } } : {}),
+        automations: automations.automations,
+      };
       if (next.slug !== solution.bot.slug) {
         if (!SLUG_PATTERN.test(next.slug)) {
           return {
@@ -969,7 +980,12 @@ export class BotService {
           message: text(caller.language, 'Этот адрес уже занят.', 'This address is taken.'),
         };
       }
-      if (updated?.bot) return { ok: true, settings: updated.bot };
+      if (updated?.bot) {
+        // Исправления меняют ответы агента: проверить его снова (builder/auto-check.ts).
+        if (JSON.stringify(updated.bot.corrections) !== JSON.stringify(solution.bot.corrections))
+          this.deps.builder.scheduleAutoCheck(caller, id, ['corrections']);
+        return { ok: true, settings: updated.bot };
+      }
     }
     return {
       ok: false,

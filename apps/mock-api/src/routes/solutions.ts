@@ -152,6 +152,8 @@ export interface SolutionsRouterDeps {
   googleSheetState?: (userId: string) => ConnectionState;
   /** Общие сервисы Builder и ботов (routes/index.ts создаёт один на оба роутера). */
   runtime?: BuilderRuntime;
+  /** «Проверка агента»: пауза перед автопрогоном, мс (builder/auto-check.ts). Нет — выключена. */
+  autoCheckDelayMs?: number;
 }
 
 export interface BuilderRuntime {
@@ -200,6 +202,9 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       // Запуск ИИ-агента для клиентов — при активном тарифе со свободным местом (BUILDER_V1, 8).
       launchTier: { enforced: tierEnforced, tierOf: (userId) => tiers.tierOf(userId) },
       ...(deps.onSolutionDeleted ? { onSolutionDeleted: deps.onSolutionDeleted } : {}),
+      ...(deps.autoCheckDelayMs !== undefined
+        ? { autoCheck: { delayMs: deps.autoCheckDelayMs } }
+        : {}),
     });
     return builder;
   };

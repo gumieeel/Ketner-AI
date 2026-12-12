@@ -67,7 +67,15 @@ export interface BotSettings {
    * (у ботов, созданных до шага, — письмо да, Telegram нет); у старого сервера поля нет.
    */
   leadNotify?: { email: boolean; telegram: boolean };
+  /**
+   * «Проверка агента»: тест-кейсы прогоняются сами после изменений. Нет поля — включена.
+   * `models` пишет только сервер; в запросе — только `enabled`.
+   */
+  autoCheck?: { enabled: boolean; models?: string };
 }
+
+/** Не больше стольких автопроверок агента в сутки (AUTO_CHECKS_PER_DAY на сервере). */
+export const AUTO_CHECKS_PER_DAY = 5;
 
 export const BOT_LIMITS = {
   slugMin: 3,

@@ -153,13 +153,14 @@ export const draftOutputSchema = z.object({
 });
 
 export const judgeOutputSchema = z.object({
+  // +1: у агента с «Границами» к критериям вопроса добавляется критерий критических ошибок.
   criteria: list(
     z.object({
       criterion: requiredText(LIMITS.criterionChars),
       met: z.boolean(),
       note: text(300).default(''),
     }),
-    LIMITS.criteria,
+    LIMITS.criteria + 1,
   ),
   notes: text(500).default(''),
 });
@@ -193,6 +194,8 @@ export const botSettingsBodySchema = z
       )
       .max(30),
     leadNotify: z.object({ email: z.boolean(), telegram: z.boolean() }).strict(),
+    /** «Проверка агента»: прогон тест-кейсов сам после изменений (builder/auto-check.ts). */
+    autoCheck: z.strictObject({ enabled: z.boolean() }),
     // Переключатели каталога автоматизаций (builder/automations.ts).
     automations: z
       .object({
