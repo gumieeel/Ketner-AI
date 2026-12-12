@@ -12,6 +12,14 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { newBotAutomations, templatesFromFlow } from './automations.js';
+import {
+  AUTO_CHECKS_PER_DAY,
+  autoCheckEnabled,
+  autoModelsFingerprint,
+  modelsChanged,
+  runCriteria,
+  type AutoCheckReason,
+} from './auto-check.js';
 import type { AIGateway } from '../ai/gateway.js';
 import { AUTO_PREMIUM_MODEL_ID } from '../ai/auto-router.js';
 import {
@@ -98,6 +106,11 @@ export interface BuilderServiceDeps {
    * свободное место среди активных решений. Нет зависимости или тарифы выключены — без проверки.
    */
   launchTier?: { enforced: () => boolean; tierOf: (userId: string) => TierId | null };
+  /**
+   * «Проверка агента» (builder/auto-check.ts): прогон тест-кейсов сам через `delayMs` после
+   * последнего изменения. Нет — автопроверки нет (тесты, которые её не проверяют).
+   */
+  autoCheck?: { delayMs: number };
   /** Решение удалено: снять то, что на нём держится вне базы (шаблоны n8n). Сбой — только в лог. */
   onSolutionDeleted?: (userId: string, solutionId: string) => Promise<void>;
 }
@@ -210,6 +223,13 @@ export class BuilderService {
   private readonly now: () => Date;
   private readonly running = new Map<string, Promise<unknown>>();
   private readonly drafting = new Map<string, Promise<unknown>>();
+  /** Отложенные автопроверки (builder/auto-check.ts): id решения → таймер и причины. */
+  private readonly autoChecks = new Map<
+    string,
+    { timer: ReturnType<typeof setTimeout>; caller: BuilderCaller; reasons: Set<AutoCheckReason> }
+  >();
+  /** Автопрогоны за сутки: `<id решения>:<день UTC>` → сколько запущено. */
+  private readonly autoCheckCounts = new Map<string, number>();
 
   /** Бесплатный лимит: им же платит чат владельца со своим помощником (routes/solutions.ts). */
   readonly allowance: BuildAllowance;
@@ -248,7 +268,11 @@ export class BuilderService {
   }
 
   /** Потолок одного кейса: ответ помощника (худший случай Auto) и проверка судьёй. */
-  private caseCaps(config: AssistantConfig, item: TestCase, bot: BotSettings | null) {
+  private caseCaps(
+    config: AssistantConfig,
+    item: Pick<TestCase, 'input' | 'criteria'>,
+    bot: BotSettings | null,
+  ) {
     const system = promptChars(config, bot);
     const answer = callCost(
       AUTO_PREMIUM_MODEL_ID,
@@ -296,7 +320,11 @@ export class BuilderService {
     let capUsd = 0;
     let typicalUsd = 0;
     for (const item of cases) {
-      const caps = this.caseCaps(config, item, bot);
+      const caps = this.caseCaps(
+        config,
+        { input: item.input, criteria: runCriteria(item.criteria, config, bot) },
+        bot,
+      );
       capUsd += caps.answerCapUsd + caps.judgeCapUsd;
       typicalUsd += caps.typicalUsd;
     }
@@ -724,6 +752,7 @@ export class BuilderService {
       solution.version,
     );
     if (!updated) return conflict(caller.language);
+    if (updated.type === 'customer_bot') this.scheduleAutoCheck(caller, id, ['config']);
     return { ok: true, solution: updated, changed: true };
   }
 
@@ -815,8 +844,18 @@ export class BuilderService {
         cases: quote.cases,
         judgeModel: quote.judgeModel,
       });
-    // Прогон платит бесплатный лимит: резерв потолка всего прогона до старта.
-    const reservation = await this.allowance.reserve(caller.userId, quote.capUsd);
+    // Прогон платит бесплатный лимит, резерв — по вопросу (executeRun). Первый — до старта: исчерпанный
+    // лимит виден сразу, а не прогоном из одних ошибок.
+    const first = view.cases[0]!;
+    const firstCaps = this.caseCaps(
+      view.config,
+      { input: first.input, criteria: runCriteria(first.criteria, view.config, view.solution.bot) },
+      view.solution.bot,
+    );
+    const reservation = await this.allowance.reserve(
+      caller.userId,
+      firstCaps.answerCapUsd + firstCaps.judgeCapUsd,
+    );
     if (!reservation.ok) {
       const refusal = allowanceRefusal(language, reservation);
       return {
@@ -839,7 +878,8 @@ export class BuilderService {
       results: view.cases.map((item) => ({
         caseId: item.id,
         input: item.input,
-        criteria: item.criteria,
+        // Критические ошибки из «Границ» — обязательный критерий каждого вопроса (auto-check.ts).
+        criteria: runCriteria(item.criteria, view.config, view.solution.bot),
         status: 'pending',
         answer: '',
         model: null,
@@ -864,128 +904,271 @@ export class BuilderService {
     return { ok: true, run };
   }
 
+  /**
+   * Вопросы по очереди: ответ и судья. Бесплатный лимит резервируется на каждый вопрос (его потолок),
+   * а не на весь прогон: 20 вопросов помещаются и в суточный лимит без тарифа. Лимит кончился посреди
+   * прогона — оставшиеся вопросы отмечаются ошибкой лимита, модель для них не вызывается.
+   */
   private async executeRun(
     caller: BuilderCaller,
     run: TestRun,
     config: AssistantConfig,
     cases: readonly TestCase[],
     bot: BotSettings | null,
-    ticket: AllowanceTicket,
+    first: AllowanceTicket,
   ): Promise<void> {
-    // Фактическая стоимость прогона; до расчёта резерв остаётся по потолку.
-    let spentUsd = ticket.capUsd;
+    const prompt = answerInstructions(config, bot);
+    let reserved: AllowanceTicket | null = first;
     try {
-      spentUsd = await this.executeCases(caller, run, config, cases, bot);
-    } finally {
-      await this.allowance.settle(ticket, spentUsd);
-    }
-  }
-
-  /** Кейсы по очереди: ответ и судья. Возвращает фактическую стоимость всех вызовов, $. */
-  private async executeCases(
-    caller: BuilderCaller,
-    run: TestRun,
-    config: AssistantConfig,
-    cases: readonly TestCase[],
-    bot: BotSettings | null,
-  ): Promise<number> {
-    let spentUsd = 0;
-    const { instructions, replaceSystemPrompt } = answerInstructions(config, bot);
-    for (const item of cases) {
-      const caps = this.caseCaps(config, item, bot);
-      await this.updateResult(caller.userId, run.id, item.id, { status: 'running' });
-      const answer = await this.answer(
-        caller,
-        run.id,
-        `builder:test:${run.id}`,
-        instructions,
-        [{ role: 'user', content: item.input }],
-        {
-          maxOutputTokens: TEST_ANSWER_TOKENS,
-          maxChargeUsd: caps.answerCapUsd,
-          solutionId: run.solutionId,
-          replaceSystemPrompt,
-          funding: 'allowance',
-        },
-      );
-      spentUsd += answer.costUsd;
-      // Бот: метка заявки — не текст ответа; судья видит, что клиенту предложена форма.
-      if (bot) {
-        const parsed = parseBotReply(answer.text);
-        answer.text = parsed.offerContact
-          ? `${parsed.text}\n\n${config.language === 'en' ? '[The bot showed the customer the "Leave your contact" form]' : '[Бот показал клиенту форму «Оставьте контакт»]'}`
-          : parsed.text;
-      }
-      if (answer.error) {
-        await this.updateResult(caller.userId, run.id, item.id, {
-          status: 'failed',
-          answer: answer.text,
-          error: answer.error,
-          costUsd: answer.costUsd,
-          creditsUsd: answer.creditsUsd,
-          ...(answer.model ? { model: answer.model } : {}),
-        });
-        continue;
-      }
-      const judged = await runStructuredTask<JudgeOutput>({
-        gateway: this.deps.gateway,
-        caller,
-        taskId: `${run.id}:judge:${item.id}`,
-        conversationId: `builder:test:${run.id}`,
-        billing: 'user',
-        funding: 'allowance',
-        kind: 'review',
-        policy: {
-          modelId: JUDGE_MODEL_ID,
-          maxOutputTokens: JUDGE_OUTPUT_TOKENS,
-          reasoningEffort: 'low',
-          capUsd: caps.judgeCapUsd,
-          typicalUsd: 0,
-        },
-        language: config.language,
-        systemPrompt: judgeSystemPrompt(config.language),
-        userMessage: judgeUserMessage(item.input, item.criteria, answer.text),
-        schema: judgeOutputSchema,
-        templateOutput: JSON.stringify({
-          criteria: item.criteria.map((criterion) => ({
-            criterion,
-            met: true,
-            note:
-              config.language === 'en'
-                ? 'Demo check without a model.'
-                : 'Демо-проверка без модели.',
-          })),
-          notes:
-            config.language === 'en' ? 'Demo check without a model.' : 'Демо-проверка без модели.',
-        }),
-      });
-      await this.updateResult(caller.userId, run.id, item.id, {
-        status: judged.ok ? 'done' : 'failed',
-        answer: answer.text,
-        model: answer.model,
-        judge: judged.ok
-          ? {
-              verdict: judgeVerdict(item.criteria, judged.data),
-              notes: judged.data.notes,
-              criteria: item.criteria.map((criterion, index) => ({
-                criterion,
-                met: judged.data.criteria[index]?.met ?? false,
-                note: judged.data.criteria[index]?.note ?? '',
-              })),
+      for (const [index, item] of cases.entries()) {
+        const criteria = run.results.find((result) => result.caseId === item.id)?.criteria ?? [
+          ...item.criteria,
+        ];
+        const caps = this.caseCaps(config, { input: item.input, criteria }, bot);
+        let ticket = reserved;
+        reserved = null;
+        if (!ticket) {
+          const reservation = await this.allowance.reserve(
+            caller.userId,
+            caps.answerCapUsd + caps.judgeCapUsd,
+          );
+          if (!reservation.ok) {
+            const refusal = allowanceRefusal(caller.language, reservation);
+            for (const rest of cases.slice(index)) {
+              await this.updateResult(caller.userId, run.id, rest.id, {
+                status: 'failed',
+                error: { code: refusal.code, message: refusal.message },
+              });
             }
-          : null,
-        error: judged.ok ? null : { code: judged.code, message: judged.message },
-        costUsd: round6(answer.costUsd + judged.costUsd),
-        creditsUsd: round6(answer.creditsUsd + judged.creditsUsd),
-      });
-      spentUsd += judged.costUsd;
+            break;
+          }
+          ticket = reservation.ticket;
+        }
+        // Фактическая стоимость вопроса; до расчёта резерв остаётся по потолку.
+        let spentUsd = ticket.capUsd;
+        try {
+          spentUsd = await this.executeCase(caller, run, config, bot, item, criteria, caps, prompt);
+        } finally {
+          await this.allowance.settle(ticket, spentUsd);
+        }
+      }
+    } finally {
+      // Первый резерв не понадобился (прогон упал до первого вопроса) — вернуть его целиком.
+      if (reserved) await this.allowance.settle(reserved, 0);
     }
     await this.mutateRun(caller.userId, run.id, (current) => ({
       ...current,
       status: 'done',
       finishedAt: this.now().toISOString(),
     }));
-    return round6(spentUsd);
+    if (bot) await this.recordCheckedModels(caller.userId, run.solutionId);
+  }
+
+  /** Один вопрос: ответ агента и проверка судьёй. Возвращает фактическую стоимость вызовов, $. */
+  private async executeCase(
+    caller: BuilderCaller,
+    run: TestRun,
+    config: AssistantConfig,
+    bot: BotSettings | null,
+    item: TestCase,
+    criteria: string[],
+    caps: { answerCapUsd: number; judgeCapUsd: number },
+    prompt: { instructions: string; replaceSystemPrompt: boolean },
+  ): Promise<number> {
+    const { instructions, replaceSystemPrompt } = prompt;
+    await this.updateResult(caller.userId, run.id, item.id, { status: 'running' });
+    const answer = await this.answer(
+      caller,
+      run.id,
+      `builder:test:${run.id}`,
+      instructions,
+      [{ role: 'user', content: item.input }],
+      {
+        maxOutputTokens: TEST_ANSWER_TOKENS,
+        maxChargeUsd: caps.answerCapUsd,
+        solutionId: run.solutionId,
+        replaceSystemPrompt,
+        funding: 'allowance',
+      },
+    );
+    // Бот: метка заявки — не текст ответа; судья видит, что клиенту предложена форма.
+    if (bot) {
+      const parsed = parseBotReply(answer.text);
+      answer.text = parsed.offerContact
+        ? `${parsed.text}\n\n${config.language === 'en' ? '[The bot showed the customer the "Leave your contact" form]' : '[Бот показал клиенту форму «Оставьте контакт»]'}`
+        : parsed.text;
+    }
+    if (answer.error) {
+      await this.updateResult(caller.userId, run.id, item.id, {
+        status: 'failed',
+        answer: answer.text,
+        error: answer.error,
+        costUsd: answer.costUsd,
+        creditsUsd: answer.creditsUsd,
+        ...(answer.model ? { model: answer.model } : {}),
+      });
+      return answer.costUsd;
+    }
+    const judged = await runStructuredTask<JudgeOutput>({
+      gateway: this.deps.gateway,
+      caller,
+      taskId: `${run.id}:judge:${item.id}`,
+      conversationId: `builder:test:${run.id}`,
+      billing: 'user',
+      funding: 'allowance',
+      kind: 'review',
+      policy: {
+        modelId: JUDGE_MODEL_ID,
+        maxOutputTokens: JUDGE_OUTPUT_TOKENS,
+        reasoningEffort: 'low',
+        capUsd: caps.judgeCapUsd,
+        typicalUsd: 0,
+      },
+      language: config.language,
+      systemPrompt: judgeSystemPrompt(config.language),
+      userMessage: judgeUserMessage(item.input, criteria, answer.text),
+      schema: judgeOutputSchema,
+      templateOutput: JSON.stringify({
+        criteria: criteria.map((criterion) => ({
+          criterion,
+          met: true,
+          note:
+            config.language === 'en' ? 'Demo check without a model.' : 'Демо-проверка без модели.',
+        })),
+        notes:
+          config.language === 'en' ? 'Demo check without a model.' : 'Демо-проверка без модели.',
+      }),
+    });
+    await this.updateResult(caller.userId, run.id, item.id, {
+      status: judged.ok ? 'done' : 'failed',
+      answer: answer.text,
+      model: answer.model,
+      judge: judged.ok
+        ? {
+            verdict: judgeVerdict(criteria, judged.data),
+            notes: judged.data.notes,
+            criteria: criteria.map((criterion, index) => ({
+              criterion,
+              met: judged.data.criteria[index]?.met ?? false,
+              note: judged.data.criteria[index]?.note ?? '',
+            })),
+          }
+        : null,
+      error: judged.ok ? null : { code: judged.code, message: judged.message },
+      costUsd: round6(answer.costUsd + judged.costUsd),
+      creditsUsd: round6(answer.creditsUsd + judged.creditsUsd),
+    });
+    return round6(answer.costUsd + judged.costUsd);
+  }
+
+  // ─── Автопроверка агента ───────────────────────────────────────────────────
+
+  /**
+   * Запланировать прогон тест-кейсов агента (builder/auto-check.ts). Повторный вызов до срока
+   * переносит срок: серия правок подряд — один прогон. Без `deps.autoCheck` ничего не делает.
+   */
+  scheduleAutoCheck(caller: BuilderCaller, id: string, reasons: AutoCheckReason[]): boolean {
+    const delayMs = this.deps.autoCheck?.delayMs;
+    if (delayMs === undefined) return false;
+    const pending = this.autoChecks.get(id);
+    // Смена моделей замечается на каждом ответе посетителю: срок не переносится, иначе живой
+    // разговор откладывал бы проверку бесконечно. Правки владельца — переносят (серия — один прогон).
+    if (pending && reasons.every((reason) => reason === 'models')) {
+      for (const reason of reasons) pending.reasons.add(reason);
+      return true;
+    }
+    if (pending) clearTimeout(pending.timer);
+    const all = new Set([...(pending?.reasons ?? []), ...reasons]);
+    const timer = setTimeout(() => void this.fireAutoCheck(id), delayMs);
+    timer.unref?.();
+    this.autoChecks.set(id, { timer, caller, reasons: all });
+    return true;
+  }
+
+  /** Отпечаток моделей Auto сейчас: бот сверяет его с отпечатком последнего прогона. */
+  autoModels(): string {
+    return autoModelsFingerprint(this.registry);
+  }
+
+  /** Выполнить отложенные автопроверки сейчас, не дожидаясь срока (тесты). */
+  async flushAutoChecks(): Promise<void> {
+    for (const [id, pending] of [...this.autoChecks]) {
+      clearTimeout(pending.timer);
+      await this.fireAutoCheck(id);
+    }
+  }
+
+  private async fireAutoCheck(id: string): Promise<void> {
+    const pending = this.autoChecks.get(id);
+    if (!pending) return;
+    this.autoChecks.delete(id);
+    const key = `auto-check:${id}`;
+    const job = this.startAutoCheck(pending.caller, id, pending.reasons)
+      .then((outcome) => {
+        if (outcome !== 'started' && outcome !== 'deferred')
+          console.log(`[builder] автопроверка ${id}: ${outcome}`);
+      })
+      .catch((error: unknown) => console.error(`[builder] автопроверка ${id} упала`, error))
+      .finally(() => this.running.delete(key));
+    this.running.set(key, job);
+    await job;
+  }
+
+  private async startAutoCheck(
+    caller: BuilderCaller,
+    id: string,
+    reasons: Set<AutoCheckReason>,
+  ): Promise<
+    'started' | 'deferred' | 'off' | 'no_cases' | 'up_to_date' | 'daily_limit' | 'refused'
+  > {
+    const view = await this.get(caller.userId, id);
+    if (!view || view.kind !== 'assistant' || !autoCheckEnabled(view.solution.bot)) return 'off';
+    if (view.cases.length === 0) return 'no_cases';
+    if (view.run?.status === 'running') {
+      // Идёт прогон (ручной или прошлый авто): проверить ещё раз после него.
+      this.scheduleAutoCheck(caller, id, [...reasons]);
+      return 'deferred';
+    }
+    // Каждая причина уже закрыта: прогон на этой версии и кейсах, модели — те же, что при прогоне.
+    // Исправления не версионируются — по ним проверяется всегда.
+    const run = view.run;
+    const satisfied = (reason: AutoCheckReason) =>
+      reason === 'config'
+        ? run !== null &&
+          run.versionNumber === view.solution.currentVersion &&
+          run.casesHash === casesHash(view.cases)
+        : reason === 'models'
+          ? !modelsChanged(view.solution.bot, autoModelsFingerprint(this.registry))
+          : false;
+    if ([...reasons].every(satisfied)) return 'up_to_date';
+    const day = this.now().toISOString().slice(0, 10);
+    const countKey = `${id}:${day}`;
+    const count = this.autoCheckCounts.get(countKey) ?? 0;
+    if (count >= AUTO_CHECKS_PER_DAY) return 'daily_limit';
+    const started = await this.runTests(caller, id, true);
+    if (!started.ok) return 'refused';
+    for (const key of this.autoCheckCounts.keys())
+      if (!key.endsWith(`:${day}`)) this.autoCheckCounts.delete(key);
+    this.autoCheckCounts.set(countKey, count + 1);
+    return 'started';
+  }
+
+  /** После прогона агента: записать, на каких моделях Auto он проверен. Сбой — только в лог. */
+  private async recordCheckedModels(ownerId: string, id: string): Promise<void> {
+    const models = autoModelsFingerprint(this.registry);
+    try {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const solution = await this.deps.store.getSolution(ownerId, id);
+        if (!solution?.bot || solution.bot.autoCheck?.models === models) return;
+        const bot: BotSettings = {
+          ...solution.bot,
+          autoCheck: { enabled: solution.bot.autoCheck?.enabled ?? true, models },
+        };
+        if (await this.deps.store.updateSolution({ ...solution, bot }, solution.version)) return;
+      }
+    } catch (error) {
+      console.error(`[builder] не удалось записать модели проверки ${id}`, error);
+    }
   }
 
   /** Ответ помощника через общий шлюз: Auto, настройки поверх правил чата. */

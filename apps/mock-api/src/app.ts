@@ -84,6 +84,8 @@ import { compressedAssets } from './web/compressed-assets.js';
  */
 export interface AppDeps {
   store: ConversationStore;
+  /** «Проверка агента»: пауза перед автопрогоном, мс; задаёт server.ts (routes/index.ts). */
+  autoCheckDelayMs?: number;
   userStore: UserStore;
   subscriptionStore: SubscriptionStore;
   usageStore?: UsageStore;

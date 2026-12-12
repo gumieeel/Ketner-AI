@@ -8,7 +8,7 @@ import type { AssistantConfig } from './types.js';
 import { BuilderService, judgeVerdict, type BuilderCaller } from './service.js';
 import { MemoryBuilderStore } from './store.js';
 import { isToolConfig } from './types.js';
-import { assistantConfigBodySchema } from './schemas.js';
+import { assistantConfigBodySchema, LIMITS } from './schemas.js';
 import { BuildAllowance } from '../billing/build-allowance.js';
 import { MemoryCounterStore } from '../billing/cost-counters.js';
 
@@ -41,8 +41,14 @@ function fakeGateway(options: { failJudgeFor?: string[] } = {}) {
         else if (id.includes(':judge:')) {
           const payload = request.messages[0].content;
           const fails = (options.failJudgeFor ?? []).some((input) => payload.includes(input));
+          // По одному ответу на каждый возможный критерий: у бота с «Границами» к критериям вопроса
+          // добавляется критерий критических ошибок (builder/auto-check.ts).
           text = JSON.stringify({
-            criteria: [{ criterion: 'c', met: !fails, note: '' }],
+            criteria: Array.from({ length: LIMITS.criteria + 1 }, () => ({
+              criterion: 'c',
+              met: !fails,
+              note: '',
+            })),
             notes: '',
           });
         } else text = `Ответ помощника на: ${request.messages.at(-1)?.content}`;

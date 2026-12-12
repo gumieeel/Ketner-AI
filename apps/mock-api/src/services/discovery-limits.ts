@@ -40,7 +40,7 @@ export const PLATFORM_LIMITS = {
   assistants: {
     /** Помощников на пользователя. */
     perUser: 20,
-    testCases: 10,
+    testCases: 20,
     criteriaPerCase: 5,
     instructionsChars: 3000,
     knowledgeChars: 8000,
