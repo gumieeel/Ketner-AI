@@ -217,6 +217,16 @@ test('бот по HTTP: страница без входа, заявка вла�
     };
     assert.equal(list.solutions[0]?.type, 'customer_bot');
     assert.equal(list.solutions[0]?.today?.replies, 1);
+    // Автопроверка: без тарифа по умолчанию выключена; явный выбор владельца — итог.
+    const autoOn = async () =>
+      ((await (await call('/http-bot')).json()) as { autoCheck: { on: boolean } }).autoCheck.on;
+    assert.equal(await autoOn(), false);
+    const enabled = await call('/http-bot/bot', {
+      method: 'PUT',
+      body: JSON.stringify({ autoCheck: { enabled: true } }),
+    });
+    assert.equal(enabled.status, 200);
+    assert.equal(await autoOn(), true);
     // У бота нет чатов владельца: он отвечает на своей странице.
     assert.equal((await call('/http-bot/threads', { method: 'POST' })).status, 409);
 

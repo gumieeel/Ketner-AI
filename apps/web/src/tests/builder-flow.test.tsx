@@ -175,6 +175,8 @@ function installBuilderApi(initial: SolutionDetails) {
           ...state.solution,
           bot: { ...bot, autoCheck: { ...bot.autoCheck, ...(body?.autoCheck as object) } },
         },
+        // Как сервер: явный выбор владельца становится итогом.
+        autoCheck: { on: (body?.autoCheck as { enabled: boolean }).enabled },
       } as SolutionDetails;
       return json(200, { settings: state.solution.bot });
     }
@@ -321,7 +323,52 @@ describe('Builder: помощник — настройки, проверка, в
     );
   });
 
-  it('агент: автопроверка включена по умолчанию и выключается; критические ошибки — в каждом вопросе', async () => {
+  it('агент: автопроверка без тарифа выключена по умолчанию и включается владельцем', async () => {
+    signIn();
+    const base = details();
+    const api = installBuilderApi(
+      details({
+        solution: {
+          ...base.solution,
+          type: 'customer_bot',
+          template: 'customer_bot',
+          bot: {
+            slug: 'lisa',
+            greeting: '',
+            quickReplies: [],
+            dailyCapCredits: 1000,
+            corrections: [],
+          },
+          updatedAt: new Date().toISOString(),
+        },
+        autoCheck: { on: false },
+      }),
+    );
+    renderRoute('/solutions/s1');
+    await screen.findByRole('heading', { level: 1, name: CONFIG.name });
+    const auto = within(screen.getByTestId('auto-check'));
+    const toggle = auto.getByRole('checkbox', { name: 'Проверять автоматически' });
+    expect(toggle).not.toBeChecked();
+    expect(auto.getByText(/Без тарифа по умолчанию выключено/)).toBeVisible();
+    // Выключена — «запустится сама» не обещаем.
+    expect(auto.queryByRole('status')).toBeNull();
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(
+        api.calls.find((call) => call.method === 'PUT' && call.path === '/api/solutions/s1/bot')
+          ?.body,
+      ).toEqual({ autoCheck: { enabled: true } }),
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId('auto-check')).getByRole('checkbox', {
+          name: 'Проверять автоматически',
+        }),
+      ).toBeChecked(),
+    );
+  });
+
+  it('агент: автопроверка с тарифом включена по умолчанию и выключается; критические ошибки — в каждом вопросе', async () => {
     signIn();
     const base = details();
     const api = installBuilderApi(
@@ -341,6 +388,8 @@ describe('Builder: помощник — настройки, проверка, в
           updatedAt: new Date().toISOString(),
         },
         config: { ...CONFIG, boundaries: { handoff: [], critical: ['Обещать скидки'] } },
+        // Аккаунт с тарифом: сервер считает автопроверку включённой по умолчанию.
+        autoCheck: { on: true },
       }),
     );
     renderRoute('/solutions/s1');

@@ -227,10 +227,16 @@ type Act = (action: () => Promise<SolutionDetails | void>) => Promise<void>;
 const AUTO_CHECK_POLL_MS = 10_000;
 const AUTO_CHECK_WAIT_MS = 3 * 60_000;
 
-/** Автопроверка включена у агента: нет поля — включена (как на сервере). */
+/**
+ * Автопроверка включена у агента. Итог считает сервер (`autoCheck.on`): выбор владельца или
+ * умолчание по тарифу — без тарифа выключена.
+ */
 function autoCheckOn(details: SolutionDetails): boolean {
-  const bot = details.solution.bot;
-  return details.solution.type === 'customer_bot' && !!bot && bot.autoCheck?.enabled !== false;
+  return (
+    details.solution.type === 'customer_bot' &&
+    details.solution.bot !== null &&
+    details.autoCheck?.on === true
+  );
 }
 
 /** Настройки агента недавно изменились, а прогона на них ещё нет: автопроверка вот-вот начнётся. */

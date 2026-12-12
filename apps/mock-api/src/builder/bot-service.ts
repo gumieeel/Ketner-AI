@@ -13,7 +13,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { leadNotifyOf } from './lead-notify.js';
-import { autoCheckEnabled, modelsChanged } from './auto-check.js';
+import { modelsChanged } from './auto-check.js';
 import { botSolutionSpec } from './bot-spec.js';
 import { diagramFromSpec, type ConnectionState, type Diagram } from './diagram.js';
 import {
@@ -592,7 +592,10 @@ export class BotService {
     });
     tierUsage?.noteCounted(owner.userId);
     // Модели Auto сменились с последней проверки — проверить агента снова (builder/auto-check.ts).
-    if (autoCheckEnabled(bot) && modelsChanged(bot, this.deps.builder.autoModels()))
+    if (
+      this.deps.builder.autoCheckOn(owner.userId, bot) &&
+      modelsChanged(bot, this.deps.builder.autoModels())
+    )
       this.deps.builder.scheduleAutoCheck(caller, solution.id, ['models']);
     // Засчитанный ответ на тарифе: перешли 80% (или в льготный объём) — письмо владельцу один раз.
     if (tierFunded && decision?.tier) {

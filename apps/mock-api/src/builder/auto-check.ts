@@ -13,14 +13,28 @@ import type { AssistantConfig, BotSettings } from './types.js';
 
 /** Пауза после последнего изменения: серия правок подряд — один прогон. */
 export const AUTO_CHECK_DELAY_MS = 60_000;
-/** Не больше автопрогонов одного агента за сутки (UTC): дальше — кнопка «Запустить» вручную. */
+/**
+ * Не больше автопрогонов одного агента за сутки (UTC): дальше — кнопка «Запустить» вручную.
+ * Счётчик — в памяти процесса: перезапуск сервера его обнуляет (принято владельцем 12.12.2026).
+ */
 export const AUTO_CHECKS_PER_DAY = 5;
+/**
+ * Автопрогон аккаунта без тарифа не стартует, если от суточного бюджета сервиса на бесплатное
+ * создание (SERVICE_FREE_BUILD_DAILY_USD, общий для всех аккаунтов без тарифа) осталось меньше этой
+ * доли: бюджет нужен черновикам, ручным прогонам и пробе бота новых пользователей.
+ */
+export const AUTO_CHECK_MIN_SERVICE_POOL_LEFT = 0.5;
 
 export type AutoCheckReason = 'config' | 'corrections' | 'models';
 
-/** Автопроверка включена: нет поля — включена (агенты до этого шага). */
-export function autoCheckEnabled(bot: BotSettings | null): boolean {
-  return bot !== null && bot.autoCheck?.enabled !== false;
+/**
+ * Автопроверка включена. Явный выбор владельца (`enabled: true/false`) сильнее умолчания; умолчание —
+ * по тарифу: с тарифом включена, без тарифа выключена (она тратит общий бюджет сервиса). Ручной
+ * «Запустить» от этого не зависит.
+ */
+export function autoCheckEnabled(bot: BotSettings | null, hasTier: boolean): boolean {
+  if (bot === null) return false;
+  return bot.autoCheck?.enabled ?? hasTier;
 }
 
 /**

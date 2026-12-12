@@ -518,6 +518,10 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
         view.cases.length > 0
           ? builder.testQuote(view.config, view.cases, view.solution.bot)
           : null,
+      // Итог «автопроверка включена»: выбор владельца или умолчание по тарифу — тариф знает сервер.
+      autoCheck: view.solution.bot
+        ? { on: builder.autoCheckOn(caller.userId, view.solution.bot) }
+        : null,
     });
   };
 
