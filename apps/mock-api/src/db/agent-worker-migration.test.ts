@@ -23,6 +23,12 @@ test('0022: после 0021 и последняя, текст после заг�
   assert.ok(proposal.includes(MARKER));
   const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
   assert.equal(entry.sql.slice(entry.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);
+  // Раздел 10 документа показывает тот же текст — документ и миграция не расходятся.
+  const design = readFileSync(
+    new URL('../../../../docs/AGENT_WORKER_V1.md', import.meta.url),
+    'utf8',
+  );
+  assert.ok(design.includes(proposal.replace(/\n+$/, '')), 'AGENT_WORKER_V1.md, раздел 10');
   // String.raw: обратная косая черта в регулярном выражении authorized_by не потерялась.
   assert.ok(entry.sql.includes(String.raw`^standing_permission:booking\.(change|reminder)$`));
 });
