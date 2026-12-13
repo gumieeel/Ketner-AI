@@ -1576,6 +1576,73 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
     }),
   );
 
+  // Таблица цен и наличия (5.4): файл из Google Picker → листы и заголовки → выбор колонок.
+  router.post(
+    '/:id/worker/catalog/preview',
+    handle(async (_builder, caller, request, response) => {
+      const worker = workerReady(response);
+      if (!worker) return;
+      if (limited(actionLimiter, response, caller.userId)) return;
+      const result = await worker.catalogPreview(
+        caller.userId,
+        String(request.params.id),
+        request.body ?? {},
+        caller.language,
+      );
+      if (!result.ok) return void ownerError(response, result);
+      response.json({ title: result.title, sheets: result.sheets });
+    }),
+  );
+
+  router.put(
+    '/:id/worker/catalog',
+    handle(async (_builder, caller, request, response) => {
+      const worker = workerReady(response);
+      if (!worker) return;
+      if (limited(actionLimiter, response, caller.userId)) return;
+      const result = await worker.saveCatalog(
+        caller.userId,
+        String(request.params.id),
+        request.body ?? {},
+        caller.language,
+      );
+      if (!result.ok) return void ownerError(response, result);
+      response.json({ worker: result.view });
+    }),
+  );
+
+  router.delete(
+    '/:id/worker/catalog',
+    handle(async (_builder, caller, request, response) => {
+      const worker = workerReady(response);
+      if (!worker) return;
+      if (limited(editLimiter, response, caller.userId)) return;
+      const result = await worker.removeCatalog(
+        caller.userId,
+        String(request.params.id),
+        caller.language,
+      );
+      if (!result.ok) return void ownerError(response, result);
+      response.json({ worker: result.view });
+    }),
+  );
+
+  router.post(
+    '/:id/worker/catalog/refresh',
+    handle(async (_builder, caller, request, response) => {
+      const worker = workerReady(response);
+      if (!worker) return;
+      if (limited(actionLimiter, response, caller.userId)) return;
+      const result = await worker.refreshCatalog(
+        caller.userId,
+        String(request.params.id),
+        caller.language,
+      );
+      if (!result.ok) return void ownerError(response, result);
+      response.json({ rows: result.rows, readAt: result.readAt });
+    }),
+  );
+
   router.get(
     '/:id/bookings',
     handle(async (_builder, caller, request, response) => {

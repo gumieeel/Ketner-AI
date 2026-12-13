@@ -15,6 +15,7 @@ export const WORKER_ACTIONS = [
   'booking.create',
   'booking.change',
   'booking.request',
+  'catalog.read',
 ] as const satisfies readonly ActionId[];
 
 export function workerApprovalPolicy(

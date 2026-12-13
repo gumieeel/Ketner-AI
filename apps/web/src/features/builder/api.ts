@@ -756,6 +756,24 @@ export interface WorkerSettings {
   reminders: { enabled: boolean; hour: number };
   /** Календарь «Записи Ketner»: пишет только сервер. */
   calendar?: { id: string };
+  /** Таблица цен и наличия: пишет только сервер (`saveCatalog`). */
+  catalog?: WorkerCatalog;
+}
+
+/** Колонки таблицы цен: номер от 0 (A) до 9 (J). */
+export interface WorkerCatalogColumns {
+  name: number;
+  price?: number;
+  stock?: number;
+  unit?: number;
+}
+
+export interface WorkerCatalog {
+  fileId: string;
+  /** Название файла в Google. */
+  title: string;
+  sheet: string;
+  columns: WorkerCatalogColumns;
 }
 
 export type WorkerProblem =
@@ -772,6 +790,8 @@ export interface WorkerView {
   google: 'connected' | 'not_connected' | 'reconnect_required' | 'scope_missing';
   settings: WorkerSettings;
   problems: WorkerProblem[];
+  /** Таблицу цен можно выбрать (на сервере есть подключение Google Таблицы). */
+  prices?: boolean;
 }
 
 export type BookingStatus =
@@ -815,12 +835,47 @@ export async function fetchWorker(id: string): Promise<WorkerView> {
   return (await call<{ worker: WorkerView }>(`/${enc(id)}/worker`)).worker;
 }
 
-/** Настройки целиком, без `calendar`. Отказ включить — `409 cannot_enable`, `details.problems`. */
+/**
+ * Настройки целиком, без `calendar` и `catalog` (их пишет сервер). Отказ включить —
+ * `409 cannot_enable`, `details.problems`.
+ */
 export async function saveWorker(id: string, settings: WorkerSettings): Promise<WorkerView> {
-  const { calendar: _calendar, ...body } = settings;
+  const { calendar: _calendar, catalog: _catalog, ...body } = settings;
   return (
     await call<{ worker: WorkerView }>(`/${enc(id)}/worker`, { method: 'PUT', ...json(body) })
   ).worker;
+}
+
+/** Файл из Google Picker: название, листы и их первая строка (колонки A–J). */
+export async function previewCatalog(
+  id: string,
+  fileId: string,
+): Promise<{ title: string; sheets: Array<{ title: string; headers: string[] }> }> {
+  return call(`/${enc(id)}/worker/catalog/preview`, { method: 'POST', ...json({ fileId }) });
+}
+
+/** Сохранить таблицу цен: сервер проверит доступ и лист. */
+export async function saveCatalog(
+  id: string,
+  body: { fileId: string; sheet: string; columns: WorkerCatalogColumns },
+): Promise<WorkerView> {
+  return (
+    await call<{ worker: WorkerView }>(`/${enc(id)}/worker/catalog`, {
+      method: 'PUT',
+      ...json(body),
+    })
+  ).worker;
+}
+
+/** «Обновить сейчас»: таблица читается заново. */
+export async function refreshCatalog(id: string): Promise<{ rows: number; readAt: string }> {
+  return call(`/${enc(id)}/worker/catalog/refresh`, { method: 'POST' });
+}
+
+/** «Отключить»: агент больше не читает таблицу (файл в Google не трогается). */
+export async function removeCatalog(id: string): Promise<WorkerView> {
+  return (await call<{ worker: WorkerView }>(`/${enc(id)}/worker/catalog`, { method: 'DELETE' }))
+    .worker;
 }
 
 export async function listBookings(id: string): Promise<BookingView[]> {

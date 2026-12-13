@@ -2964,6 +2964,40 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.booking.remindersHint':
     'Ketner sends the customer one reminder the day before, in the channel where they booked: always in Telegram, in WhatsApp if the customer wrote within the last day. There are no reminders on the website. Applies to bookings confirmed after you turn it on.',
   'builder.bot.booking.reminderHour': 'Reminder time',
+  'builder.bot.booking.catalog.title': 'Prices and stock',
+  'builder.bot.booking.catalog.lead':
+    'The agent will quote prices and stock from your Google Sheet — only what it says, with the time it was read. Discounts and bargaining are passed to you. Ketner gets access only to the chosen file and only reads it; the sheet is re-read every 5 minutes.',
+  'builder.bot.booking.catalog.pick': 'Choose a spreadsheet',
+  'builder.bot.booking.catalog.pickOther': 'Choose another',
+  'builder.bot.booking.catalog.pickTitle': 'Choose the spreadsheet with prices',
+  'builder.bot.booking.catalog.pickFailed':
+    'Could not open the Google window. Reload the page and try again.',
+  'builder.bot.booking.catalog.noSheets':
+    'This file has no data sheets. Choose another spreadsheet.',
+  'builder.bot.booking.catalog.connectFirst':
+    'First connect Google Sheets in the “Google Sheet” card on this page — Ketner gets access to the chosen file through that connection.',
+  'builder.bot.booking.catalog.pickerOff':
+    'Choosing a spreadsheet is not available yet — coming soon.',
+  'builder.bot.booking.catalog.current': 'Spreadsheet “{title}”, sheet “{sheet}”.',
+  'builder.bot.booking.catalog.untitled': 'Untitled',
+  'builder.bot.booking.catalog.file': 'File: “{title}”. Choose the sheet and the columns.',
+  'builder.bot.booking.catalog.sheet': 'Sheet',
+  'builder.bot.booking.catalog.columnsHint':
+    'The first row of the sheet holds the headers, then one row per product or service. Up to 2000 rows and columns A–J are read.',
+  'builder.bot.booking.catalog.column.name': 'Name',
+  'builder.bot.booking.catalog.column.price': 'Price',
+  'builder.bot.booking.catalog.column.stock': 'Stock',
+  'builder.bot.booking.catalog.column.unit': 'Unit',
+  'builder.bot.booking.catalog.column.none': '— none —',
+  'builder.bot.booking.catalog.columnTwice': 'The same column is chosen twice.',
+  'builder.bot.booking.catalog.save': 'Save spreadsheet',
+  'builder.bot.booking.catalog.cancel': 'Cancel',
+  'builder.bot.booking.catalog.saved': 'Spreadsheet saved. The agent answers about prices from it.',
+  'builder.bot.booking.catalog.refresh': 'Refresh now',
+  'builder.bot.booking.catalog.refreshed': 'Spreadsheet re-read: {rows} rows.',
+  'builder.bot.booking.catalog.remove': 'Disconnect',
+  'builder.bot.booking.catalog.removed':
+    'The agent no longer reads the spreadsheet. The file in Google is untouched.',
   'builder.bot.booking.decline': 'Decline',
   'builder.bot.booking.problem.not_available':
     'customer bookings are not available to every account yet — coming soon;',

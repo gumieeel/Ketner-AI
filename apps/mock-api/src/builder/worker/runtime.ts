@@ -25,6 +25,7 @@ import type { ApprovalPolicy } from '../../platform/risk.js';
 import type { Language } from '../../types.js';
 import type { BuilderStore } from '../store.js';
 import { isToolConfig, type Solution } from '../types.js';
+import { CatalogError, CatalogReader, findItems, type CatalogFailure } from './catalog.js';
 import { bookingCalendarName, ownerBusy } from './google.js';
 import { customerOutcomeText, ownerCancelText, type DecisionRequest } from './notices.js';
 import { WORKER_ACTIONS, workerApprovalPolicy } from './policy.js';
@@ -32,6 +33,8 @@ import { BookingReminders, reminderRuleOf } from './reminders.js';
 import {
   defaultWorkerSettings,
   hasWorkingHours,
+  catalogFileIdSchema,
+  catalogSettingsSchema,
   readWorkerSettings,
   workerSettingsBodySchema,
   type WorkerSettings,
@@ -49,7 +52,7 @@ const BUSY_CACHE_MS = 60_000;
 /** Срок хранения записей: 180 дней после визита (решение владельца, раздел 14). */
 export const BOOKING_RETENTION_DAYS = 180;
 
-export type WorkerNotice = BookingNotice | 'daily_cap';
+export type WorkerNotice = BookingNotice | 'daily_cap' | 'catalog_unavailable';
 
 /**
  * Итог доставки сообщения клиенту: `sent` — ушло в мессенджер; `in_chat` — сайт, строка в разговоре
@@ -99,6 +102,11 @@ export interface WorkerRuntimeDeps {
   notifyDecision?: (userId: string, request: DecisionRequest) => Promise<void>;
   /** Сообщение клиенту в Telegram или WhatsApp; нет — только строка в разговоре. */
   customers?: CustomerSender;
+  /**
+   * Access-токен подключения Google Таблицы (`drive.file`) для таблицы цен (5.4); нет — выбрать
+   * таблицу цен нельзя, инструмента `catalog_lookup` нет.
+   */
+  catalogToken?: (userId: string) => Promise<string>;
   fetchImpl?: typeof fetch;
   now?: () => number;
   log?: (message: string) => void;
@@ -140,6 +148,8 @@ export interface WorkerView {
   settings: WorkerSettings;
   /** Что мешает включить; пусто — можно. */
   problems: EnableProblem[];
+  /** Таблицу цен можно выбрать (есть токен Таблицы в окружении); Picker проверяет кабинет. */
+  prices: boolean;
 }
 
 export type OwnerResult<T> =
@@ -186,6 +196,10 @@ export function ownerBooking(booking: Booking, calendar: CalendarState | null = 
 export class WorkerRuntime {
   readonly sync: BookingSync;
   readonly reminders: BookingReminders;
+  /** Таблица цен (5.4); null — токена Таблицы нет в окружении. */
+  readonly catalog: CatalogReader | null;
+  /** Агенты, чья таблица цен сломана и владелец уже знает (одно уведомление за поломку). */
+  private readonly catalogBroken = new Set<string>();
   private readonly ipLimiter: RateLimiter;
   private readonly conversationLimiter: RateLimiter;
   private readonly busyCache = new Map<string, { at: number; busy: Busy[] }>();
@@ -230,6 +244,9 @@ export class WorkerRuntime {
       now: this.now,
       log: this.log,
     });
+    this.catalog = deps.catalogToken
+      ? new CatalogReader({ token: deps.catalogToken, fetchImpl: this.fetchImpl, now: this.now })
+      : null;
   }
 
   /** Настройка напоминаний решения (для срока напоминания подтверждённой владельцем записи). */
@@ -265,6 +282,7 @@ export class WorkerRuntime {
     const channel = channelOf(input.visitorId);
     const calendarId = settings.calendar.id;
     const connectionId = google.connectionId;
+    const catalog = settings.catalog && this.catalog ? settings.catalog : null;
     const tools = workerTools({
       settings,
       userId: input.userId,
@@ -282,10 +300,16 @@ export class WorkerRuntime {
       changed: (booking) => this.sync.kick(booking),
       dailyCapReached: () => this.dailyCap(input.userId, input.solutionId, settings),
       requested: (booking, previous) => this.requested(booking, previous, settings),
+      ...(catalog
+        ? {
+            catalog: (query: string) =>
+              this.lookupCatalog(input.userId, input.solutionId, catalog, query),
+          }
+        : {}),
     });
     return {
       tools,
-      instructions: workerInstructions(settings, input.language, this.now()),
+      instructions: workerInstructions(settings, input.language, this.now(), catalog !== null),
       policy: workerApprovalPolicy(settings),
       actions: WORKER_ACTIONS,
     };
@@ -321,6 +345,36 @@ export class WorkerRuntime {
         `[booking] занятость в Google не прочитана (${errorCode(error)}): только записи Ketner`,
       );
       return cached?.busy ?? [];
+    }
+  }
+
+  /**
+   * Строки таблицы цен по запросу клиента (5.4). Таблица недоступна — null: агент скажет «цены
+   * сейчас недоступны». Отозван доступ, файла или листа нет — владельцу одно уведомление за поломку;
+   * Google просто не ответил — только лог.
+   */
+  private async lookupCatalog(
+    userId: string,
+    solutionId: string,
+    catalog: NonNullable<WorkerSettings['catalog']>,
+    query: string,
+  ): Promise<{ items: ReturnType<typeof findItems>; at: number } | null> {
+    if (!this.catalog) return null;
+    try {
+      const { items, at } = await this.catalog.items(userId, solutionId, catalog);
+      this.catalogBroken.delete(solutionId);
+      return { items: findItems(items, query), at };
+    } catch (error) {
+      const code: CatalogFailure = error instanceof CatalogError ? error.code : 'unavailable';
+      this.log(`[catalog] таблица цен агента ${solutionId} не прочитана: ${code}`);
+      if (code !== 'unavailable' && !this.catalogBroken.has(solutionId)) {
+        if (this.catalogBroken.size > 5_000) this.catalogBroken.clear();
+        this.catalogBroken.add(solutionId);
+        void this.deps.notify?.(userId, 'catalog_unavailable').catch((failure: unknown) => {
+          this.log(`[catalog] уведомление владельцу не отправлено: ${errorCode(failure)}`);
+        });
+      }
+      return null;
     }
   }
 
@@ -552,6 +606,7 @@ export class WorkerRuntime {
       google,
       settings,
       problems: this.problemsOf(userId, solutionId, settings, google),
+      prices: this.catalog !== null,
     };
   }
 
@@ -583,6 +638,7 @@ export class WorkerRuntime {
       const next: WorkerSettings = {
         ...parsed.data,
         ...(previous?.calendar ? { calendar: previous.calendar } : {}),
+        ...(previous?.catalog ? { catalog: previous.catalog } : {}),
       };
       if (next.enabled) {
         const google = this.googleState(userId);
@@ -698,6 +754,269 @@ export class WorkerRuntime {
             ),
           };
     }
+  }
+
+  // ─── Таблица цен (5.4) ───────────────────────────────────────────────────────────────────
+
+  private catalogRefusal(
+    code: CatalogFailure,
+    language: Language,
+  ): { ok: false; status: number; code: string; message: string } {
+    switch (code) {
+      case 'reconnect':
+        return {
+          ok: false,
+          status: 409,
+          code: 'sheets_reconnect',
+          message: text(
+            language,
+            'Подключите Google Таблицу в кабинете: без неё Ketner не может прочитать таблицу цен.',
+            'Connect Google Sheets in your account: without it Ketner cannot read the price list.',
+          ),
+        };
+      case 'no_access':
+        return {
+          ok: false,
+          status: 409,
+          code: 'catalog_no_access',
+          message: text(
+            language,
+            'Нет доступа к этой таблице. Выберите её снова через «Выбрать таблицу».',
+            'No access to this spreadsheet. Choose it again with “Choose a spreadsheet”.',
+          ),
+        };
+      case 'no_sheet':
+        return {
+          ok: false,
+          status: 409,
+          code: 'catalog_no_sheet',
+          message: text(
+            language,
+            'В таблице нет такого листа. Выберите лист снова.',
+            'The spreadsheet has no such sheet. Choose the sheet again.',
+          ),
+        };
+      case 'unavailable':
+        return {
+          ok: false,
+          status: 502,
+          code: 'google_unavailable',
+          message: text(
+            language,
+            'Google Таблицы сейчас не отвечают. Попробуйте ещё раз.',
+            'Google Sheets is not responding. Try again.',
+          ),
+        };
+    }
+  }
+
+  /** Таблицу цен можно трогать: свой бот, пилот, токен Таблицы в окружении. */
+  private async catalogOwner(
+    userId: string,
+    solutionId: string,
+    language: Language,
+  ): Promise<
+    | { ok: true; reader: CatalogReader; settings: WorkerSettings | null }
+    | { ok: false; status: number; code: string; message: string }
+  > {
+    const solution = await this.ownBot(userId, solutionId);
+    if (!solution)
+      return {
+        ok: false,
+        status: 404,
+        code: 'not_found',
+        message: text(language, 'Агент не найден', 'Agent not found'),
+      };
+    if (!this.catalog || !this.enabledFor(userId))
+      return {
+        ok: false,
+        status: 409,
+        code: 'not_available',
+        message: text(
+          language,
+          'Таблица цен пока недоступна.',
+          'The price list is not available yet.',
+        ),
+      };
+    return { ok: true, reader: this.catalog, settings: readWorkerSettings(solution.bot!.worker) };
+  }
+
+  /** Файл из Google Picker: название, листы и их первые строки — для выбора листа и колонок. */
+  async catalogPreview(
+    userId: string,
+    solutionId: string,
+    body: unknown,
+    language: Language,
+  ): Promise<OwnerResult<{ title: string; sheets: { title: string; headers: string[] }[] }>> {
+    const owner = await this.catalogOwner(userId, solutionId, language);
+    if (!owner.ok) return owner;
+    const fileId = catalogFileIdSchema.safeParse((body as { fileId?: unknown } | null)?.fileId);
+    if (!fileId.success)
+      return {
+        ok: false,
+        status: 400,
+        code: 'validation_failed',
+        message: text(language, 'Выберите таблицу.', 'Choose a spreadsheet.'),
+      };
+    try {
+      const preview = await owner.reader.preview(userId, fileId.data);
+      return { ok: true, ...preview };
+    } catch (error) {
+      return this.catalogRefusal(
+        error instanceof CatalogError ? error.code : 'unavailable',
+        language,
+      );
+    }
+  }
+
+  /** Выбранные таблица, лист и колонки: сервер проверяет доступ и лист, потом сохраняет. */
+  async saveCatalog(
+    userId: string,
+    solutionId: string,
+    body: unknown,
+    language: Language,
+  ): Promise<OwnerResult<{ view: WorkerView }>> {
+    const owner = await this.catalogOwner(userId, solutionId, language);
+    if (!owner.ok) return owner;
+    const parsed = catalogSettingsSchema.safeParse(body);
+    if (!parsed.success)
+      return {
+        ok: false,
+        status: 400,
+        code: 'validation_failed',
+        message: text(
+          language,
+          'Выберите лист и колонку с названием.',
+          'Choose the sheet and the name column.',
+        ),
+      };
+    let title: string;
+    try {
+      const preview = await owner.reader.preview(userId, parsed.data.fileId);
+      if (!preview.sheets.some((sheet) => sheet.title === parsed.data.sheet))
+        return this.catalogRefusal('no_sheet', language);
+      title = preview.title;
+    } catch (error) {
+      return this.catalogRefusal(
+        error instanceof CatalogError ? error.code : 'unavailable',
+        language,
+      );
+    }
+    const saved = await this.writeWorker(userId, solutionId, language, (current) => ({
+      ...current,
+      catalog: { ...parsed.data, title },
+    }));
+    if (saved.ok) {
+      owner.reader.forget(solutionId);
+      this.catalogBroken.delete(solutionId);
+      this.log(`[catalog] агент ${solutionId}: выбрана таблица цен`);
+    }
+    return saved;
+  }
+
+  /** «Отключить»: агент больше не читает таблицу; сам файл в Google не трогается. */
+  async removeCatalog(
+    userId: string,
+    solutionId: string,
+    language: Language,
+  ): Promise<OwnerResult<{ view: WorkerView }>> {
+    const solution = await this.ownBot(userId, solutionId);
+    if (!solution)
+      return {
+        ok: false,
+        status: 404,
+        code: 'not_found',
+        message: text(language, 'Агент не найден', 'Agent not found'),
+      };
+    const saved = await this.writeWorker(userId, solutionId, language, (current) => {
+      const { catalog: _removed, ...rest } = current;
+      return rest;
+    });
+    if (saved.ok) {
+      this.catalog?.forget(solutionId);
+      this.catalogBroken.delete(solutionId);
+    }
+    return saved;
+  }
+
+  /** «Обновить сейчас»: кэш сбрасывается, таблица читается заново. */
+  async refreshCatalog(
+    userId: string,
+    solutionId: string,
+    language: Language,
+  ): Promise<OwnerResult<{ rows: number; readAt: string }>> {
+    const owner = await this.catalogOwner(userId, solutionId, language);
+    if (!owner.ok) return owner;
+    const catalog = owner.settings?.catalog;
+    if (!catalog)
+      return {
+        ok: false,
+        status: 409,
+        code: 'no_catalog',
+        message: text(language, 'Таблица цен не выбрана.', 'No price list is chosen.'),
+      };
+    try {
+      const { items, at } = await owner.reader.items(userId, solutionId, catalog, true);
+      this.catalogBroken.delete(solutionId);
+      return { ok: true, rows: items.length, readAt: new Date(at).toISOString() };
+    } catch (error) {
+      return this.catalogRefusal(
+        error instanceof CatalogError ? error.code : 'unavailable',
+        language,
+      );
+    }
+  }
+
+  /** Изменить сохранённые настройки агента-работника (без настроек — от настроек по умолчанию). */
+  private async writeWorker(
+    userId: string,
+    solutionId: string,
+    language: Language,
+    change: (current: WorkerSettings) => WorkerSettings,
+  ): Promise<OwnerResult<{ view: WorkerView }>> {
+    const store = this.deps.solutions();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const solution = await this.ownBot(userId, solutionId);
+      if (!solution)
+        return {
+          ok: false,
+          status: 404,
+          code: 'not_found',
+          message: text(language, 'Агент не найден', 'Agent not found'),
+        };
+      if (!store)
+        return {
+          ok: false,
+          status: 503,
+          code: 'unavailable',
+          message: text(language, 'Сервис временно недоступен.', 'Service unavailable.'),
+        };
+      const current =
+        readWorkerSettings(solution.bot!.worker) ??
+        defaultWorkerSettings(this.deps.timeZoneOf?.(userId) ?? undefined);
+      const updated = await store.updateSolution(
+        {
+          ...solution,
+          bot: { ...solution.bot!, worker: change(current) },
+          updatedAt: new Date(this.now()).toISOString(),
+        },
+        solution.version,
+      );
+      if (updated) {
+        const view = await this.view(userId, solutionId);
+        return { ok: true, view: view! };
+      }
+    }
+    return {
+      ok: false,
+      status: 409,
+      code: 'conflict',
+      message: text(
+        language,
+        'Агент только что изменился. Обновите страницу.',
+        'The agent has just changed. Reload the page.',
+      ),
+    };
   }
 
   async list(

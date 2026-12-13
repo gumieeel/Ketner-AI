@@ -2,7 +2,8 @@
  * Настройки агента-работника (docs/AGENT_WORKER_V1.md, раздел 4): поле `worker` в `solutions.bot`.
  * Миграция не нужна, как у `autoCheck`; сервер проверяет настройки этой схемой при записи.
  *
- * Владелец присылает всё, кроме `calendar`: id календаря «Записи Ketner» пишет только сервер.
+ * Владелец присылает всё, кроме `calendar` и `catalog`: id календаря «Записи Ketner» и выбранную
+ * таблицу цен пишет только сервер (таблицу — отдельным запросом после Google Picker).
  */
 
 import { z } from 'zod';
@@ -111,15 +112,50 @@ export const workerSettingsBodySchema = z
 
 export type WorkerSettingsBody = z.infer<typeof workerSettingsBodySchema>;
 
+/** Колонка таблицы цен: номер от 0 (A) до 9 (J). */
+const columnSchema = z.number().int().min(0).max(9);
+
+/** id файла Google, выбранного в Picker. */
+export const catalogFileIdSchema = z.string().regex(/^[A-Za-z0-9_-]{10,200}$/);
+
+/** Таблица цен и наличия (docs/AGENT_WORKER_V1.md, 3.2 и 5.4): что выбрал владелец. */
+export const catalogSettingsSchema = z
+  .strictObject({
+    fileId: catalogFileIdSchema,
+    sheet: z.string().trim().min(1).max(100),
+    columns: z.strictObject({
+      name: columnSchema,
+      price: columnSchema.optional(),
+      stock: columnSchema.optional(),
+      unit: columnSchema.optional(),
+    }),
+  })
+  .refine(
+    (value) => {
+      const used = Object.values(value.columns).filter((column) => column !== undefined);
+      return new Set(used).size === used.length;
+    },
+    { message: 'columns repeat', path: ['columns'] },
+  );
+
+export type CatalogSettingsBody = z.infer<typeof catalogSettingsSchema>;
+
 export interface WorkerSettings extends WorkerSettingsBody {
   /** Календарь «Записи Ketner»: создаёт и пишет сервер. */
   calendar?: { id: string };
+  /** Таблица цен и наличия: пишет сервер после проверки доступа к файлу. */
+  catalog?: CatalogSettingsBody & { title: string };
 }
 
-/** Схема хранимых настроек: то же плюс id календаря. */
+/** Схема хранимых настроек: то же плюс id календаря и таблица цен. */
 export const storedWorkerSettingsSchema = z.intersection(
   workerSettingsBodySchema,
-  z.object({ calendar: z.strictObject({ id: z.string().min(1).max(200) }).optional() }),
+  z.object({
+    calendar: z.strictObject({ id: z.string().min(1).max(200) }).optional(),
+    catalog: z
+      .intersection(catalogSettingsSchema, z.object({ title: z.string().max(200) }))
+      .optional(),
+  }),
 );
 
 /** Настройки нового агента-работника: решения владельца из раздела 14 (auto, auto_before 24 ч). */
