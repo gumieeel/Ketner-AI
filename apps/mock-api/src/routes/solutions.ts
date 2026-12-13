@@ -207,6 +207,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
         ...deps.worker,
         bookings: () => stores()?.bookings ?? null,
         journal: () => stores()?.bookingJournal ?? null,
+        reminderJournal: () => stores()?.reminderJournal ?? null,
         solutions: () => stores()?.builder ?? null,
         platformEnabled: (solutionId) =>
           Boolean(stores()?.journal) && botPlatformEnabled(botPlatformFlag, solutionId),

@@ -69,6 +69,8 @@ const booking = (patch: Partial<BookingView> = {}): BookingView => ({
   rescheduledFrom: null,
   pendingChange: null,
   decisionUntil: null,
+  reminder: 'none',
+  remindAt: null,
   calendarSynced: true,
   conversationDeleted: false,
   calendar: 'synced',
@@ -324,5 +326,46 @@ describe('«Запись клиентов» в кабинете бота', () =>
     const item = (await screen.findByText(/Анна/)).closest('li')!;
     expect(within(item).getByText(/Срок решения истёк/)).toBeVisible();
     expect(within(item).queryByRole('button', { name: 'Подтвердить' })).toBeNull();
+  });
+
+  it('напоминания: галочка и час уходят в настройках; у записей — срок и итог напоминания', async () => {
+    const remindAt = new Date(Date.parse(future) - 86_400_000).toISOString();
+    const calls = stubFetch((call) => {
+      if (call.path === '/b1/worker' && call.method === 'GET') return json(200, { worker: view() });
+      if (call.path === '/b1/bookings')
+        return json(200, {
+          bookings: [
+            booking({ reminder: 'scheduled', remindAt }),
+            booking({
+              id: 'bk' + 'b'.repeat(24),
+              customerName: 'Борис',
+              reminder: 'skipped_window',
+            }),
+            booking({ id: 'bk' + 'c'.repeat(24), customerName: 'Вера', reminder: 'sent' }),
+          ],
+        });
+      if (call.path === '/b1/worker' && call.method === 'PUT') {
+        return json(200, { worker: view({ settings: call.body as unknown as WorkerSettings }) });
+      }
+      return json(404, {});
+    });
+    render(<BookingSection id="b1" onConversations={() => {}} />);
+    const anna = (await screen.findByText(/Анна/)).closest('li')!;
+    expect(within(anna).getByText(/^Напоминание клиенту — /)).toBeVisible();
+    const boris = screen.getByText(/Борис/).closest('li')!;
+    expect(
+      within(boris).getByText('Без напоминания: клиент не писал в WhatsApp больше суток'),
+    ).toBeVisible();
+    const vera = screen.getByText(/Вера/).closest('li')!;
+    expect(within(vera).getByText('Напоминание отправлено')).toBeVisible();
+
+    expect(screen.queryByLabelText('Во сколько напоминать')).toBeNull();
+    fireEvent.click(screen.getByLabelText(/Напоминать клиентам накануне/));
+    expect(screen.getByText(/На сайте напоминаний нет/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Во сколько напоминать'), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить настройки записи' }));
+    expect(await screen.findByText(/^Сохранено./)).toBeVisible();
+    const put = calls.find((call) => call.method === 'PUT')!;
+    expect(put.body?.reminders).toEqual({ enabled: true, hour: 10 });
   });
 });

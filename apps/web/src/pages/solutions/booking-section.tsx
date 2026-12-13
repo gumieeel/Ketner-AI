@@ -264,6 +264,16 @@ function BookingList({
                     ? ` · ${t('builder.bot.booking.conversationDeleted')}`
                     : ''}
                 </p>
+                {booking.reminder !== 'none' &&
+                (booking.status === 'confirmed' || booking.reminder !== 'scheduled') ? (
+                  <p className="mt-1 text-[13px] leading-5 text-subtle">
+                    {booking.reminder === 'scheduled' && booking.remindAt
+                      ? t('builder.bot.booking.reminder.scheduled', {
+                          when: formatSlot(booking.remindAt, timeZone, language),
+                        })
+                      : t(`builder.bot.booking.reminder.${booking.reminder}` as TranslationKey)}
+                  </p>
+                ) : null}
                 {booking.pendingChange && booking.decisionUntil ? (
                   <p className="mt-2 rounded-lg bg-warning-soft px-3 py-2 text-[14px] leading-6 text-text">
                     {deciding
@@ -471,6 +481,7 @@ function WorkerForm({
   const changed = JSON.stringify(settings) !== JSON.stringify(view.settings);
   const enabledId = useId();
   const phoneId = useId();
+  const remindId = useId();
   const update = (patch: Partial<WorkerSettings>) => {
     setSaved(false);
     setSettings((current) => ({ ...current, ...patch }));
@@ -847,6 +858,42 @@ function WorkerForm({
       </div>
       {settings.confirm.create === 'owner' || settings.confirm.change !== 'auto' ? (
         <p className="text-[13px] leading-5 text-subtle">{t('builder.bot.booking.ownerHint')}</p>
+      ) : null}
+
+      <div className="flex items-start gap-3">
+        <input
+          id={remindId}
+          type="checkbox"
+          checked={settings.reminders.enabled}
+          onChange={(event) =>
+            update({ reminders: { ...settings.reminders, enabled: event.target.checked } })
+          }
+          className="mt-1 size-5 accent-accent"
+        />
+        <label htmlFor={remindId} className="text-[14px] leading-6 text-text">
+          {t('builder.bot.booking.reminders')}
+          <span className="block text-muted">{t('builder.bot.booking.remindersHint')}</span>
+        </label>
+      </div>
+      {settings.reminders.enabled ? (
+        <Field label={t('builder.bot.booking.reminderHour')}>
+          {({ id: fieldId }) => (
+            <select
+              id={fieldId}
+              value={settings.reminders.hour}
+              onChange={(event) =>
+                update({ reminders: { ...settings.reminders, hour: Number(event.target.value) } })
+              }
+              className={smallInput}
+            >
+              {Array.from({ length: 12 }, (_, index) => index + 9).map((hour) => (
+                <option key={hour} value={hour}>
+                  {`${String(hour).padStart(2, '0')}:00`}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
       ) : null}
 
       {error ? <ErrorNotice error={error} redirect={`/solutions/${id}`} /> : null}

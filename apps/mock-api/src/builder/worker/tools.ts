@@ -18,6 +18,7 @@ import type { RateLimiter } from '../../middleware/rate-limit.js';
 import type { Language } from '../../types.js';
 import { normalizeContact, whatsappNumber } from './contact.js';
 import { changeNeedsOwner, createNeedsOwner, decisionUntil } from './policy.js';
+import { reminderRuleOf } from './reminders.js';
 import type { WorkerSettings } from './settings.js';
 import {
   checkStart,
@@ -422,6 +423,7 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
               dayStart: businessDayStart(now, settings.timeZone),
               now,
               owner: { always: ownerFirst, until },
+              reminders: reminderRuleOf(settings),
             },
           );
           if (!created.ok) {
@@ -586,7 +588,11 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
           Math.round((Date.parse(booking.endsAt) - Date.parse(booking.startsAt)) / 60_000);
         const time = await checkNewTime(ctx, minutes, args.start);
         if (!time.ok) return time.outcome;
-        const rules = { bufferMinutes: settings.bufferMinutes, now: ctx.now() };
+        const rules = {
+          bufferMinutes: settings.bufferMinutes,
+          now: ctx.now(),
+          reminders: reminderRuleOf(settings),
+        };
         const moved = owner
           ? await ctx.bookings.requestReschedule(booking, time.start, time.end, rules, owner.until)
           : await ctx.bookings.reschedule(booking, time.start, time.end, rules);

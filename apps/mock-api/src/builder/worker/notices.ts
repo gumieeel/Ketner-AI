@@ -7,6 +7,7 @@ import type { Language } from '../../types.js';
 import type { WorkerNotice } from './runtime.js';
 import { formatSlot } from './slots.js';
 import type { Booking, Decided, PendingChange } from './store.js';
+import { daysBetween, wallTime } from './time.js';
 
 export function workerNoticeText(
   notice: WorkerNotice,
@@ -185,4 +186,33 @@ export function ownerCancelText(booking: Booking, timeZone: string, language: La
   return language === 'en'
     ? `The administrator cancelled your booking: ${booking.serviceName}, ${when}. Write, and we will find another time.`
     : `Администратор отменил запись: ${booking.serviceName}, ${when}. Напишите — подберём другое время.`;
+}
+
+/**
+ * Напоминание клиенту накануне (раздел 8): шаблон, без модели. «Завтра» / «сегодня» — по дням
+ * бизнеса (обход мог отправить позже срока); иначе — только дата.
+ */
+export function reminderText(
+  booking: Booking,
+  timeZone: string,
+  language: Language,
+  now: number,
+): string {
+  const en = language === 'en';
+  const start = Date.parse(booking.startsAt);
+  const when = formatSlot(start, timeZone, en ? 'en' : 'ru');
+  const days = daysBetween(wallTime(now, timeZone), wallTime(start, timeZone));
+  const day =
+    days === 1
+      ? en
+        ? 'tomorrow, '
+        : 'завтра, '
+      : days === 0
+        ? en
+          ? 'today, '
+          : 'сегодня, '
+        : '';
+  return en
+    ? `Reminder: ${day}${when} — ${booking.serviceName}. To reschedule or cancel, just reply here.`
+    : `Напоминаем: ${day}${when} — ${booking.serviceName}. Перенести или отменить — напишите здесь.`;
 }
