@@ -682,6 +682,7 @@ export class WorkerRuntime {
         solution.version,
       );
       if (updated) {
+        await this.rescheduleReminders(solutionId, previous, next);
         const view = await this.view(userId, solutionId);
         return { ok: true, view: view! };
       }
@@ -696,6 +697,34 @@ export class WorkerRuntime {
         'The agent has just changed. Reload the page.',
       ),
     };
+  }
+
+  /**
+   * Сменились час или пояс напоминаний, или их включили снова — пересчитать срок уже запланированных
+   * (раздел 13.3). Выключение строки не трогает: напоминание снимается в момент отправки, а при
+   * повторном включении срок снова пересчитается. Сбой не мешает сохранению — только лог.
+   */
+  private async rescheduleReminders(
+    solutionId: string,
+    previous: WorkerSettings | null,
+    next: WorkerSettings,
+  ): Promise<void> {
+    const rule = reminderRuleOf(next);
+    const before = reminderRuleOf(previous);
+    const bookings = this.deps.bookings();
+    if (!rule?.enabled || !bookings) return;
+    if (before?.enabled && before.hour === rule.hour && before.timeZone === rule.timeZone) {
+      return;
+    }
+    try {
+      const count = await bookings.rescheduleReminders(solutionId, rule, this.now());
+      if (count > 0)
+        this.log(`[booking] агент ${solutionId}: срок напоминаний пересчитан (${count})`);
+    } catch (error) {
+      this.log(
+        `[booking] срок напоминаний агента ${solutionId} не пересчитан: ${errorCode(error)}`,
+      );
+    }
   }
 
   /** «Записи Ketner»: прежний календарь, если он есть в Google, иначе новый (calendar.create_calendar). */

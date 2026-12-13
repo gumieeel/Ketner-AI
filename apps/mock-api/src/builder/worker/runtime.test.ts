@@ -1807,3 +1807,34 @@ test('catalog_lookup: таблица недоступна — «цены нед�
     h.logs.some((line) => line.includes('таблица цен агента sol-1 не прочитана: no_access')),
   );
 });
+
+test('напоминание: смена часа и повторное включение пересчитывают срок запланированных', async () => {
+  const h = await harness({ settings: REMINDING });
+  const booked = await call(h.chat('tg:1')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-16T10:00',
+    name: 'В',
+  });
+  const id = String(booked.meta?.bookingId);
+  const remindAt = () => h.bookings.rows.get(id)?.remindAt;
+  assert.equal(remindAt(), new Date(at('2026-12-15T18:00')).toISOString());
+  const save = async (reminders: { enabled: boolean; hour: number }) => {
+    const {
+      calendar: _calendar,
+      catalog: _catalog,
+      ...body
+    } = h.solution().bot!.worker as WorkerSettings;
+    const saved = await h.runtime.save(USER, SOLUTION, { ...body, reminders }, 'ru');
+    assert.ok(saved.ok);
+  };
+
+  await save({ enabled: true, hour: 10 });
+  assert.equal(remindAt(), new Date(at('2026-12-15T10:00')).toISOString(), 'новый час');
+  // Выключение строки не трогает (снимается при отправке); смена часа выключенных — тоже.
+  await save({ enabled: false, hour: 12 });
+  assert.equal(remindAt(), new Date(at('2026-12-15T10:00')).toISOString());
+  // Включили снова — срок по текущему часу.
+  await save({ enabled: true, hour: 12 });
+  assert.equal(remindAt(), new Date(at('2026-12-15T12:00')).toISOString());
+  assert.equal(h.bookings.rows.get(id)?.reminderStatus, 'scheduled');
+});
