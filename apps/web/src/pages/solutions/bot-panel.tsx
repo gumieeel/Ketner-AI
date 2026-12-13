@@ -33,6 +33,7 @@ import { formatDateTime } from '@/lib/format-date';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BotLinkAndQr, BotSiteInstall } from './bot-install';
 import { BotPreviewChat } from './bot-preview-chat';
+import { BookingSection } from './booking-section';
 import { GoogleSheetCard } from './google-sheet-card';
 import { NotionTemplateCard } from './notion-card';
 import { GoogleTemplatesCard } from './google-templates-card';
@@ -71,6 +72,10 @@ export function BotPanel({ details }: { details: SolutionDetails }) {
   }, [refresh, details.solution.status]);
 
   const [settingsSaved, setSettingsSaved] = useState(false);
+  // Разговоры, у которых есть записи агента-работника: окно удаления разговора о них говорит.
+  const [bookingConversations, setBookingConversations] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   // Разговор удалён — заявки из него тоже: список заявок и счётчики загружаются заново.
   const [leadsVersion, setLeadsVersion] = useState(0);
   const save = async (patch: Partial<BotSettings>) => {
@@ -94,9 +99,11 @@ export function BotPanel({ details }: { details: SolutionDetails }) {
       <PreviewSection id={id} />
       <DiagramSection id={id} overview={overview} />
       <LeadsSection key={leadsVersion} id={id} overview={overview} onSave={save} />
+      <BookingSection id={id} onConversations={setBookingConversations} />
       <ConversationsSection
         id={id}
         overview={overview}
+        bookingConversations={bookingConversations}
         onSave={save}
         onDeleted={() => {
           setLeadsVersion((value) => value + 1);
@@ -739,11 +746,13 @@ function GmailDeliveryMark({
 function ConversationsSection({
   id,
   overview,
+  bookingConversations,
   onSave,
   onDeleted,
 }: {
   id: string;
   overview: BotOverview;
+  bookingConversations: ReadonlySet<string>;
   onSave: (patch: Partial<BotSettings>) => Promise<void>;
   onDeleted: () => void;
 }) {
@@ -877,6 +886,11 @@ function ConversationsSection({
                       <p className="text-[14px] leading-6 text-text">
                         {t('builder.bot.conversations.deleteConfirm')}
                       </p>
+                      {bookingConversations.has(item.id) ? (
+                        <p className="mt-1 text-[14px] leading-6 text-text">
+                          {t('builder.bot.conversations.deleteKeepsBookings')}
+                        </p>
+                      ) : null}
                       <div className="mt-2 flex flex-wrap gap-3">
                         <Button
                           size="sm"

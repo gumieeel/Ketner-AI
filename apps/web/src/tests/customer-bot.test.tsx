@@ -722,6 +722,8 @@ describe('кабинет бота: ссылка, код для сайта, за�
     const confirm = screen.getByText(/Удалить разговор без возврата\?/);
     expect(confirm.closest('[role="alert"]')).not.toBeNull();
     expect(confirm).toHaveTextContent(/Копии заявок.*останутся у вас/);
+    // Записей агента-работника нет (раздел закрыт) — строки о записях нет.
+    expect(screen.queryByText(/Записи клиента из этого разговора/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
 
@@ -742,6 +744,106 @@ describe('кабинет бота: ссылка, код для сайта, за�
         overviewLoads,
       ),
     );
+  });
+
+  it('«Удалить разговор» с записями агента-работника: окно говорит, что записи останутся в «Записях»', async () => {
+    const details = botDetails();
+    const conversation = (id: string) => ({
+      id,
+      solutionId: 'b1',
+      messageCount: 1,
+      createdAt: '2026-11-01T10:00:00.000Z',
+      updatedAt: '2026-11-01T10:00:00.000Z',
+    });
+    const workday = [{ from: '10:00', to: '19:00' }];
+    stubFetch((call) => {
+      const path = call.path.replace(/^\/api\/solutions/, '');
+      if (path === '/b1') return json(200, details);
+      if (path === '/b1/bot') return json(200, botOverview());
+      if (path === '/b1/leads') return json(200, { leads: [] });
+      if (path === '/b1/conversations') {
+        return json(200, { conversations: [conversation('c1'), conversation('c2')] });
+      }
+      if (path === '/b1/conversations/c1' || path === '/b1/conversations/c2') {
+        return json(200, { messages: [] });
+      }
+      if (path === '/b1/worker') {
+        return json(200, {
+          worker: {
+            available: true,
+            platform: true,
+            google: 'connected',
+            problems: [],
+            settings: {
+              enabled: true,
+              timeZone: 'Europe/Moscow',
+              services: [{ key: 's1', name: 'Стрижка', minutes: 60 }],
+              hours: {
+                mon: workday,
+                tue: workday,
+                wed: workday,
+                thu: workday,
+                fri: workday,
+                sat: [],
+                sun: [],
+              },
+              slotStepMinutes: 30,
+              bufferMinutes: 0,
+              minLeadHours: 2,
+              horizonDays: 30,
+              perCustomerActive: 2,
+              requirePhone: false,
+              confirm: {
+                create: 'auto',
+                change: 'auto_before',
+                changeBeforeHours: 24,
+                autoPerDay: 20,
+              },
+              reminders: { enabled: false, hour: 18 },
+            },
+          },
+        });
+      }
+      if (path === '/b1/bookings') {
+        return json(200, {
+          bookings: [
+            {
+              id: 'bk' + 'c'.repeat(24),
+              conversationId: 'c1',
+              serviceKey: 's1',
+              serviceName: 'Стрижка',
+              startsAt: '2026-12-20T07:00:00.000Z',
+              endsAt: '2026-12-20T08:00:00.000Z',
+              customerName: 'Вера',
+              customerContact: null,
+              channel: 'telegram',
+              status: 'confirmed',
+              confirmedBy: 'auto',
+              rescheduledFrom: null,
+              calendarSynced: true,
+              conversationDeleted: false,
+              calendar: 'synced',
+              createdAt: '2026-12-13T10:00:00.000Z',
+            },
+          ],
+        });
+      }
+      return json(404, { error: { code: 'not_found', message: '' } });
+    });
+    renderRoute('/solutions/b1');
+    expect(await screen.findByRole('heading', { name: 'Запись клиентов' })).toBeVisible();
+    expect(await screen.findByText(/Вера/)).toBeVisible();
+    const [first, second] = await screen.findAllByRole('button', { name: /Сообщений: 1/ });
+    fireEvent.click(first!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Удалить разговор' }));
+    expect(
+      screen.getByText(
+        'Записи клиента из этого разговора останутся в «Записях» — удалить их можно там.',
+      ),
+    ).toBeVisible();
+    fireEvent.click(second!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Удалить разговор' }));
+    expect(screen.queryByText(/Записи клиента из этого разговора/)).toBeNull();
   });
 
   it('развёртывание: ссылка и QR первыми, шаги под конструктор, письмо разработчику, проверка установки', async () => {

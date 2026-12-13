@@ -64,8 +64,9 @@ export const UNREGISTERED_ACCOUNT_DATA: ReadonlyArray<{ area: string; where: str
       'solutions (solution_versions удаляются каскадом), solution_version_specs, solution_test_cases, solution_test_runs, solution_threads, solution_messages, solution_materials, solution_runs, solution_attempts, implementation_requests; ketner_docs: widget_installs',
   },
   {
-    area: 'Боты: диалоги и заявки',
-    where: 'bot_conversations, bot_messages, bot_leads',
+    area: 'Боты: диалоги, заявки и записи клиентов',
+    where:
+      'bot_conversations, bot_messages, bot_leads, agent_bookings (записи агента-работника; удаляются и каскадом с solutions)',
   },
   {
     area: 'Журнал исполнений',

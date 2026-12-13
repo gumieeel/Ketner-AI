@@ -164,7 +164,7 @@ test('агент-работник по HTTP: настройки, «Записи�
   assert.equal(cannot.status, 409);
   const cannotBody = await json(cannot);
   assert.equal(cannotBody.error.code, 'cannot_enable');
-  assert.deepEqual(cannotBody.error.problems, ['not_platform', 'google_not_connected']);
+  assert.deepEqual(cannotBody.error.details.problems, ['not_platform', 'google_not_connected']);
   const saved = await call(owner, 'PUT', '/worker', body);
   assert.equal(saved.status, 200);
   assert.deepEqual((await json(saved)).worker.settings.services, body.services);
@@ -202,10 +202,17 @@ test('агент-работник по HTTP: настройки, «Записи�
       b.id,
       b.customerName,
       b.status,
+      b.conversationId,
       b.conversationDeleted,
+      b.calendar,
     ]),
-    [[id, 'Анна', 'confirmed', false]],
+    [[id, 'Анна', 'confirmed', 'conv-1', false, 'pending']],
   );
+  // «Записать в календарь» без подключения Google — понятный отказ.
+  const sync = await call(owner, 'POST', `/bookings/${id}/sync`);
+  assert.equal(sync.status, 409);
+  assert.equal((await json(sync)).error.code, 'google_reconnect');
+  assert.equal((await call(stranger, 'POST', `/bookings/${id}/sync`)).status, 404);
   assert.ok(!('visitorId' in list.bookings[0]));
   assert.equal((await call(stranger, 'GET', '/bookings')).status, 404);
 

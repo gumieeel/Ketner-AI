@@ -1539,7 +1539,7 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
       error: {
         code: result.code,
         message: result.message,
-        ...(result.problems ? { problems: result.problems } : {}),
+        ...(result.problems ? { details: { problems: result.problems } } : {}),
       },
     });
 
@@ -1576,9 +1576,11 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
     handle(async (_builder, caller, request, response) => {
       const worker = workerReady(response);
       if (!worker) return;
-      const items = await worker.list(caller.userId, String(request.params.id));
-      if (!items) return botNotFound(response);
-      response.json({ bookings: items.map(ownerBooking) });
+      const list = await worker.list(caller.userId, String(request.params.id));
+      if (!list) return botNotFound(response);
+      response.json({
+        bookings: list.bookings.map((item) => ownerBooking(item, list.calendar[item.id] ?? null)),
+      });
     }),
   );
 
@@ -1596,7 +1598,31 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
         caller.language,
       );
       if (!result.ok) return void ownerError(response, result);
-      response.json({ booking: ownerBooking(result.booking), clientNotified: false });
+      response.json({
+        booking: ownerBooking(result.booking, result.booking.calendarSynced ? 'synced' : 'pending'),
+        clientNotified: false,
+      });
+    }),
+  );
+
+  // «Записать в календарь»: копия в Google не удалась (Google был отключён, календарь удалён).
+  router.post(
+    '/:id/bookings/:bookingId/sync',
+    handle(async (_builder, caller, request, response) => {
+      const worker = workerReady(response);
+      if (!worker) return;
+      if (limited(editLimiter, response, caller.userId)) return;
+      const result = await worker.resync(
+        caller.userId,
+        String(request.params.id),
+        String(request.params.bookingId),
+        caller.language,
+      );
+      if (!result.ok) return void ownerError(response, result);
+      response.json({
+        result: result.result,
+        booking: ownerBooking(result.booking, result.calendar),
+      });
     }),
   );
 

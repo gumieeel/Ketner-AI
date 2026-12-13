@@ -342,9 +342,13 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
             'ask the customer for a phone number; the business requires it',
           );
         }
-        // 5.2, пункт 4: лимит по IP — только сайт; считается каждая созданная запись.
+        // 5.2, пункт 4: лимит по IP — только сайт; считается каждая созданная запись. Место в окне
+        // занимается сразу (проверка и запись — одним синхронным шагом), а если запись не
+        // состоялась — возвращается: параллельные вызовы с одного IP из разных разговоров не
+        // проскочат между проверкой и вставкой.
         const ipKey = ctx.channel === 'web' && ctx.ip ? `${ctx.solutionId}:${ctx.ip}` : null;
-        if (ipKey && ctx.limits.ip.isLimited(ipKey)) {
+        const reserved = ipKey ? ctx.limits.ip.reserve(ipKey) : null;
+        if (ipKey && reserved === null) {
           return handoff(
             'too_many_bookings',
             say(
@@ -354,60 +358,65 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
             ),
           );
         }
-        const time = await checkNewTime(ctx, service.minutes, startRaw);
-        if (!time.ok) return time.outcome;
-        const now = ctx.now();
-        const created = await ctx.bookings.create(
-          {
-            userId: ctx.userId,
-            solutionId: ctx.solutionId,
-            conversationId: ctx.conversationId,
-            visitorId: ctx.visitorId,
-            channel: ctx.channel,
-            serviceKey: service.key,
-            serviceName: service.name,
-            startsAt: time.start,
-            endsAt: time.end,
-            customerName: name,
-            customerContact: contact,
-          },
-          {
-            bufferMinutes: settings.bufferMinutes,
-            perCustomerActive: settings.perCustomerActive,
-            autoPerDay: settings.confirm.autoPerDay,
-            dayStart: businessDayStart(now, settings.timeZone),
-            now,
-          },
-        );
-        if (!created.ok) {
-          if (created.code === 'slot_taken') {
-            return refuse(
-              'slot_taken',
-              `this time has just been taken.${await alternatives(ctx, service.minutes, time.start)}`,
-            );
-          }
-          if (created.code === 'customer_limit') {
-            return refuse(
-              'customer_limit',
-              `the customer already has ${settings.perCustomerActive} upcoming booking(s); offer to reschedule or cancel one (my_bookings)`,
-            );
-          }
-          ctx.dailyCapReached();
-          return handoff(
-            'daily_cap',
-            say(
-              ctx,
-              'Эту запись подтвердит администратор — оставьте контакт, и вам ответят.',
-              'A staff member will confirm this booking — leave your contact and you will get a reply.',
-            ),
+        let booked = false;
+        try {
+          const time = await checkNewTime(ctx, service.minutes, startRaw);
+          if (!time.ok) return time.outcome;
+          const now = ctx.now();
+          const created = await ctx.bookings.create(
+            {
+              userId: ctx.userId,
+              solutionId: ctx.solutionId,
+              conversationId: ctx.conversationId,
+              visitorId: ctx.visitorId,
+              channel: ctx.channel,
+              serviceKey: service.key,
+              serviceName: service.name,
+              startsAt: time.start,
+              endsAt: time.end,
+              customerName: name,
+              customerContact: contact,
+            },
+            {
+              bufferMinutes: settings.bufferMinutes,
+              perCustomerActive: settings.perCustomerActive,
+              autoPerDay: settings.confirm.autoPerDay,
+              dayStart: businessDayStart(now, settings.timeZone),
+              now,
+            },
           );
+          if (!created.ok) {
+            if (created.code === 'slot_taken') {
+              return refuse(
+                'slot_taken',
+                `this time has just been taken.${await alternatives(ctx, service.minutes, time.start)}`,
+              );
+            }
+            if (created.code === 'customer_limit') {
+              return refuse(
+                'customer_limit',
+                `the customer already has ${settings.perCustomerActive} upcoming booking(s); offer to reschedule or cancel one (my_bookings)`,
+              );
+            }
+            ctx.dailyCapReached();
+            return handoff(
+              'daily_cap',
+              say(
+                ctx,
+                'Эту запись подтвердит администратор — оставьте контакт, и вам ответят.',
+                'A staff member will confirm this booking — leave your contact and you will get a reply.',
+              ),
+            );
+          }
+          booked = true;
+          ctx.changed(created.booking);
+          return {
+            content: `Booked and confirmed: ${service.name}, ${slotLine(ctx, time.start)}. Booking id: ${created.booking.id}. The customer can reschedule or cancel in this chat.`,
+            meta: { result: 'confirmed', bookingId: created.booking.id },
+          };
+        } finally {
+          if (ipKey && reserved !== null && !booked) ctx.limits.ip.release(ipKey, reserved);
         }
-        if (ipKey) ctx.limits.ip.record(ipKey);
-        ctx.changed(created.booking);
-        return {
-          content: `Booked and confirmed: ${service.name}, ${slotLine(ctx, time.start)}. Booking id: ${created.booking.id}. The customer can reschedule or cancel in this chat.`,
-          meta: { result: 'confirmed', bookingId: created.booking.id },
-        };
       },
     });
   }
