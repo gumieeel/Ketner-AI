@@ -279,6 +279,12 @@ test('агент-работник по HTTP: настройки, «Записи�
   assert.equal(pendingRow.pendingChange, 'create');
   assert.equal(pendingRow.decisionUntil, asked.booking.decisionUntil);
   assert.equal(pendingRow.calendar, null, 'в Google до решения ничего');
+  // Удалить, пока клиент ждёт решения, нельзя: он не получил бы ответа.
+  const early = await call(owner, 'DELETE', `/bookings/${askedId}`);
+  assert.equal(early.status, 409);
+  const earlyBody = await json(early);
+  assert.equal(earlyBody.error.code, 'decide_first');
+  assert.match(earlyBody.error.message, /Сначала подтвердите или отклоните/);
   const bad = await call(owner, 'POST', `/bookings/${askedId}/decision`, { decision: 'maybe' });
   assert.equal(bad.status, 400);
   assert.equal((await json(bad)).error.code, 'validation_failed');
