@@ -702,3 +702,65 @@ test('промпт: состояние разговора — форма уже 
   const prompt = after.calls[0]!.messages[0]!;
   assert.ok(prompt.role === 'system' && prompt.content.includes('посетитель уже оставил заявку'));
 });
+
+test('агент-работник: инструменты записи в цикле, промпт дописан, перенос — по постоянному разрешению', async () => {
+  const { WORKER_ACTIONS, workerApprovalPolicy } = await import('./worker/policy.js');
+  const { defaultWorkerSettings } = await import('./worker/settings.js');
+  const executed: string[] = [];
+  const fakeTool = (name: string, action: string) => ({
+    name,
+    action,
+    description: name,
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    parse: () => ({ ok: true as const, value: null }),
+    execute: async () => {
+      executed.push(name);
+      return { content: `${name} done`, meta: { result: 'ok' } };
+    },
+  });
+  const settings = { ...defaultWorkerSettings(), enabled: true };
+  const env = setup([
+    () => ({
+      toolCalls: [toolCall('book', '{}', 'call_1'), toolCall('reschedule', '{}', 'call_2')],
+    }),
+    answer('Готово: перенесла на пятницу.'),
+  ]);
+  const result = await env.runtime.answer(
+    input({
+      worker: {
+        tools: [fakeTool('book', 'booking.create'), fakeTool('reschedule', 'booking.change')],
+        instructions: '\nЗапись (ты — администратор записи): тестовая дописка',
+        policy: workerApprovalPolicy(settings),
+        actions: WORKER_ACTIONS,
+      },
+    }),
+  );
+  assert.equal(result.text, 'Готово: перенесла на пятницу.');
+  assert.deepEqual(executed, ['book', 'reschedule']);
+  assert.deepEqual(
+    env.calls[0]!.tools?.map((t) => t.function.name),
+    ['knowledge_search', 'offer_contact', 'book', 'reschedule'],
+  );
+  const system = env.calls[0]!.messages[0]!;
+  assert.ok(system.role === 'system' && system.content.includes('тестовая дописка'));
+  await env.runtime.drain();
+  const journal = env.journal as MemoryExecutionJournal;
+  assert.deepEqual(
+    [...journal.effects.values()]
+      .filter((e) => e.stepKey.startsWith('tool-'))
+      .map((e) => [e.action, e.authorizedBy, e.status]),
+    [
+      ['booking.create', 'risk_low', 'committed'],
+      ['booking.change', 'standing_permission:booking.change', 'committed'],
+    ],
+  );
+});
+
+test('агент-работник: без хода работника — инструментов записи нет', async () => {
+  const env = setup([answer('Здравствуйте!')]);
+  await env.runtime.answer(input({ worker: null }));
+  assert.deepEqual(
+    env.calls[0]!.tools?.map((t) => t.function.name),
+    ['knowledge_search', 'offer_contact'],
+  );
+});

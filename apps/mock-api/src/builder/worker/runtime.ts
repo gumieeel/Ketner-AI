@@ -1,0 +1,611 @@
+/**
+ * Агент-работник в процессе (docs/AGENT_WORKER_V1.md): инструменты записи в ответе бота, настройки
+ * и записи для владельца, копия в Google Календаре и обход раз в минуту.
+ *
+ * Инструменты появляются в разговоре, только когда всё сразу: агент-работник включён владельцем;
+ * аккаунт в пилоте (worker-switch.ts) и 0022 в списке миграций; бот на пути платформы
+ * (`BOT_PLATFORM_RUNTIME`); подключён Google шаблонов с разрешением Календаря; есть «Записи Ketner».
+ * Иначе бот отвечает как раньше: записи остаются, новые не создаются.
+ */
+
+import type { LoopTool } from '../../agent-core/types.js';
+import type { DeliveryJournal } from '../../google/delivery-journal.js';
+import { RateLimiter } from '../../middleware/rate-limit.js';
+import type { IntegrationConnectionStore } from '../../n8n/connection-store.js';
+import { DeploymentError, withGoogleToken, type GoogleTokenSource } from '../../n8n/deployments.js';
+import {
+  CALENDAR_ID,
+  createLeadCalendar,
+  GoogleApiError,
+  leadCalendarExists,
+} from '../../n8n/google-calendar-api.js';
+import { grantsOf } from '../../n8n/google-oauth.js';
+import type { ApprovalPolicy } from '../../platform/risk.js';
+import type { Language } from '../../types.js';
+import type { BuilderStore } from '../store.js';
+import type { Solution } from '../types.js';
+import { bookingCalendarName, ownerBusy } from './google.js';
+import { WORKER_ACTIONS, workerApprovalPolicy } from './policy.js';
+import {
+  defaultWorkerSettings,
+  hasWorkingHours,
+  readWorkerSettings,
+  workerSettingsBodySchema,
+  type WorkerSettings,
+} from './settings.js';
+import type { Busy } from './slots.js';
+import type { Booking, BookingChannel, BookingStore } from './store.js';
+import { BookingSync, type BookingNotice } from './sync.js';
+import { businessDayStart } from './time.js';
+import { workerInstructions, workerTools } from './tools.js';
+import { agentWorkerEnabledFor } from './worker-switch.js';
+
+const HOUR = 3_600_000;
+/** Кэш занятости из Google на решение (5.1): 60 секунд. */
+const BUSY_CACHE_MS = 60_000;
+/** Срок хранения записей: 180 дней после визита (решение владельца, раздел 14). */
+export const BOOKING_RETENTION_DAYS = 180;
+
+export type WorkerNotice = BookingNotice | 'daily_cap';
+
+export interface WorkerRuntimeDeps {
+  bookings: () => BookingStore | null;
+  /** Журнал исполнений `booking` (google/delivery-journal.ts с формой BOOKING_SYNC). */
+  journal: () => DeliveryJournal | null;
+  solutions: () => Pick<BuilderStore, 'getSolution' | 'updateSolution'> | null;
+  connections: IntegrationConnectionStore;
+  google: () => GoogleTokenSource | null;
+  /** Бот решения на пути платформы (BOT_PLATFORM_RUNTIME). */
+  platformEnabled: (solutionId: string) => boolean;
+  /** Пилот; по умолчанию — worker-switch.ts. */
+  enabledFor?: (userId: string) => boolean;
+  /** Часовой пояс владельца по умолчанию для новых настроек. */
+  timeZoneOf?: (userId: string) => string | null;
+  /** Уведомление владельцу (письмо и Telegram). */
+  notify?: (userId: string, notice: WorkerNotice) => Promise<void>;
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+  log?: (message: string) => void;
+}
+
+/** Инструменты записи для одного ответа бота. */
+export interface WorkerTurn {
+  tools: LoopTool[];
+  instructions: string;
+  policy: ApprovalPolicy;
+  actions: readonly string[];
+}
+
+export interface WorkerTurnInput {
+  userId: string;
+  solutionId: string;
+  bot: Solution['bot'];
+  language: Language;
+  conversationId: string;
+  visitorId: string;
+  /** IP посетителя сайта (routes/bots.ts → clientIp); только для лимита, нигде не хранится. */
+  ip?: string | null;
+}
+
+export type EnableProblem =
+  | 'not_available'
+  | 'not_platform'
+  | 'google_not_connected'
+  | 'google_reconnect'
+  | 'no_services'
+  | 'no_hours';
+
+export type GoogleState = 'connected' | 'not_connected' | 'reconnect_required' | 'scope_missing';
+
+export interface WorkerView {
+  available: boolean;
+  platform: boolean;
+  google: GoogleState;
+  settings: WorkerSettings;
+  /** Что мешает включить; пусто — можно. */
+  problems: EnableProblem[];
+}
+
+export type OwnerResult<T> =
+  | ({ ok: true } & T)
+  | { ok: false; status: number; code: string; message: string; problems?: EnableProblem[] };
+
+const text = (language: Language, ru: string, en: string) => (language === 'en' ? en : ru);
+
+export function channelOf(visitorId: string): BookingChannel {
+  if (visitorId.startsWith('tg:')) return 'telegram';
+  if (visitorId.startsWith('wa:')) return 'whatsapp';
+  return 'web';
+}
+
+/** Запись для владельца: его данные целиком, плюс «разговор удалён». */
+export function ownerBooking(booking: Booking) {
+  return {
+    id: booking.id,
+    serviceKey: booking.serviceKey,
+    serviceName: booking.serviceName,
+    startsAt: booking.startsAt,
+    endsAt: booking.endsAt,
+    customerName: booking.customerName,
+    customerContact: booking.customerContact,
+    channel: booking.channel,
+    status: booking.status,
+    confirmedBy: booking.confirmedBy,
+    rescheduledFrom: booking.rescheduledFrom,
+    calendarSynced: booking.calendarSynced,
+    conversationDeleted: booking.conversationId === null,
+    createdAt: booking.createdAt,
+  };
+}
+
+export class WorkerRuntime {
+  readonly sync: BookingSync;
+  private readonly ipLimiter: RateLimiter;
+  private readonly conversationLimiter: RateLimiter;
+  private readonly busyCache = new Map<string, { at: number; busy: Busy[] }>();
+  private readonly capNoticed = new Set<string>();
+  private readonly now: () => number;
+  private readonly log: (message: string) => void;
+  private readonly fetchImpl: typeof fetch;
+  private lastPurge = 0;
+
+  constructor(private readonly deps: WorkerRuntimeDeps) {
+    this.now = deps.now ?? Date.now;
+    this.log = deps.log ?? ((message) => console.warn(message));
+    this.fetchImpl = deps.fetchImpl ?? fetch;
+    this.ipLimiter = new RateLimiter(HOUR, 3, this.now);
+    this.conversationLimiter = new RateLimiter(HOUR, 3, this.now);
+    this.sync = new BookingSync({
+      bookings: deps.bookings,
+      journal: deps.journal,
+      connections: deps.connections,
+      google: deps.google,
+      settingsOf: async (userId, solutionId) => {
+        const solution = await deps.solutions()?.getSolution(userId, solutionId);
+        return readWorkerSettings(solution?.bot?.worker);
+      },
+      ...(deps.notify ? { notify: deps.notify } : {}),
+      fetchImpl: this.fetchImpl,
+      now: this.now,
+      log: this.log,
+    });
+  }
+
+  private enabledFor(userId: string): boolean {
+    return (this.deps.enabledFor ?? agentWorkerEnabledFor)(userId);
+  }
+
+  private googleState(userId: string): { state: GoogleState; connectionId: string | null } {
+    const connection = this.deps.connections.activeOf(userId, 'google');
+    if (!connection) return { state: 'not_connected', connectionId: null };
+    if (connection.status !== 'connected')
+      return { state: 'reconnect_required', connectionId: connection.id };
+    if (!grantsOf(connection.scopes).calendar)
+      return { state: 'scope_missing', connectionId: connection.id };
+    return { state: 'connected', connectionId: connection.id };
+  }
+
+  // ─── Разговор ────────────────────────────────────────────────────────────────────────────
+
+  /** Инструменты записи для ответа; null — агент-работник здесь не работает. */
+  turn(input: WorkerTurnInput): WorkerTurn | null {
+    const settings = readWorkerSettings(input.bot?.worker);
+    if (!settings?.enabled || !settings.calendar?.id) return null;
+    if (!this.enabledFor(input.userId) || !this.deps.platformEnabled(input.solutionId)) return null;
+    const bookings = this.deps.bookings();
+    const google = this.googleState(input.userId);
+    if (!bookings || google.state !== 'connected' || !google.connectionId) return null;
+    const channel = channelOf(input.visitorId);
+    const calendarId = settings.calendar.id;
+    const connectionId = google.connectionId;
+    const tools = workerTools({
+      settings,
+      userId: input.userId,
+      solutionId: input.solutionId,
+      conversationId: input.conversationId,
+      visitorId: input.visitorId,
+      channel,
+      ip: channel === 'web' ? (input.ip ?? null) : null,
+      language: input.language,
+      now: this.now,
+      bookings,
+      ownerBusy: (from, to, fresh) =>
+        this.ownerBusy(connectionId, calendarId, settings.timeZone, from, to, fresh),
+      limits: { ip: this.ipLimiter, conversation: this.conversationLimiter },
+      changed: (booking) => this.sync.kick(booking),
+      dailyCapReached: () => this.dailyCap(input.userId, input.solutionId, settings),
+    });
+    return {
+      tools,
+      instructions: workerInstructions(settings, input.language, this.now()),
+      policy: workerApprovalPolicy(settings),
+      actions: WORKER_ACTIONS,
+    };
+  }
+
+  /**
+   * События владельца в «Записях Ketner» (5.1). Кэш 60 секунд; `fresh` — без кэша. Google не
+   * ответил — последний известный ответ для того же окна, иначе пусто: клиента всё равно можно
+   * записать (время держит строка в Ketner), а сбой — в лог.
+   */
+  private async ownerBusy(
+    connectionId: string,
+    calendarId: string,
+    timeZone: string,
+    from: number,
+    to: number,
+    fresh: boolean,
+  ): Promise<Busy[]> {
+    const key = `${calendarId}|${from}|${to}`;
+    const cached = this.busyCache.get(key);
+    if (!fresh && cached && this.now() - cached.at < BUSY_CACHE_MS) return cached.busy;
+    const google = this.deps.google();
+    try {
+      if (!google) throw new DeploymentError('google_unavailable');
+      const busy = await withGoogleToken(this.deps, google, connectionId, (token) =>
+        ownerBusy(token, calendarId, from, to, timeZone, this.fetchImpl),
+      );
+      if (this.busyCache.size > 2_000) this.busyCache.clear();
+      this.busyCache.set(key, { at: this.now(), busy });
+      return busy;
+    } catch (error) {
+      this.log(
+        `[booking] занятость в Google не прочитана (${errorCode(error)}): только записи Ketner`,
+      );
+      return cached?.busy ?? [];
+    }
+  }
+
+  /** Дневной предел автозаписей: уведомление владельцу — одно в день бизнеса. */
+  private dailyCap(userId: string, solutionId: string, settings: WorkerSettings): void {
+    const key = `${solutionId}:${businessDayStart(this.now(), settings.timeZone)}`;
+    if (this.capNoticed.has(key)) return;
+    if (this.capNoticed.size > 5_000) this.capNoticed.clear();
+    this.capNoticed.add(key);
+    this.log(`[booking] агент ${solutionId}: дневной предел автозаписей исчерпан`);
+    void this.deps.notify?.(userId, 'daily_cap').catch((error: unknown) => {
+      this.log(`[booking] уведомление о пределе не отправлено: ${errorCode(error)}`);
+    });
+  }
+
+  // ─── Владелец ────────────────────────────────────────────────────────────────────────────
+
+  private async ownBot(userId: string, solutionId: string): Promise<Solution | null> {
+    const solution = await this.deps.solutions()?.getSolution(userId, solutionId);
+    return solution && solution.type === 'customer_bot' && solution.bot ? solution : null;
+  }
+
+  private problemsOf(
+    userId: string,
+    solutionId: string,
+    settings: WorkerSettings,
+    google: GoogleState,
+  ): EnableProblem[] {
+    const problems: EnableProblem[] = [];
+    if (!this.enabledFor(userId) || !this.deps.bookings()) problems.push('not_available');
+    if (!this.deps.platformEnabled(solutionId)) problems.push('not_platform');
+    if (google === 'not_connected') problems.push('google_not_connected');
+    if (google === 'reconnect_required' || google === 'scope_missing')
+      problems.push('google_reconnect');
+    if (settings.services.length === 0) problems.push('no_services');
+    if (!hasWorkingHours(settings)) problems.push('no_hours');
+    return problems;
+  }
+
+  async view(userId: string, solutionId: string): Promise<WorkerView | null> {
+    const solution = await this.ownBot(userId, solutionId);
+    if (!solution) return null;
+    const settings =
+      readWorkerSettings(solution.bot!.worker) ??
+      defaultWorkerSettings(this.deps.timeZoneOf?.(userId) ?? undefined);
+    const google = this.googleState(userId).state;
+    return {
+      available: this.enabledFor(userId),
+      platform: this.deps.platformEnabled(solutionId),
+      google,
+      settings,
+      problems: this.problemsOf(userId, solutionId, settings, google),
+    };
+  }
+
+  async save(
+    userId: string,
+    solutionId: string,
+    body: unknown,
+    language: Language,
+  ): Promise<OwnerResult<{ view: WorkerView }>> {
+    const parsed = workerSettingsBodySchema.safeParse(body);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'validation_failed',
+        message: text(language, 'Проверьте настройки записи.', 'Check the booking settings.'),
+      };
+    }
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const solution = await this.ownBot(userId, solutionId);
+      if (!solution)
+        return {
+          ok: false,
+          status: 404,
+          code: 'not_found',
+          message: text(language, 'Агент не найден', 'Agent not found'),
+        };
+      const previous = readWorkerSettings(solution.bot!.worker);
+      const next: WorkerSettings = {
+        ...parsed.data,
+        ...(previous?.calendar ? { calendar: previous.calendar } : {}),
+      };
+      if (next.enabled) {
+        const google = this.googleState(userId);
+        const problems = this.problemsOf(userId, solutionId, next, google.state);
+        if (problems.length > 0) {
+          return {
+            ok: false,
+            status: 409,
+            code: 'cannot_enable',
+            message: text(
+              language,
+              'Агента-работника пока нельзя включить.',
+              'The booking agent cannot be turned on yet.',
+            ),
+            problems,
+          };
+        }
+        const calendar = await this.ensureCalendar(
+          google.connectionId!,
+          next.calendar?.id,
+          next.timeZone,
+          language,
+        );
+        if (!calendar.ok) return calendar;
+        next.calendar = { id: calendar.id };
+      }
+      const store = this.deps.solutions();
+      if (!store)
+        return {
+          ok: false,
+          status: 503,
+          code: 'unavailable',
+          message: text(language, 'Сервис временно недоступен.', 'Service unavailable.'),
+        };
+      const updated = await store.updateSolution(
+        {
+          ...solution,
+          bot: { ...solution.bot!, worker: next },
+          updatedAt: new Date(this.now()).toISOString(),
+        },
+        solution.version,
+      );
+      if (updated) {
+        const view = await this.view(userId, solutionId);
+        return { ok: true, view: view! };
+      }
+    }
+    return {
+      ok: false,
+      status: 409,
+      code: 'conflict',
+      message: text(
+        language,
+        'Агент только что изменился. Обновите страницу.',
+        'The agent has just changed. Reload the page.',
+      ),
+    };
+  }
+
+  /** «Записи Ketner»: прежний календарь, если он есть в Google, иначе новый (calendar.create_calendar). */
+  private async ensureCalendar(
+    connectionId: string,
+    current: string | undefined,
+    timeZone: string,
+    language: Language,
+  ): Promise<
+    { ok: true; id: string } | { ok: false; status: number; code: string; message: string }
+  > {
+    const google = this.deps.google();
+    try {
+      if (!google) throw new DeploymentError('google_unavailable');
+      const id = await withGoogleToken(this.deps, google, connectionId, async (token) => {
+        if (
+          current &&
+          CALENDAR_ID.test(current) &&
+          (await leadCalendarExists(token, current, this.fetchImpl))
+        ) {
+          return current;
+        }
+        return createLeadCalendar(
+          token,
+          bookingCalendarName(language === 'en' ? 'en' : 'ru'),
+          timeZone,
+          this.fetchImpl,
+        );
+      });
+      if (id !== current)
+        this.log(`[booking] создан календарь записей подключения ${connectionId}`);
+      return { ok: true, id };
+    } catch (error) {
+      const reconnect =
+        (error instanceof DeploymentError && error.code === 'reconnect_required') ||
+        (error instanceof GoogleApiError && error.code === 'insufficient_scope');
+      return reconnect
+        ? {
+            ok: false,
+            status: 409,
+            code: 'google_reconnect',
+            message: text(
+              language,
+              'Подключите Google снова: доступ к Календарю отозван.',
+              'Connect Google again: Calendar access was revoked.',
+            ),
+          }
+        : {
+            ok: false,
+            status: 502,
+            code: 'google_unavailable',
+            message: text(
+              language,
+              'Google Календарь сейчас не отвечает. Попробуйте ещё раз.',
+              'Google Calendar is not responding. Try again.',
+            ),
+          };
+    }
+  }
+
+  async list(userId: string, solutionId: string): Promise<Booking[] | null> {
+    const solution = await this.ownBot(userId, solutionId);
+    const bookings = this.deps.bookings();
+    if (!solution || !bookings) return null;
+    return bookings.listForOwner(userId, solutionId, this.now(), 200);
+  }
+
+  /** Отмена владельцем: событие в Google — `cancelled`. Клиенту в этой версии сообщение не уходит. */
+  async cancel(
+    userId: string,
+    solutionId: string,
+    bookingId: string,
+    language: Language,
+  ): Promise<OwnerResult<{ booking: Booking }>> {
+    const bookings = this.deps.bookings();
+    const booking = bookings ? await bookings.get(solutionId, bookingId) : null;
+    if (!bookings || !booking || booking.userId !== userId) {
+      return {
+        ok: false,
+        status: 404,
+        code: 'not_found',
+        message: text(language, 'Запись не найдена', 'Booking not found'),
+      };
+    }
+    const cancelled = await bookings.cancel(booking);
+    if (!cancelled) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'not_cancellable',
+        message: text(
+          language,
+          'Отменить можно только подтверждённую запись без ожидающих изменений.',
+          'Only a confirmed booking without pending changes can be cancelled.',
+        ),
+      };
+    }
+    this.sync.kick(cancelled);
+    return { ok: true, booking: cancelled };
+  }
+
+  /**
+   * Удаление владельцем (раздел 10). Будущую подтверждённую — сначала отменить; ожидающий перенос
+   * этой записи отклоняется в той же транзакции. Любой отказ — понятное сообщение, не ошибка 500.
+   */
+  async remove(
+    userId: string,
+    solutionId: string,
+    bookingId: string,
+    language: Language,
+  ): Promise<OwnerResult<{ declinedReschedule: boolean; message: string }>> {
+    const bookings = this.deps.bookings();
+    if (!bookings || !(await this.ownBot(userId, solutionId))) {
+      return {
+        ok: false,
+        status: 404,
+        code: 'not_found',
+        message: text(language, 'Запись не найдена', 'Booking not found'),
+      };
+    }
+    const result = await bookings.deleteByOwner(userId, solutionId, bookingId, this.now());
+    if (result.ok) {
+      return {
+        ok: true,
+        declinedReschedule: result.declinedReschedule,
+        message: result.declinedReschedule
+          ? text(
+              language,
+              'Запись удалена. Ожидавший её перенос отклонён.',
+              'Booking deleted. Its pending reschedule was declined.',
+            )
+          : text(language, 'Запись удалена.', 'Booking deleted.'),
+      };
+    }
+    switch (result.code) {
+      case 'not_found':
+        return {
+          ok: false,
+          status: 404,
+          code: 'not_found',
+          message: text(language, 'Запись не найдена', 'Booking not found'),
+        };
+      case 'cancel_first':
+        return {
+          ok: false,
+          status: 409,
+          code: 'cancel_first',
+          message: text(
+            language,
+            'Это предстоящая подтверждённая запись. Сначала отмените её — событие в Google Календаре тоже отменится, — затем удалите.',
+            'This is an upcoming confirmed booking. Cancel it first (its Google Calendar event is cancelled too), then delete it.',
+          ),
+        };
+      case 'calendar_pending':
+        return {
+          ok: false,
+          status: 409,
+          code: 'calendar_pending',
+          message: text(
+            language,
+            'Отмена ещё записывается в Google Календарь. Попробуйте удалить через минуту.',
+            'The cancellation is still being written to Google Calendar. Try again in a minute.',
+          ),
+        };
+      case 'conflict':
+        return {
+          ok: false,
+          status: 409,
+          code: 'conflict',
+          message: text(
+            language,
+            'Запись только что изменилась (по ней ждёт решение о переносе). Обновите страницу и попробуйте снова.',
+            'The booking has just changed (a reschedule is pending). Reload the page and try again.',
+          ),
+        };
+    }
+  }
+
+  /** Обход раз в минуту: копия в Google; раз в сутки — срок хранения. */
+  async sweep(): Promise<void> {
+    await this.sync.sweep();
+    const now = this.now();
+    if (now - this.lastPurge < 24 * HOUR) return;
+    this.lastPurge = now;
+    const bookings = this.deps.bookings();
+    if (!bookings) return;
+    const removed = await bookings.purgeOlderThan(now - BOOKING_RETENTION_DAYS * 24 * HOUR, 500);
+    if (removed > 0) this.log(`[booking] срок хранения: удалено записей ${removed}`);
+  }
+}
+
+function errorCode(error: unknown): string {
+  if (error instanceof GoogleApiError || error instanceof DeploymentError) return error.code;
+  return error instanceof Error ? error.name : 'error';
+}
+
+let sweepTimer: NodeJS.Timeout | null = null;
+
+/** Обход раз в минуту (тесты вызывают `sweep()` сами). */
+export function startWorkerSweep(
+  runtime: WorkerRuntime,
+  active: () => boolean,
+  intervalMs = 60_000,
+): void {
+  if (sweepTimer) return;
+  sweepTimer = setInterval(() => {
+    if (!active()) return;
+    runtime.sweep().catch((error: unknown) => {
+      console.error(
+        '[booking] обход записей не выполнен:',
+        error instanceof Error ? error.name : 'ошибка',
+      );
+    });
+  }, intervalMs);
+  sweepTimer.unref();
+}

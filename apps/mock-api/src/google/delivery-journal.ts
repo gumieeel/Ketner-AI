@@ -45,6 +45,12 @@ export interface DeliveryShape {
    * нет чтения — N8N_GOOGLE_TEMPLATES, 4).
    */
   noReconcile?: readonly string[];
+  /**
+   * Вид исполнения и его триггер. Нет — доставка заявки (`delivery`, `lead_created`, ссылка
+   * `lead:<id>`). Записи агента-работника (docs/AGENT_WORKER_V1.md, 7) — `booking`,
+   * `booking_event`, ссылка `booking:<id>`: такого триггера нет в COUNTED_TRIGGERS.
+   */
+  execution?: { kind: 'booking'; triggerKind: 'booking_event'; refPrefix: 'booking:' };
 }
 
 export const SHEET_DELIVERY: DeliveryShape = {
@@ -533,7 +539,7 @@ const EFFECT_COLUMNS = `e.execution_id, e.user_id, x.solution_id, e.step_key, e.
   e.lease_expires_at, e.finished_at, e.result_meta, e.result_ref, e.action`;
 
 /** Статус исполнения по новому состоянию шага — одним запросом с переходом шага. */
-const SETTLE_EXECUTION = `
+const settleExecution = (kind: string) => `
   UPDATE executions AS x
      SET status = CASE
            WHEN u.status = 'committed' THEN 'succeeded'
@@ -549,7 +555,7 @@ const SETTLE_EXECUTION = `
              THEN 'failures' ELSE NULL END,
          updated_at = now(), version = x.version + 1
     FROM u
-   WHERE x.id = u.execution_id AND x.user_id = u.user_id AND x.kind = 'delivery'`;
+   WHERE x.id = u.execution_id AND x.user_id = u.user_id AND x.kind = '${kind}'`;
 
 export class PostgresDeliveryJournal implements DeliveryJournal {
   /**
@@ -563,6 +569,10 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
   ) {}
 
   private toEffect = (row: EffectRow) => toEffect(row, this.shape);
+  /** Вид исполнения — константа формы журнала, не данные запроса. */
+  private get kind(): 'delivery' | 'booking' {
+    return this.shape.execution?.kind ?? 'delivery';
+  }
   private get actions(): string[] {
     return [...actionsOf(this.shape)];
   }
@@ -584,7 +594,7 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
       `WITH u AS (
          UPDATE execution_effects AS e SET ${set} WHERE ${where}
          RETURNING e.*
-       )${settle ? `, s AS (${SETTLE_EXECUTION} RETURNING x.id)` : ''}
+       )${settle ? `, s AS (${settleExecution(this.kind)} RETURNING x.id)` : ''}
        SELECT u.execution_id, u.user_id, x.solution_id, u.step_key, u.status, u.attempts,
               u.lease_expires_at, u.finished_at, u.result_meta, u.result_ref, u.action
          FROM u JOIN executions x ON x.id = u.execution_id AND x.user_id = u.user_id`,
@@ -633,13 +643,14 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
     await this.sql.query(
       `INSERT INTO executions (id, user_id, solution_id, kind, runtime, agent_deployment_id,
          trigger_kind, trigger_ref, status, started_at, idempotency_key, trace_id)
-       VALUES ($1, $2, $3, 'delivery', NULL, NULL, 'lead_created', $4, 'running', now(), $5, $6)
+       VALUES ($1, $2, $3, '${this.kind}', NULL, NULL, '${this.shape.execution?.triggerKind ?? 'lead_created'}',
+         $4, 'running', now(), $5, $6)
        ON CONFLICT DO NOTHING`,
       [
         id,
         input.userId,
         input.solutionId,
-        `lead:${input.leadId}`,
+        `${this.shape.execution?.refPrefix ?? 'lead:'}${input.leadId}`,
         `${this.shape.idempotencyPrefix}${subject}`,
         randomUUID(),
       ],
@@ -653,7 +664,7 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
       return { created: false, effect: await this.latest(input.userId, subject) };
     }
     const exists = await this.sql.query(
-      `SELECT 1 FROM executions WHERE id = $1 AND user_id = $2 AND kind = 'delivery'`,
+      `SELECT 1 FROM executions WHERE id = $1 AND user_id = $2 AND kind = '${this.kind}'`,
       [id, input.userId],
     );
     if (exists.length === 0) return { created: false, effect: null };
@@ -677,7 +688,7 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
     const rows = await this.sql.query<EffectRow>(
       `SELECT DISTINCT ON (e.execution_id) ${EFFECT_COLUMNS}
          FROM execution_effects e JOIN executions x ON x.id = e.execution_id AND x.user_id = e.user_id
-        WHERE e.user_id = $1 AND x.kind = 'delivery' AND e.action = ANY($3::text[])
+        WHERE e.user_id = $1 AND x.kind = '${this.kind}' AND e.action = ANY($3::text[])
           AND e.execution_id = ANY($2::text[])
         ORDER BY e.execution_id, e.reserved_at DESC, e.step_key DESC`,
       [userId, leadIds.map((id) => deliveryExecutionId(id, this.shape)), this.actions],
@@ -694,7 +705,7 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
       `SELECT * FROM (
          SELECT DISTINCT ON (e.execution_id) ${EFFECT_COLUMNS}, x.started_at
            FROM execution_effects e JOIN executions x ON x.id = e.execution_id AND x.user_id = e.user_id
-          WHERE e.user_id = $1 AND x.kind = 'delivery' AND e.action = ANY($3::text[])
+          WHERE e.user_id = $1 AND x.kind = '${this.kind}' AND e.action = ANY($3::text[])
           ORDER BY e.execution_id, e.reserved_at DESC, e.step_key DESC
        ) latest WHERE status = 'failed' ORDER BY started_at LIMIT $2`,
       [userId, limit, this.actions],
@@ -730,7 +741,7 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
            FROM execution_effects e
            JOIN executions x ON x.id = e.execution_id AND x.user_id = e.user_id
            LEFT JOIN bot_leads l ON x.trigger_ref = 'lead:' || l.id AND l.user_id = x.user_id
-          WHERE e.user_id = $1 AND x.solution_id = $2 AND x.kind = 'delivery'
+          WHERE e.user_id = $1 AND x.solution_id = $2 AND x.kind = '${this.kind}'
             AND e.action = '${MESSAGE_SEND_ACTION}'
             AND e.status IN ('dispatched', 'committed', 'unknown')`,
         [
@@ -834,7 +845,7 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
     await this.sql.query(
       `UPDATE executions SET status = 'running', finished_at = NULL, stop_reason = NULL,
               updated_at = now(), version = version + 1
-        WHERE id = $1 AND user_id = $2 AND kind = 'delivery'`,
+        WHERE id = $1 AND user_id = $2 AND kind = '${this.kind}'`,
       [effect.executionId, effect.userId],
     );
     return this.latest(effect.userId, effect.leadId);
@@ -855,7 +866,7 @@ export class PostgresDeliveryJournal implements DeliveryJournal {
     const rows = await this.sql.query<EffectRow>(
       `SELECT ${EFFECT_COLUMNS}
          FROM execution_effects e JOIN executions x ON x.id = e.execution_id AND x.user_id = e.user_id
-        WHERE x.kind = 'delivery' AND e.action = ANY($3::text[]) AND (
+        WHERE x.kind = '${this.kind}' AND e.action = ANY($3::text[]) AND (
               (e.status IN ('reserved', 'dispatched') AND e.lease_expires_at < $1::timestamptz)
            OR (e.status = 'unknown' AND NOT (e.action = ANY($4::text[])))
            OR (e.status = 'failed' AND e.attempts < ${MAX_ATTEMPTS}

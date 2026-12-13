@@ -39,6 +39,7 @@ import type {
 } from './types.js';
 import { isToolConfig } from './types.js';
 import type { BotAgentAnswer, BotAgentInput } from './bot-agent.js';
+import type { WorkerTurn, WorkerTurnInput } from './worker/runtime.js';
 import { PlatformUnavailableError } from './bot-platform-error.js';
 import { allowanceRefusal } from '../billing/build-allowance.js';
 import type { TierAlerts } from '../billing/tier-alerts.js';
@@ -138,6 +139,8 @@ export interface BotServiceDeps {
     enabled: (solutionId: string) => boolean;
     answer: (input: BotAgentInput) => Promise<BotAgentAnswer>;
   };
+  /** Агент-работник (docs/AGENT_WORKER_V1.md): инструменты записи на пути платформы. */
+  worker?: { turn: (input: WorkerTurnInput) => WorkerTurn | null };
   now?: () => Date;
 }
 
@@ -251,6 +254,8 @@ export class BotService {
   async send(
     slug: string,
     input: { visitorId: string; conversationId?: string | undefined; content: string },
+    /** IP посетителя (clientIp): только для лимита записей агента-работника, не сохраняется. */
+    visitorIp?: string,
   ): Promise<
     Ok<{ conversationId: string; message: ReturnType<typeof publicBotMessage> }> | BotError
   > {
@@ -289,11 +294,21 @@ export class BotService {
       creditsUsd: 0,
       status: 'complete',
     });
-    const reply = await this.respond(solution, config, owner, conversation, userMessage, {
-      triggerKind: 'public_page',
-      triggerRef: `conversation:${conversation.id}`,
-      idempotencyKey: `bot_message:${userMessage.id}`,
-    });
+    const reply = await this.respond(
+      solution,
+      config,
+      owner,
+      conversation,
+      userMessage,
+      {
+        triggerKind: 'public_page',
+        triggerRef: `conversation:${conversation.id}`,
+        idempotencyKey: `bot_message:${userMessage.id}`,
+      },
+      undefined,
+      false,
+      visitorIp,
+    );
     return { ok: true, conversationId: conversation.id, message: publicBotMessage(reply.saved) };
   }
 
@@ -436,6 +451,7 @@ export class BotService {
     trigger: Pick<BotAgentInput, 'triggerKind' | 'triggerRef' | 'idempotencyKey'>,
     runningExecutionId?: string,
     strictTopic = false,
+    visitorIp?: string,
   ): Promise<{
     saved: BotMessage;
     modelCalled: boolean;
@@ -529,6 +545,19 @@ export class BotService {
         .map((item) => ({ role: item.role, content: item.content })),
       { role: 'user' as const, content: userMessage.content },
     ];
+    // Агент-работник: инструменты записи — только на пути платформы (у прежнего пути их нет).
+    const worker =
+      this.deps.platform?.enabled(solution.id) && this.deps.worker
+        ? this.deps.worker.turn({
+            userId: owner.userId,
+            solutionId: solution.id,
+            bot,
+            language,
+            conversationId: conversation.id,
+            visitorId: conversation.visitorId,
+            ...(visitorIp ? { ip: visitorIp } : {}),
+          })
+        : null;
     const answer = await this.answerBot(
       solution,
       config,
@@ -541,6 +570,7 @@ export class BotService {
       contactState,
       runningExecutionId,
       strictTopic,
+      worker,
     );
     // На тарифе баланс не списывается; суточный потолок бота считается по стоимости ответа.
     const replyCostUsd = tierFunded ? answer.costUsd : answer.creditsUsd;
@@ -657,6 +687,7 @@ export class BotService {
     contactState?: ContactState,
     runningExecutionId?: string,
     strictTopic = false,
+    worker: WorkerTurn | null = null,
   ): Promise<BotAnswer> {
     const platform = this.deps.platform;
     if (platform && solution.bot && platform.enabled(solution.id)) {
@@ -676,6 +707,7 @@ export class BotService {
           ...(contactState ? { contactState } : {}),
           ...(runningExecutionId ? { runningExecutionId } : {}),
           ...(strictTopic ? { strictTopic } : {}),
+          ...(worker ? { worker } : {}),
         });
         // Путь платформы сам закрывает исполнение (в том числе принятое каналом).
         return { ...answer, journaled: true };

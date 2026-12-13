@@ -29,13 +29,14 @@ import {
   type AgentSpec,
 } from '../platform/agent-spec.js';
 import type { ExecutionJournal, JournalBatch, TriggerKind } from '../platform/journal.js';
-import { ACTIONS, approvalRequirement, isActionId } from '../platform/risk.js';
+import { ACTIONS, approvalRequirement, isActionId, type ApprovalPolicy } from '../platform/risk.js';
 import type { Language } from '../types.js';
 import { PlatformUnavailableError } from './bot-platform-error.js';
 import { buildBotInstructions } from './bot-prompt.js';
 import type { ContactState } from './contact-policy.js';
 import type { BuilderCaller } from './service.js';
 import type { AssistantConfig, BotSettings } from './types.js';
+import type { WorkerTurn } from './worker/runtime.js';
 
 /** Ответ в том же виде, что у BuilderService.answer, плюс признак эскалации. */
 export interface BotAgentAnswer {
@@ -76,6 +77,8 @@ export interface BotAgentInput {
   contactState?: ContactState;
   /** Строго по теме бизнеса (канал WhatsApp, docs/WHATSAPP_CHANNEL.md, раздел 9a). */
   strictTopic?: boolean;
+  /** Агент-работник: инструменты записи этого разговора (builder/worker/runtime.ts). */
+  worker?: WorkerTurn | null;
 }
 
 export interface BotAgentDeps {
@@ -224,9 +227,20 @@ export function botTools(
   ];
 }
 
-/** Право на действие: в списке AgentSpec и без одобрения (бот: заранее выданное разрешение включения). */
-export function authorizeFor(spec: AgentSpec, solutionId: string) {
-  const policy = legacyApprovalPolicy('customer_bot');
+/**
+ * Право на действие: в списке AgentSpec и без одобрения (бот: заранее выданное разрешение включения).
+ * `extra` — настройки агента-работника (docs/AGENT_WORKER_V1.md, 6): «подтверждать каждую запись»
+ * ужесточает, разрешение на перенос и отмену — заранее выданное (`standing_permission:<действие>`).
+ */
+export function authorizeFor(spec: AgentSpec, solutionId: string, extra: ApprovalPolicy = {}) {
+  const legacy = legacyApprovalPolicy('customer_bot');
+  const policy: ApprovalPolicy = {
+    alwaysApprove: [...(legacy.alwaysApprove ?? []), ...(extra.alwaysApprove ?? [])],
+    standingPermissions: [
+      ...(legacy.standingPermissions ?? []),
+      ...(extra.standingPermissions ?? []),
+    ],
+  };
   return (action: string) => {
     if (!isActionId(action) || !spec.allowedActions.includes(action)) {
       return { allowed: false as const, reason: 'not_in_agent_spec' };
@@ -236,9 +250,11 @@ export function authorizeFor(spec: AgentSpec, solutionId: string) {
       return { allowed: false as const, reason: `approval_${requirement}` };
     return {
       allowed: true as const,
-      authorizedBy: policy.standingPermissions?.includes(action)
+      authorizedBy: legacy.standingPermissions?.includes(action)
         ? `legacy_bot_enablement:${solutionId}`
-        : 'risk_low',
+        : extra.standingPermissions?.includes(action)
+          ? `standing_permission:${action}`
+          : 'risk_low',
     };
   };
 }
@@ -284,7 +300,13 @@ export class BotAgentRuntime {
   async answer(input: BotAgentInput): Promise<BotAgentAnswer> {
     const { caller, config, bot } = input;
     const language = config.language;
-    const spec = agentSpecFromLegacy({ template: 'customer_bot', config, bot });
+    const legacySpec = agentSpecFromLegacy({ template: 'customer_bot', config, bot });
+    // Агент-работник: его действия — в списке разрешённых этого прогона (снимок спецификации
+    // включения — по версии, как исправления владельца).
+    const worker = input.worker ?? null;
+    const spec: AgentSpec = worker
+      ? { ...legacySpec, allowedActions: [...legacySpec.allowedActions, ...worker.actions] }
+      : legacySpec;
     const log =
       this.deps.log ?? ((message, details) => console.error(`[bot-agent] ${message}`, details));
 
@@ -346,17 +368,19 @@ export class BotAgentRuntime {
         instructions:
           buildBotInstructions(config, bot, input.contactState, {
             strictTopic: input.strictTopic === true,
-          }) + toolInstructions(language),
+          }) +
+          toolInstructions(language) +
+          (worker ? `\n${worker.instructions}` : ''),
         maxOutputTokens: input.maxOutputTokens,
         maxChargeUsd: input.replyCapUsd,
         replaceSystemPrompt: true,
       },
     };
     const step = this.deps.stepFactory?.(base) ?? createGatewayStep(this.deps.gateway, base);
-    const authorize = authorizeFor(spec, input.solutionId);
+    const authorize = authorizeFor(spec, input.solutionId, worker?.policy);
     const lastQuestion =
       [...input.messages].reverse().find((message) => message.role === 'user')?.content ?? '';
-    const tools = botTools(config, bot, lastQuestion).filter(
+    const tools = [...botTools(config, bot, lastQuestion), ...(worker?.tools ?? [])].filter(
       (tool) => authorize(tool.action).allowed,
     );
     const limits: LoopLimits = {

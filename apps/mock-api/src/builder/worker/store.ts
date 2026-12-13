@@ -1,0 +1,857 @@
+/**
+ * Записи клиентов агента-работника — таблица `agent_bookings` (миграция 0022,
+ * docs/AGENT_WORKER_V1.md, разделы 5.2, 6, 10). Запись в Ketner — источник правды; событие в Google
+ * Календаре — её копия (builder/worker/sync.ts).
+ *
+ * Запись, перенос и удаление идут в транзакции под `pg_advisory_xact_lock(hashtext(solution_id))`:
+ * проверка пересечения, лимит на клиента, дневной предел автозаписей и вставка — под одной
+ * блокировкой, поэтому два клиента не займут одно время и при двух процессах.
+ *
+ * Имя и контакт клиента есть только в строке записи: ни в ошибки, ни в логи они не попадают.
+ */
+
+import { randomBytes } from 'node:crypto';
+import type { SqlRunner } from '../../code/postgres-driver.js';
+import type { SqlTransaction } from '../../google/delivery-journal.js';
+import type { Busy } from './slots.js';
+
+export const BOOKING_ID = /^bk[0-9a-v]{24}$/;
+const BASE32HEX = '0123456789abcdefghijklmnopqrstuv';
+
+/** `bk` + 24 символа base32hex: Google принимает такой id события (`[a-v0-9]`). */
+export function newBookingId(): string {
+  const bytes = randomBytes(15);
+  let bits = 0;
+  let value = 0;
+  let out = '';
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += BASE32HEX[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  return `bk${out}`;
+}
+
+export type BookingChannel = 'web' | 'telegram' | 'whatsapp';
+export type BookingStatus =
+  'awaiting_owner' | 'confirmed' | 'declined' | 'expired' | 'cancelled' | 'rescheduled';
+
+export interface Booking {
+  id: string;
+  userId: string;
+  solutionId: string;
+  conversationId: string | null;
+  channel: BookingChannel;
+  serviceKey: string;
+  serviceName: string;
+  startsAt: string;
+  endsAt: string;
+  customerName: string;
+  customerContact: string | null;
+  status: BookingStatus;
+  confirmedBy: 'auto' | 'owner' | null;
+  rescheduledFrom: string | null;
+  pendingChange: 'create' | 'reschedule' | 'cancel' | null;
+  decisionUntil: string | null;
+  calendarSynced: boolean;
+  reminderStatus: string;
+  remindAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NewBooking {
+  userId: string;
+  solutionId: string;
+  conversationId: string;
+  /** Кто клиент: id посетителя разговора (`v_…`, `tg:<chat>`, `wa:<номер>`), 5.3. */
+  visitorId: string;
+  channel: BookingChannel;
+  serviceKey: string;
+  serviceName: string;
+  startsAt: number;
+  endsAt: number;
+  customerName: string;
+  customerContact: string | null;
+}
+
+export interface BookingRules {
+  /** Перерыв после записи, минуты. */
+  bufferMinutes: number;
+  /** Будущих записей у одного клиента — не больше. */
+  perCustomerActive: number;
+  /** Автоматически подтверждённых записей за день — не больше (5.2, пункт 5). */
+  autoPerDay: number;
+  /** Начало сегодняшних суток бизнеса (по его часовому поясу). */
+  dayStart: number;
+  now: number;
+}
+
+export type CreateRefusal = 'slot_taken' | 'customer_limit' | 'daily_cap';
+export type ChangeRefusal = 'slot_taken' | 'not_changeable';
+
+export type DeleteResult =
+  | { ok: true; declinedReschedule: boolean }
+  | {
+      ok: false;
+      /**
+       * not_found — нет такой записи; cancel_first — будущая подтверждённая (сначала отменить, иначе
+       * в Google останется событие без записи); calendar_pending — отмена ещё не дошла до Google;
+       * conflict — база отказала (ожидающий перенос появился в ту же секунду).
+       */
+      code: 'not_found' | 'cancel_first' | 'calendar_pending' | 'conflict';
+    };
+
+export interface BookingStore {
+  create(
+    input: NewBooking,
+    rules: BookingRules,
+  ): Promise<{ ok: true; booking: Booking } | { ok: false; code: CreateRefusal }>;
+  get(solutionId: string, id: string): Promise<Booking | null>;
+  /** Занятое записями время в [from, to) — без имён, только интервалы с перерывом после записи. */
+  busyBetween(
+    solutionId: string,
+    from: number,
+    to: number,
+    bufferMinutes: number,
+    now: number,
+  ): Promise<Busy[]>;
+  /** Будущие записи клиента (по всем его разговорам у этого агента), 5.3. */
+  activeForVisitor(solutionId: string, visitorId: string, now: number): Promise<Booking[]>;
+  /** Перенос: новая подтверждённая строка, у прежней — `rescheduled` (6.2 — без подтверждения). */
+  reschedule(
+    old: Booking,
+    startsAt: number,
+    endsAt: number,
+    rules: Pick<BookingRules, 'bufferMinutes' | 'now'>,
+  ): Promise<{ ok: true; booking: Booking } | { ok: false; code: ChangeRefusal }>;
+  cancel(booking: Booking): Promise<Booking | null>;
+  /** Записи агента для владельца: сначала будущие (ближайшие первыми), затем прошедшие. */
+  listForOwner(userId: string, solutionId: string, now: number, limit: number): Promise<Booking[]>;
+  deleteByOwner(userId: string, solutionId: string, id: string, now: number): Promise<DeleteResult>;
+  /** Событие Google совпадает со строкой, если её статус всё ещё `status`. */
+  markSynced(id: string, status: BookingStatus): Promise<boolean>;
+  /**
+   * Строки, чьё событие в Google ещё не совпадает с записью и для которых нужное действие ещё не
+   * начато (начатое продолжает обход журнала; окончательный сбой ждёт владельца).
+   */
+  unsynced(limit: number): Promise<Booking[]>;
+  /** Срок хранения (180 дней после визита, раздел 10): удаляет старые строки пачкой. */
+  purgeOlderThan(cutoff: number, limit: number): Promise<number>;
+}
+
+/** Занятое время для сетки: подтверждённые и ждущие владельца, пока не истёк срок решения. */
+export function isBusy(booking: Booking, now: number): boolean {
+  if (booking.status === 'confirmed') return true;
+  return (
+    booking.status === 'awaiting_owner' &&
+    booking.decisionUntil !== null &&
+    Date.parse(booking.decisionUntil) > now
+  );
+}
+
+const MINUTE = 60_000;
+
+// ─── Память (тесты, локальный запуск без базы) ────────────────────────────────────────────────
+
+export class MemoryBookingStore implements BookingStore {
+  readonly rows = new Map<string, Booking>();
+  /** Посетитель разговора — в базе через bot_conversations, здесь — рядом со строкой. */
+  private readonly visitors = new Map<string, string>();
+  private lock: Promise<void> = Promise.resolve();
+
+  constructor(
+    private readonly clock: () => number = Date.now,
+    /** Состояние действия в журнале (в базе — строка `executions`); нет — null. */
+    private readonly syncState: (bookingId: string, op: 'create' | 'cancel') => SyncState = () =>
+      null,
+  ) {}
+
+  private async locked<T>(run: () => T | Promise<T>): Promise<T> {
+    const previous = this.lock;
+    let release!: () => void;
+    this.lock = new Promise((resolve) => (release = resolve));
+    await previous;
+    try {
+      return await run();
+    } finally {
+      release();
+    }
+  }
+
+  private overlaps(
+    solutionId: string,
+    start: number,
+    end: number,
+    buffer: number,
+    now: number,
+    except?: string,
+  ) {
+    return [...this.rows.values()].some(
+      (row) =>
+        row.solutionId === solutionId &&
+        row.id !== except &&
+        isBusy(row, now) &&
+        Date.parse(row.startsAt) < end + buffer * MINUTE &&
+        Date.parse(row.endsAt) + buffer * MINUTE > start,
+    );
+  }
+
+  async create(input: NewBooking, rules: BookingRules) {
+    return this.locked(() => {
+      if (
+        this.overlaps(
+          input.solutionId,
+          input.startsAt,
+          input.endsAt,
+          rules.bufferMinutes,
+          rules.now,
+        )
+      ) {
+        return { ok: false as const, code: 'slot_taken' as const };
+      }
+      const active = [...this.rows.values()].filter(
+        (row) =>
+          row.solutionId === input.solutionId &&
+          row.conversationId !== null &&
+          this.visitors.get(row.id) === input.visitorId &&
+          isBusy(row, rules.now) &&
+          Date.parse(row.endsAt) > rules.now,
+      ).length;
+      if (active >= rules.perCustomerActive)
+        return { ok: false as const, code: 'customer_limit' as const };
+      const autoToday = [...this.rows.values()].filter(
+        (row) =>
+          row.solutionId === input.solutionId &&
+          row.confirmedBy === 'auto' &&
+          row.rescheduledFrom === null &&
+          Date.parse(row.createdAt) >= rules.dayStart,
+      ).length;
+      if (autoToday >= rules.autoPerDay) return { ok: false as const, code: 'daily_cap' as const };
+      const at = new Date(this.clock()).toISOString();
+      const booking: Booking = {
+        id: newBookingId(),
+        userId: input.userId,
+        solutionId: input.solutionId,
+        conversationId: input.conversationId,
+        channel: input.channel,
+        serviceKey: input.serviceKey,
+        serviceName: input.serviceName,
+        startsAt: new Date(input.startsAt).toISOString(),
+        endsAt: new Date(input.endsAt).toISOString(),
+        customerName: input.customerName,
+        customerContact: input.customerContact,
+        status: 'confirmed',
+        confirmedBy: 'auto',
+        rescheduledFrom: null,
+        pendingChange: null,
+        decisionUntil: null,
+        calendarSynced: false,
+        reminderStatus: 'none',
+        remindAt: null,
+        createdAt: at,
+        updatedAt: at,
+      };
+      if (input.channel === 'web' && !booking.customerContact) {
+        // Как ограничение agent_bookings_web_contact в базе.
+        throw new Error('agent_bookings_web_contact');
+      }
+      this.rows.set(booking.id, booking);
+      this.visitors.set(booking.id, input.visitorId);
+      return { ok: true as const, booking: { ...booking } };
+    });
+  }
+
+  async get(solutionId: string, id: string) {
+    const row = this.rows.get(id);
+    return row && row.solutionId === solutionId ? { ...row } : null;
+  }
+
+  async busyBetween(
+    solutionId: string,
+    from: number,
+    to: number,
+    bufferMinutes: number,
+    now: number,
+  ) {
+    return [...this.rows.values()]
+      .filter(
+        (row) =>
+          row.solutionId === solutionId &&
+          isBusy(row, now) &&
+          Date.parse(row.startsAt) < to &&
+          Date.parse(row.endsAt) + bufferMinutes * MINUTE > from,
+      )
+      .map((row) => ({
+        start: Date.parse(row.startsAt),
+        end: Date.parse(row.endsAt) + bufferMinutes * MINUTE,
+      }));
+  }
+
+  async activeForVisitor(solutionId: string, visitorId: string, now: number) {
+    return [...this.rows.values()]
+      .filter(
+        (row) =>
+          row.solutionId === solutionId &&
+          row.conversationId !== null &&
+          this.visitors.get(row.id) === visitorId &&
+          isBusy(row, now) &&
+          Date.parse(row.endsAt) > now,
+      )
+      .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
+      .map((row) => ({ ...row }));
+  }
+
+  async reschedule(
+    old: Booking,
+    startsAt: number,
+    endsAt: number,
+    rules: Pick<BookingRules, 'bufferMinutes' | 'now'>,
+  ) {
+    return this.locked(() => {
+      const current = this.rows.get(old.id);
+      if (!current || current.status !== 'confirmed' || current.pendingChange !== null) {
+        return { ok: false as const, code: 'not_changeable' as const };
+      }
+      if (this.overlaps(old.solutionId, startsAt, endsAt, rules.bufferMinutes, rules.now, old.id)) {
+        return { ok: false as const, code: 'slot_taken' as const };
+      }
+      const at = new Date(this.clock()).toISOString();
+      const booking: Booking = {
+        ...current,
+        id: newBookingId(),
+        startsAt: new Date(startsAt).toISOString(),
+        endsAt: new Date(endsAt).toISOString(),
+        confirmedBy: 'auto',
+        rescheduledFrom: current.id,
+        calendarSynced: false,
+        reminderStatus: 'none',
+        remindAt: null,
+        createdAt: at,
+        updatedAt: at,
+      };
+      this.rows.set(booking.id, booking);
+      this.visitors.set(booking.id, this.visitors.get(current.id) ?? '');
+      this.rows.set(current.id, {
+        ...current,
+        status: 'rescheduled',
+        calendarSynced: false,
+        updatedAt: at,
+      });
+      return { ok: true as const, booking: { ...booking } };
+    });
+  }
+
+  async cancel(booking: Booking) {
+    return this.locked(() => {
+      const current = this.rows.get(booking.id);
+      if (!current || current.status !== 'confirmed' || current.pendingChange !== null) return null;
+      const next: Booking = {
+        ...current,
+        status: 'cancelled',
+        calendarSynced: false,
+        reminderStatus: 'none',
+        remindAt: null,
+        updatedAt: new Date(this.clock()).toISOString(),
+      };
+      this.rows.set(current.id, next);
+      return { ...next };
+    });
+  }
+
+  async listForOwner(userId: string, solutionId: string, now: number, limit: number) {
+    const rows = [...this.rows.values()].filter(
+      (row) => row.userId === userId && row.solutionId === solutionId,
+    );
+    const future = rows
+      .filter((row) => Date.parse(row.endsAt) > now)
+      .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+    const past = rows
+      .filter((row) => Date.parse(row.endsAt) <= now)
+      .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
+    return [...future, ...past].slice(0, limit).map((row) => ({ ...row }));
+  }
+
+  async deleteByOwner(
+    userId: string,
+    solutionId: string,
+    id: string,
+    now: number,
+  ): Promise<DeleteResult> {
+    return this.locked(() => {
+      const row = this.rows.get(id);
+      if (!row || row.userId !== userId || row.solutionId !== solutionId)
+        return { ok: false, code: 'not_found' };
+      const refusal = deleteRefusal(
+        row,
+        now,
+        cancelInFlight(this.syncState(id, 'create'), this.syncState(id, 'cancel')),
+      );
+      if (refusal) return { ok: false, code: refusal };
+      let declinedReschedule = false;
+      for (const other of this.rows.values()) {
+        if (other.rescheduledFrom !== id) continue;
+        if (other.pendingChange === 'reschedule') {
+          declinedReschedule = true;
+          this.rows.set(other.id, {
+            ...other,
+            status: 'declined',
+            pendingChange: null,
+            decisionUntil: null,
+            rescheduledFrom: null,
+          });
+        } else {
+          this.rows.set(other.id, { ...other, rescheduledFrom: null });
+        }
+      }
+      this.rows.delete(id);
+      this.visitors.delete(id);
+      return { ok: true, declinedReschedule };
+    });
+  }
+
+  async markSynced(id: string, status: BookingStatus) {
+    const row = this.rows.get(id);
+    if (!row || row.status !== status) return false;
+    this.rows.set(id, { ...row, calendarSynced: true });
+    return true;
+  }
+
+  async unsynced(limit: number) {
+    return [...this.rows.values()]
+      .filter(
+        (row) =>
+          !row.calendarSynced &&
+          SYNCED_STATUSES.includes(row.status) &&
+          this.syncState(row.id, row.status === 'confirmed' ? 'create' : 'cancel') === null,
+      )
+      .sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt))
+      .slice(0, limit)
+      .map((row) => ({ ...row }));
+  }
+
+  async purgeOlderThan(cutoff: number, limit: number) {
+    let removed = 0;
+    for (const row of [...this.rows.values()]) {
+      if (removed >= limit) break;
+      if (Date.parse(row.endsAt) >= cutoff) continue;
+      const pending = [...this.rows.values()].some(
+        (other) => other.rescheduledFrom === row.id && other.pendingChange === 'reschedule',
+      );
+      if (pending) continue;
+      for (const other of this.rows.values()) {
+        if (other.rescheduledFrom === row.id)
+          this.rows.set(other.id, { ...other, rescheduledFrom: null });
+      }
+      this.rows.delete(row.id);
+      removed += 1;
+    }
+    return removed;
+  }
+
+  /** Тесты: разговор удалён владельцем (в базе — ON DELETE SET NULL). */
+  forgetConversation(conversationId: string): void {
+    for (const row of this.rows.values()) {
+      if (row.conversationId === conversationId)
+        this.rows.set(row.id, { ...row, conversationId: null });
+    }
+  }
+}
+
+/** Статусы, у которых в Google есть что поддерживать: событие или его отмена. */
+const SYNCED_STATUSES: readonly BookingStatus[] = ['confirmed', 'cancelled', 'rescheduled'];
+
+/** Состояние исполнения копии в Google (`executions.status`); нет исполнения — null. */
+export type SyncState = 'running' | 'succeeded' | 'failed' | null;
+
+/**
+ * Идёт ли ещё отмена события в Google. Пока идёт — удалять строку рано: событие осталось бы
+ * «подтверждённым» без записи. Сбой окончательный или события не было (вставка не прошла) — ждать
+ * нечего: иначе запись нельзя было бы удалить никогда.
+ */
+export function cancelInFlight(create: SyncState, cancel: SyncState): boolean {
+  if (cancel === 'running') return true;
+  if (cancel === null) return create === 'running' || create === 'succeeded';
+  return false;
+}
+
+function deleteRefusal(
+  row: Booking,
+  now: number,
+  syncing: boolean,
+): 'cancel_first' | 'calendar_pending' | null {
+  if (row.status === 'confirmed' && Date.parse(row.endsAt) > now) return 'cancel_first';
+  if (
+    (row.status === 'cancelled' || row.status === 'rescheduled') &&
+    !row.calendarSynced &&
+    syncing
+  ) {
+    return 'calendar_pending';
+  }
+  return null;
+}
+
+// ─── Postgres ─────────────────────────────────────────────────────────────────────────────────
+
+interface BookingRow {
+  id: string;
+  user_id: string;
+  solution_id: string;
+  conversation_id: string | null;
+  channel: BookingChannel;
+  service_key: string;
+  service_name: string;
+  starts_at: Date | string;
+  ends_at: Date | string;
+  customer_name: string;
+  customer_contact: string | null;
+  status: BookingStatus;
+  confirmed_by: 'auto' | 'owner' | null;
+  rescheduled_from: string | null;
+  pending_change: Booking['pendingChange'];
+  decision_until: Date | string | null;
+  calendar_synced: boolean;
+  reminder_status: string;
+  remind_at: Date | string | null;
+  created_at: Date | string;
+  updated_at: Date | string;
+}
+
+const iso = (value: Date | string) => new Date(value).toISOString();
+const isoOrNull = (value: Date | string | null) => (value === null ? null : iso(value));
+
+function toBooking(row: BookingRow): Booking {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    solutionId: row.solution_id,
+    conversationId: row.conversation_id,
+    channel: row.channel,
+    serviceKey: row.service_key,
+    serviceName: row.service_name,
+    startsAt: iso(row.starts_at),
+    endsAt: iso(row.ends_at),
+    customerName: row.customer_name,
+    customerContact: row.customer_contact,
+    status: row.status,
+    confirmedBy: row.confirmed_by,
+    rescheduledFrom: row.rescheduled_from,
+    pendingChange: row.pending_change,
+    decisionUntil: isoOrNull(row.decision_until),
+    calendarSynced: row.calendar_synced,
+    reminderStatus: row.reminder_status,
+    remindAt: isoOrNull(row.remind_at),
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+  };
+}
+
+/** Занятое время в SQL (как `isBusy`): `$now` — номер параметра момента «сейчас». */
+const BUSY_SQL = (now: string) =>
+  `(status = 'confirmed' OR (status = 'awaiting_owner' AND decision_until > ${now}))`;
+
+const LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext('ketner:booking:' || $1))`;
+
+export class PostgresBookingStore implements BookingStore {
+  constructor(
+    private readonly sql: SqlRunner,
+    private readonly transaction: SqlTransaction,
+  ) {}
+
+  private async overlaps(
+    tx: SqlRunner,
+    solutionId: string,
+    start: number,
+    end: number,
+    buffer: number,
+    now: number,
+    except: string | null,
+  ): Promise<boolean> {
+    const rows = await tx.query(
+      `SELECT 1 FROM agent_bookings
+        WHERE solution_id = $1 AND ${BUSY_SQL('$5::timestamptz')}
+          AND starts_at < $3::timestamptz + make_interval(mins => $4)
+          AND ends_at + make_interval(mins => $4) > $2::timestamptz
+          AND ($6::text IS NULL OR id <> $6)
+        LIMIT 1`,
+      [
+        solutionId,
+        new Date(start).toISOString(),
+        new Date(end).toISOString(),
+        buffer,
+        new Date(now).toISOString(),
+        except,
+      ],
+    );
+    return rows.length > 0;
+  }
+
+  async create(input: NewBooking, rules: BookingRules) {
+    return this.transaction(async (tx) => {
+      await tx.query(LOCK_SQL, [input.solutionId]);
+      if (
+        await this.overlaps(
+          tx,
+          input.solutionId,
+          input.startsAt,
+          input.endsAt,
+          rules.bufferMinutes,
+          rules.now,
+          null,
+        )
+      ) {
+        return { ok: false as const, code: 'slot_taken' as const };
+      }
+      const counts = await tx.query<{ active: number | string; auto_today: number | string }>(
+        `SELECT
+           (SELECT count(*) FROM agent_bookings b
+              JOIN bot_conversations c ON c.id = b.conversation_id
+             WHERE b.solution_id = $1 AND c.solution_id = $1 AND c.visitor_id = $2
+               AND ${BUSY_SQL('$3::timestamptz')} AND b.ends_at > $3::timestamptz) AS active,
+           (SELECT count(*) FROM agent_bookings
+             WHERE solution_id = $1 AND confirmed_by = 'auto' AND rescheduled_from IS NULL
+               AND created_at >= $4::timestamptz) AS auto_today`,
+        [
+          input.solutionId,
+          input.visitorId,
+          new Date(rules.now).toISOString(),
+          new Date(rules.dayStart).toISOString(),
+        ],
+      );
+      if (Number(counts[0]?.active ?? 0) >= rules.perCustomerActive) {
+        return { ok: false as const, code: 'customer_limit' as const };
+      }
+      if (Number(counts[0]?.auto_today ?? 0) >= rules.autoPerDay) {
+        return { ok: false as const, code: 'daily_cap' as const };
+      }
+      const rows = await tx.query<BookingRow>(
+        `INSERT INTO agent_bookings (id, user_id, solution_id, conversation_id, channel, service_key,
+           service_name, starts_at, ends_at, customer_name, customer_contact, status, confirmed_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz, $9::timestamptz, $10, $11, 'confirmed', 'auto')
+         RETURNING *`,
+        [
+          newBookingId(),
+          input.userId,
+          input.solutionId,
+          input.conversationId,
+          input.channel,
+          input.serviceKey,
+          input.serviceName,
+          new Date(input.startsAt).toISOString(),
+          new Date(input.endsAt).toISOString(),
+          input.customerName,
+          input.customerContact,
+        ],
+      );
+      return { ok: true as const, booking: toBooking(rows[0]) };
+    });
+  }
+
+  async get(solutionId: string, id: string) {
+    const rows = await this.sql.query<BookingRow>(
+      `SELECT * FROM agent_bookings WHERE id = $1 AND solution_id = $2`,
+      [id, solutionId],
+    );
+    return rows[0] ? toBooking(rows[0]) : null;
+  }
+
+  async busyBetween(
+    solutionId: string,
+    from: number,
+    to: number,
+    bufferMinutes: number,
+    now: number,
+  ) {
+    const rows = await this.sql.query<{ starts_at: Date | string; ends_at: Date | string }>(
+      `SELECT starts_at, ends_at FROM agent_bookings
+        WHERE solution_id = $1 AND ${BUSY_SQL('$5::timestamptz')}
+          AND starts_at < $3::timestamptz AND ends_at + make_interval(mins => $4) > $2::timestamptz
+        ORDER BY starts_at LIMIT 1000`,
+      [
+        solutionId,
+        new Date(from).toISOString(),
+        new Date(to).toISOString(),
+        bufferMinutes,
+        new Date(now).toISOString(),
+      ],
+    );
+    return rows.map((row) => ({
+      start: Date.parse(iso(row.starts_at)),
+      end: Date.parse(iso(row.ends_at)) + bufferMinutes * MINUTE,
+    }));
+  }
+
+  async activeForVisitor(solutionId: string, visitorId: string, now: number) {
+    const rows = await this.sql.query<BookingRow>(
+      `SELECT b.* FROM agent_bookings b
+         JOIN bot_conversations c ON c.id = b.conversation_id
+        WHERE b.solution_id = $1 AND c.solution_id = $1 AND c.visitor_id = $2
+          AND ${BUSY_SQL('$3::timestamptz')} AND b.ends_at > $3::timestamptz
+        ORDER BY b.starts_at
+        LIMIT 20`,
+      [solutionId, visitorId, new Date(now).toISOString()],
+    );
+    return rows.map(toBooking);
+  }
+
+  async reschedule(
+    old: Booking,
+    startsAt: number,
+    endsAt: number,
+    rules: Pick<BookingRules, 'bufferMinutes' | 'now'>,
+  ) {
+    return this.transaction(async (tx) => {
+      await tx.query(LOCK_SQL, [old.solutionId]);
+      const current = await tx.query<BookingRow>(
+        `SELECT * FROM agent_bookings WHERE id = $1 AND solution_id = $2
+            AND status = 'confirmed' AND pending_change IS NULL`,
+        [old.id, old.solutionId],
+      );
+      if (!current[0]) return { ok: false as const, code: 'not_changeable' as const };
+      if (
+        await this.overlaps(
+          tx,
+          old.solutionId,
+          startsAt,
+          endsAt,
+          rules.bufferMinutes,
+          rules.now,
+          old.id,
+        )
+      ) {
+        return { ok: false as const, code: 'slot_taken' as const };
+      }
+      const rows = await tx.query<BookingRow>(
+        `INSERT INTO agent_bookings (id, user_id, solution_id, conversation_id, channel, service_key,
+           service_name, starts_at, ends_at, customer_name, customer_contact, status, confirmed_by,
+           rescheduled_from)
+         SELECT $1, user_id, solution_id, conversation_id, channel, service_key, service_name,
+                $2::timestamptz, $3::timestamptz, customer_name, customer_contact, 'confirmed', 'auto', id
+           FROM agent_bookings WHERE id = $4
+         RETURNING *`,
+        [newBookingId(), new Date(startsAt).toISOString(), new Date(endsAt).toISOString(), old.id],
+      );
+      await tx.query(
+        `UPDATE agent_bookings SET status = 'rescheduled', calendar_synced = false,
+                reminder_status = 'none', remind_at = NULL, updated_at = now()
+          WHERE id = $1`,
+        [old.id],
+      );
+      return { ok: true as const, booking: toBooking(rows[0]) };
+    });
+  }
+
+  async cancel(booking: Booking) {
+    const rows = await this.sql.query<BookingRow>(
+      `UPDATE agent_bookings SET status = 'cancelled', calendar_synced = false,
+              reminder_status = 'none', remind_at = NULL, updated_at = now()
+        WHERE id = $1 AND solution_id = $2 AND status = 'confirmed' AND pending_change IS NULL
+        RETURNING *`,
+      [booking.id, booking.solutionId],
+    );
+    return rows[0] ? toBooking(rows[0]) : null;
+  }
+
+  async listForOwner(userId: string, solutionId: string, now: number, limit: number) {
+    const rows = await this.sql.query<BookingRow>(
+      `SELECT * FROM agent_bookings WHERE user_id = $1 AND solution_id = $2
+        ORDER BY (ends_at > $3::timestamptz) DESC,
+                 CASE WHEN ends_at > $3::timestamptz THEN starts_at END ASC,
+                 starts_at DESC
+        LIMIT $4`,
+      [userId, solutionId, new Date(now).toISOString(), limit],
+    );
+    return rows.map(toBooking);
+  }
+
+  async deleteByOwner(
+    userId: string,
+    solutionId: string,
+    id: string,
+    now: number,
+  ): Promise<DeleteResult> {
+    try {
+      return await this.transaction(async (tx) => {
+        await tx.query(LOCK_SQL, [solutionId]);
+        const rows = await tx.query<BookingRow>(
+          `SELECT * FROM agent_bookings WHERE id = $1 AND user_id = $2 AND solution_id = $3 FOR UPDATE`,
+          [id, userId, solutionId],
+        );
+        if (!rows[0]) return { ok: false, code: 'not_found' } as const;
+        const sync = await tx.query<{ id: string; status: string }>(
+          `SELECT id, status FROM executions WHERE user_id = $1 AND kind = 'booking' AND id = ANY($2::text[])`,
+          [userId, [`booking:${id}:create`, `booking:${id}:cancel`]],
+        );
+        const state = (op: 'create' | 'cancel'): SyncState => {
+          const status = sync.find((row) => row.id === `booking:${id}:${op}`)?.status;
+          if (status === undefined) return null;
+          return status === 'running' || status === 'succeeded' ? status : 'failed';
+        };
+        const refusal = deleteRefusal(
+          toBooking(rows[0]),
+          now,
+          cancelInFlight(state('create'), state('cancel')),
+        );
+        if (refusal) return { ok: false, code: refusal } as const;
+        // Ожидающий перенос этой записи: прямой DELETE отверг бы agent_bookings_pending_reschedule
+        // (SET NULL у новой строки нарушил бы проверку). Сначала перенос отклоняется — в той же
+        // транзакции, — затем запись удаляется.
+        const declined = await tx.query(
+          `UPDATE agent_bookings SET status = 'declined', pending_change = NULL, decision_until = NULL,
+                  updated_at = now()
+            WHERE rescheduled_from = $1 AND pending_change = 'reschedule'
+            RETURNING id`,
+          [id],
+        );
+        await tx.query(`DELETE FROM agent_bookings WHERE id = $1 AND user_id = $2`, [id, userId]);
+        return { ok: true, declinedReschedule: declined.length > 0 } as const;
+      });
+    } catch (error) {
+      // Нарушение проверки (23514): понятный отказ, а не ошибка 500.
+      if ((error as { code?: unknown } | null)?.code === '23514')
+        return { ok: false, code: 'conflict' };
+      throw error;
+    }
+  }
+
+  async markSynced(id: string, status: BookingStatus) {
+    const rows = await this.sql.query(
+      `UPDATE agent_bookings SET calendar_synced = true, updated_at = now()
+        WHERE id = $1 AND status = $2 AND NOT calendar_synced RETURNING id`,
+      [id, status],
+    );
+    return rows.length === 1;
+  }
+
+  async unsynced(limit: number) {
+    const rows = await this.sql.query<BookingRow>(
+      `SELECT b.* FROM agent_bookings b
+        WHERE NOT b.calendar_synced AND b.status IN ('confirmed', 'cancelled', 'rescheduled')
+          AND NOT EXISTS (
+            SELECT 1 FROM executions x
+             WHERE x.user_id = b.user_id AND x.kind = 'booking'
+               AND x.id = 'booking:' || b.id || CASE WHEN b.status = 'confirmed' THEN ':create' ELSE ':cancel' END)
+        ORDER BY b.updated_at LIMIT $1`,
+      [limit],
+    );
+    return rows.map(toBooking);
+  }
+
+  async purgeOlderThan(cutoff: number, limit: number) {
+    const rows = await this.sql.query(
+      `DELETE FROM agent_bookings AS b
+        WHERE b.id IN (
+          SELECT o.id FROM agent_bookings o
+           WHERE o.ends_at < $1::timestamptz
+             AND NOT EXISTS (SELECT 1 FROM agent_bookings p
+                              WHERE p.rescheduled_from = o.id AND p.pending_change = 'reschedule')
+           ORDER BY o.ends_at LIMIT $2)
+        RETURNING b.id`,
+      [new Date(cutoff).toISOString(), limit],
+    );
+    return rows.length;
+  }
+}

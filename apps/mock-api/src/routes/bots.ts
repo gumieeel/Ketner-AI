@@ -18,7 +18,7 @@ import type { BotService } from '../builder/bot-service.js';
 import { botLeadBodySchema, botMessageBodySchema, VISITOR_ID } from '../builder/schemas.js';
 import { config } from '../config.js';
 import { sendError } from '../middleware/errors.js';
-import { RateLimiter } from '../middleware/rate-limit.js';
+import { clientIp, RateLimiter } from '../middleware/rate-limit.js';
 import { allowedCorsOrigins } from '../middleware/security.js';
 import { siteOrigin, type WidgetInstalls } from '../store/widget-install-store.js';
 
@@ -110,7 +110,8 @@ export function createBotsRouter(deps: BotsRouterDeps): Router {
       tooMany(response);
       return;
     }
-    const result = await bots.send(slug, parsed.data);
+    // IP — только для лимита записей агента-работника (docs/AGENT_WORKER_V1.md, 5.2), не сохраняется.
+    const result = await bots.send(slug, parsed.data, clientIp(request));
     if (!result.ok) {
       response
         .status(result.status)
