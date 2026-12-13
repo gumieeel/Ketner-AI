@@ -39,6 +39,7 @@ import {
   PostgresBookingStore,
   type BookingStore,
 } from '../builder/worker/store.js';
+import { BOOKING_REMIND } from '../builder/worker/reminders.js';
 import { BOOKING_SYNC } from '../builder/worker/sync.js';
 import {
   MemoryCounterStore,
@@ -86,6 +87,8 @@ export interface DiscoveryStores {
   bookings?: BookingStore;
   /** Копия записей в Google Календаре: те же таблицы журнала, `kind = 'booking'`. */
   bookingJournal?: DeliveryJournal;
+  /** Напоминания клиентам о записи (раздел 8): те же таблицы, шаги `booking.reminder`. */
+  reminderJournal?: DeliveryJournal;
 }
 
 let databaseExpected = false;
@@ -114,6 +117,7 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
       ? {
           bookings: new PostgresBookingStore(runner, transaction),
           bookingJournal: new PostgresDeliveryJournal(runner, BOOKING_SYNC),
+          reminderJournal: new PostgresDeliveryJournal(runner, BOOKING_REMIND),
         }
       : {}),
   };
@@ -146,6 +150,7 @@ export function getDiscoveryStores(): DiscoveryStores | null {
         (id, op) => bookingJournal.executions.get(`booking:${id}:${op}`)?.status ?? null,
       ),
       bookingJournal,
+      reminderJournal: new MemoryDeliveryJournal(Date.now, BOOKING_REMIND),
     };
   }
   return memory;

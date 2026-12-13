@@ -18,6 +18,7 @@ import {
   type BookingStore,
   type NewBooking,
 } from './store.js';
+import { reminderPlan } from './reminders.js';
 
 const HOUR = 3_600_000;
 const NOW = Date.now();
@@ -580,6 +581,136 @@ async function suite(name: string, open: (t: test.TestContext) => Promise<Harnes
     assert.equal((await h.store.get('sol-w', move.booking.id))?.status, 'declined');
     const tooLate = await h.store.decide('u-w', null, move.booking.id, true, now);
     assert.equal(!tooLate.ok && tooLate.code, 'not_pending');
+  });
+
+  test(`${name}: напоминание — срок при подтверждении, снятие, ожидание решения, итог один раз`, async (t) => {
+    const h = await ready(t);
+    if (!h) return;
+    const now = Date.now();
+    const on = { enabled: true, hour: 18, timeZone: 'UTC' };
+    const start = BASE + 72 * HOUR;
+    const plan = reminderPlan(start, on, now);
+    assert.equal(plan.status, 'scheduled');
+    if (plan.status !== 'scheduled') return;
+    const made = await h.store.create(
+      input({ startsAt: start, endsAt: start + HOUR }),
+      rules({ reminders: on }),
+    );
+    assert.ok(made.ok);
+    if (!made.ok) return;
+    const id = made.booking.id;
+    assert.equal(made.booking.reminderStatus, 'scheduled');
+    assert.equal(made.booking.remindAt, new Date(plan.at).toISOString());
+    assert.deepEqual(await h.store.dueReminders(plan.at - 1, 10), []);
+    assert.deepEqual(
+      (await h.store.dueReminders(plan.at, 10)).map((row) => row.id),
+      [id],
+    );
+
+    // Пока ждёт решение по отмене — не берётся; отказ в отмене — снова в очереди.
+    assert.ok((await h.store.requestCancel(made.booking, now + HOUR)).ok);
+    assert.deepEqual(await h.store.dueReminders(plan.at, 10), []);
+    assert.ok((await h.store.decide('u-w', 'sol-w', id, false, now)).ok);
+    assert.deepEqual(
+      (await h.store.dueReminders(plan.at, 10)).map((row) => row.id),
+      [id],
+    );
+    // Итог — один раз.
+    assert.equal(await h.store.settleReminder(id, 'sent'), true);
+    assert.equal(await h.store.settleReminder(id, 'failed'), false);
+    const sent = await h.store.get('sol-w', id);
+    assert.equal(sent?.reminderStatus, 'sent');
+    assert.equal(sent?.remindAt, null);
+    assert.deepEqual(await h.store.dueReminders(plan.at, 10), []);
+
+    // Выключено — none; поздно — skipped_late.
+    const off = await h.store.create(
+      input({
+        visitorId: 'tg:2',
+        conversationId: 'conv-2',
+        startsAt: start + 2 * HOUR,
+        endsAt: start + 3 * HOUR,
+      }),
+      rules({ reminders: { ...on, enabled: false } }),
+    );
+    assert.ok(off.ok && off.booking.reminderStatus === 'none' && off.booking.remindAt === null);
+    const late = await h.store.create(
+      input({
+        visitorId: 'tg:3',
+        conversationId: 'conv-3',
+        startsAt: start + 4 * HOUR,
+        endsAt: start + 5 * HOUR,
+      }),
+      rules({ reminders: on, now: plan.at + HOUR }),
+    );
+    assert.ok(late.ok && late.booking.reminderStatus === 'skipped_late');
+
+    // Перенос сам: прежняя — none, новая — свой срок; отмена — none.
+    const moving = await h.store.create(
+      input({
+        visitorId: 'tg:4',
+        conversationId: 'conv-4',
+        startsAt: start + 6 * HOUR,
+        endsAt: start + 7 * HOUR,
+      }),
+      rules({ reminders: on }),
+    );
+    assert.ok(moving.ok);
+    if (!moving.ok) return;
+    const target = start + 24 * HOUR;
+    const moved = await h.store.reschedule(moving.booking, target, target + HOUR, {
+      bufferMinutes: 0,
+      now,
+      reminders: on,
+    });
+    assert.ok(moved.ok);
+    if (!moved.ok) return;
+    assert.equal((await h.store.get('sol-w', moving.booking.id))?.reminderStatus, 'none');
+    assert.equal((await h.store.get('sol-w', moving.booking.id))?.remindAt, null);
+    const movedPlan = reminderPlan(target, on, now);
+    assert.equal(moved.booking.reminderStatus, 'scheduled');
+    assert.equal(
+      moved.booking.remindAt,
+      movedPlan.status === 'scheduled' ? new Date(movedPlan.at).toISOString() : null,
+    );
+    const cancelled = await h.store.cancel(moved.booking);
+    assert.equal(cancelled?.reminderStatus, 'none');
+    assert.equal(cancelled?.remindAt, null);
+
+    // Подтверждение владельцем: срок по настройке решения.
+    const asked = await h.store.create(
+      input({
+        visitorId: 'tg:5',
+        conversationId: 'conv-5',
+        startsAt: start + 30 * HOUR,
+        endsAt: start + 31 * HOUR,
+      }),
+      rules({ reminders: on, owner: { always: true, until: now + HOUR } }),
+    );
+    assert.ok(asked.ok);
+    if (!asked.ok) return;
+    assert.equal(asked.booking.reminderStatus, 'none');
+    const rulesAsked: string[] = [];
+    const decided = await h.store.decide(
+      'u-w',
+      null,
+      asked.booking.id,
+      true,
+      now,
+      async (solution) => {
+        rulesAsked.push(solution);
+        return on;
+      },
+    );
+    assert.ok(decided.ok);
+    if (!decided.ok) return;
+    assert.deepEqual(rulesAsked, ['sol-w']);
+    assert.equal(decided.decided.booking.reminderStatus, 'scheduled');
+    const askedPlan = reminderPlan(start + 30 * HOUR, on, now);
+    assert.equal(
+      decided.decided.booking.remindAt,
+      askedPlan.status === 'scheduled' ? new Date(askedPlan.at).toISOString() : null,
+    );
   });
 
   test(`${name}: срок хранения`, async (t) => {

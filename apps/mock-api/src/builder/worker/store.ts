@@ -13,6 +13,12 @@
 import { randomBytes } from 'node:crypto';
 import type { SqlRunner } from '../../code/postgres-driver.js';
 import type { SqlTransaction } from '../../google/delivery-journal.js';
+import {
+  reminderPlan,
+  type ReminderPlan,
+  type ReminderRule,
+  type ReminderStatus,
+} from './reminders.js';
 import type { Busy } from './slots.js';
 
 export const BOOKING_ID = /^bk[0-9a-v]{24}$/;
@@ -59,7 +65,7 @@ export interface Booking {
   pendingChange: PendingChange | null;
   decisionUntil: string | null;
   calendarSynced: boolean;
-  reminderStatus: string;
+  reminderStatus: ReminderStatus;
   remindAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -105,6 +111,8 @@ export interface BookingRules {
    * 15 минут): тогда отказ (`daily_cap` или `decision_too_late`), и запись делает человек.
    */
   owner: { always: boolean; until: number | null };
+  /** Напоминания решения (раздел 8): срок считается, когда запись подтверждена. Нет — без напоминания. */
+  reminders?: ReminderRule | null;
 }
 
 export type CreateRefusal = 'slot_taken' | 'customer_limit' | 'daily_cap' | 'decision_too_late';
@@ -162,7 +170,7 @@ export interface BookingStore {
     old: Booking,
     startsAt: number,
     endsAt: number,
-    rules: Pick<BookingRules, 'bufferMinutes' | 'now'>,
+    rules: Pick<BookingRules, 'bufferMinutes' | 'now' | 'reminders'>,
   ): Promise<{ ok: true; booking: Booking } | { ok: false; code: ChangeRefusal }>;
   /**
    * Перенос ждёт владельца (6.2): новая строка `awaiting_owner`, `pending_change = 'reschedule'`;
@@ -188,7 +196,7 @@ export interface BookingStore {
   /**
    * Решение владельца по ожидающему изменению. Срок уже истёк — изменение закрывается как
    * `expired` (то же, что сделал бы обход). `solutionId` — null: из Telegram, где известен только
-   * владелец.
+   * владелец. `reminders` — настройка напоминаний решения: подтверждённой записи ставится срок.
    */
   decide(
     userId: string,
@@ -196,6 +204,7 @@ export interface BookingStore {
     id: string,
     approve: boolean,
     now: number,
+    reminders?: (solutionId: string) => Promise<ReminderRule | null>,
   ): Promise<DecideResult>;
   /** Обход: закрыть изменения с истёкшим сроком решения. Каждое закрывает ровно один процесс. */
   expireDue(now: number, limit: number): Promise<Decided[]>;
@@ -211,6 +220,26 @@ export interface BookingStore {
   unsynced(limit: number): Promise<UnsyncedBooking[]>;
   /** Срок хранения (180 дней после визита, раздел 10): удаляет старые строки пачкой. */
   purgeOlderThan(cutoff: number, limit: number): Promise<number>;
+  /**
+   * Напоминания, срок которых наступил (раздел 8). Пока по записи ждёт решение (отмена или перенос),
+   * напоминание ждёт: после решения оно либо снято, либо уходит.
+   */
+  dueReminders(now: number, limit: number): Promise<Booking[]>;
+  /** Итог напоминания: только из `scheduled` (второй процесс строку уже не изменит). */
+  settleReminder(id: string, status: ReminderStatus): Promise<boolean>;
+}
+
+/** Поля напоминания строки по плану. */
+function reminderFields(plan: ReminderPlan | null): Pick<Booking, 'reminderStatus' | 'remindAt'> {
+  if (plan?.status === 'scheduled')
+    return { reminderStatus: 'scheduled', remindAt: new Date(plan.at).toISOString() };
+  return { reminderStatus: plan?.status ?? 'none', remindAt: null };
+}
+
+/** То же для SQL: `reminder_status`, `remind_at`. */
+function reminderParams(plan: ReminderPlan | null): [ReminderStatus, string | null] {
+  const fields = reminderFields(plan);
+  return [fields.reminderStatus, fields.remindAt];
 }
 
 /** Занятое время для сетки: подтверждённые и ждущие владельца, пока не истёк срок решения. */
@@ -327,8 +356,9 @@ export class MemoryBookingStore implements BookingStore {
         pendingChange: owner ? 'create' : null,
         decisionUntil: owner ? new Date(rules.owner.until!).toISOString() : null,
         calendarSynced: false,
-        reminderStatus: 'none',
-        remindAt: null,
+        ...reminderFields(
+          owner ? null : reminderPlan(input.startsAt, rules.reminders ?? null, rules.now),
+        ),
         createdAt: at,
         updatedAt: at,
       };
@@ -397,7 +427,13 @@ export class MemoryBookingStore implements BookingStore {
     return current;
   }
 
-  private moved(current: Booking, startsAt: number, endsAt: number, pending: number | null) {
+  private moved(
+    current: Booking,
+    startsAt: number,
+    endsAt: number,
+    pending: number | null,
+    plan: ReminderPlan | null = null,
+  ) {
     const at = new Date(this.clock()).toISOString();
     const booking: Booking = {
       ...current,
@@ -410,8 +446,7 @@ export class MemoryBookingStore implements BookingStore {
       pendingChange: pending === null ? null : 'reschedule',
       decisionUntil: pending === null ? null : new Date(pending).toISOString(),
       calendarSynced: false,
-      reminderStatus: 'none',
-      remindAt: null,
+      ...reminderFields(pending === null ? plan : null),
       createdAt: at,
       updatedAt: at,
     };
@@ -424,7 +459,7 @@ export class MemoryBookingStore implements BookingStore {
     old: Booking,
     startsAt: number,
     endsAt: number,
-    rules: Pick<BookingRules, 'bufferMinutes' | 'now'>,
+    rules: Pick<BookingRules, 'bufferMinutes' | 'now' | 'reminders'>,
   ) {
     return this.locked(() => {
       const current = this.changeable(old.id);
@@ -432,7 +467,13 @@ export class MemoryBookingStore implements BookingStore {
       if (this.overlaps(old.solutionId, startsAt, endsAt, rules.bufferMinutes, rules.now, old.id)) {
         return { ok: false as const, code: 'slot_taken' as const };
       }
-      const booking = this.moved(current, startsAt, endsAt, null);
+      const booking = this.moved(
+        current,
+        startsAt,
+        endsAt,
+        null,
+        reminderPlan(startsAt, rules.reminders ?? null, rules.now),
+      );
       this.rows.set(current.id, {
         ...current,
         status: 'rescheduled',
@@ -498,7 +539,11 @@ export class MemoryBookingStore implements BookingStore {
   }
 
   /** Закрыть ожидающее изменение строки (под блокировкой). */
-  private close(row: Booking, outcome: Decided['outcome']): Decided {
+  private close(
+    row: Booking,
+    outcome: Decided['outcome'],
+    plan: ReminderPlan | null = null,
+  ): Decided {
     const change = row.pendingChange!;
     const at = new Date(this.clock()).toISOString();
     const previousRow =
@@ -515,7 +560,7 @@ export class MemoryBookingStore implements BookingStore {
         previousGone: true,
       };
     }
-    const next = { ...closedRow(row, outcome), updatedAt: at };
+    const next = { ...closedRow(row, outcome, plan), updatedAt: at };
     this.rows.set(row.id, next);
     let previous: Booking | null = previousRow ? { ...previousRow } : null;
     if (outcome === 'confirmed' && change === 'reschedule' && previousRow) {
@@ -538,7 +583,10 @@ export class MemoryBookingStore implements BookingStore {
     id: string,
     approve: boolean,
     now: number,
+    reminders?: (solutionId: string) => Promise<ReminderRule | null>,
   ): Promise<DecideResult> {
+    const found = this.rows.get(id);
+    const rule = found && reminders ? await reminders(found.solutionId) : null;
     return this.locked(() => {
       const row = this.rows.get(id);
       if (!row || row.userId !== userId || (solutionId !== null && row.solutionId !== solutionId))
@@ -547,7 +595,8 @@ export class MemoryBookingStore implements BookingStore {
         return { ok: false, code: 'not_pending', booking: { ...row } };
       if (Date.parse(row.decisionUntil) <= now)
         return { ok: true, decided: this.close(row, 'expired') };
-      return { ok: true, decided: this.close(row, approve ? 'confirmed' : 'declined') };
+      const plan = reminderPlan(Date.parse(row.startsAt), rule, now);
+      return { ok: true, decided: this.close(row, approve ? 'confirmed' : 'declined', plan) };
     });
   }
 
@@ -637,6 +686,32 @@ export class MemoryBookingStore implements BookingStore {
       });
   }
 
+  async dueReminders(now: number, limit: number) {
+    return [...this.rows.values()]
+      .filter(
+        (row) =>
+          row.reminderStatus === 'scheduled' &&
+          Date.parse(row.remindAt ?? '') <= now &&
+          row.pendingChange === null &&
+          !this.pendingChild(row.id),
+      )
+      .sort((a, b) => Date.parse(a.remindAt!) - Date.parse(b.remindAt!))
+      .slice(0, limit)
+      .map((row) => ({ ...row }));
+  }
+
+  async settleReminder(id: string, status: ReminderStatus) {
+    const row = this.rows.get(id);
+    if (!row || row.reminderStatus !== 'scheduled') return false;
+    this.rows.set(id, {
+      ...row,
+      reminderStatus: status,
+      remindAt: null,
+      updatedAt: new Date(this.clock()).toISOString(),
+    });
+    return true;
+  }
+
   async purgeOlderThan(cutoff: number, limit: number) {
     let removed = 0;
     for (const row of [...this.rows.values()]) {
@@ -670,7 +745,11 @@ export class MemoryBookingStore implements BookingStore {
  * (владелец), `declined` или `expired` — время освобождается. Отмена: подтверждена — `cancelled`,
  * иначе запись остаётся `confirmed` без ожидания.
  */
-function closedRow(row: Booking, outcome: Decided['outcome']): Booking {
+function closedRow(
+  row: Booking,
+  outcome: Decided['outcome'],
+  plan: ReminderPlan | null = null,
+): Booking {
   const cleared = { ...row, pendingChange: null, decisionUntil: null };
   if (row.pendingChange === 'cancel') {
     return outcome === 'confirmed'
@@ -684,7 +763,13 @@ function closedRow(row: Booking, outcome: Decided['outcome']): Booking {
       : cleared;
   }
   return outcome === 'confirmed'
-    ? { ...cleared, status: 'confirmed', confirmedBy: 'owner', calendarSynced: false }
+    ? {
+        ...cleared,
+        status: 'confirmed',
+        confirmedBy: 'owner',
+        calendarSynced: false,
+        ...reminderFields(plan),
+      }
     : { ...cleared, status: outcome };
 }
 
@@ -744,7 +829,7 @@ interface BookingRow {
   pending_change: Booking['pendingChange'];
   decision_until: Date | string | null;
   calendar_synced: boolean;
-  reminder_status: string;
+  reminder_status: ReminderStatus;
   remind_at: Date | string | null;
   created_at: Date | string;
   updated_at: Date | string;
@@ -865,12 +950,12 @@ export class PostgresBookingStore implements BookingStore {
       const rows = await tx.query<BookingRow>(
         `INSERT INTO agent_bookings (id, user_id, solution_id, conversation_id, channel, service_key,
            service_name, starts_at, ends_at, customer_name, customer_contact, status, confirmed_by,
-           pending_change, decision_until)
+           pending_change, decision_until, reminder_status, remind_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz, $9::timestamptz, $10, $11,
            CASE WHEN $12::timestamptz IS NULL THEN 'confirmed' ELSE 'awaiting_owner' END,
            CASE WHEN $12::timestamptz IS NULL THEN 'auto' END,
            CASE WHEN $12::timestamptz IS NOT NULL THEN 'create' END,
-           $12::timestamptz)
+           $12::timestamptz, $13, $14::timestamptz)
          RETURNING *`,
         [
           newBookingId(),
@@ -885,6 +970,9 @@ export class PostgresBookingStore implements BookingStore {
           input.customerName,
           input.customerContact,
           owner ? new Date(rules.owner.until!).toISOString() : null,
+          ...reminderParams(
+            owner ? null : reminderPlan(input.startsAt, rules.reminders ?? null, rules.now),
+          ),
         ],
       );
       return { ok: true as const, booking: toBooking(rows[0]), capped };
@@ -960,7 +1048,7 @@ export class PostgresBookingStore implements BookingStore {
     old: Booking,
     startsAt: number,
     endsAt: number,
-    rules: Pick<BookingRules, 'bufferMinutes' | 'now'>,
+    rules: Pick<BookingRules, 'bufferMinutes' | 'now' | 'reminders'>,
     until: number | null,
   ) {
     return this.transaction(async (tx) => {
@@ -983,12 +1071,13 @@ export class PostgresBookingStore implements BookingStore {
       const rows = await tx.query<BookingRow>(
         `INSERT INTO agent_bookings (id, user_id, solution_id, conversation_id, channel, service_key,
            service_name, starts_at, ends_at, customer_name, customer_contact, status, confirmed_by,
-           rescheduled_from, pending_change, decision_until)
+           rescheduled_from, pending_change, decision_until, reminder_status, remind_at)
          SELECT $1, user_id, solution_id, conversation_id, channel, service_key, service_name,
                 $2::timestamptz, $3::timestamptz, customer_name, customer_contact,
                 CASE WHEN $5::timestamptz IS NULL THEN 'confirmed' ELSE 'awaiting_owner' END,
                 CASE WHEN $5::timestamptz IS NULL THEN 'auto' END, id,
-                CASE WHEN $5::timestamptz IS NOT NULL THEN 'reschedule' END, $5::timestamptz
+                CASE WHEN $5::timestamptz IS NOT NULL THEN 'reschedule' END, $5::timestamptz,
+                $6, $7::timestamptz
            FROM agent_bookings WHERE id = $4
          RETURNING *`,
         [
@@ -997,6 +1086,9 @@ export class PostgresBookingStore implements BookingStore {
           new Date(endsAt).toISOString(),
           old.id,
           until === null ? null : new Date(until).toISOString(),
+          ...reminderParams(
+            until === null ? reminderPlan(startsAt, rules.reminders ?? null, rules.now) : null,
+          ),
         ],
       );
       if (until === null) {
@@ -1015,7 +1107,7 @@ export class PostgresBookingStore implements BookingStore {
     old: Booking,
     startsAt: number,
     endsAt: number,
-    rules: Pick<BookingRules, 'bufferMinutes' | 'now'>,
+    rules: Pick<BookingRules, 'bufferMinutes' | 'now' | 'reminders'>,
   ) {
     return this.move(old, startsAt, endsAt, rules, null);
   }
@@ -1071,6 +1163,7 @@ export class PostgresBookingStore implements BookingStore {
     tx: SqlRunner,
     row: BookingRow,
     outcome: Decided['outcome'],
+    plan: ReminderPlan | null = null,
   ): Promise<Decided> {
     const change = row.pending_change!;
     let previous: BookingRow | null = null;
@@ -1098,9 +1191,11 @@ export class PostgresBookingStore implements BookingStore {
             WHERE id = $1 RETURNING *`
         : `UPDATE agent_bookings SET pending_change = NULL, decision_until = NULL, status = $2,
                   confirmed_by = CASE WHEN $2 = 'confirmed' THEN 'owner' ELSE confirmed_by END,
+                  reminder_status = CASE WHEN $2 = 'confirmed' THEN $3 ELSE reminder_status END,
+                  remind_at = CASE WHEN $2 = 'confirmed' THEN $4::timestamptz ELSE remind_at END,
                   calendar_synced = false, updated_at = now()
             WHERE id = $1 RETURNING *`,
-      [row.id, applied],
+      change === 'cancel' ? [row.id, applied] : [row.id, applied, ...reminderParams(plan)],
     );
     if (applied === 'confirmed' && change === 'reschedule' && previous) {
       const moved = await tx.query<BookingRow>(
@@ -1126,6 +1221,7 @@ export class PostgresBookingStore implements BookingStore {
     id: string,
     approve: boolean,
     now: number,
+    reminders?: (solutionId: string) => Promise<ReminderRule | null>,
   ): Promise<DecideResult> {
     const found = await this.sql.query<{ solution_id: string }>(
       `SELECT solution_id FROM agent_bookings
@@ -1134,6 +1230,7 @@ export class PostgresBookingStore implements BookingStore {
     );
     const solution = found[0]?.solution_id;
     if (!solution) return { ok: false, code: 'not_found' };
+    const rule = reminders ? await reminders(solution) : null;
     return this.transaction(async (tx) => {
       await tx.query(LOCK_SQL, [solution]);
       const rows = await tx.query<BookingRow>(
@@ -1151,6 +1248,7 @@ export class PostgresBookingStore implements BookingStore {
           tx,
           row,
           overdue ? 'expired' : approve ? 'confirmed' : 'declined',
+          reminderPlan(Date.parse(iso(row.starts_at)), rule, now),
         ),
       } as const;
     });
@@ -1272,6 +1370,28 @@ export class PostgresBookingStore implements BookingStore {
           ? { id: row.moved_to, confirmedBy: row.moved_by }
           : null,
     }));
+  }
+
+  async dueReminders(now: number, limit: number) {
+    const rows = await this.sql.query<BookingRow>(
+      `SELECT b.* FROM agent_bookings b
+        WHERE b.reminder_status = 'scheduled' AND b.remind_at <= $1::timestamptz
+          AND b.pending_change IS NULL
+          AND NOT EXISTS (SELECT 1 FROM agent_bookings p
+                           WHERE p.rescheduled_from = b.id AND p.pending_change = 'reschedule')
+        ORDER BY b.remind_at LIMIT $2`,
+      [new Date(now).toISOString(), limit],
+    );
+    return rows.map(toBooking);
+  }
+
+  async settleReminder(id: string, status: ReminderStatus) {
+    const rows = await this.sql.query(
+      `UPDATE agent_bookings SET reminder_status = $2, remind_at = NULL, updated_at = now()
+        WHERE id = $1 AND reminder_status = 'scheduled' RETURNING id`,
+      [id, status],
+    );
+    return rows.length === 1;
   }
 
   async purgeOlderThan(cutoff: number, limit: number) {

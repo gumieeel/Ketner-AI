@@ -28,6 +28,7 @@ import { isToolConfig, type Solution } from '../types.js';
 import { bookingCalendarName, ownerBusy } from './google.js';
 import { customerOutcomeText, ownerCancelText, type DecisionRequest } from './notices.js';
 import { WORKER_ACTIONS, workerApprovalPolicy } from './policy.js';
+import { BookingReminders, reminderRuleOf } from './reminders.js';
 import {
   defaultWorkerSettings,
   hasWorkingHours,
@@ -78,6 +79,8 @@ export interface WorkerRuntimeDeps {
   bookings: () => BookingStore | null;
   /** Журнал исполнений `booking` (google/delivery-journal.ts с формой BOOKING_SYNC). */
   journal: () => DeliveryJournal | null;
+  /** Журнал напоминаний (форма BOOKING_REMIND, reminders.ts); нет — напоминания не отправляются. */
+  reminderJournal?: () => DeliveryJournal | null;
   solutions: () => Pick<
     BuilderStore,
     'getSolution' | 'updateSolution' | 'getVersion' | 'getConversation' | 'addBotMessage'
@@ -171,6 +174,8 @@ export function ownerBooking(booking: Booking, calendar: CalendarState | null = 
     rescheduledFrom: booking.rescheduledFrom,
     pendingChange: booking.pendingChange,
     decisionUntil: booking.decisionUntil,
+    reminder: booking.reminderStatus,
+    remindAt: booking.remindAt,
     calendarSynced: booking.calendarSynced,
     conversationDeleted: booking.conversationId === null,
     calendar,
@@ -180,6 +185,7 @@ export function ownerBooking(booking: Booking, calendar: CalendarState | null = 
 
 export class WorkerRuntime {
   readonly sync: BookingSync;
+  readonly reminders: BookingReminders;
   private readonly ipLimiter: RateLimiter;
   private readonly conversationLimiter: RateLimiter;
   private readonly busyCache = new Map<string, { at: number; busy: Busy[] }>();
@@ -209,6 +215,27 @@ export class WorkerRuntime {
       now: this.now,
       log: this.log,
     });
+    this.reminders = new BookingReminders({
+      bookings: deps.bookings,
+      journal: () => deps.reminderJournal?.() ?? null,
+      contextOf: async (booking) => {
+        const solution = await deps.solutions()?.getSolution(booking.userId, booking.solutionId);
+        const settings = readWorkerSettings(solution?.bot?.worker);
+        return solution && settings
+          ? { settings, language: await this.languageOf(solution) }
+          : null;
+      },
+      enabledFor: (userId) => this.enabledFor(userId),
+      send: (booking, message) => this.remindCustomer(booking, message),
+      now: this.now,
+      log: this.log,
+    });
+  }
+
+  /** Настройка напоминаний решения (для срока напоминания подтверждённой владельцем записи). */
+  private async reminderRule(userId: string, solutionId: string) {
+    const solution = await this.deps.solutions()?.getSolution(userId, solutionId);
+    return reminderRuleOf(readWorkerSettings(solution?.bot?.worker));
   }
 
   private enabledFor(userId: string): boolean {
@@ -380,6 +407,41 @@ export class WorkerRuntime {
     if (booking.channel === 'web') return 'in_chat';
     if (!this.deps.customers) return 'no_channel';
     return this.deps.customers(booking.channel, booking.solutionId, conversation.visitorId, text);
+  }
+
+  /**
+   * Напоминание (раздел 8): только в мессенджер, без строки заранее — строка в разговоре появляется,
+   * когда сообщение ушло (в WhatsApp вне окна его не будет вовсе). Сайт — `web`: каналов нет.
+   */
+  private async remindCustomer(booking: Booking, text: string): Promise<CustomerDelivery> {
+    const store = this.deps.solutions();
+    if (!booking.conversationId || !store) return 'no_conversation';
+    if (booking.channel === 'web') return 'web';
+    const conversation = await store.getConversation(booking.solutionId, booking.conversationId);
+    if (!conversation) return 'no_conversation';
+    if (!this.deps.customers) return 'no_channel';
+    const delivery = await this.deps.customers(
+      booking.channel,
+      booking.solutionId,
+      conversation.visitorId,
+      text,
+    );
+    if (delivery === 'sent') {
+      await store.addBotMessage({
+        id: randomUUID(),
+        conversationId: conversation.id,
+        solutionId: booking.solutionId,
+        ownerId: booking.userId,
+        role: 'assistant',
+        content: text,
+        model: null,
+        offerContact: false,
+        creditsUsd: 0,
+        status: 'complete',
+        createdAt: new Date(this.now()).toISOString(),
+      });
+    }
+    return delivery;
   }
 
   /** Ближайшее свободное время той же услуги (сообщение клиенту после отказа в записи). */
@@ -722,7 +784,9 @@ export class WorkerRuntime {
         message: text(language, 'Запись не найдена', 'Booking not found'),
       };
     }
-    const result = await bookings.decide(userId, solutionId, bookingId, approve, this.now());
+    const result = await bookings.decide(userId, solutionId, bookingId, approve, this.now(), (id) =>
+      this.reminderRule(userId, id),
+    );
     if (!result.ok) {
       if (result.code === 'not_found') {
         return {
@@ -880,7 +944,10 @@ export class WorkerRuntime {
     }
   }
 
-  /** Обход раз в минуту: истёкшие сроки решений (6.2), копия в Google; раз в сутки — срок хранения. */
+  /**
+   * Обход раз в минуту: истёкшие сроки решений (6.2), копия в Google, напоминания (8); раз в сутки —
+   * срок хранения.
+   */
   async sweep(): Promise<void> {
     const bookings = this.deps.bookings();
     if (bookings) {
@@ -893,6 +960,7 @@ export class WorkerRuntime {
       }
     }
     await this.sync.sweep();
+    await this.reminders.sweep();
     const now = this.now();
     if (now - this.lastPurge < 24 * HOUR) return;
     this.lastPurge = now;

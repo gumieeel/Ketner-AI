@@ -794,6 +794,16 @@ export interface BookingView {
   pendingChange: 'create' | 'reschedule' | 'cancel' | null;
   /** Срок решения; не решили — изменение не применяется. */
   decisionUntil: string | null;
+  /** Напоминание клиенту накануне: запланировано (`remindAt`), отправлено, пропущено или не дошло. */
+  reminder:
+    | 'none'
+    | 'scheduled'
+    | 'sent'
+    | 'skipped_late'
+    | 'skipped_no_channel'
+    | 'skipped_window'
+    | 'failed';
+  remindAt: string | null;
   calendarSynced: boolean;
   conversationDeleted: boolean;
   /** Копия в Google: записана, идёт, не удалась; null — действия в Google нет. */

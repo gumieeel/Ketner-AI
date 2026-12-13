@@ -2931,6 +2931,19 @@ export const ru = {
     'Клиент просит отменить запись. Решите до {until} — иначе запись останется.',
   'builder.bot.booking.pending.expired': 'Срок решения истёк — изменение не применится.',
   'builder.bot.booking.confirm': 'Подтвердить',
+  'builder.bot.booking.reminder.scheduled': 'Напоминание клиенту — {when}',
+  'builder.bot.booking.reminder.sent': 'Напоминание отправлено',
+  'builder.bot.booking.reminder.skipped_late': 'Без напоминания: клиент записался позже срока',
+  'builder.bot.booking.reminder.skipped_no_channel':
+    'Без напоминания: на сайте, после «стоп» и в удалённом разговоре напоминать некуда',
+  'builder.bot.booking.reminder.skipped_window':
+    'Без напоминания: клиент не писал в WhatsApp больше суток',
+  'builder.bot.booking.reminder.failed':
+    'Напоминание не дошло: клиент заблокировал бота или пропала связь',
+  'builder.bot.booking.reminders': 'Напоминать клиентам накануне',
+  'builder.bot.booking.remindersHint':
+    'Ketner отправит клиенту одно напоминание накануне в канал, где он записался: в Telegram — всегда, в WhatsApp — если клиент писал за последние сутки. На сайте напоминаний нет. Действует для записей, подтверждённых после включения.',
+  'builder.bot.booking.reminderHour': 'Во сколько напоминать',
   'builder.bot.booking.decline': 'Отклонить',
   'builder.bot.booking.problem.not_available':
     'запись клиентов пока доступна не всем аккаунтам — она появится чуть позже;',

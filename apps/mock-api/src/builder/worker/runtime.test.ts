@@ -12,6 +12,7 @@ import type { DecisionRequest } from './notices.js';
 import { defaultWorkerSettings, type WorkerSettings } from './settings.js';
 import { parseLocalStamp } from './slots.js';
 import { MemoryBookingStore } from './store.js';
+import { BOOKING_REMIND } from './reminders.js';
 import { BOOKING_SYNC } from './sync.js';
 import { WorkerRuntime, type CustomerDelivery, type WorkerNotice } from './runtime.js';
 
@@ -47,6 +48,7 @@ async function harness(options: Options = {}) {
   let now = START;
   const clock = () => now;
   const journal = new MemoryDeliveryJournal(clock, BOOKING_SYNC);
+  const remindJournal = new MemoryDeliveryJournal(clock, BOOKING_REMIND);
   const bookings = new MemoryBookingStore(
     clock,
     (id, op) => journal.executions.get(`booking:${id}:${op}`)?.status ?? null,
@@ -114,11 +116,14 @@ async function harness(options: Options = {}) {
   const requests: DecisionRequest[] = [];
   const sent: { channel: string; visitorId: string; text: string }[] = [];
   let tokens: 'refreshed' | 'reconnect_required' = options.tokens ?? 'refreshed';
+  type Delivery = CustomerDelivery | 'throw';
+  let delivery: Delivery | ((visitorId: string) => Delivery) = options.delivery ?? 'sent';
   const notices: WorkerNotice[] = [];
   const logs: string[] = [];
   const runtime = new WorkerRuntime({
     bookings: () => bookings,
     journal: () => journal,
+    reminderJournal: () => remindJournal,
     solutions: () => solutions,
     connections,
     google: () => ({
@@ -135,7 +140,9 @@ async function harness(options: Options = {}) {
     },
     customers: async (channel, _solution, visitorId, text) => {
       sent.push({ channel, visitorId, text });
-      return options.delivery ?? 'sent';
+      const result = typeof delivery === 'function' ? delivery(visitorId) : delivery;
+      if (result === 'throw') throw Object.assign(new Error('network'), { code: 'network' });
+      return result;
     },
     fetchImpl: calendar.fetchImpl,
     now: clock,
@@ -147,6 +154,7 @@ async function harness(options: Options = {}) {
     runtime,
     bookings,
     journal,
+    remindJournal,
     calendar,
     connections,
     notices,
@@ -163,6 +171,15 @@ async function harness(options: Options = {}) {
     events: () => [...(calendar.events.get(calendarId())?.values() ?? [])],
     setTokens(value: 'refreshed' | 'reconnect_required') {
       tokens = value;
+    },
+    /** Что ответит мессенджер клиента дальше; `throw` — обрыв, исход неизвестен. */
+    setDelivery(value: Delivery | ((visitorId: string) => Delivery)) {
+      delivery = value;
+    },
+    /** Изменить настройки агента-работника (как PUT …/worker). */
+    setWorker(patch: Partial<WorkerSettings>) {
+      const worker = solution.bot!.worker as WorkerSettings;
+      solution = { ...solution, bot: { ...solution.bot!, worker: { ...worker, ...patch } } };
     },
     advance(ms: number) {
       now += ms;
@@ -1343,4 +1360,231 @@ test('перенос и отмена: до решения меньше 15 мин
   assert.equal(cancel.meta?.result, 'cancel_needs_owner');
   assert.ok(cancel.escalate);
   assert.equal(h.bookings.rows.get(String(booked.meta?.bookingId))?.pendingChange, null);
+});
+
+// ─── Напоминания (раздел 8) ───────────────────────────────────────────────────────────────────
+
+const REMINDING = workerSettings({ reminders: { enabled: true, hour: 18 } });
+
+test('напоминание: срок накануне в 18:00, обход отправляет один раз, строка в разговоре, журнал', async () => {
+  const h = await harness({ settings: REMINDING });
+  const booked = await call(h.chat('tg:1')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-15T10:00',
+    name: 'Анна',
+  });
+  const id = String(booked.meta?.bookingId);
+  await h.runtime.drain();
+  const row = h.bookings.rows.get(id)!;
+  assert.equal(row.reminderStatus, 'scheduled');
+  assert.equal(row.remindAt, new Date(at('2026-12-14T18:00')).toISOString());
+
+  // Рано — ничего.
+  await h.runtime.sweep();
+  assert.equal(h.sent.length, 0);
+
+  h.advance(at('2026-12-14T18:00') - h.now());
+  await Promise.all([h.runtime.sweep(), h.runtime.sweep()]);
+  await h.runtime.sweep();
+  assert.equal(h.sent.length, 1, 'два обхода одновременно и третий — одно сообщение');
+  assert.deepEqual(h.sent[0], {
+    channel: 'telegram',
+    visitorId: 'tg:1',
+    text: 'Напоминаем: завтра, вт, 15 дек, 10:00 — Стрижка. Перенести или отменить — напишите здесь.',
+  });
+  assert.equal(h.bookings.rows.get(id)?.reminderStatus, 'sent');
+  assert.equal(h.bookings.rows.get(id)?.remindAt, null);
+  assert.ok((await h.said('conv-tg:1')).includes(h.sent[0].text), 'напоминание — строка разговора');
+  const execution = h.remindJournal.executions.get(`booking:${id}:remind`);
+  assert.equal(execution?.status, 'succeeded');
+  assert.equal(execution?.action, 'booking.reminder');
+  assert.equal(execution?.authorizedBy, 'standing_permission:booking.reminder');
+  assert.ok(
+    h.logs.some((line) => line === `[booking] напоминание по ${id}: sent (sent)`),
+    'итог — в лог, без имени и текста',
+  );
+  assert.ok(!h.logs.some((line) => line.includes('Анна')));
+});
+
+test('напоминание: каналы — сайт и удалённый разговор не отправляются, WhatsApp вне окна, заблокировал бота', async () => {
+  const h = await harness({ settings: REMINDING });
+  const book = async (visitorId: string, start: string, extra: Record<string, string> = {}) => {
+    const result = await call(h.chat(visitorId)!.tools, 'book', {
+      service: 'cut',
+      start,
+      name: 'Б',
+      ...extra,
+    });
+    assert.equal(result.meta?.result, 'confirmed', String(result.content));
+    return String(result.meta?.bookingId);
+  };
+  const web = await book('v_web0000000001', '2026-12-15T10:00', { contact: '+79161234567' });
+  const wa = await book('wa:79161234567', '2026-12-15T11:00');
+  const blocked = await book('tg:2', '2026-12-15T12:00');
+  const gone = await book('tg:3', '2026-12-15T13:00');
+  await h.runtime.drain();
+  // Владелец удалил разговор: строка записи остаётся без разговора.
+  h.bookings.rows.set(gone, { ...h.bookings.rows.get(gone)!, conversationId: null });
+
+  h.advance(at('2026-12-14T18:00') - h.now());
+  h.setDelivery((visitorId) => (visitorId.startsWith('wa:') ? 'outside_window' : 'blocked'));
+  await h.runtime.sweep();
+  const statuses = new Map(
+    [web, wa, blocked, gone].map((id) => [id, h.bookings.rows.get(id)?.reminderStatus]),
+  );
+  assert.equal(statuses.get(web), 'skipped_no_channel');
+  assert.equal(statuses.get(gone), 'skipped_no_channel');
+  assert.equal(statuses.get(wa), 'skipped_window');
+  assert.equal(statuses.get(blocked), 'failed');
+  assert.deepEqual(h.sent.map((item) => item.visitorId).sort(), ['tg:2', 'wa:79161234567']);
+  assert.equal(
+    h.remindJournal.executions.get(`booking:${web}:remind`),
+    undefined,
+    'сайт — без журнала',
+  );
+  assert.equal(h.remindJournal.executions.get(`booking:${gone}:remind`), undefined);
+  // Не ушедшее напоминание не остаётся строкой разговора.
+  assert.ok(!(await h.said('conv-wa:79161234567')).some((line) => line.startsWith('Напоминаем')));
+});
+
+test('напоминание: отмена и перенос снимают; выключил владелец — none; поздняя запись — skipped_late', async () => {
+  const h = await harness({ settings: REMINDING });
+  const book = async (visitorId: string, start: string) =>
+    String(
+      (await call(h.chat(visitorId)!.tools, 'book', { service: 'cut', start, name: 'В' })).meta
+        ?.bookingId,
+    );
+  const cancelled = await book('tg:1', '2026-12-16T10:00');
+  const moved = await book('tg:2', '2026-12-16T11:00');
+  const off = await book('tg:3', '2026-12-16T12:00');
+  // Записались после 18:00 накануне — напоминания нет.
+  h.advance(at('2026-12-14T19:00') - h.now());
+  const late = await book('tg:4', '2026-12-15T10:00');
+  assert.equal(h.bookings.rows.get(late)?.reminderStatus, 'skipped_late');
+
+  await call(h.chat('tg:1')!.tools, 'cancel', { booking: cancelled });
+  assert.equal(h.bookings.rows.get(cancelled)?.reminderStatus, 'none');
+  const rescheduled = await call(h.chat('tg:2')!.tools, 'reschedule', {
+    booking: moved,
+    start: '2026-12-17T11:00',
+  });
+  const newId = String(rescheduled.meta?.bookingId);
+  assert.equal(h.bookings.rows.get(moved)?.reminderStatus, 'none');
+  assert.equal(h.bookings.rows.get(newId)?.reminderStatus, 'scheduled');
+  assert.equal(
+    h.bookings.rows.get(newId)?.remindAt,
+    new Date(at('2026-12-16T18:00')).toISOString(),
+  );
+
+  h.setWorker({ reminders: { enabled: false, hour: 18 } });
+  h.advance(at('2026-12-15T18:00') - h.now());
+  await h.runtime.drain();
+  await h.runtime.sweep();
+  assert.equal(h.bookings.rows.get(off)?.reminderStatus, 'none', 'выключено — не отправляется');
+  assert.equal(h.sent.length, 0);
+});
+
+test('напоминание: подтверждённая владельцем запись получает срок; пока ждёт отмена — напоминание ждёт', async () => {
+  const h = await harness({
+    settings: { ...OWNER_CONFIRMS, reminders: { enabled: true, hour: 18 } },
+  });
+  const asked = await call(h.chat('tg:1')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-15T10:00',
+    name: 'Г',
+  });
+  const id = String(asked.meta?.bookingId);
+  assert.equal(h.bookings.rows.get(id)?.reminderStatus, 'none', 'ждёт владельца — без срока');
+  const decided = await h.runtime.decide(USER, SOLUTION, id, true, 'ru');
+  assert.ok(decided.ok);
+  assert.equal(h.bookings.rows.get(id)?.reminderStatus, 'scheduled');
+  await h.runtime.drain();
+
+  // Клиент просит отмену, владелец ещё не решил: в срок напоминания строка не берётся.
+  h.setWorker({
+    confirm: { create: 'owner', change: 'owner', changeBeforeHours: 24, autoPerDay: 20 },
+  });
+  h.advance(at('2026-12-14T17:00') - h.now());
+  const cancel = await call(h.chat('tg:1')!.tools, 'cancel', { booking: id });
+  assert.equal(cancel.meta?.result, 'awaiting_owner');
+  h.advance(at('2026-12-14T18:00') - h.now());
+  await h.runtime.reminders.sweep();
+  assert.equal(h.sent.filter((item) => item.text.startsWith('Напоминаем')).length, 0);
+  assert.equal(h.bookings.rows.get(id)?.reminderStatus, 'scheduled');
+  // Владелец отклонил отмену — запись остаётся, напоминание уходит.
+  assert.ok((await h.runtime.decide(USER, SOLUTION, id, false, 'ru')).ok);
+  await h.runtime.drain();
+  await h.runtime.reminders.sweep();
+  assert.equal(h.sent.filter((item) => item.text.startsWith('Напоминаем')).length, 1);
+  assert.equal(h.bookings.rows.get(id)?.reminderStatus, 'sent');
+});
+
+test('напоминание: обрыв при отправке и падение процесса — failed, второго сообщения нет', async () => {
+  const h = await harness({ settings: REMINDING });
+  const book = async (visitorId: string, start: string) =>
+    String(
+      (await call(h.chat(visitorId)!.tools, 'book', { service: 'cut', start, name: 'Д' })).meta
+        ?.bookingId,
+    );
+  const broken = await book('tg:1', '2026-12-15T10:00');
+  const crashed = await book('tg:2', '2026-12-15T11:00');
+  await h.runtime.drain();
+  h.advance(at('2026-12-14T18:00') - h.now());
+
+  // Обрыв: исход неизвестен — failed, повтора нет.
+  h.setDelivery('throw');
+  await h.runtime.reminders.sweep(1);
+  const first = h.sent.length;
+  assert.equal(first, 1);
+  const brokenId = h.sent[0].visitorId === 'tg:1' ? broken : crashed;
+  const otherId = brokenId === broken ? crashed : broken;
+  assert.equal(h.bookings.rows.get(brokenId)?.reminderStatus, 'failed');
+
+  // Падение процесса после «отправляю»: шаг dispatched, аренда истекла.
+  h.setDelivery('sent');
+  const { effect } = await h.remindJournal.start({
+    userId: USER,
+    solutionId: SOLUTION,
+    leadId: otherId,
+    subject: `${otherId}:remind`,
+    action: 'booking.reminder',
+    authorizedBy: 'standing_permission:booking.reminder',
+  });
+  assert.ok(await h.remindJournal.dispatch(effect!));
+  h.advance(5 * 60_000);
+  await h.runtime.reminders.sweep();
+  await h.runtime.reminders.sweep();
+  assert.equal(h.sent.length, first, 'после падения не отправляется ещё раз');
+  assert.equal(h.bookings.rows.get(otherId)?.reminderStatus, 'failed');
+  assert.equal(
+    [...h.remindJournal.effects.values()].find((e) => e.leadId === `${otherId}:remind`)?.status,
+    'unknown',
+  );
+});
+
+test('напоминание: вне пилота не отправляется', async () => {
+  const h = await harness({ settings: REMINDING });
+  const booked = await call(h.chat('tg:1')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-15T10:00',
+    name: 'Е',
+  });
+  const id = String(booked.meta?.bookingId);
+  await h.runtime.drain();
+  const off = new WorkerRuntime({
+    bookings: () => h.bookings,
+    journal: () => h.journal,
+    reminderJournal: () => h.remindJournal,
+    solutions: () => null,
+    connections: h.connections,
+    google: () => null,
+    platformEnabled: () => true,
+    enabledFor: () => false,
+    customers: async () => 'sent',
+    now: h.now,
+    log: () => {},
+  });
+  h.advance(at('2026-12-14T18:00') - h.now());
+  await off.reminders.sweep();
+  assert.equal(h.bookings.rows.get(id)?.reminderStatus, 'none');
 });

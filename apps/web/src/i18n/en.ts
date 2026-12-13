@@ -2950,6 +2950,20 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.booking.pending.expired':
     'The decision time has passed — the change will not be applied.',
   'builder.bot.booking.confirm': 'Confirm',
+  'builder.bot.booking.reminder.scheduled': 'Reminder to the customer — {when}',
+  'builder.bot.booking.reminder.sent': 'Reminder sent',
+  'builder.bot.booking.reminder.skipped_late':
+    'No reminder: the customer booked after the reminder time',
+  'builder.bot.booking.reminder.skipped_no_channel':
+    'No reminder: nowhere to send it on the website, after "stop" or in a deleted conversation',
+  'builder.bot.booking.reminder.skipped_window':
+    'No reminder: the customer has not written in WhatsApp for more than a day',
+  'builder.bot.booking.reminder.failed':
+    'Reminder not delivered: the customer blocked the bot or the connection failed',
+  'builder.bot.booking.reminders': 'Remind customers the day before',
+  'builder.bot.booking.remindersHint':
+    'Ketner sends the customer one reminder the day before, in the channel where they booked: always in Telegram, in WhatsApp if the customer wrote within the last day. There are no reminders on the website. Applies to bookings confirmed after you turn it on.',
+  'builder.bot.booking.reminderHour': 'Reminder time',
   'builder.bot.booking.decline': 'Decline',
   'builder.bot.booking.problem.not_available':
     'customer bookings are not available to every account yet — coming soon;',
