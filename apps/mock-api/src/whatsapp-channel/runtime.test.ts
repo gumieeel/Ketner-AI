@@ -418,3 +418,24 @@ test('статус доставки с ошибкой оплаты — код н
   assert.deepEqual(await t.send(t.textMessage('Есть доставка?')), { status: 500 });
   assert.equal(t.api.sent.length, 0);
 });
+
+test('сообщение клиенту по записи агента: только в окне 24 часа и не после «стоп»', async () => {
+  const t = await setup();
+  const visitor = `wa:${CLIENT}`;
+  assert.equal(await t.runtime.notifyCustomer('bot-1', visitor, 'x'), 'outside_window', 'не писал');
+  await t.send(t.textMessage('Есть доставка?'));
+  const before = t.api.sent.length;
+  assert.equal(await t.runtime.notifyCustomer('bot-1', visitor, 'Запись подтверждена'), 'sent');
+  assert.equal(t.api.sent.length, before + 1);
+  assert.equal(t.api.sent.at(-1)!.to, CLIENT);
+  assert.equal(t.api.sent.at(-1)!.text, 'Запись подтверждена');
+  assert.equal(await t.runtime.notifyCustomer('bot-x', visitor, 'x'), 'no_channel');
+
+  t.clock.now = NOW + SERVICE_WINDOW_MS + 60_000;
+  assert.equal(await t.runtime.notifyCustomer('bot-1', visitor, 'x'), 'outside_window');
+  assert.equal(t.api.sent.length, before + 1);
+
+  t.clock.now = NOW + 2 * SERVICE_WINDOW_MS;
+  await t.send(t.textMessage('Стоп'));
+  assert.equal(await t.runtime.notifyCustomer('bot-1', visitor, 'x'), 'stopped');
+});

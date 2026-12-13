@@ -29,6 +29,7 @@
  * Чужой помощник — 404.
  */
 
+import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { notifyLead } from '../builder/lead-notify.js';
 import { Router, type Request, type Response } from 'express';
@@ -122,6 +123,9 @@ import type { CounterStore } from '../billing/cost-counters.js';
 
 /** Потолок резерва одного ответа в чате владельца со своим помощником, $ (расчёт — по факту). */
 const ASSISTANT_CHAT_CAP_USD = 0.05;
+
+/** Решение владельца по записи агента-работника. */
+const bookingDecisionSchema = z.object({ decision: z.enum(['confirm', 'decline']) }).strict();
 
 export interface SolutionsRouterDeps {
   /** Тарифы аккаунтов (P3): лимит создания по тарифу; по умолчанию — общее хранилище. */
@@ -1584,7 +1588,46 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
     }),
   );
 
-  // Отмена владельцем: событие в Google — «отменено». Клиенту сообщение пока не уходит.
+  // Решение владельца по записи, ждущей его (6.1, 6.2): подтвердить или отклонить. Клиенту — итог.
+  router.post(
+    '/:id/bookings/:bookingId/decision',
+    handle(async (_builder, caller, request, response) => {
+      const worker = workerReady(response);
+      if (!worker) return;
+      if (limited(editLimiter, response, caller.userId)) return;
+      const parsed = bookingDecisionSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendError(
+          response,
+          400,
+          'validation_failed',
+          'Укажите решение: подтвердить или отклонить.',
+        );
+        return;
+      }
+      const result = await worker.decide(
+        caller.userId,
+        String(request.params.id),
+        String(request.params.bookingId),
+        parsed.data.decision === 'confirm',
+        caller.language,
+      );
+      if (!result.ok) return void ownerError(response, result);
+      response.json({
+        booking: ownerBooking(
+          result.booking,
+          result.booking.status === 'confirmed' && result.outcome === 'confirmed'
+            ? 'pending'
+            : null,
+        ),
+        outcome: result.outcome,
+        delivery: result.delivery,
+        message: result.message,
+      });
+    }),
+  );
+
+  // Отмена владельцем: событие в Google — «отменено», клиенту — сообщение (6.1, пункт 5).
   router.post(
     '/:id/bookings/:bookingId/cancel',
     handle(async (_builder, caller, request, response) => {
@@ -1600,7 +1643,8 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
       if (!result.ok) return void ownerError(response, result);
       response.json({
         booking: ownerBooking(result.booking, result.booking.calendarSynced ? 'synced' : 'pending'),
-        clientNotified: false,
+        clientNotified: result.delivery === 'sent' || result.delivery === 'in_chat',
+        delivery: result.delivery,
       });
     }),
   );

@@ -135,6 +135,22 @@ export class TelegramChannelRuntime {
     this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
+  /**
+   * Сообщение клиенту не в ответ на его сообщение — итог решения владельца по записи агента-работника
+   * (docs/AGENT_WORKER_V1.md, 6.1, пункт 5). `visitorId` — `tg:<chat>` разговора. Без журнала: строку
+   * решения закрывает один процесс, повтора нет; сетевой сбой — исход неизвестен, повтора нет.
+   */
+  async notifyCustomer(solutionId: string, visitorId: string, text: string): Promise<string> {
+    const match = /^tg:(-?\d{1,20})$/.exec(visitorId);
+    const channel = this.deps.channels.forSolution(solutionId);
+    if (!match || !channel || channel.status !== 'connected') return 'no_channel';
+    if (this.deps.enabledFor && !this.deps.enabledFor(channel.userId)) return 'no_channel';
+    const chatId = Number(match[1]);
+    const chat = await this.deps.chats.get(channel.id, chatId);
+    if (chat?.blockedAt) return 'blocked';
+    return this.send(channel, chatId, text, null);
+  }
+
   /** Все фоновые обработки завершились (тесты). */
   async idle(): Promise<void> {
     while (this.pending.size > 0) await Promise.all([...this.pending]);

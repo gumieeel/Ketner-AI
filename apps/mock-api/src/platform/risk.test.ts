@@ -89,6 +89,12 @@ test('риски словаря выводятся из последствий',
   assert.equal(actionRisk('booking.create'), 'low');
   assert.equal(actionRisk('booking.change'), 'medium');
   assert.equal(actionRisk('booking.reminder'), 'medium');
+  // Запрос на решение владельцу (6.1): строка в Ketner, наружу ничего — сразу и при «подтверждать».
+  assert.equal(actionRisk('booking.request'), 'low');
+  assert.equal(
+    approvalRequirement('booking.request', { alwaysApprove: ['booking.create'] }),
+    'none',
+  );
 });
 
 test('одобрение — отдельно от риска: владелец ужесточает, но не ослабляет', () => {

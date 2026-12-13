@@ -36,6 +36,8 @@ export function newBookingId(): string {
 }
 
 export type BookingChannel = 'web' | 'telegram' | 'whatsapp';
+/** Что ждёт решения владельца (6.1, 6.2). */
+export type PendingChange = 'create' | 'reschedule' | 'cancel';
 export type BookingStatus =
   'awaiting_owner' | 'confirmed' | 'declined' | 'expired' | 'cancelled' | 'rescheduled';
 
@@ -54,7 +56,7 @@ export interface Booking {
   status: BookingStatus;
   confirmedBy: 'auto' | 'owner' | null;
   rescheduledFrom: string | null;
-  pendingChange: 'create' | 'reschedule' | 'cancel' | null;
+  pendingChange: PendingChange | null;
   decisionUntil: string | null;
   calendarSynced: boolean;
   reminderStatus: string;
@@ -88,10 +90,34 @@ export interface BookingRules {
   /** Начало сегодняшних суток бизнеса (по его часовому поясу). */
   dayStart: number;
   now: number;
+  /**
+   * Когда запись ждёт владельца (6.1): `always` — настройка «подтверждать каждую запись», иначе —
+   * только сверх дневного предела. `until` — срок решения; `null` — ждать некогда (до срока меньше
+   * 15 минут): тогда отказ (`daily_cap` или `decision_too_late`), и запись делает человек.
+   */
+  owner: { always: boolean; until: number | null };
 }
 
-export type CreateRefusal = 'slot_taken' | 'customer_limit' | 'daily_cap';
-export type ChangeRefusal = 'slot_taken' | 'not_changeable';
+export type CreateRefusal = 'slot_taken' | 'customer_limit' | 'daily_cap' | 'decision_too_late';
+/** `pending` — по записи уже ждёт решение владельца (перенос или отмена). */
+export type ChangeRefusal = 'slot_taken' | 'not_changeable' | 'pending';
+
+/** Итог ожидающего изменения: решение владельца или истёкший срок. */
+export interface Decided {
+  change: PendingChange;
+  outcome: 'confirmed' | 'declined' | 'expired';
+  /** Строка, по которой решали (после решения). */
+  booking: Booking;
+  /** Перенос: прежняя запись после решения (`rescheduled` или без изменений). */
+  previous: Booking | null;
+  /** Подтверждённый перенос не применён: прежней записи уже нет или она отменена. */
+  previousGone?: boolean;
+}
+
+export type DecideResult =
+  | { ok: true; decided: Decided }
+  /** not_found — нет такой записи у владельца; not_pending — решать уже нечего (решено раньше). */
+  | { ok: false; code: 'not_found' | 'not_pending'; booking?: Booking };
 
 export type DeleteResult =
   | { ok: true; declinedReschedule: boolean }
@@ -109,7 +135,7 @@ export interface BookingStore {
   create(
     input: NewBooking,
     rules: BookingRules,
-  ): Promise<{ ok: true; booking: Booking } | { ok: false; code: CreateRefusal }>;
+  ): Promise<{ ok: true; booking: Booking; capped: boolean } | { ok: false; code: CreateRefusal }>;
   get(solutionId: string, id: string): Promise<Booking | null>;
   /** Занятое записями время в [from, to) — без имён, только интервалы с перерывом после записи. */
   busyBetween(
@@ -128,7 +154,41 @@ export interface BookingStore {
     endsAt: number,
     rules: Pick<BookingRules, 'bufferMinutes' | 'now'>,
   ): Promise<{ ok: true; booking: Booking } | { ok: false; code: ChangeRefusal }>;
+  /**
+   * Перенос ждёт владельца (6.2): новая строка `awaiting_owner`, `pending_change = 'reschedule'`;
+   * прежняя остаётся `confirmed`, её время тоже занято до решения.
+   */
+  requestReschedule(
+    old: Booking,
+    startsAt: number,
+    endsAt: number,
+    rules: Pick<BookingRules, 'bufferMinutes' | 'now'>,
+    until: number,
+  ): Promise<{ ok: true; booking: Booking } | { ok: false; code: ChangeRefusal }>;
+  /** Отмена ждёт владельца (6.2): у записи `pending_change = 'cancel'`, статус `confirmed`. */
+  requestCancel(
+    booking: Booking,
+    until: number,
+  ): Promise<{ ok: true; booking: Booking } | { ok: false; code: 'not_changeable' | 'pending' }>;
+  /**
+   * Отмена подтверждённой записи без ожидающей отмены. Ожидающий перенос этой записи отклоняется в
+   * той же транзакции: иначе его подтверждение «перенесло» бы отменённую запись.
+   */
   cancel(booking: Booking): Promise<Booking | null>;
+  /**
+   * Решение владельца по ожидающему изменению. Срок уже истёк — изменение закрывается как
+   * `expired` (то же, что сделал бы обход). `solutionId` — null: из Telegram, где известен только
+   * владелец.
+   */
+  decide(
+    userId: string,
+    solutionId: string | null,
+    id: string,
+    approve: boolean,
+    now: number,
+  ): Promise<DecideResult>;
+  /** Обход: закрыть изменения с истёкшим сроком решения. Каждое закрывает ровно один процесс. */
+  expireDue(now: number, limit: number): Promise<Decided[]>;
   /** Записи агента для владельца: сначала будущие (ближайшие первыми), затем прошедшие. */
   listForOwner(userId: string, solutionId: string, now: number, limit: number): Promise<Booking[]>;
   deleteByOwner(userId: string, solutionId: string, id: string, now: number): Promise<DeleteResult>;
@@ -230,7 +290,14 @@ export class MemoryBookingStore implements BookingStore {
           row.rescheduledFrom === null &&
           Date.parse(row.createdAt) >= rules.dayStart,
       ).length;
-      if (autoToday >= rules.autoPerDay) return { ok: false as const, code: 'daily_cap' as const };
+      const capped = !rules.owner.always && autoToday >= rules.autoPerDay;
+      const owner = rules.owner.always || capped;
+      if (owner && rules.owner.until === null) {
+        return {
+          ok: false as const,
+          code: capped ? ('daily_cap' as const) : ('decision_too_late' as const),
+        };
+      }
       const at = new Date(this.clock()).toISOString();
       const booking: Booking = {
         id: newBookingId(),
@@ -244,11 +311,11 @@ export class MemoryBookingStore implements BookingStore {
         endsAt: new Date(input.endsAt).toISOString(),
         customerName: input.customerName,
         customerContact: input.customerContact,
-        status: 'confirmed',
-        confirmedBy: 'auto',
+        status: owner ? 'awaiting_owner' : 'confirmed',
+        confirmedBy: owner ? null : 'auto',
         rescheduledFrom: null,
-        pendingChange: null,
-        decisionUntil: null,
+        pendingChange: owner ? 'create' : null,
+        decisionUntil: owner ? new Date(rules.owner.until!).toISOString() : null,
         calendarSynced: false,
         reminderStatus: 'none',
         remindAt: null,
@@ -261,7 +328,7 @@ export class MemoryBookingStore implements BookingStore {
       }
       this.rows.set(booking.id, booking);
       this.visitors.set(booking.id, input.visitorId);
-      return { ok: true as const, booking: { ...booking } };
+      return { ok: true as const, booking: { ...booking }, capped };
     });
   }
 
@@ -305,6 +372,44 @@ export class MemoryBookingStore implements BookingStore {
       .map((row) => ({ ...row }));
   }
 
+  /** Ожидающий перенос этой записи (новая строка `pending_change = 'reschedule'`). */
+  private pendingChild(id: string): Booking | undefined {
+    return [...this.rows.values()].find(
+      (row) => row.rescheduledFrom === id && row.pendingChange === 'reschedule',
+    );
+  }
+
+  /** Подтверждённая запись без ожидающих изменений — или почему её нельзя менять. */
+  private changeable(id: string): Booking | 'not_changeable' | 'pending' {
+    const current = this.rows.get(id);
+    if (!current || current.status !== 'confirmed') return 'not_changeable';
+    if (current.pendingChange !== null || this.pendingChild(id)) return 'pending';
+    return current;
+  }
+
+  private moved(current: Booking, startsAt: number, endsAt: number, pending: number | null) {
+    const at = new Date(this.clock()).toISOString();
+    const booking: Booking = {
+      ...current,
+      id: newBookingId(),
+      startsAt: new Date(startsAt).toISOString(),
+      endsAt: new Date(endsAt).toISOString(),
+      status: pending === null ? 'confirmed' : 'awaiting_owner',
+      confirmedBy: pending === null ? 'auto' : null,
+      rescheduledFrom: current.id,
+      pendingChange: pending === null ? null : 'reschedule',
+      decisionUntil: pending === null ? null : new Date(pending).toISOString(),
+      calendarSynced: false,
+      reminderStatus: 'none',
+      remindAt: null,
+      createdAt: at,
+      updatedAt: at,
+    };
+    this.rows.set(booking.id, booking);
+    this.visitors.set(booking.id, this.visitors.get(current.id) ?? '');
+    return booking;
+  }
+
   async reschedule(
     old: Booking,
     startsAt: number,
@@ -312,36 +417,53 @@ export class MemoryBookingStore implements BookingStore {
     rules: Pick<BookingRules, 'bufferMinutes' | 'now'>,
   ) {
     return this.locked(() => {
-      const current = this.rows.get(old.id);
-      if (!current || current.status !== 'confirmed' || current.pendingChange !== null) {
-        return { ok: false as const, code: 'not_changeable' as const };
-      }
+      const current = this.changeable(old.id);
+      if (typeof current === 'string') return { ok: false as const, code: current };
       if (this.overlaps(old.solutionId, startsAt, endsAt, rules.bufferMinutes, rules.now, old.id)) {
         return { ok: false as const, code: 'slot_taken' as const };
       }
-      const at = new Date(this.clock()).toISOString();
-      const booking: Booking = {
-        ...current,
-        id: newBookingId(),
-        startsAt: new Date(startsAt).toISOString(),
-        endsAt: new Date(endsAt).toISOString(),
-        confirmedBy: 'auto',
-        rescheduledFrom: current.id,
-        calendarSynced: false,
-        reminderStatus: 'none',
-        remindAt: null,
-        createdAt: at,
-        updatedAt: at,
-      };
-      this.rows.set(booking.id, booking);
-      this.visitors.set(booking.id, this.visitors.get(current.id) ?? '');
+      const booking = this.moved(current, startsAt, endsAt, null);
       this.rows.set(current.id, {
         ...current,
         status: 'rescheduled',
         calendarSynced: false,
-        updatedAt: at,
+        reminderStatus: 'none',
+        remindAt: null,
+        updatedAt: booking.createdAt,
       });
       return { ok: true as const, booking: { ...booking } };
+    });
+  }
+
+  async requestReschedule(
+    old: Booking,
+    startsAt: number,
+    endsAt: number,
+    rules: Pick<BookingRules, 'bufferMinutes' | 'now'>,
+    until: number,
+  ) {
+    return this.locked(() => {
+      const current = this.changeable(old.id);
+      if (typeof current === 'string') return { ok: false as const, code: current };
+      if (this.overlaps(old.solutionId, startsAt, endsAt, rules.bufferMinutes, rules.now, old.id)) {
+        return { ok: false as const, code: 'slot_taken' as const };
+      }
+      return { ok: true as const, booking: { ...this.moved(current, startsAt, endsAt, until) } };
+    });
+  }
+
+  async requestCancel(booking: Booking, until: number) {
+    return this.locked(() => {
+      const current = this.changeable(booking.id);
+      if (typeof current === 'string') return { ok: false as const, code: current };
+      const next: Booking = {
+        ...current,
+        pendingChange: 'cancel',
+        decisionUntil: new Date(until).toISOString(),
+        updatedAt: new Date(this.clock()).toISOString(),
+      };
+      this.rows.set(current.id, next);
+      return { ok: true as const, booking: { ...next } };
     });
   }
 
@@ -349,17 +471,89 @@ export class MemoryBookingStore implements BookingStore {
     return this.locked(() => {
       const current = this.rows.get(booking.id);
       if (!current || current.status !== 'confirmed' || current.pendingChange !== null) return null;
+      const at = new Date(this.clock()).toISOString();
+      const child = this.pendingChild(current.id);
+      if (child) this.rows.set(child.id, { ...closedRow(child, 'declined'), updatedAt: at });
       const next: Booking = {
         ...current,
         status: 'cancelled',
         calendarSynced: false,
         reminderStatus: 'none',
         remindAt: null,
-        updatedAt: new Date(this.clock()).toISOString(),
+        updatedAt: at,
       };
       this.rows.set(current.id, next);
       return { ...next };
     });
+  }
+
+  /** Закрыть ожидающее изменение строки (под блокировкой). */
+  private close(row: Booking, outcome: Decided['outcome']): Decided {
+    const change = row.pendingChange!;
+    const at = new Date(this.clock()).toISOString();
+    const previousRow =
+      change === 'reschedule' && row.rescheduledFrom ? this.rows.get(row.rescheduledFrom) : null;
+    if (outcome === 'confirmed' && change === 'reschedule' && previousRow?.status !== 'confirmed') {
+      // Прежней записи уже нет или она отменена: перенос не применяется.
+      const declined = { ...closedRow(row, 'declined'), updatedAt: at };
+      this.rows.set(row.id, declined);
+      return {
+        change,
+        outcome: 'declined',
+        booking: { ...declined },
+        previous: previousRow ? { ...previousRow } : null,
+        previousGone: true,
+      };
+    }
+    const next = { ...closedRow(row, outcome), updatedAt: at };
+    this.rows.set(row.id, next);
+    let previous: Booking | null = previousRow ? { ...previousRow } : null;
+    if (outcome === 'confirmed' && change === 'reschedule' && previousRow) {
+      previous = {
+        ...previousRow,
+        status: 'rescheduled',
+        calendarSynced: false,
+        reminderStatus: 'none',
+        remindAt: null,
+        updatedAt: at,
+      };
+      this.rows.set(previousRow.id, previous);
+    }
+    return { change, outcome, booking: { ...next }, previous: previous ? { ...previous } : null };
+  }
+
+  async decide(
+    userId: string,
+    solutionId: string | null,
+    id: string,
+    approve: boolean,
+    now: number,
+  ): Promise<DecideResult> {
+    return this.locked(() => {
+      const row = this.rows.get(id);
+      if (!row || row.userId !== userId || (solutionId !== null && row.solutionId !== solutionId))
+        return { ok: false, code: 'not_found' };
+      if (row.pendingChange === null || row.decisionUntil === null)
+        return { ok: false, code: 'not_pending', booking: { ...row } };
+      if (Date.parse(row.decisionUntil) <= now)
+        return { ok: true, decided: this.close(row, 'expired') };
+      return { ok: true, decided: this.close(row, approve ? 'confirmed' : 'declined') };
+    });
+  }
+
+  async expireDue(now: number, limit: number) {
+    return this.locked(() =>
+      [...this.rows.values()]
+        .filter(
+          (row) =>
+            row.pendingChange !== null &&
+            row.decisionUntil !== null &&
+            Date.parse(row.decisionUntil) <= now,
+        )
+        .sort((a, b) => Date.parse(a.decisionUntil!) - Date.parse(b.decisionUntil!))
+        .slice(0, limit)
+        .map((row) => this.close(row, 'expired')),
+    );
   }
 
   async listForOwner(userId: string, solutionId: string, now: number, limit: number) {
@@ -396,13 +590,7 @@ export class MemoryBookingStore implements BookingStore {
         if (other.rescheduledFrom !== id) continue;
         if (other.pendingChange === 'reschedule') {
           declinedReschedule = true;
-          this.rows.set(other.id, {
-            ...other,
-            status: 'declined',
-            pendingChange: null,
-            decisionUntil: null,
-            rescheduledFrom: null,
-          });
+          this.rows.set(other.id, { ...closedRow(other, 'declined'), rescheduledFrom: null });
         } else {
           this.rows.set(other.id, { ...other, rescheduledFrom: null });
         }
@@ -459,6 +647,29 @@ export class MemoryBookingStore implements BookingStore {
         this.rows.set(row.id, { ...row, conversationId: null });
     }
   }
+}
+
+/**
+ * Строка после решения по её ожидающему изменению (6.1, 6.2). Создание и перенос: `confirmed`
+ * (владелец), `declined` или `expired` — время освобождается. Отмена: подтверждена — `cancelled`,
+ * иначе запись остаётся `confirmed` без ожидания.
+ */
+function closedRow(row: Booking, outcome: Decided['outcome']): Booking {
+  const cleared = { ...row, pendingChange: null, decisionUntil: null };
+  if (row.pendingChange === 'cancel') {
+    return outcome === 'confirmed'
+      ? {
+          ...cleared,
+          status: 'cancelled',
+          calendarSynced: false,
+          reminderStatus: 'none',
+          remindAt: null,
+        }
+      : cleared;
+  }
+  return outcome === 'confirmed'
+    ? { ...cleared, status: 'confirmed', confirmedBy: 'owner', calendarSynced: false }
+    : { ...cleared, status: outcome };
 }
 
 /** Статусы, у которых в Google есть что поддерживать: событие или его отмена. */
@@ -624,13 +835,23 @@ export class PostgresBookingStore implements BookingStore {
       if (Number(counts[0]?.active ?? 0) >= rules.perCustomerActive) {
         return { ok: false as const, code: 'customer_limit' as const };
       }
-      if (Number(counts[0]?.auto_today ?? 0) >= rules.autoPerDay) {
-        return { ok: false as const, code: 'daily_cap' as const };
+      const capped = !rules.owner.always && Number(counts[0]?.auto_today ?? 0) >= rules.autoPerDay;
+      const owner = rules.owner.always || capped;
+      if (owner && rules.owner.until === null) {
+        return {
+          ok: false as const,
+          code: capped ? ('daily_cap' as const) : ('decision_too_late' as const),
+        };
       }
       const rows = await tx.query<BookingRow>(
         `INSERT INTO agent_bookings (id, user_id, solution_id, conversation_id, channel, service_key,
-           service_name, starts_at, ends_at, customer_name, customer_contact, status, confirmed_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz, $9::timestamptz, $10, $11, 'confirmed', 'auto')
+           service_name, starts_at, ends_at, customer_name, customer_contact, status, confirmed_by,
+           pending_change, decision_until)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz, $9::timestamptz, $10, $11,
+           CASE WHEN $12::timestamptz IS NULL THEN 'confirmed' ELSE 'awaiting_owner' END,
+           CASE WHEN $12::timestamptz IS NULL THEN 'auto' END,
+           CASE WHEN $12::timestamptz IS NOT NULL THEN 'create' END,
+           $12::timestamptz)
          RETURNING *`,
         [
           newBookingId(),
@@ -644,9 +865,10 @@ export class PostgresBookingStore implements BookingStore {
           new Date(input.endsAt).toISOString(),
           input.customerName,
           input.customerContact,
+          owner ? new Date(rules.owner.until!).toISOString() : null,
         ],
       );
-      return { ok: true as const, booking: toBooking(rows[0]) };
+      return { ok: true as const, booking: toBooking(rows[0]), capped };
     });
   }
 
@@ -697,20 +919,35 @@ export class PostgresBookingStore implements BookingStore {
     return rows.map(toBooking);
   }
 
-  async reschedule(
+  /** Под блокировкой: подтверждённая запись без ожидающих изменений — или почему нельзя менять. */
+  private async changeable(
+    tx: SqlRunner,
+    booking: Booking,
+  ): Promise<BookingRow | 'not_changeable' | 'pending'> {
+    const rows = await tx.query<BookingRow & { pending_child: boolean }>(
+      `SELECT b.*, EXISTS (SELECT 1 FROM agent_bookings p
+                            WHERE p.rescheduled_from = b.id AND p.pending_change = 'reschedule') AS pending_child
+         FROM agent_bookings b WHERE b.id = $1 AND b.solution_id = $2 FOR UPDATE`,
+      [booking.id, booking.solutionId],
+    );
+    const row = rows[0];
+    if (!row || row.status !== 'confirmed') return 'not_changeable';
+    if (row.pending_change !== null || row.pending_child) return 'pending';
+    return row;
+  }
+
+  /** Перенос: сам (`until` = null) или ждёт владельца. */
+  private async move(
     old: Booking,
     startsAt: number,
     endsAt: number,
     rules: Pick<BookingRules, 'bufferMinutes' | 'now'>,
+    until: number | null,
   ) {
     return this.transaction(async (tx) => {
       await tx.query(LOCK_SQL, [old.solutionId]);
-      const current = await tx.query<BookingRow>(
-        `SELECT * FROM agent_bookings WHERE id = $1 AND solution_id = $2
-            AND status = 'confirmed' AND pending_change IS NULL`,
-        [old.id, old.solutionId],
-      );
-      if (!current[0]) return { ok: false as const, code: 'not_changeable' as const };
+      const current = await this.changeable(tx, old);
+      if (typeof current === 'string') return { ok: false as const, code: current };
       if (
         await this.overlaps(
           tx,
@@ -727,32 +964,203 @@ export class PostgresBookingStore implements BookingStore {
       const rows = await tx.query<BookingRow>(
         `INSERT INTO agent_bookings (id, user_id, solution_id, conversation_id, channel, service_key,
            service_name, starts_at, ends_at, customer_name, customer_contact, status, confirmed_by,
-           rescheduled_from)
+           rescheduled_from, pending_change, decision_until)
          SELECT $1, user_id, solution_id, conversation_id, channel, service_key, service_name,
-                $2::timestamptz, $3::timestamptz, customer_name, customer_contact, 'confirmed', 'auto', id
+                $2::timestamptz, $3::timestamptz, customer_name, customer_contact,
+                CASE WHEN $5::timestamptz IS NULL THEN 'confirmed' ELSE 'awaiting_owner' END,
+                CASE WHEN $5::timestamptz IS NULL THEN 'auto' END, id,
+                CASE WHEN $5::timestamptz IS NOT NULL THEN 'reschedule' END, $5::timestamptz
            FROM agent_bookings WHERE id = $4
          RETURNING *`,
-        [newBookingId(), new Date(startsAt).toISOString(), new Date(endsAt).toISOString(), old.id],
+        [
+          newBookingId(),
+          new Date(startsAt).toISOString(),
+          new Date(endsAt).toISOString(),
+          old.id,
+          until === null ? null : new Date(until).toISOString(),
+        ],
       );
-      await tx.query(
-        `UPDATE agent_bookings SET status = 'rescheduled', calendar_synced = false,
-                reminder_status = 'none', remind_at = NULL, updated_at = now()
-          WHERE id = $1`,
-        [old.id],
+      if (until === null) {
+        await tx.query(
+          `UPDATE agent_bookings SET status = 'rescheduled', calendar_synced = false,
+                  reminder_status = 'none', remind_at = NULL, updated_at = now()
+            WHERE id = $1`,
+          [old.id],
+        );
+      }
+      return { ok: true as const, booking: toBooking(rows[0]) };
+    });
+  }
+
+  async reschedule(
+    old: Booking,
+    startsAt: number,
+    endsAt: number,
+    rules: Pick<BookingRules, 'bufferMinutes' | 'now'>,
+  ) {
+    return this.move(old, startsAt, endsAt, rules, null);
+  }
+
+  async requestReschedule(
+    old: Booking,
+    startsAt: number,
+    endsAt: number,
+    rules: Pick<BookingRules, 'bufferMinutes' | 'now'>,
+    until: number,
+  ) {
+    return this.move(old, startsAt, endsAt, rules, until);
+  }
+
+  async requestCancel(booking: Booking, until: number) {
+    return this.transaction(async (tx) => {
+      await tx.query(LOCK_SQL, [booking.solutionId]);
+      const current = await this.changeable(tx, booking);
+      if (typeof current === 'string') return { ok: false as const, code: current };
+      const rows = await tx.query<BookingRow>(
+        `UPDATE agent_bookings SET pending_change = 'cancel', decision_until = $2::timestamptz,
+                updated_at = now()
+          WHERE id = $1 RETURNING *`,
+        [booking.id, new Date(until).toISOString()],
       );
       return { ok: true as const, booking: toBooking(rows[0]) };
     });
   }
 
   async cancel(booking: Booking) {
-    const rows = await this.sql.query<BookingRow>(
-      `UPDATE agent_bookings SET status = 'cancelled', calendar_synced = false,
-              reminder_status = 'none', remind_at = NULL, updated_at = now()
-        WHERE id = $1 AND solution_id = $2 AND status = 'confirmed' AND pending_change IS NULL
-        RETURNING *`,
-      [booking.id, booking.solutionId],
+    return this.transaction(async (tx) => {
+      await tx.query(LOCK_SQL, [booking.solutionId]);
+      const rows = await tx.query<BookingRow>(
+        `UPDATE agent_bookings SET status = 'cancelled', calendar_synced = false,
+                reminder_status = 'none', remind_at = NULL, updated_at = now()
+          WHERE id = $1 AND solution_id = $2 AND status = 'confirmed' AND pending_change IS NULL
+          RETURNING *`,
+        [booking.id, booking.solutionId],
+      );
+      if (!rows[0]) return null;
+      await tx.query(
+        `UPDATE agent_bookings SET status = 'declined', pending_change = NULL, decision_until = NULL,
+                updated_at = now()
+          WHERE rescheduled_from = $1 AND pending_change = 'reschedule'`,
+        [booking.id],
+      );
+      return toBooking(rows[0]);
+    });
+  }
+
+  /** Закрыть ожидающее изменение строки (в транзакции, под блокировкой решения). */
+  private async close(
+    tx: SqlRunner,
+    row: BookingRow,
+    outcome: Decided['outcome'],
+  ): Promise<Decided> {
+    const change = row.pending_change!;
+    let previous: BookingRow | null = null;
+    if (change === 'reschedule' && row.rescheduled_from) {
+      const found = await tx.query<BookingRow>(
+        `SELECT * FROM agent_bookings WHERE id = $1 FOR UPDATE`,
+        [row.rescheduled_from],
+      );
+      previous = found[0] ?? null;
+    }
+    let applied = outcome;
+    let previousGone = false;
+    if (outcome === 'confirmed' && change === 'reschedule' && previous?.status !== 'confirmed') {
+      applied = 'declined';
+      previousGone = true;
+    }
+    const updated = await tx.query<BookingRow>(
+      change === 'cancel'
+        ? `UPDATE agent_bookings SET pending_change = NULL, decision_until = NULL,
+                  status = CASE WHEN $2 = 'confirmed' THEN 'cancelled' ELSE status END,
+                  calendar_synced = CASE WHEN $2 = 'confirmed' THEN false ELSE calendar_synced END,
+                  reminder_status = CASE WHEN $2 = 'confirmed' THEN 'none' ELSE reminder_status END,
+                  remind_at = CASE WHEN $2 = 'confirmed' THEN NULL ELSE remind_at END,
+                  updated_at = now()
+            WHERE id = $1 RETURNING *`
+        : `UPDATE agent_bookings SET pending_change = NULL, decision_until = NULL, status = $2,
+                  confirmed_by = CASE WHEN $2 = 'confirmed' THEN 'owner' ELSE confirmed_by END,
+                  calendar_synced = false, updated_at = now()
+            WHERE id = $1 RETURNING *`,
+      [row.id, applied],
     );
-    return rows[0] ? toBooking(rows[0]) : null;
+    if (applied === 'confirmed' && change === 'reschedule' && previous) {
+      const moved = await tx.query<BookingRow>(
+        `UPDATE agent_bookings SET status = 'rescheduled', calendar_synced = false,
+                reminder_status = 'none', remind_at = NULL, updated_at = now()
+          WHERE id = $1 RETURNING *`,
+        [previous.id],
+      );
+      previous = moved[0] ?? previous;
+    }
+    return {
+      change,
+      outcome: applied,
+      booking: toBooking(updated[0]),
+      previous: previous ? toBooking(previous) : null,
+      ...(previousGone ? { previousGone } : {}),
+    };
+  }
+
+  async decide(
+    userId: string,
+    solutionId: string | null,
+    id: string,
+    approve: boolean,
+    now: number,
+  ): Promise<DecideResult> {
+    const found = await this.sql.query<{ solution_id: string }>(
+      `SELECT solution_id FROM agent_bookings
+        WHERE id = $1 AND user_id = $2 AND ($3::text IS NULL OR solution_id = $3)`,
+      [id, userId, solutionId],
+    );
+    const solution = found[0]?.solution_id;
+    if (!solution) return { ok: false, code: 'not_found' };
+    return this.transaction(async (tx) => {
+      await tx.query(LOCK_SQL, [solution]);
+      const rows = await tx.query<BookingRow>(
+        `SELECT * FROM agent_bookings WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+        [id, userId],
+      );
+      const row = rows[0];
+      if (!row) return { ok: false, code: 'not_found' } as const;
+      if (row.pending_change === null || row.decision_until === null)
+        return { ok: false, code: 'not_pending', booking: toBooking(row) } as const;
+      const overdue = Date.parse(iso(row.decision_until)) <= now;
+      return {
+        ok: true,
+        decided: await this.close(
+          tx,
+          row,
+          overdue ? 'expired' : approve ? 'confirmed' : 'declined',
+        ),
+      } as const;
+    });
+  }
+
+  async expireDue(now: number, limit: number) {
+    const due = await this.sql.query<{ id: string; solution_id: string }>(
+      `SELECT id, solution_id FROM agent_bookings
+        WHERE decision_until IS NOT NULL AND decision_until <= $1::timestamptz
+        ORDER BY decision_until LIMIT $2`,
+      [new Date(now).toISOString(), limit],
+    );
+    const closed: Decided[] = [];
+    for (const item of due) {
+      const result = await this.transaction(async (tx) => {
+        await tx.query(LOCK_SQL, [item.solution_id]);
+        // Решение владельца или другой процесс могли успеть: строка берётся, только если срок всё ещё
+        // истёк и изменение не закрыто.
+        const rows = await tx.query<BookingRow>(
+          `SELECT * FROM agent_bookings
+            WHERE id = $1 AND pending_change IS NOT NULL AND decision_until <= $2::timestamptz
+            FOR UPDATE`,
+          [item.id, new Date(now).toISOString()],
+        );
+        return rows[0] ? this.close(tx, rows[0], 'expired') : null;
+      });
+      if (result) closed.push(result);
+    }
+    return closed;
   }
 
   async listForOwner(userId: string, solutionId: string, now: number, limit: number) {

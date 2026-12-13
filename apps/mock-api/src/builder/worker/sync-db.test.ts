@@ -86,6 +86,7 @@ test('Postgres: копия записи в Google через журнал исп
       autoPerDay: 20,
       dayStart: Date.now() - HOUR,
       now: Date.now(),
+      owner: { always: false, until: null },
     },
   );
   assert.ok(created.ok);
@@ -145,6 +146,48 @@ test('Postgres: копия записи в Google через журнал исп
     ],
   );
   assert.deepEqual(await bookings.unsynced(10), []);
+  // «Ждёт владельца»: в Google ничего до решения; после «Подтвердить» — `owner_approval:<id>`
+  // (проверка базы execution_effects_authorized_by_check).
+  const asked = await bookings.create(
+    {
+      userId: 'u-w',
+      solutionId: 'sol-w',
+      conversationId: 'conv-1',
+      visitorId: 'tg:1',
+      channel: 'telegram',
+      serviceKey: 'cut',
+      serviceName: 'Стрижка',
+      startsAt: start + 2 * HOUR,
+      endsAt: start + 3 * HOUR,
+      customerName: 'Анна',
+      customerContact: null,
+    },
+    {
+      bufferMinutes: 0,
+      perCustomerActive: 2,
+      autoPerDay: 20,
+      dayStart: Date.now() - HOUR,
+      now: Date.now(),
+      owner: { always: true, until: Date.now() + HOUR },
+    },
+  );
+  assert.ok(asked.ok);
+  const askedId = asked.booking.id;
+  assert.deepEqual(await bookings.unsynced(10), [], 'ждущая владельца — не в Google');
+  const decided = await bookings.decide('u-w', null, askedId, true, Date.now());
+  assert.ok(decided.ok);
+  sync.kick(decided.decided.booking, `owner_approval:${askedId}`);
+  await sync.drain();
+  assert.equal(calendar.events.get(calendarId)?.get(askedId)?.status, 'confirmed');
+  const approved = await sql.runner.query<{ authorized_by: string }>(
+    `SELECT f.authorized_by FROM execution_effects f WHERE f.execution_id = $1`,
+    [`booking:${askedId}:create`],
+  );
+  assert.deepEqual(
+    approved.map((row) => row.authorized_by),
+    [`owner_approval:${askedId}`],
+  );
+
   // Строка снова синхронна — удалить владельцу можно (прошедшей она станет позже; здесь — будущая отменённая).
   assert.deepEqual(await bookings.deleteByOwner('u-w', 'sol-w', id, Date.now()), {
     ok: true,

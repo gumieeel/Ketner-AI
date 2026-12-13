@@ -1581,3 +1581,45 @@ test('сообщение владельцу в Telegram: только при п�
   h.bot.callApi = async <T>() => null as T | null;
   await assert.rejects(() => h.bot.notifyOwner(buyer.user.id, 'x'), /не принял/);
 });
+
+test('запись агента ждёт владельца: кнопки в Telegram, решает только владелец записи', async (t) => {
+  const h = await harness();
+  t.after(() => h.server.close());
+  const { buyer } = await h.linkedBuyer(7997);
+  const { buyer: stranger } = await h.linkedBuyer(7998);
+  const id = 'bk' + 'a'.repeat(24);
+  await h.bot.notifyOwnerDecision(buyer.user.id, 'Новая запись: Стрижка', id);
+  const sent = h.bot.last('sendMessage')!;
+  const keyboard = (sent.body.reply_markup as { inline_keyboard: { callback_data?: string }[][] })
+    .inline_keyboard;
+  assert.deepEqual(
+    keyboard[0]!.map((button) => button.callback_data),
+    [`bk:y:${id}`, `bk:n:${id}`],
+  );
+  assert.ok(Buffer.byteLength(`bk:y:${id}`) <= 64);
+
+  const decisions: Array<[string, string, boolean]> = [];
+  h.bot.attachBookingDecisions({
+    decide: async (userId, bookingId, approve) => {
+      decisions.push([userId, bookingId, approve]);
+      return userId === buyer.user.id
+        ? { ok: true, message: 'Подтверждено. Клиенту отправлено сообщение.' }
+        : { ok: false, message: 'Запись не найдена' };
+    },
+  });
+  // Чужой аккаунт: решение спрашивается от его имени и получает «не найдена».
+  await h.callback(7998, `bk:y:${id}`);
+  assert.deepEqual(decisions.at(-1), [stranger.user.id, id, true]);
+  assert.equal(h.bot.last('answerCallbackQuery')?.body.text, 'Запись не найдена');
+  // Непривязанный чат — без решения.
+  const before = decisions.length;
+  await h.callback(1234567, `bk:n:${id}`);
+  assert.equal(decisions.length, before);
+  assert.match(String(h.bot.last('answerCallbackQuery')?.body.text), /не привязан/);
+  // Владелец: решение, кнопки снимаются, итог — в сообщении.
+  await h.callback(7997, `bk:n:${id}`);
+  assert.deepEqual(decisions.at(-1), [buyer.user.id, id, false]);
+  const edited = h.bot.last('editMessageText')!;
+  assert.match(String(edited.body.text), /Подтверждено\. Клиенту отправлено сообщение\./);
+  assert.equal(edited.body.reply_markup, undefined);
+});

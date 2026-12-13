@@ -192,6 +192,7 @@ test('агент-работник по HTTP: настройки, «Записи�
       autoPerDay: 20,
       dayStart: Date.now() - HOUR,
       now: Date.now(),
+      owner: { always: false, until: null },
     },
   );
   assert.ok(made.ok);
@@ -245,6 +246,62 @@ test('агент-работник по HTTP: настройки, «Записи�
   assert.equal(missing.status, 404);
   assert.equal((await json(missing)).error.code, 'not_found');
   assert.equal((await call(owner, 'DELETE', '/bookings/not-an-id')).status, 404);
+
+  // «Ждёт владельца» (6.1): решение из «Записей».
+  const asked = await app.bookings.create(
+    {
+      userId: owner.userId,
+      solutionId: 'sol-salon',
+      conversationId: 'conv-2',
+      visitorId: 'tg:2',
+      channel: 'telegram',
+      serviceKey: 'cut',
+      serviceName: 'Стрижка',
+      startsAt,
+      endsAt: startsAt + HOUR,
+      customerName: 'Борис',
+      customerContact: null,
+    },
+    {
+      bufferMinutes: 0,
+      perCustomerActive: 2,
+      autoPerDay: 20,
+      dayStart: Date.now() - HOUR,
+      now: Date.now(),
+      owner: { always: true, until: Date.now() + HOUR },
+    },
+  );
+  assert.ok(asked.ok);
+  const askedId = asked.booking.id;
+  const pendingList = await json(await call(owner, 'GET', '/bookings'));
+  const pendingRow = pendingList.bookings.find((b: Record<string, unknown>) => b.id === askedId);
+  assert.equal(pendingRow.status, 'awaiting_owner');
+  assert.equal(pendingRow.pendingChange, 'create');
+  assert.equal(pendingRow.decisionUntil, asked.booking.decisionUntil);
+  assert.equal(pendingRow.calendar, null, 'в Google до решения ничего');
+  const bad = await call(owner, 'POST', `/bookings/${askedId}/decision`, { decision: 'maybe' });
+  assert.equal(bad.status, 400);
+  assert.equal((await json(bad)).error.code, 'validation_failed');
+  assert.equal(
+    (await call(stranger, 'POST', `/bookings/${askedId}/decision`, { decision: 'confirm' })).status,
+    404,
+  );
+  const decided = await call(owner, 'POST', `/bookings/${askedId}/decision`, {
+    decision: 'confirm',
+  });
+  assert.equal(decided.status, 200);
+  const decidedBody = await json(decided);
+  assert.equal(decidedBody.outcome, 'confirmed');
+  assert.equal(decidedBody.booking.status, 'confirmed');
+  assert.equal(decidedBody.booking.confirmedBy, 'owner');
+  assert.equal(decidedBody.booking.pendingChange, null);
+  assert.equal(decidedBody.delivery, 'no_conversation');
+  assert.match(decidedBody.message, /^Подтверждено\. Диалог с клиентом удалён/);
+  const twice = await call(owner, 'POST', `/bookings/${askedId}/decision`, { decision: 'decline' });
+  assert.equal(twice.status, 409);
+  const twiceBody = await json(twice);
+  assert.equal(twiceBody.error.code, 'not_pending');
+  assert.match(twiceBody.error.message, /Решение уже принято: запись подтверждена/);
 });
 
 test('агент-работник по HTTP: аккаунт не в пилоте — настройки видны, включить нельзя', async (t) => {

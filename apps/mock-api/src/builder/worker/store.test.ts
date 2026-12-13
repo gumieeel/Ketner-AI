@@ -30,6 +30,7 @@ const rules = (over: Partial<BookingRules> = {}): BookingRules => ({
   autoPerDay: 20,
   dayStart: NOW - HOUR,
   now: Date.now(),
+  owner: { always: false, until: null },
   ...over,
 });
 
@@ -351,6 +352,204 @@ async function suite(name: string, open: (t: test.TestContext) => Promise<Harnes
     assert.deepEqual(await h.store.activeForVisitor('sol-w', 'tg:1', Date.now()), []);
   });
 
+  test(`${name}: «ждёт владельца» — запрос, решение, срок (6.1)`, async (t) => {
+    const h = await ready(t);
+    if (!h) return;
+    const now = Date.now();
+    const owner = (until: number | null, always = true) => rules({ owner: { always, until } });
+    // Ждать некогда — отказ без строки.
+    assert.deepEqual(await h.store.create(input(), owner(null)), {
+      ok: false,
+      code: 'decision_too_late',
+    });
+    const asked = await h.store.create(input(), owner(now + HOUR));
+    assert.ok(asked.ok);
+    if (!asked.ok) return;
+    assert.equal(asked.booking.status, 'awaiting_owner');
+    assert.equal(asked.booking.confirmedBy, null);
+    assert.equal(asked.booking.pendingChange, 'create');
+    assert.equal(asked.capped, false);
+    // Время держится до срока.
+    assert.deepEqual(
+      await h.store.create(input({ visitorId: 'tg:2', conversationId: 'conv-2' }), rules()),
+      { ok: false, code: 'slot_taken' },
+    );
+    assert.deepEqual(await h.store.decide('u-x', null, asked.booking.id, true, now), {
+      ok: false,
+      code: 'not_found',
+    });
+    assert.deepEqual(await h.store.decide('u-w', 'sol-x', asked.booking.id, true, now), {
+      ok: false,
+      code: 'not_found',
+    });
+    const confirmed = await h.store.decide('u-w', null, asked.booking.id, true, now);
+    assert.ok(confirmed.ok);
+    if (!confirmed.ok) return;
+    assert.equal(confirmed.decided.outcome, 'confirmed');
+    assert.equal(confirmed.decided.booking.status, 'confirmed');
+    assert.equal(confirmed.decided.booking.confirmedBy, 'owner');
+    assert.equal(confirmed.decided.booking.pendingChange, null);
+    assert.equal(confirmed.decided.booking.decisionUntil, null);
+    const again = await h.store.decide('u-w', null, asked.booking.id, false, now);
+    assert.equal(again.ok, false);
+    assert.equal(!again.ok && again.code, 'not_pending');
+
+    // Отказ освобождает время.
+    const later = input({
+      visitorId: 'tg:2',
+      conversationId: 'conv-2',
+      startsAt: BASE + 2 * HOUR,
+      endsAt: BASE + 3 * HOUR,
+    });
+    const second = await h.store.create(later, owner(now + HOUR));
+    assert.ok(second.ok);
+    if (!second.ok) return;
+    const declined = await h.store.decide('u-w', 'sol-w', second.booking.id, false, now);
+    assert.ok(declined.ok && declined.decided.booking.status === 'declined');
+    assert.equal((await h.store.create(later, rules())).ok, true);
+
+    // Срок: решение после срока закрывает как expired; обход — остальные, каждую один раз.
+    const third = await h.store.create(
+      input({
+        visitorId: 'tg:3',
+        conversationId: 'conv-3',
+        startsAt: BASE + 4 * HOUR,
+        endsAt: BASE + 5 * HOUR,
+      }),
+      owner(now + HOUR),
+    );
+    const fourth = await h.store.create(
+      input({
+        visitorId: 'tg:4',
+        conversationId: 'conv-4',
+        startsAt: BASE + 6 * HOUR,
+        endsAt: BASE + 7 * HOUR,
+      }),
+      owner(now + HOUR),
+    );
+    assert.ok(third.ok && fourth.ok);
+    if (!third.ok || !fourth.ok) return;
+    assert.deepEqual(await h.store.expireDue(now + HOUR - 1, 10), []);
+    const late = await h.store.decide('u-w', null, third.booking.id, true, now + HOUR);
+    assert.ok(late.ok && late.decided.outcome === 'expired');
+    assert.equal(late.ok && late.decided.booking.status, 'expired');
+    const swept = await h.store.expireDue(now + HOUR, 10);
+    assert.deepEqual(
+      swept.map((item) => [item.booking.id, item.change, item.outcome, item.booking.status]),
+      [[fourth.booking.id, 'create', 'expired', 'expired']],
+    );
+    assert.deepEqual(await h.store.expireDue(now + HOUR, 10), []);
+  });
+
+  test(`${name}: дневной предел — сверх него «ждёт владельца», а не отказ`, async (t) => {
+    const h = await ready(t);
+    if (!h) return;
+    const now = Date.now();
+    const cap = rules({ autoPerDay: 1, owner: { always: false, until: now + HOUR } });
+    const first = await h.store.create(input(), cap);
+    assert.ok(first.ok && first.booking.status === 'confirmed' && !first.capped);
+    const second = await h.store.create(
+      input({
+        visitorId: 'tg:2',
+        conversationId: 'conv-2',
+        startsAt: BASE + 2 * HOUR,
+        endsAt: BASE + 3 * HOUR,
+      }),
+      cap,
+    );
+    assert.ok(second.ok && second.booking.status === 'awaiting_owner' && second.capped);
+    // Подтверждённая владельцем в предел автозаписей не входит; ждать некогда — отказ daily_cap.
+    if (second.ok) await h.store.decide('u-w', null, second.booking.id, true, now);
+    assert.deepEqual(
+      await h.store.create(
+        input({
+          visitorId: 'tg:3',
+          conversationId: 'conv-3',
+          startsAt: BASE + 4 * HOUR,
+          endsAt: BASE + 5 * HOUR,
+        }),
+        rules({ autoPerDay: 1, owner: { always: false, until: null } }),
+      ),
+      { ok: false, code: 'daily_cap' },
+    );
+  });
+
+  test(`${name}: перенос и отмена ждут владельца (6.2)`, async (t) => {
+    const h = await ready(t);
+    if (!h) return;
+    const now = Date.now();
+    const made = await h.store.create(input(), rules());
+    assert.ok(made.ok);
+    if (!made.ok) return;
+    const old = made.booking;
+    const at = (n: number) => [BASE + n * HOUR, BASE + (n + 1) * HOUR] as const;
+    const asked = await h.store.requestReschedule(old, ...at(3), rules(), now + HOUR);
+    assert.ok(asked.ok);
+    if (!asked.ok) return;
+    assert.equal(asked.booking.status, 'awaiting_owner');
+    assert.equal(asked.booking.pendingChange, 'reschedule');
+    assert.equal(asked.booking.rescheduledFrom, old.id);
+    assert.equal((await h.store.get('sol-w', old.id))?.status, 'confirmed');
+    // Пока ждёт — ни второй перенос, ни отмена, ни перенос сам.
+    assert.deepEqual(await h.store.requestReschedule(old, ...at(5), rules(), now + HOUR), {
+      ok: false,
+      code: 'pending',
+    });
+    assert.deepEqual(await h.store.requestCancel(old, now + HOUR), { ok: false, code: 'pending' });
+    assert.deepEqual(await h.store.reschedule(old, ...at(5), rules()), {
+      ok: false,
+      code: 'pending',
+    });
+    // Подтверждение: новая — confirmed (владелец), прежняя — rescheduled.
+    const done = await h.store.decide('u-w', null, asked.booking.id, true, now);
+    assert.ok(done.ok);
+    if (!done.ok) return;
+    assert.equal(done.decided.booking.status, 'confirmed');
+    assert.equal(done.decided.booking.confirmedBy, 'owner');
+    assert.equal(done.decided.previous?.id, old.id);
+    assert.equal(done.decided.previous?.status, 'rescheduled');
+    assert.equal((await h.store.get('sol-w', old.id))?.status, 'rescheduled');
+
+    // Отмена: срок истёк — поля очищены, запись подтверждена.
+    const current = done.decided.booking;
+    const cancel = await h.store.requestCancel(current, now + HOUR);
+    assert.ok(cancel.ok);
+    if (!cancel.ok) return;
+    assert.equal(cancel.booking.status, 'confirmed');
+    assert.equal(cancel.booking.pendingChange, 'cancel');
+    assert.equal(await h.store.cancel(current), null, 'ожидающую отмену напрямую не отменить');
+    const [expired] = await h.store.expireDue(now + HOUR, 10);
+    assert.equal(expired?.change, 'cancel');
+    assert.equal(expired?.outcome, 'expired');
+    assert.equal(expired?.booking.status, 'confirmed');
+    assert.equal(expired?.booking.pendingChange, null);
+    assert.equal(expired?.booking.decisionUntil, null);
+    // Снова отмена — подтверждена: cancelled.
+    assert.ok((await h.store.requestCancel(current, now + HOUR)).ok);
+    const cancelled = await h.store.decide('u-w', null, current.id, true, now);
+    assert.ok(cancelled.ok && cancelled.decided.booking.status === 'cancelled');
+
+    // Отмена прежней записи отклоняет её ожидающий перенос; подтверждение после — «не применён».
+    const other = await h.store.create(
+      input({
+        visitorId: 'tg:2',
+        conversationId: 'conv-2',
+        startsAt: BASE + 8 * HOUR,
+        endsAt: BASE + 9 * HOUR,
+      }),
+      rules(),
+    );
+    assert.ok(other.ok);
+    if (!other.ok) return;
+    const move = await h.store.requestReschedule(other.booking, ...at(10), rules(), now + HOUR);
+    assert.ok(move.ok);
+    if (!move.ok) return;
+    assert.equal((await h.store.cancel(other.booking))?.status, 'cancelled');
+    assert.equal((await h.store.get('sol-w', move.booking.id))?.status, 'declined');
+    const tooLate = await h.store.decide('u-w', null, move.booking.id, true, now);
+    assert.equal(!tooLate.ok && tooLate.code, 'not_pending');
+  });
+
   test(`${name}: срок хранения`, async (t) => {
     const h = await ready(t);
     if (!h) return;
@@ -525,4 +724,36 @@ test('Postgres: будущая запись с ожидающим перенос
   });
   // Срок хранения не трогает запись, у которой ждёт перенос.
   assert.equal(await h.store.purgeOlderThan(Date.now() + 48 * HOUR, 100), 0);
+});
+
+test('Postgres: решение и обход по одной истёкшей записи — закрывает ровно один', async (t) => {
+  const h = await openPostgres(t);
+  if (!h) return t.skip('нет PGlite и TEST_DATABASE_URL');
+  const now = Date.now();
+  const made = await h.store.create(input(), rules({ owner: { always: true, until: now + HOUR } }));
+  assert.ok(made.ok);
+  if (!made.ok) return;
+  const [decided, swept] = await Promise.all([
+    h.store.decide('u-w', null, made.booking.id, true, now + HOUR),
+    h.store.expireDue(now + HOUR, 10),
+  ]);
+  const closedByDecide = decided.ok ? 1 : 0;
+  assert.equal(closedByDecide + swept.length, 1, 'одно закрытие — одно сообщение клиенту');
+  assert.equal((await h.store.get('sol-w', made.booking.id))?.status, 'expired');
+});
+
+test('Postgres: подтверждение и отказ одновременно — применяется одно решение', async (t) => {
+  const h = await openPostgres(t);
+  if (!h) return t.skip('нет PGlite и TEST_DATABASE_URL');
+  const now = Date.now();
+  const made = await h.store.create(input(), rules({ owner: { always: true, until: now + HOUR } }));
+  assert.ok(made.ok);
+  if (!made.ok) return;
+  const results = await Promise.all([
+    h.store.decide('u-w', null, made.booking.id, true, now),
+    h.store.decide('u-w', null, made.booking.id, false, now),
+  ]);
+  assert.equal(results.filter((result) => result.ok).length, 1);
+  const row = await h.store.get('sol-w', made.booking.id);
+  assert.ok(row?.status === 'confirmed' || row?.status === 'declined');
 });

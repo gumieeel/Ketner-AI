@@ -660,3 +660,22 @@ test('суточная проверка: сеть недоступна — ка�
     'аккаунт вне пилота не проверяется',
   );
 });
+
+test('сообщение клиенту по записи агента (итог решения владельца): в чат разговора; блок и отключение — без отправки', async () => {
+  const t = await setup();
+  assert.equal(await t.runtime.notifyCustomer('bot-1', 'tg:555', 'Запись подтверждена'), 'sent');
+  assert.deepEqual(
+    t.api.sent.map((item) => [item.chatId, item.text]),
+    [[555, 'Запись подтверждена']],
+  );
+  assert.equal(await t.runtime.notifyCustomer('bot-x', 'tg:555', 'x'), 'no_channel');
+  assert.equal(await t.runtime.notifyCustomer('bot-1', 'v_abc', 'x'), 'no_channel');
+  // 403: клиент заблокировал бота — отметка у чата, дальше не пытаемся.
+  t.api.state.blockedChats.add(555);
+  await t.send(t.message({ text: 'Вопрос' }));
+  assert.equal(await t.runtime.notifyCustomer('bot-1', 'tg:555', 'x'), 'blocked');
+  // Канал не в пилоте — не отправляется.
+  const off = await setup({ enabledFor: () => false });
+  assert.equal(await off.runtime.notifyCustomer('bot-1', 'tg:555', 'x'), 'no_channel');
+  assert.equal(off.api.sent.length, 0);
+});

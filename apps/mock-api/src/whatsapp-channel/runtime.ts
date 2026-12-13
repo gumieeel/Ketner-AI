@@ -728,6 +728,23 @@ export class WhatsAppChannelRuntime {
   }
 
   /**
+   * Сообщение клиенту не в ответ на его сообщение — итог решения владельца по записи агента-работника
+   * (docs/AGENT_WORKER_V1.md, 6.1, пункт 5): только в окне 24 часа от последнего сообщения клиента и
+   * не после «стоп». `visitorId` — `wa:<номер>` разговора.
+   */
+  async notifyCustomer(solutionId: string, visitorId: string, text: string): Promise<string> {
+    const waUser = visitorId.startsWith('wa:') ? visitorId.slice(3) : '';
+    const channel = this.deps.channels.forSolution(solutionId);
+    if (!WA_USER.test(waUser) || !channel || channel.status !== 'connected') return 'no_channel';
+    if (this.deps.enabledFor && !this.deps.enabledFor(channel.userId)) return 'no_channel';
+    const chat = await this.deps.chats.get(channel.id, waUser);
+    if (!chat || this.now() - Date.parse(chat.lastInboundAt) > SERVICE_WINDOW_MS)
+      return 'outside_window';
+    if (chat.stoppedAt) return 'stopped';
+    return this.send(channel, waUser, text.slice(0, 4096));
+  }
+
+  /**
    * Отправка с разбором ответа Meta (раздел 10): 190 — токен не действует, 133010 — номер снят,
    * 368 — аккаунт ограничен (`token_invalid` и одно уведомление); 131047 — окно закрыто, 131026 —
    * клиент недоступен (без повтора); сетевая ошибка — исход неизвестен, повтора нет.

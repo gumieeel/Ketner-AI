@@ -790,6 +790,10 @@ export interface BookingView {
   status: BookingStatus;
   confirmedBy: 'auto' | 'owner' | null;
   rescheduledFrom: string | null;
+  /** Что ждёт решения владельца: новая запись, перенос (эта строка — новое время) или отмена. */
+  pendingChange: 'create' | 'reschedule' | 'cancel' | null;
+  /** Срок решения; не решили — изменение не применяется. */
+  decisionUntil: string | null;
   calendarSynced: boolean;
   conversationDeleted: boolean;
   /** Копия в Google: записана, идёт, не удалась; null — действия в Google нет. */
@@ -819,6 +823,24 @@ export async function cancelBooking(id: string, bookingId: string): Promise<Book
       method: 'POST',
     })
   ).booking;
+}
+
+/** Решение владельца по ожидающей записи, переносу или отмене. `message` — что сделано и сказано клиенту. */
+export async function decideBooking(
+  id: string,
+  bookingId: string,
+  decision: 'confirm' | 'decline',
+): Promise<{
+  booking: BookingView;
+  outcome: 'confirmed' | 'declined' | 'expired';
+  message: string;
+}> {
+  const { booking, outcome, message } = await call<{
+    booking: BookingView;
+    outcome: 'confirmed' | 'declined' | 'expired';
+    message: string;
+  }>(`/${enc(id)}/bookings/${enc(bookingId)}/decision`, { method: 'POST', ...json({ decision }) });
+  return { booking, outcome, message };
 }
 
 export async function syncBooking(id: string, bookingId: string): Promise<BookingView> {
