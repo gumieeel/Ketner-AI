@@ -67,6 +67,8 @@ const booking = (patch: Partial<BookingView> = {}): BookingView => ({
   status: 'confirmed',
   confirmedBy: 'auto',
   rescheduledFrom: null,
+  pendingChange: null,
+  decisionUntil: null,
   calendarSynced: true,
   conversationDeleted: false,
   calendar: 'synced',
@@ -189,7 +191,7 @@ describe('«Запись клиентов» в кабинете бота', () =>
     expect(refusal.closest('[role="alert"]')).not.toBeNull();
 
     fireEvent.click(within(item).getByRole('button', { name: 'Отменить' }));
-    expect(within(item).getByText(/Клиенту сообщение не уйдёт/)).toBeVisible();
+    expect(within(item).getByText(/клиенту придёт сообщение об отмене/)).toBeVisible();
     fireEvent.click(within(item).getByRole('button', { name: 'Не надо' }));
     expect(calls.some((call) => call.path.endsWith('/cancel'))).toBe(false);
     fireEvent.click(within(item).getByRole('button', { name: 'Отменить' }));
@@ -244,5 +246,83 @@ describe('«Запись клиентов» в кабинете бота', () =>
     fireEvent.click(within(again).getByRole('button', { name: 'Удалить' }));
     expect(await screen.findByText('Запись удалена. Ожидавший её перенос отклонён.')).toBeVisible();
     expect(await screen.findByText('Записей пока нет.')).toBeVisible();
+  });
+
+  it('«Записи»: ждёт решения — срок, «Подтвердить» и «Отклонить»; отмены и удаления у такой записи нет', async () => {
+    const until = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    let current = [
+      booking({
+        status: 'awaiting_owner',
+        confirmedBy: null,
+        pendingChange: 'create',
+        decisionUntil: until,
+        calendarSynced: false,
+        calendar: null,
+      }),
+      booking({
+        id: 'bk' + 'c'.repeat(24),
+        customerName: 'Борис',
+        pendingChange: 'cancel',
+        decisionUntil: until,
+      }),
+    ];
+    const calls = stubFetch((call) => {
+      if (call.path === '/b1/worker')
+        return json(200, { worker: view({ settings: settings({ enabled: true }) }) });
+      if (call.path === '/b1/bookings') return json(200, { bookings: current });
+      if (call.path.endsWith('/decision')) {
+        const confirmed = booking({ confirmedBy: 'owner', calendar: 'pending' });
+        current = [confirmed, current[1]!];
+        return json(200, {
+          booking: confirmed,
+          outcome: 'confirmed',
+          delivery: 'sent',
+          message: 'Подтверждено. Клиенту отправлено сообщение.',
+        });
+      }
+      return json(404, {});
+    });
+    render(<BookingSection id="b1" onConversations={() => {}} />);
+    const item = (await screen.findByText(/Анна/)).closest('li')!;
+    expect(within(item).getByText('Ждёт вас')).toBeVisible();
+    expect(within(item).getByText(/Новая запись ждёт вашего решения до/)).toBeVisible();
+    expect(within(item).queryByRole('button', { name: 'Удалить' })).toBeNull();
+    expect(within(item).queryByRole('button', { name: 'Отменить' })).toBeNull();
+
+    const other = screen.getByText(/Борис/).closest('li')!;
+    expect(within(other).getByText(/Клиент просит отменить запись/)).toBeVisible();
+    expect(within(other).queryByRole('button', { name: 'Отменить' })).toBeNull();
+
+    fireEvent.click(within(item).getByRole('button', { name: 'Подтвердить' }));
+    expect(await screen.findByText('Подтверждено. Клиенту отправлено сообщение.')).toBeVisible();
+    const decision = calls.find((call) => call.path.endsWith('/decision'))!;
+    expect(decision.method).toBe('POST');
+    expect(decision.path).toBe(`/b1/bookings/${'bk' + 'a'.repeat(24)}/decision`);
+    expect(decision.body).toEqual({ decision: 'confirm' });
+    await waitFor(() => expect(screen.getAllByText('Подтверждена')).toHaveLength(2));
+  });
+
+  it('«Записи»: срок решения прошёл — кнопок нет, «изменение не применится»', async () => {
+    stubFetch((call) => {
+      if (call.path === '/b1/worker')
+        return json(200, { worker: view({ settings: settings({ enabled: true }) }) });
+      if (call.path === '/b1/bookings')
+        return json(200, {
+          bookings: [
+            booking({
+              status: 'awaiting_owner',
+              pendingChange: 'reschedule',
+              rescheduledFrom: 'bk' + 'd'.repeat(24),
+              decisionUntil: new Date(Date.now() - 60_000).toISOString(),
+              calendar: null,
+            }),
+          ],
+        });
+      return json(404, {});
+    });
+    render(<BookingSection id="b1" onConversations={() => {}} />);
+    const item = (await screen.findByText(/Анна/)).closest('li')!;
+    expect(within(item).getByText(/Срок решения истёк/)).toBeVisible();
+    expect(within(item).queryByRole('button', { name: 'Подтвердить' })).toBeNull();
   });
 });

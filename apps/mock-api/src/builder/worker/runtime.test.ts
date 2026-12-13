@@ -6,12 +6,14 @@ import { MemoryDeliveryJournal } from '../../google/delivery-journal.js';
 import { createIntegrationConnectionStore } from '../../n8n/connection-store.js';
 import { GOOGLE_CALENDAR_SCOPE } from '../../n8n/google-oauth.js';
 import { createFakeBookingCalendar } from '../../testing/fake-booking-calendar.js';
+import { MemoryBuilderStore } from '../store.js';
 import type { Solution } from '../types.js';
+import type { DecisionRequest } from './notices.js';
 import { defaultWorkerSettings, type WorkerSettings } from './settings.js';
 import { parseLocalStamp } from './slots.js';
 import { MemoryBookingStore } from './store.js';
 import { BOOKING_SYNC } from './sync.js';
-import { WorkerRuntime, type WorkerNotice } from './runtime.js';
+import { WorkerRuntime, type CustomerDelivery, type WorkerNotice } from './runtime.js';
 
 const HOUR = 3_600_000;
 const MSK = 'Europe/Moscow';
@@ -37,6 +39,8 @@ interface Options {
   platform?: boolean;
   pilot?: boolean;
   tokens?: 'refreshed' | 'reconnect_required';
+  /** Что отвечает мессенджер клиента (Telegram, WhatsApp). */
+  delivery?: CustomerDelivery;
 }
 
 async function harness(options: Options = {}) {
@@ -92,6 +96,8 @@ async function harness(options: Options = {}) {
     updatedAt: new Date(START).toISOString(),
     version: 1,
   };
+  // Разговоры и сообщения клиенту — память Builder; версии нет — язык «ru».
+  const builder = new MemoryBuilderStore();
   const solutions = {
     getSolution: async (ownerId: string, id: string) =>
       ownerId === solution.ownerId && id === solution.id ? structuredClone(solution) : null,
@@ -100,7 +106,13 @@ async function harness(options: Options = {}) {
       solution = { ...structuredClone(next), version: expected + 1 };
       return structuredClone(solution);
     },
+    getVersion: async () => null,
+    getConversation: (solutionId: string, id: string) => builder.getConversation(solutionId, id),
+    addBotMessage: (message: Parameters<MemoryBuilderStore['addBotMessage']>[0]) =>
+      builder.addBotMessage(message),
   };
+  const requests: DecisionRequest[] = [];
+  const sent: { channel: string; visitorId: string; text: string }[] = [];
   let tokens: 'refreshed' | 'reconnect_required' = options.tokens ?? 'refreshed';
   const notices: WorkerNotice[] = [];
   const logs: string[] = [];
@@ -118,11 +130,19 @@ async function harness(options: Options = {}) {
     notify: async (_user, notice) => {
       notices.push(notice);
     },
+    notifyDecision: async (_user, request) => {
+      requests.push(request);
+    },
+    customers: async (channel, _solution, visitorId, text) => {
+      sent.push({ channel, visitorId, text });
+      return options.delivery ?? 'sent';
+    },
     fetchImpl: calendar.fetchImpl,
     now: clock,
     log: (message) => logs.push(message),
   });
   const calendarId = () => solution.bot?.worker?.calendar?.id ?? '';
+  const conversations = new Set<string>();
   return {
     runtime,
     bookings,
@@ -131,6 +151,13 @@ async function harness(options: Options = {}) {
     connections,
     notices,
     logs,
+    requests,
+    sent,
+    builder,
+    /** Сообщения клиенту в разговоре (строки, которые увидит клиент). */
+    async said(conversationId: string) {
+      return (await builder.botHistory(SOLUTION, conversationId, 100)).map((m) => m.content);
+    },
     solution: () => solution,
     calendarId,
     events: () => [...(calendar.events.get(calendarId())?.values() ?? [])],
@@ -147,6 +174,18 @@ async function harness(options: Options = {}) {
       conversationId = `conv-${visitorId}`,
       ip: string | null = '203.0.113.7',
     ) {
+      if (!conversations.has(conversationId)) {
+        conversations.add(conversationId);
+        void builder.createConversation({
+          id: conversationId,
+          solutionId: SOLUTION,
+          ownerId: USER,
+          visitorId,
+          messageCount: 0,
+          createdAt: new Date(now).toISOString(),
+          updatedAt: new Date(now).toISOString(),
+        });
+      }
       const turn = runtime.turn({
         userId: USER,
         solutionId: SOLUTION,
@@ -189,6 +228,7 @@ test('turn: инструменты только когда включено, п�
     'calendar.read_availability',
     'booking.create',
     'booking.change',
+    'booking.request',
   ]);
 
   for (const options of [
@@ -208,7 +248,19 @@ test('turn: инструменты только когда включено, п�
       confirm: { create: 'owner', change: 'owner', changeBeforeHours: 24, autoPerDay: 20 },
     }),
   });
-  assert.deepEqual(names(ownerConfirms.chat('tg:1')?.tools), ['free_slots', 'my_bookings']);
+  // «Всё через меня»: инструменты те же, но запись, перенос и отмена — запросы владельцу.
+  const tools = ownerConfirms.chat('tg:1')!.tools;
+  assert.deepEqual(names(tools), ['free_slots', 'book', 'my_bookings', 'reschedule', 'cancel']);
+  assert.deepEqual(
+    tools.map((tool) => tool.action),
+    [
+      'calendar.read_availability',
+      'booking.request',
+      'calendar.read_availability',
+      'booking.request',
+      'booking.request',
+    ],
+  );
 });
 
 test('free_slots: время из рабочих часов минус записи Ketner и события владельца', async () => {
@@ -445,7 +497,7 @@ test('book: не больше 3 вызовов за разговор в час',
   assert.ok(fourth.escalate);
 });
 
-test('book: дневной предел автозаписей — передача человеку и одно уведомление в день', async () => {
+test('book: сверх дневного предела — «ждёт владельца» и одно уведомление о пределе в день', async () => {
   const h = await harness({
     settings: workerSettings({
       confirm: { create: 'auto', change: 'auto_before', changeBeforeHours: 24, autoPerDay: 1 },
@@ -461,18 +513,26 @@ test('book: дневной предел автозаписей — переда�
     ).meta?.result,
     'confirmed',
   );
-  for (const visitor of ['tg:2', 'tg:3']) {
-    const capped = await call(h.chat(visitor)!.tools, 'book', {
-      service: 'cut',
-      start: '2026-12-15T12:00',
-      name: 'Б',
-    });
-    assert.equal(capped.meta?.result, 'daily_cap');
-    assert.ok(capped.escalate);
+  for (const [visitor, start] of [
+    ['tg:2', '2026-12-15T12:00'],
+    ['tg:3', '2026-12-15T14:00'],
+  ] as const) {
+    const capped = await call(h.chat(visitor)!.tools, 'book', { service: 'cut', start, name: 'Б' });
+    assert.equal(capped.meta?.result, 'awaiting_owner');
+    assert.equal(capped.meta?.dailyCap, true);
+    assert.equal(capped.escalate, undefined, 'не передача человеку: запрос владельцу');
+    assert.match(capped.content, /NOT confirmed/);
   }
-  await new Promise((resolve) => setImmediate(resolve));
+  await h.runtime.drain();
   assert.deepEqual(h.notices, ['daily_cap']);
-  assert.equal(h.bookings.rows.size, 1);
+  assert.deepEqual(
+    h.requests.map((request) => request.change),
+    ['create', 'create'],
+  );
+  const statuses = [...h.bookings.rows.values()].map((row) => row.status).sort();
+  assert.deepEqual(statuses, ['awaiting_owner', 'awaiting_owner', 'confirmed']);
+  // В Google — только подтверждённая.
+  assert.equal(h.events().length, 1);
 });
 
 test('book: не больше perCustomerActive будущих записей у клиента', async () => {
@@ -497,7 +557,7 @@ test('book: не больше perCustomerActive будущих записей у
 
 // ─── Перенос и отмена клиентом ────────────────────────────────────────────────────────────────
 
-test('reschedule и cancel: только свои записи; ближе 24 часов — через человека', async () => {
+test('reschedule и cancel: только свои записи; ближе 24 часов — запрос владельцу', async () => {
   const h = await harness();
   const mine = await call(h.chat('tg:1')!.tools, 'book', {
     service: 'cut',
@@ -526,24 +586,27 @@ test('reschedule и cancel: только свои записи; ближе 24 ч
     booking: soon.meta?.bookingId,
     start: '2026-12-16T12:00',
   });
-  assert.equal(close.meta?.result, 'reschedule_needs_owner');
-  assert.ok(close.escalate);
+  assert.equal(close.meta?.result, 'awaiting_owner');
+  assert.equal(close.escalate, undefined);
+  // По записи уже ждёт перенос — отмена не принимается, пока владелец не решит.
   const closeCancel = await call(h.chat('tg:1')!.tools, 'cancel', {
     booking: soon.meta?.bookingId,
   });
-  assert.equal(closeCancel.meta?.result, 'cancel_needs_owner');
+  assert.equal(closeCancel.meta?.result, 'pending');
+  await h.runtime.decide(USER, SOLUTION, String(close.meta?.bookingId), false, 'ru');
 
-  // Граница: ровно за 24 часа — ещё через человека, за 24 ч 30 мин — сам.
+  // Граница: ровно за 24 часа — ещё запрос владельцу, за 24 ч 30 мин — сам.
   const edge = await call(h.chat('tg:3')!.tools, 'book', {
     service: 'cut',
     start: '2026-12-15T10:00',
     name: 'В',
   });
   h.advance(at('2026-12-14T10:00') - h.now());
-  assert.equal(
-    (await call(h.chat('tg:3')!.tools, 'cancel', { booking: edge.meta?.bookingId })).meta?.result,
-    'cancel_needs_owner',
-  );
+  const edgeRequest = await call(h.chat('tg:3')!.tools, 'cancel', {
+    booking: edge.meta?.bookingId,
+  });
+  assert.equal(edgeRequest.meta?.result, 'awaiting_owner');
+  await h.runtime.decide(USER, SOLUTION, String(edge.meta?.bookingId), false, 'ru');
   h.advance(-30 * 60_000);
   assert.equal(
     (await call(h.chat('tg:3')!.tools, 'cancel', { booking: edge.meta?.bookingId })).meta?.result,
@@ -570,13 +633,25 @@ test('reschedule и cancel: только свои записи; ближе 24 ч
   assert.equal(h.bookings.rows.get(String(mine.meta?.bookingId))?.status, 'rescheduled');
 });
 
-test('change=owner: инструментов переноса и отмены нет', async () => {
+test('change=owner: перенос и отмена — всегда запрос владельцу, даже за неделю', async () => {
   const h = await harness({
     settings: workerSettings({
       confirm: { create: 'auto', change: 'owner', changeBeforeHours: 24, autoPerDay: 20 },
     }),
   });
-  assert.deepEqual(names(h.chat('tg:1')?.tools), ['free_slots', 'book', 'my_bookings']);
+  const booked = await call(h.chat('tg:1')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-18T10:00',
+    name: 'А',
+  });
+  assert.equal(booked.meta?.result, 'confirmed');
+  const cancel = await call(h.chat('tg:1')!.tools, 'cancel', { booking: booked.meta?.bookingId });
+  assert.equal(cancel.meta?.result, 'awaiting_owner');
+  const row = h.bookings.rows.get(String(booked.meta?.bookingId))!;
+  assert.equal(row.status, 'confirmed');
+  assert.equal(row.pendingChange, 'cancel');
+  // Срок: min(+2 часа, начало − 30 минут) = +2 часа.
+  assert.equal(row.decisionUntil, new Date(h.now() + 2 * HOUR).toISOString());
 });
 
 // ─── Копия в Google ───────────────────────────────────────────────────────────────────────────
@@ -944,4 +1019,322 @@ test('владелец: копия ждёт повтора — «pending»; «З
     'не окончательный сбой — повтор сразу, без ожидания паузы',
   );
   assert.equal((await h.runtime.list(USER, SOLUTION))?.calendar[id], 'synced');
+});
+
+// ─── «Ждёт владельца» (6.1, 6.2) ──────────────────────────────────────────────────────────────
+
+const OWNER_CONFIRMS = workerSettings({
+  confirm: { create: 'owner', change: 'auto_before', changeBeforeHours: 24, autoPerDay: 20 },
+});
+
+/** Кто разрешил действия в Google по записи (журнал `booking`). */
+const authorizations = (h: Awaited<ReturnType<typeof harness>>, id: string) =>
+  [...h.journal.executions.values()]
+    .filter((execution) => execution.id.startsWith(`booking:${id}:`))
+    .map((execution) => `${execution.id.split(':').at(-1)}=${execution.authorizedBy}`);
+
+test('create=owner: запрос держит время, владелец подтверждает — событие с owner_approval и сообщение клиенту', async () => {
+  const h = await harness({ settings: OWNER_CONFIRMS });
+  const asked = await call(h.chat('tg:1')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-15T10:00',
+    name: 'Анна <script>',
+  });
+  assert.equal(asked.meta?.result, 'awaiting_owner');
+  assert.match(asked.content, /NOT confirmed/);
+  assert.match(asked.content, /answer will come in this chat/);
+  const id = String(asked.meta?.bookingId);
+  const row = h.bookings.rows.get(id)!;
+  assert.equal(row.status, 'awaiting_owner');
+  assert.equal(row.pendingChange, 'create');
+  // Срок: min(+2 часа, начало − 1 час) = +2 часа.
+  assert.equal(row.decisionUntil, new Date(h.now() + 2 * HOUR).toISOString());
+  await h.runtime.drain();
+  assert.equal(h.events().length, 0, 'до решения в Google ничего');
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.requests[0]!.change, 'create');
+  assert.equal(h.requests[0]!.bookingId, id);
+
+  // Время держится: другой клиент его не займёт.
+  const other = await call(h.chat('tg:2')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-15T10:00',
+    name: 'Б',
+  });
+  assert.equal(other.meta?.result, 'slot_taken');
+
+  // Чужой владелец — «не найдена».
+  const stranger = await h.runtime.decide('someone-else', null, id, true, 'ru');
+  assert.ok(!stranger.ok);
+  assert.equal(stranger.status, 404);
+
+  const confirmed = await h.runtime.decide(USER, null, id, true, 'ru');
+  assert.ok(confirmed.ok);
+  assert.equal(confirmed.outcome, 'confirmed');
+  assert.equal(confirmed.booking.status, 'confirmed');
+  assert.equal(confirmed.booking.confirmedBy, 'owner');
+  assert.match(confirmed.message, /Подтверждено\. Клиенту отправлено сообщение/);
+  await h.runtime.drain();
+  assert.equal(h.events().find((event) => event.id === id)?.status, 'confirmed');
+  assert.deepEqual(authorizations(h, id), [`create=owner_approval:${id}`]);
+  assert.deepEqual(
+    h.sent.map((item) => [item.channel, item.visitorId]),
+    [['telegram', 'tg:1']],
+  );
+  assert.match(h.sent[0]!.text, /^Запись подтверждена: Стрижка, вт, 15 дек, 10:00\.$/);
+  assert.deepEqual(await h.said('conv-tg:1'), [h.sent[0]!.text]);
+
+  // Повторное нажатие — решение уже принято.
+  const again = await h.runtime.decide(USER, null, id, false, 'ru');
+  assert.ok(!again.ok);
+  assert.equal(again.code, 'not_pending');
+  assert.match(again.message, /Решение уже принято: запись подтверждена/);
+  // Автозаписью она не считается: дневной предел не тронут.
+  assert.equal(h.bookings.rows.get(id)?.confirmedBy, 'owner');
+});
+
+test('create=owner: отказ освобождает время, клиенту — «не подтвердили» и свободное время; сайт — строка в чате', async () => {
+  const h = await harness({ settings: OWNER_CONFIRMS });
+  const asked = await call(h.chat('v_web1')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-15T10:00',
+    name: 'Анна',
+    contact: '+79161234567',
+  });
+  assert.equal(asked.meta?.result, 'awaiting_owner');
+  assert.match(asked.content, /come back to it later/);
+  const id = String(asked.meta?.bookingId);
+  const declined = await h.runtime.decide(USER, SOLUTION, id, false, 'ru');
+  assert.ok(declined.ok);
+  assert.equal(declined.outcome, 'declined');
+  assert.equal(declined.delivery, 'in_chat');
+  assert.match(declined.message, /Отклонено\. Клиент увидит ответ в чате на сайте/);
+  assert.equal(h.bookings.rows.get(id)?.status, 'declined');
+  assert.equal(h.sent.length, 0, 'сайт: в мессенджер ничего не уходит');
+  const [line] = await h.said('conv-v_web1');
+  assert.match(line!, /^К сожалению, это время \(вт, 15 дек, 10:00\) не подтвердили\. Свободно: /);
+  assert.doesNotMatch(line!, /вт, 15 дек, 10:00;/);
+  // Время свободно снова.
+  const again = await call(h.chat('tg:2')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-15T10:00',
+    name: 'Б',
+  });
+  assert.equal(again.meta?.result, 'awaiting_owner');
+});
+
+test('create=owner: срок истёк — обход закрывает «expired», позднее нажатие — «срок истёк»', async () => {
+  const h = await harness({ settings: OWNER_CONFIRMS, delivery: 'outside_window' });
+  const first = await call(h.chat('wa:79161234567')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-15T10:00',
+    name: 'Анна',
+  });
+  const second = await call(h.chat('tg:2')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-15T12:00',
+    name: 'Б',
+  });
+  h.advance(2 * HOUR);
+  // Ровно на сроке — уже истёк. Нажатие раньше обхода закрывает сам.
+  const late = await h.runtime.decide(USER, null, String(second.meta?.bookingId), true, 'ru');
+  assert.ok(late.ok);
+  assert.equal(late.outcome, 'expired');
+  assert.equal(late.message, 'Срок истёк — изменение не применено.');
+  assert.equal(h.bookings.rows.get(String(second.meta?.bookingId))?.status, 'expired');
+
+  await h.runtime.sweep();
+  await h.runtime.drain();
+  const firstId = String(first.meta?.bookingId);
+  assert.equal(h.bookings.rows.get(firstId)?.status, 'expired');
+  assert.equal(h.bookings.rows.get(firstId)?.pendingChange, null);
+  assert.equal(h.events().length, 0, 'в Google ничего не писалось');
+  // WhatsApp вне окна: строка в разговоре осталась, в журнал — только итог.
+  assert.equal(h.sent.find((item) => item.visitorId === 'wa:79161234567')?.channel, 'whatsapp');
+  assert.match((await h.said('conv-wa:79161234567'))[0]!, /не подтвердили/);
+  assert.ok(
+    h.logs.some((line) => line.includes(`create/expired по ${firstId}: клиенту — outside_window`)),
+  );
+  assert.ok(
+    h.logs.every((line) => !line.includes('Анна')),
+    'имени клиента нет в логе',
+  );
+
+  // Обход второй раз ничего не делает; позднее нажатие — «решение уже принято».
+  const sentBefore = h.sent.length;
+  await h.runtime.sweep();
+  assert.equal(h.sent.length, sentBefore);
+  const after = await h.runtime.decide(USER, null, firstId, true, 'ru');
+  assert.ok(!after.ok);
+  assert.match(after.message, /не подтверждено вовремя/);
+});
+
+test('create=owner: до начала меньше 1 ч 15 мин — ждать некогда, передача человеку', async () => {
+  const h = await harness({ settings: OWNER_CONFIRMS });
+  h.advance(at('2026-12-14T10:46') - h.now());
+  const close = await call(h.chat('tg:1')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-14T12:00',
+    name: 'А',
+  });
+  assert.equal(close.meta?.result, 'needs_owner_late');
+  assert.ok(close.escalate);
+  assert.equal(h.bookings.rows.size, 0);
+  // За 1 ч 15 мин — ровно 15 минут на решение: запрос принимается.
+  h.advance(-60_000);
+  const edge = await call(h.chat('tg:1')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-14T12:00',
+    name: 'А',
+  });
+  assert.equal(edge.meta?.result, 'awaiting_owner');
+});
+
+test('перенос ждёт владельца: подтверждение — новая запись, прежняя отменена в Google; отказ и срок — прежняя остаётся', async () => {
+  const h = await harness();
+  const book = async (visitor: string, start: string) =>
+    String(
+      (await call(h.chat(visitor)!.tools, 'book', { service: 'cut', start, name: 'А' })).meta
+        ?.bookingId,
+    );
+  const a = await book('tg:1', '2026-12-14T18:00');
+  const b = await book('tg:2', '2026-12-14T16:00');
+  const c = await book('tg:3', '2026-12-14T14:00');
+  await h.runtime.drain();
+  const ask = async (visitor: string, id: string, start: string) =>
+    call(h.chat(visitor)!.tools, 'reschedule', { booking: id, start });
+
+  // Подтверждение.
+  const movedA = await ask('tg:1', a, '2026-12-16T10:00');
+  assert.equal(movedA.meta?.result, 'awaiting_owner');
+  assert.match(movedA.content, /the booking stays at/);
+  const newA = String(movedA.meta?.bookingId);
+  assert.equal(h.bookings.rows.get(a)?.status, 'confirmed', 'прежняя — до решения');
+  assert.equal(h.bookings.rows.get(newA)?.rescheduledFrom, a);
+  // Срок: min(+2 часа, начало − 30 минут) по прежней записи.
+  assert.equal(
+    h.bookings.rows.get(newA)?.decisionUntil,
+    new Date(h.now() + 2 * HOUR).toISOString(),
+  );
+  const confirmed = await h.runtime.decide(USER, SOLUTION, newA, true, 'ru');
+  assert.ok(confirmed.ok);
+  await h.runtime.drain();
+  assert.equal(h.bookings.rows.get(a)?.status, 'rescheduled');
+  assert.equal(h.bookings.rows.get(newA)?.status, 'confirmed');
+  assert.equal(h.bookings.rows.get(newA)?.confirmedBy, 'owner');
+  assert.equal(h.events().find((event) => event.id === a)?.status, 'cancelled');
+  assert.equal(h.events().find((event) => event.id === newA)?.status, 'confirmed');
+  assert.deepEqual(authorizations(h, newA), [`create=owner_approval:${newA}`]);
+  assert.ok(authorizations(h, a).includes(`cancel=owner_approval:${newA}`));
+  assert.match(h.sent.at(-1)!.text, /^Перенос подтверждён: Стрижка, теперь ср, 16 дек, 10:00\.$/);
+
+  // Отказ.
+  const movedB = String((await ask('tg:2', b, '2026-12-16T12:00')).meta?.bookingId);
+  await h.runtime.decide(USER, SOLUTION, movedB, false, 'ru');
+  assert.equal(h.bookings.rows.get(movedB)?.status, 'declined');
+  assert.equal(h.bookings.rows.get(b)?.status, 'confirmed');
+  assert.match(
+    h.sent.at(-1)!.text,
+    /^Администратор не подтвердил перенос — запись остаётся: пн, 14 дек, 16:00\./,
+  );
+
+  // Срок: min(+2 часа, 14:00 − 30 минут) = 10:00.
+  const movedC = String((await ask('tg:3', c, '2026-12-16T14:00')).meta?.bookingId);
+  assert.equal(
+    h.bookings.rows.get(movedC)?.decisionUntil,
+    new Date(at('2026-12-14T10:00')).toISOString(),
+  );
+  h.advance(at('2026-12-14T10:00') - h.now());
+  await h.runtime.sweep();
+  await h.runtime.drain();
+  assert.equal(h.bookings.rows.get(movedC)?.status, 'expired');
+  assert.equal(h.bookings.rows.get(c)?.status, 'confirmed');
+  assert.equal(
+    h.events().find((event) => event.id === c)?.status,
+    'confirmed',
+    'событие не тронуто',
+  );
+  assert.equal(
+    h.sent.at(-1)!.text,
+    'Администратор не успел подтвердить перенос — запись остаётся: пн, 14 дек, 14:00. Если планы изменились, напишите.',
+  );
+});
+
+test('отмена ждёт владельца: подтверждение — cancelled и событие отменено; срок — запись остаётся', async () => {
+  const h = await harness();
+  const book = async (visitor: string, start: string) =>
+    String(
+      (await call(h.chat(visitor)!.tools, 'book', { service: 'cut', start, name: 'А' })).meta
+        ?.bookingId,
+    );
+  const a = await book('tg:1', '2026-12-14T18:00');
+  const b = await book('tg:2', '2026-12-14T16:00');
+  await h.runtime.drain();
+
+  assert.equal(
+    (await call(h.chat('tg:1')!.tools, 'cancel', { booking: a })).meta?.result,
+    'awaiting_owner',
+  );
+  // Ожидающую отмену владелец из «Записей» напрямую не отменяет — только решением.
+  const direct = await h.runtime.cancel(USER, SOLUTION, a, 'ru');
+  assert.ok(!direct.ok);
+  assert.match(direct.message, /подтвердите её/);
+  const list = await call(h.chat('tg:1')!.tools, 'my_bookings', {});
+  assert.match(list.content, /cancellation waiting for staff confirmation/);
+  const confirmed = await h.runtime.decide(USER, SOLUTION, a, true, 'ru');
+  assert.ok(confirmed.ok);
+  await h.runtime.drain();
+  assert.equal(h.bookings.rows.get(a)?.status, 'cancelled');
+  assert.equal(h.events().find((event) => event.id === a)?.status, 'cancelled');
+  assert.ok(authorizations(h, a).includes(`cancel=owner_approval:${a}`));
+  assert.equal(h.sent.at(-1)!.text, 'Запись отменена: Стрижка, пн, 14 дек, 18:00.');
+
+  await call(h.chat('tg:2')!.tools, 'cancel', { booking: b });
+  h.advance(2 * HOUR);
+  await h.runtime.sweep();
+  await h.runtime.drain();
+  const row = h.bookings.rows.get(b)!;
+  assert.equal(row.status, 'confirmed');
+  assert.equal(row.pendingChange, null);
+  assert.equal(row.decisionUntil, null);
+  assert.equal(h.events().find((event) => event.id === b)?.status, 'confirmed');
+  assert.match(h.sent.at(-1)!.text, /^Администратор не успел подтвердить отмену — запись остаётся/);
+});
+
+test('отмена владельцем: клиенту сообщение; ожидающий перенос этой записи отклоняется', async () => {
+  const h = await harness();
+  const booked = await call(h.chat('tg:1')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-14T18:00',
+    name: 'А',
+  });
+  const id = String(booked.meta?.bookingId);
+  const moved = await call(h.chat('tg:1')!.tools, 'reschedule', {
+    booking: id,
+    start: '2026-12-16T10:00',
+  });
+  const newId = String(moved.meta?.bookingId);
+  const cancelled = await h.runtime.cancel(USER, SOLUTION, id, 'ru');
+  assert.ok(cancelled.ok);
+  assert.equal(cancelled.delivery, 'sent');
+  assert.equal(h.bookings.rows.get(newId)?.status, 'declined');
+  assert.match(h.sent.at(-1)!.text, /^Администратор отменил запись: Стрижка, пн, 14 дек, 18:00\./);
+  // Кнопка по отклонённому переносу — «решение уже принято».
+  const late = await h.runtime.decide(USER, null, newId, true, 'ru');
+  assert.ok(!late.ok);
+  assert.equal(late.code, 'not_pending');
+});
+
+test('перенос и отмена: до решения меньше 15 минут — передача человеку', async () => {
+  const h = await harness();
+  const booked = await call(h.chat('tg:1')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-14T18:00',
+    name: 'А',
+  });
+  h.advance(at('2026-12-14T17:16') - h.now());
+  const cancel = await call(h.chat('tg:1')!.tools, 'cancel', { booking: booked.meta?.bookingId });
+  assert.equal(cancel.meta?.result, 'cancel_needs_owner');
+  assert.ok(cancel.escalate);
+  assert.equal(h.bookings.rows.get(String(booked.meta?.bookingId))?.pendingChange, null);
 });

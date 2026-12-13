@@ -8,6 +8,7 @@
  * Иначе бот отвечает как раньше: записи остаются, новые не создаются.
  */
 
+import { randomUUID } from 'node:crypto';
 import type { LoopTool } from '../../agent-core/types.js';
 import type { DeliveryJournal } from '../../google/delivery-journal.js';
 import { RateLimiter } from '../../middleware/rate-limit.js';
@@ -23,8 +24,9 @@ import { grantsOf } from '../../n8n/google-oauth.js';
 import type { ApprovalPolicy } from '../../platform/risk.js';
 import type { Language } from '../../types.js';
 import type { BuilderStore } from '../store.js';
-import type { Solution } from '../types.js';
+import { isToolConfig, type Solution } from '../types.js';
 import { bookingCalendarName, ownerBusy } from './google.js';
+import { customerOutcomeText, ownerCancelText, type DecisionRequest } from './notices.js';
 import { WORKER_ACTIONS, workerApprovalPolicy } from './policy.js';
 import {
   defaultWorkerSettings,
@@ -33,10 +35,10 @@ import {
   workerSettingsBodySchema,
   type WorkerSettings,
 } from './settings.js';
-import type { Busy } from './slots.js';
-import type { Booking, BookingChannel, BookingStore } from './store.js';
+import { freeSlots, type Busy } from './slots.js';
+import type { Booking, BookingChannel, BookingStore, Decided } from './store.js';
 import { BookingSync, type BookingNotice, type CalendarState, type ResyncResult } from './sync.js';
-import { businessDayStart } from './time.js';
+import { businessDayStart, formatDay, wallTime } from './time.js';
 import { workerInstructions, workerTools } from './tools.js';
 import { agentWorkerEnabledFor } from './worker-switch.js';
 
@@ -48,11 +50,38 @@ export const BOOKING_RETENTION_DAYS = 180;
 
 export type WorkerNotice = BookingNotice | 'daily_cap';
 
+/**
+ * Итог доставки сообщения клиенту: `sent` — ушло в мессенджер; `in_chat` — сайт, строка в разговоре
+ * (клиент увидит при следующем открытии); `outside_window` — WhatsApp, окно 24 часа закрыто (строка
+ * в разговоре осталась); `blocked`/`stopped` — клиент заблокировал бота или написал «стоп»;
+ * `no_channel` — канал отключён; `no_conversation` — разговор удалён владельцем; иначе — код сбоя.
+ */
+export type CustomerDelivery =
+  | 'sent'
+  | 'in_chat'
+  | 'outside_window'
+  | 'blocked'
+  | 'stopped'
+  | 'no_channel'
+  | 'no_conversation'
+  | (string & {});
+
+/** Отправка клиенту в мессенджер (telegram-channel, whatsapp-channel): `visitorId` разговора. */
+export type CustomerSender = (
+  channel: 'telegram' | 'whatsapp',
+  solutionId: string,
+  visitorId: string,
+  text: string,
+) => Promise<CustomerDelivery>;
+
 export interface WorkerRuntimeDeps {
   bookings: () => BookingStore | null;
   /** Журнал исполнений `booking` (google/delivery-journal.ts с формой BOOKING_SYNC). */
   journal: () => DeliveryJournal | null;
-  solutions: () => Pick<BuilderStore, 'getSolution' | 'updateSolution'> | null;
+  solutions: () => Pick<
+    BuilderStore,
+    'getSolution' | 'updateSolution' | 'getVersion' | 'getConversation' | 'addBotMessage'
+  > | null;
   connections: IntegrationConnectionStore;
   google: () => GoogleTokenSource | null;
   /** Бот решения на пути платформы (BOT_PLATFORM_RUNTIME). */
@@ -63,6 +92,10 @@ export interface WorkerRuntimeDeps {
   timeZoneOf?: (userId: string) => string | null;
   /** Уведомление владельцу (письмо и Telegram). */
   notify?: (userId: string, notice: WorkerNotice) => Promise<void>;
+  /** Решение владельца (6.1): письмо со ссылкой на «Записи» и Telegram с кнопками. */
+  notifyDecision?: (userId: string, request: DecisionRequest) => Promise<void>;
+  /** Сообщение клиенту в Telegram или WhatsApp; нет — только строка в разговоре. */
+  customers?: CustomerSender;
   fetchImpl?: typeof fetch;
   now?: () => number;
   log?: (message: string) => void;
@@ -136,6 +169,8 @@ export function ownerBooking(booking: Booking, calendar: CalendarState | null = 
     status: booking.status,
     confirmedBy: booking.confirmedBy,
     rescheduledFrom: booking.rescheduledFrom,
+    pendingChange: booking.pendingChange,
+    decisionUntil: booking.decisionUntil,
     calendarSynced: booking.calendarSynced,
     conversationDeleted: booking.conversationId === null,
     calendar,
@@ -219,6 +254,7 @@ export class WorkerRuntime {
       limits: { ip: this.ipLimiter, conversation: this.conversationLimiter },
       changed: (booking) => this.sync.kick(booking),
       dailyCapReached: () => this.dailyCap(input.userId, input.solutionId, settings),
+      requested: (booking, previous) => this.requested(booking, previous, settings),
     });
     return {
       tools,
@@ -271,6 +307,150 @@ export class WorkerRuntime {
     void this.deps.notify?.(userId, 'daily_cap').catch((error: unknown) => {
       this.log(`[booking] уведомление о пределе не отправлено: ${errorCode(error)}`);
     });
+  }
+
+  /** Изменение ждёт владельца: уведомление с кнопками в фоне (ответ клиенту его не ждёт). */
+  private requested(booking: Booking, previous: Booking | null, settings: WorkerSettings): void {
+    if (!this.deps.notifyDecision || !booking.pendingChange || !booking.decisionUntil) return;
+    const request: DecisionRequest = {
+      bookingId: booking.id,
+      solutionId: booking.solutionId,
+      change: booking.pendingChange,
+      serviceName: booking.serviceName,
+      customerName: booking.customerName,
+      channel: booking.channel,
+      startsAt: booking.startsAt,
+      previousStartsAt: previous?.startsAt ?? null,
+      decisionUntil: booking.decisionUntil,
+      timeZone: settings.timeZone,
+    };
+    this.background(
+      this.deps.notifyDecision(booking.userId, request),
+      `[booking] уведомление о решении по ${booking.id} не отправлено`,
+    );
+  }
+
+  private readonly pending = new Set<Promise<unknown>>();
+
+  /** Фоновая работа (уведомления, сообщения клиенту): сбой — в лог, тесты ждут `drain`. */
+  private background(work: Promise<unknown>, failure: string): void {
+    const run = work.catch((error: unknown) => this.log(`${failure}: ${errorCode(error)}`));
+    this.pending.add(run);
+    void run.finally(() => this.pending.delete(run));
+  }
+
+  /** Тесты: дождаться уведомлений, сообщений клиенту и копии в Google. */
+  async drain(): Promise<void> {
+    while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
+    await this.sync.drain();
+  }
+
+  /** Язык клиента: язык действующей версии бота. */
+  private async languageOf(solution: Solution): Promise<Language> {
+    if (solution.activeVersion === null) return 'ru';
+    const version = await this.deps
+      .solutions()
+      ?.getVersion(solution.ownerId, solution.id, solution.activeVersion);
+    return version && !isToolConfig(version.config) ? version.config.language : 'ru';
+  }
+
+  /**
+   * Сообщение клиенту (6.1, пункт 5): строка в разговоре всегда (на сайте клиент увидит её при
+   * следующем открытии), в Telegram — сразу, в WhatsApp — если открыто окно 24 часа. Разговор удалён
+   * владельцем — сообщить нечем.
+   */
+  private async tellCustomer(booking: Booking, text: string): Promise<CustomerDelivery> {
+    const store = this.deps.solutions();
+    if (!booking.conversationId || !store) return 'no_conversation';
+    const conversation = await store.getConversation(booking.solutionId, booking.conversationId);
+    if (!conversation) return 'no_conversation';
+    await store.addBotMessage({
+      id: randomUUID(),
+      conversationId: conversation.id,
+      solutionId: booking.solutionId,
+      ownerId: booking.userId,
+      role: 'assistant',
+      content: text,
+      model: null,
+      offerContact: false,
+      creditsUsd: 0,
+      status: 'complete',
+      createdAt: new Date(this.now()).toISOString(),
+    });
+    if (booking.channel === 'web') return 'in_chat';
+    if (!this.deps.customers) return 'no_channel';
+    return this.deps.customers(booking.channel, booking.solutionId, conversation.visitorId, text);
+  }
+
+  /** Ближайшее свободное время той же услуги (сообщение клиенту после отказа в записи). */
+  private async freeSoon(booking: Booking, settings: WorkerSettings): Promise<number[]> {
+    const bookings = this.deps.bookings();
+    if (!bookings) return [];
+    const service = settings.services.find((item) => item.key === booking.serviceKey);
+    const minutes =
+      service?.minutes ??
+      Math.round((Date.parse(booking.endsAt) - Date.parse(booking.startsAt)) / 60_000);
+    const now = this.now();
+    const from = businessDayStart(now, settings.timeZone);
+    const to = from + 7 * 24 * HOUR;
+    const busy = [
+      ...(await bookings.busyBetween(booking.solutionId, from, to, settings.bufferMinutes, now)),
+      ...(await this.googleBusy(booking.userId, settings, from, to)),
+    ];
+    const result = freeSlots({
+      settings,
+      minutes,
+      fromDay: formatDay(wallTime(now, settings.timeZone)),
+      toDay: formatDay(wallTime(now + 6 * 24 * HOUR, settings.timeZone)),
+      busy,
+      now,
+      limit: 3,
+    });
+    return result.ok ? result.slots : [];
+  }
+
+  /** Занятость владельца из Google для сообщения клиенту; нет подключения — только записи Ketner. */
+  private async googleBusy(
+    userId: string,
+    settings: WorkerSettings,
+    from: number,
+    to: number,
+  ): Promise<Busy[]> {
+    const google = this.googleState(userId);
+    if (google.state !== 'connected' || !google.connectionId || !settings.calendar?.id) return [];
+    return this.ownerBusy(
+      google.connectionId,
+      settings.calendar.id,
+      settings.timeZone,
+      from,
+      to,
+      false,
+    );
+  }
+
+  /**
+   * Итог ожидающего изменения: копия в Google (с `owner_approval:<id>`) и сообщение клиенту. Строку
+   * закрыл ровно один процесс (решение или обход), поэтому и сообщение уходит один раз.
+   */
+  private async finish(decided: Decided): Promise<CustomerDelivery> {
+    const { booking, previous, change, outcome } = decided;
+    if (outcome === 'confirmed') {
+      const approval = `owner_approval:${booking.id}`;
+      this.sync.kick(booking, approval);
+      if (change === 'reschedule' && previous) this.sync.kick(previous, approval);
+    }
+    const solution = await this.deps.solutions()?.getSolution(booking.userId, booking.solutionId);
+    const settings = readWorkerSettings(solution?.bot?.worker);
+    if (!solution || !settings) return 'no_conversation';
+    const language = await this.languageOf(solution);
+    const free =
+      change === 'create' && outcome !== 'confirmed' ? await this.freeSoon(booking, settings) : [];
+    const delivery = await this.tellCustomer(
+      booking,
+      customerOutcomeText(decided, settings.timeZone, language, free),
+    );
+    this.log(`[booking] итог ${change}/${outcome} по ${booking.id}: клиенту — ${delivery}`);
+    return delivery;
   }
 
   // ─── Владелец ────────────────────────────────────────────────────────────────────────────
@@ -514,13 +694,73 @@ export class WorkerRuntime {
     return { ok: true, result, booking: fresh, calendar: states[fresh.id] ?? null };
   }
 
-  /** Отмена владельцем: событие в Google — `cancelled`. Клиенту в этой версии сообщение не уходит. */
+  /**
+   * Решение владельца (кнопки Telegram или «Записи»): подтвердить или отклонить ожидающее изменение.
+   * `solutionId` — null из Telegram (там известен только владелец). Срок истёк — изменение закрыто
+   * как `expired`: «срок истёк — изменение не применено».
+   */
+  async decide(
+    userId: string,
+    solutionId: string | null,
+    bookingId: string,
+    approve: boolean,
+    language: Language,
+  ): Promise<
+    OwnerResult<{
+      booking: Booking;
+      outcome: Decided['outcome'];
+      delivery: CustomerDelivery;
+      message: string;
+    }>
+  > {
+    const bookings = this.deps.bookings();
+    if (!bookings || !BOOKING_ID_PATTERN.test(bookingId)) {
+      return {
+        ok: false,
+        status: 404,
+        code: 'not_found',
+        message: text(language, 'Запись не найдена', 'Booking not found'),
+      };
+    }
+    const result = await bookings.decide(userId, solutionId, bookingId, approve, this.now());
+    if (!result.ok) {
+      if (result.code === 'not_found') {
+        return {
+          ok: false,
+          status: 404,
+          code: 'not_found',
+          message: text(language, 'Запись не найдена', 'Booking not found'),
+        };
+      }
+      return {
+        ok: false,
+        status: 409,
+        code: 'not_pending',
+        message: text(
+          language,
+          `Решение уже принято: ${statusName(result.booking, 'ru')}.`,
+          `Already decided: ${statusName(result.booking, 'en')}.`,
+        ),
+      };
+    }
+    const decided = result.decided;
+    const delivery = await this.finish(decided);
+    return {
+      ok: true,
+      booking: decided.booking,
+      outcome: decided.outcome,
+      delivery,
+      message: decisionMessage(decided, approve, delivery, language),
+    };
+  }
+
+  /** Отмена владельцем: событие в Google — `cancelled`, клиенту — сообщение (6.1, пункт 5). */
   async cancel(
     userId: string,
     solutionId: string,
     bookingId: string,
     language: Language,
-  ): Promise<OwnerResult<{ booking: Booking }>> {
+  ): Promise<OwnerResult<{ booking: Booking; delivery: CustomerDelivery }>> {
     const bookings = this.deps.bookings();
     const booking = bookings ? await bookings.get(solutionId, bookingId) : null;
     if (!bookings || !booking || booking.userId !== userId) {
@@ -539,13 +779,22 @@ export class WorkerRuntime {
         code: 'not_cancellable',
         message: text(
           language,
-          'Отменить можно только подтверждённую запись без ожидающих изменений.',
-          'Only a confirmed booking without pending changes can be cancelled.',
+          'Отменить можно только подтверждённую запись без ожидающих изменений. Если клиент просит отмену — подтвердите её.',
+          'Only a confirmed booking without pending changes can be cancelled. If the customer asked to cancel, confirm that request.',
         ),
       };
     }
     this.sync.kick(cancelled);
-    return { ok: true, booking: cancelled };
+    const solution = await this.ownBot(userId, solutionId);
+    const settings = readWorkerSettings(solution?.bot?.worker);
+    const delivery =
+      solution && settings
+        ? await this.tellCustomer(
+            cancelled,
+            ownerCancelText(cancelled, settings.timeZone, await this.languageOf(solution)),
+          )
+        : 'no_conversation';
+    return { ok: true, booking: cancelled, delivery };
   }
 
   /**
@@ -625,17 +874,83 @@ export class WorkerRuntime {
     }
   }
 
-  /** Обход раз в минуту: копия в Google; раз в сутки — срок хранения. */
+  /** Обход раз в минуту: истёкшие сроки решений (6.2), копия в Google; раз в сутки — срок хранения. */
   async sweep(): Promise<void> {
+    const bookings = this.deps.bookings();
+    if (bookings) {
+      for (const decided of await bookings.expireDue(this.now(), 50)) {
+        await this.finish(decided).catch((error: unknown) => {
+          this.log(
+            `[booking] итог по ${decided.booking.id} клиенту не отправлен: ${errorCode(error)}`,
+          );
+        });
+      }
+    }
     await this.sync.sweep();
     const now = this.now();
     if (now - this.lastPurge < 24 * HOUR) return;
     this.lastPurge = now;
-    const bookings = this.deps.bookings();
     if (!bookings) return;
     const removed = await bookings.purgeOlderThan(now - BOOKING_RETENTION_DAYS * 24 * HOUR, 500);
     if (removed > 0) this.log(`[booking] срок хранения: удалено записей ${removed}`);
   }
+}
+
+const BOOKING_ID_PATTERN = /^bk[0-9a-v]{24}$/;
+
+/** Состояние записи словами (решение уже принято). */
+function statusName(booking: Booking | undefined, language: 'ru' | 'en'): string {
+  const names: Record<Booking['status'], [string, string]> = {
+    awaiting_owner: ['ждёт решения', 'waiting for a decision'],
+    confirmed: ['запись подтверждена', 'the booking is confirmed'],
+    declined: ['отклонено', 'declined'],
+    expired: ['не подтверждено вовремя', 'not confirmed in time'],
+    cancelled: ['запись отменена', 'the booking is cancelled'],
+    rescheduled: ['запись перенесена', 'the booking was moved'],
+  };
+  const pair = booking ? names[booking.status] : names.declined;
+  return language === 'en' ? pair[1] : pair[0];
+}
+
+/** Ответ владельцу после решения: что сделано и дошло ли сообщение клиенту. */
+function decisionMessage(
+  decided: Decided,
+  approve: boolean,
+  delivery: CustomerDelivery,
+  language: Language,
+): string {
+  const en = language === 'en';
+  if (decided.outcome === 'expired') {
+    return en
+      ? 'The decision time has expired — the change was not applied.'
+      : 'Срок истёк — изменение не применено.';
+  }
+  if (decided.previousGone) {
+    return en
+      ? 'The previous booking is already cancelled — the reschedule was not applied.'
+      : 'Прежняя запись уже отменена — перенос не применён.';
+  }
+  const done = approve ? (en ? 'Confirmed.' : 'Подтверждено.') : en ? 'Declined.' : 'Отклонено.';
+  const told: Record<string, [string, string]> = {
+    sent: ['Клиенту отправлено сообщение.', 'The customer got a message.'],
+    in_chat: [
+      'Клиент увидит ответ в чате на сайте, когда откроет его.',
+      'The customer will see the answer when they open the website chat.',
+    ],
+    outside_window: [
+      'Сообщение в WhatsApp не отправлено: клиент не писал больше суток (правило WhatsApp). Ответ сохранён в диалоге.',
+      'The WhatsApp message was not sent: the customer has not written for over 24 hours (WhatsApp rule). The answer is saved in the conversation.',
+    ],
+    no_conversation: [
+      'Диалог с клиентом удалён — сообщить ему некуда.',
+      'The conversation was deleted — there is nowhere to tell the customer.',
+    ],
+  };
+  const line = told[delivery] ?? [
+    'Сообщение клиенту не доставлено — свяжитесь с ним сами.',
+    'The message to the customer was not delivered — contact them yourself.',
+  ];
+  return `${done} ${en ? line[1] : line[0]}`;
 }
 
 function errorCode(error: unknown): string {

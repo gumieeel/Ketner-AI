@@ -2921,7 +2921,7 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.booking.status.confirmed': 'Confirmed',
   'builder.bot.booking.status.awaiting_owner': 'Waiting for you',
   'builder.bot.booking.status.declined': 'Declined',
-  'builder.bot.booking.status.expired': 'Expired',
+  'builder.bot.booking.status.expired': 'Not confirmed in time',
   'builder.bot.booking.status.cancelled': 'Cancelled',
   'builder.bot.booking.status.rescheduled': 'Rescheduled',
   'builder.bot.booking.calendar.failed': 'Not in Google Calendar',
@@ -2931,7 +2931,7 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.booking.channel.whatsapp': 'WhatsApp',
   'builder.bot.booking.conversationDeleted': 'conversation deleted',
   'builder.bot.booking.cancelConfirm':
-    'Cancel this booking? The time becomes free and the Google Calendar event is cancelled. The customer is not notified — let them know yourself.',
+    'Cancel this booking? The time becomes free, the Google Calendar event is cancelled and the customer gets a message.',
   'builder.bot.booking.deleteConfirm':
     'Delete this booking for good? The customer’s name and contact are removed from Ketner.',
   'builder.bot.booking.cancelYes': 'Cancel booking',
@@ -2941,7 +2941,16 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.booking.cancel': 'Cancel',
   'builder.bot.booking.delete': 'Delete',
   'builder.bot.booking.clientNotNotified':
-    'When you cancel a booking here, the customer gets no message — let them know yourself.',
+    'The customer learns about your decision or cancellation in the same chat: in Telegram right away, in WhatsApp if they wrote within the last 24 hours, on the website when they open the chat again.',
+  'builder.bot.booking.pending.create': 'A new booking is waiting for your decision until {until}.',
+  'builder.bot.booking.pending.reschedule':
+    'The customer asks to move the booking to this time. Decide by {until} — otherwise the booking stays at the old time.',
+  'builder.bot.booking.pending.cancel':
+    'The customer asks to cancel the booking. Decide by {until} — otherwise the booking stays.',
+  'builder.bot.booking.pending.expired':
+    'The decision time has passed — the change will not be applied.',
+  'builder.bot.booking.confirm': 'Confirm',
+  'builder.bot.booking.decline': 'Decline',
   'builder.bot.booking.problem.not_available':
     'customer bookings are not available to every account yet — coming soon;',
   'builder.bot.booking.problem.not_platform':

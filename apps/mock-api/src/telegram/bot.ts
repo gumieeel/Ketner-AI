@@ -533,6 +533,41 @@ export class TelegramBotService implements TelegramPaymentsPort {
     if (sent === null) throw new Error('Telegram не принял сообщение');
   }
 
+  /**
+   * Решение по записи агента-работника (docs/AGENT_WORKER_V1.md, 6.1): кнопки «Подтвердить» и
+   * «Отклонить». В `callback_data` — только id записи (`bk:y:<id>`, 31 байт); кто нажал, проверяет
+   * `handleBookingDecision` (владелец этой записи), срок — сама запись (`decision_until`).
+   */
+  async notifyOwnerDecision(userId: string, text: string, bookingId: string): Promise<void> {
+    const chatId = this.deps.userStore.findById(userId)?.telegramChatId;
+    if (!chatId) throw new Error('Telegram не привязан');
+    const sent = await this.sendMessage(chatId, text, {
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: '✅ Подтвердить', callback_data: `bk:y:${bookingId}` },
+            { text: '✖️ Отклонить', callback_data: `bk:n:${bookingId}` },
+          ],
+          [this.openAppButton()],
+        ],
+      },
+    });
+    if (sent === null) throw new Error('Telegram не принял сообщение');
+  }
+
+  /** Решения по записям агента-работника (кнопки `bk:`): подключает routes/index.ts. */
+  private bookingDecisions: {
+    decide(
+      userId: string,
+      bookingId: string,
+      approve: boolean,
+    ): Promise<{ ok: boolean; message: string }>;
+  } | null = null;
+
+  attachBookingDecisions(port: NonNullable<TelegramBotService['bookingDecisions']>): void {
+    this.bookingDecisions = port;
+  }
+
   async notifyAdminsAboutContact(message: {
     topic?: string;
     name: string;
@@ -1204,6 +1239,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
     if (data.startsWith('auth:')) return this.handleAuthDecision(cb, chatId, data);
     if (data.startsWith('rf:')) return this.handleRefundDecision(cb, chatId, data);
     if (data.startsWith('rp:')) return this.handleResetPlanDecision(cb, chatId, data);
+    if (data.startsWith('bk:')) return this.handleBookingDecision(cb, chatId, data);
     if (data.startsWith('buy:')) {
       // Кнопки из старых напоминаний: оплата теперь в кабинете.
       await this.answerCallbackQuery(cb.id);
@@ -1225,6 +1261,46 @@ export class TelegramBotService implements TelegramPaymentsPort {
     }
     await this.answerCallbackQuery(cb.id);
     return { handled: true, action: 'callback_unhandled' };
+  }
+
+  /**
+   * «Подтвердить»/«Отклонить» по записи агента-работника. Решает только владелец записи: аккаунт,
+   * привязанный к этому чату (чужой — «запись не найдена»). Срок проверяет решение: опоздавшее
+   * нажатие — «срок истёк — изменение не применено». Кнопки снимаются, итог дописывается в сообщение.
+   */
+  private async handleBookingDecision(
+    cb: NonNullable<TelegramUpdate['callback_query']>,
+    chatId: number | string,
+    data: string,
+  ): Promise<{ handled: boolean; action?: string }> {
+    const [, decision, bookingId] = data.split(':');
+    const user = this.resolveUser(chatId);
+    if (!user) {
+      await this.answerCallbackQuery(cb.id, 'Этот Telegram не привязан к аккаунту', true);
+      return { handled: true, action: 'booking_unlinked' };
+    }
+    if (!this.bookingDecisions || !bookingId || (decision !== 'y' && decision !== 'n')) {
+      await this.answerCallbackQuery(
+        cb.id,
+        'Сейчас решить нельзя — откройте «Записи» в кабинете',
+        true,
+      );
+      return { handled: true, action: 'booking_unavailable' };
+    }
+    let result: { ok: boolean; message: string };
+    try {
+      result = await this.bookingDecisions.decide(user.id, bookingId, decision === 'y');
+    } catch {
+      await this.answerCallbackQuery(cb.id, 'Не получилось — попробуйте ещё раз', true);
+      return { handled: true, action: 'booking_failed' };
+    }
+    await this.answerCallbackQuery(cb.id, result.message.slice(0, 190), !result.ok);
+    const messageId = cb.message?.message_id;
+    if (messageId) {
+      const before = cb.message?.text ? `${escapeHtml(cb.message.text)}\n\n` : '';
+      await this.editMessage(chatId, messageId, `${before}<b>${escapeHtml(result.message)}</b>`);
+    }
+    return { handled: true, action: result.ok ? 'booking_decided' : 'booking_not_pending' };
   }
 
   // ───────────── вход и привязка подтверждением ─────────────

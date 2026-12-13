@@ -53,7 +53,7 @@ import type { NotionConnections } from '../n8n/notion-connections.js';
 import type { NotionOAuthSettings } from '../n8n/notion-oauth.js';
 import { createN8nIntegrationRouter } from './n8n-integration.js';
 import { createN8nDelivery, startN8nDeliverySweep } from '../n8n/delivery-runtime.js';
-import { workerNoticeText } from '../builder/worker/notices.js';
+import { decisionRequestText, workerNoticeText } from '../builder/worker/notices.js';
 import { startWorkerSweep } from '../builder/worker/runtime.js';
 import { PostgresBookingStore } from '../builder/worker/store.js';
 import { agentWorkerEnabledForAnyone } from '../builder/worker/worker-switch.js';
@@ -926,6 +926,22 @@ export function createApiRouter(deps: ApiDeps): Router {
       ...deps.discovery,
     }),
   );
+  // Каналы клиентов для сообщений агента-работника об итоге решения владельца: создаются ниже.
+  const customerChannels: {
+    telegram?: TelegramChannelRuntime;
+    whatsapp?: WhatsAppChannelRuntime;
+  } = {};
+  const ownerNoticeDeps = (
+    telegram: (userId: string, text: string) => Promise<void> = (userId, text) =>
+      (deps.botService ?? telegramBotService).notifyOwner(userId, text),
+  ) => ({
+    ownerEmail: (id: string) => activeUserStore.findById(id)?.email ?? null,
+    mailer: ownerMailer(deps),
+    telegram: {
+      canNotify: (id: string) => (deps.botService ?? telegramBotService).canNotifyUser(id),
+      notifyOwner: telegram,
+    },
+  });
   // Builder (этап 6): помощники и боты для клиентов — после входа, за тем же флагом. Один runtime
   // на оба роутера: кабинет владельца (/solutions) и публичная страница бота (/b).
   const builderRuntime = createBuilderRuntime({
@@ -937,19 +953,31 @@ export function createApiRouter(deps: ApiDeps): Router {
       timeZoneOf: (userId) => activeGooglePrefs.timeZoneOf(userId),
       notify: async (userId, notice) => {
         await sendOwnerNotice(
-          {
-            ownerEmail: (id) => activeUserStore.findById(id)?.email ?? null,
-            mailer: ownerMailer(deps),
-            telegram: {
-              canNotify: (id) => (deps.botService ?? telegramBotService).canNotifyUser(id),
-              notifyOwner: (id, text) =>
-                (deps.botService ?? telegramBotService).notifyOwner(id, text),
-            },
-          },
+          ownerNoticeDeps(),
           userId,
           `[booking] уведомление владельцу ${userId} (${notice})`,
           workerNoticeText(notice, `${siteUrl()}/solutions`),
         );
+      },
+      // «Ждёт владельца» (6.1): письмо со ссылкой на «Записи», в Telegram — кнопки решения.
+      notifyDecision: async (userId, request) => {
+        await sendOwnerNotice(
+          ownerNoticeDeps((id, text) =>
+            (deps.botService ?? telegramBotService).notifyOwnerDecision(
+              id,
+              text,
+              request.bookingId,
+            ),
+          ),
+          userId,
+          `[booking] решение владельцу ${userId} (${request.change})`,
+          decisionRequestText(request, `${siteUrl()}/solutions/${request.solutionId}#bookings`),
+        );
+      },
+      customers: async (channel, solutionId, visitorId, text) => {
+        const runtime =
+          channel === 'telegram' ? customerChannels.telegram : customerChannels.whatsapp;
+        return runtime ? runtime.notifyCustomer(solutionId, visitorId, text) : 'no_channel';
       },
     },
     ...(deps.autoCheckDelayMs !== undefined ? { autoCheckDelayMs: deps.autoCheckDelayMs } : {}),
@@ -1012,6 +1040,13 @@ export function createApiRouter(deps: ApiDeps): Router {
   // Обход записей агента-работника: копия в Google и срок хранения — только с таблицей 0022 в Postgres.
   const workerRuntime = builderRuntime.worker();
   if (workerRuntime) {
+    // Кнопки «Подтвердить»/«Отклонить» в боте Ketner (6.1): решает владелец записи.
+    (deps.botService ?? telegramBotService).attachBookingDecisions({
+      decide: async (userId, bookingId, approve) => {
+        const result = await workerRuntime.decide(userId, null, bookingId, approve, 'ru');
+        return { ok: result.ok, message: result.message };
+      },
+    });
     startWorkerSweep(
       workerRuntime,
       () =>
@@ -1055,6 +1090,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       ),
     ...(deps.telegramChannelFetch ? { fetchImpl: deps.telegramChannelFetch } : {}),
   });
+  customerChannels.telegram = telegramRuntime;
   deps.onTelegramRuntime?.(telegramRuntime);
   if (telegramChannelEnabledForAnyone()) startTelegramChannelSweep(telegramRuntime, platformStores);
   router.use(
@@ -1093,6 +1129,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       ),
     ...(deps.whatsappChannelFetch ? { fetchImpl: deps.whatsappChannelFetch } : {}),
   });
+  customerChannels.whatsapp = whatsappRuntime;
   deps.onWhatsAppRuntime?.(whatsappRuntime);
   if (whatsappChannelEnabledForAnyone()) startWhatsAppChannelSweep(whatsappRuntime, platformStores);
   router.use(

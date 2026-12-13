@@ -6,6 +6,7 @@ import {
   WORKER_LIMITS,
   WORKER_WEEKDAYS,
   cancelBooking,
+  decideBooking,
   deleteBooking,
   fetchWorker,
   listBookings,
@@ -74,11 +75,21 @@ export function BookingSection({
   useEffect(() => {
     if (ready) void reload();
   }, [ready, reload]);
+  // Ссылка из письма «Запись ждёт вашего подтверждения» ведёт сюда: …/solutions/<id>#bookings.
+  const listed = bookings !== null;
+  useEffect(() => {
+    if (listed && window.location.hash === '#bookings')
+      document.getElementById('bookings')?.scrollIntoView?.({ block: 'start' });
+  }, [listed]);
 
   if (hidden) return null;
   if (!view) return null;
   return (
-    <section className="mt-10 border-t border-stroke pt-8" aria-labelledby={`${id}-booking`}>
+    <section
+      id="bookings"
+      className="mt-10 scroll-mt-20 border-t border-stroke pt-8"
+      aria-labelledby={`${id}-booking`}
+    >
       <h2 id={`${id}-booking`} className="text-[20px] font-medium tracking-[-0.01em] text-text">
         {t('builder.bot.booking.title')}
       </h2>
@@ -153,11 +164,18 @@ function BookingList({
     null,
   );
 
-  const act = async (booking: BookingView, action: 'cancel' | 'delete' | 'sync') => {
+  const act = async (
+    booking: BookingView,
+    action: 'cancel' | 'delete' | 'sync' | 'confirm' | 'decline',
+  ) => {
     setBusy(booking.id);
     setNotice(null);
     try {
-      if (action === 'cancel') {
+      if (action === 'confirm' || action === 'decline') {
+        const result = await decideBooking(id, booking.id, action);
+        // Строка решения может уйти из списка (отклонён перенос) — итог показывается над списком.
+        setNotice({ bookingId: '', text: result.message, error: false });
+      } else if (action === 'cancel') {
         await cancelBooking(id, booking.id);
         setNotice({
           bookingId: booking.id,
@@ -214,7 +232,13 @@ function BookingList({
         <ul className="mt-3 flex flex-col gap-2">
           {bookings.map((booking) => {
             const upcoming = Date.parse(booking.endsAt) > Date.now();
-            const canCancel = booking.status === 'confirmed' && upcoming;
+            const canCancel =
+              booking.status === 'confirmed' && booking.pendingChange === null && upcoming;
+            // Решение ещё можно принять; срок прошёл — строку закроет обход в течение минуты.
+            const deciding =
+              booking.pendingChange !== null &&
+              booking.decisionUntil !== null &&
+              Date.parse(booking.decisionUntil) > Date.now();
             const own = notice?.bookingId === booking.id ? notice : null;
             return (
               <li key={booking.id} className="rounded-xl border border-stroke px-5 py-4">
@@ -240,6 +264,18 @@ function BookingList({
                     ? ` · ${t('builder.bot.booking.conversationDeleted')}`
                     : ''}
                 </p>
+                {booking.pendingChange && booking.decisionUntil ? (
+                  <p className="mt-2 rounded-lg bg-warning-soft px-3 py-2 text-[14px] leading-6 text-text">
+                    {deciding
+                      ? t(
+                          `builder.bot.booking.pending.${booking.pendingChange}` as TranslationKey,
+                          {
+                            until: formatSlot(booking.decisionUntil, timeZone, language),
+                          },
+                        )
+                      : t('builder.bot.booking.pending.expired')}
+                  </p>
+                ) : null}
                 {own ? (
                   <p
                     role={own.error ? 'alert' : 'status'}
@@ -282,6 +318,26 @@ function BookingList({
                   </div>
                 ) : (
                   <div className="mt-3 flex flex-wrap gap-2">
+                    {deciding ? (
+                      <>
+                        <Button
+                          size="sm"
+                          loading={busy === booking.id}
+                          disabled={busy !== null}
+                          onClick={() => void act(booking, 'confirm')}
+                        >
+                          {t('builder.bot.booking.confirm')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy !== null}
+                          onClick={() => void act(booking, 'decline')}
+                        >
+                          {t('builder.bot.booking.decline')}
+                        </Button>
+                      </>
+                    ) : null}
                     {booking.calendar === 'failed' ? (
                       <Button
                         size="sm"
@@ -306,17 +362,19 @@ function BookingList({
                         {t('builder.bot.booking.cancel')}
                       </Button>
                     ) : null}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy !== null}
-                      onClick={() => {
-                        setNotice(null);
-                        setConfirming({ bookingId: booking.id, action: 'delete' });
-                      }}
-                    >
-                      {t('builder.bot.booking.delete')}
-                    </Button>
+                    {booking.pendingChange === null ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy !== null}
+                        onClick={() => {
+                          setNotice(null);
+                          setConfirming({ bookingId: booking.id, action: 'delete' });
+                        }}
+                      >
+                        {t('builder.bot.booking.delete')}
+                      </Button>
+                    ) : null}
                   </div>
                 )}
               </li>

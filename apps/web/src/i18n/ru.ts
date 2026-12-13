@@ -2903,7 +2903,7 @@ export const ru = {
   'builder.bot.booking.status.confirmed': 'Подтверждена',
   'builder.bot.booking.status.awaiting_owner': 'Ждёт вас',
   'builder.bot.booking.status.declined': 'Отклонена',
-  'builder.bot.booking.status.expired': 'Срок истёк',
+  'builder.bot.booking.status.expired': 'Не подтверждено вовремя',
   'builder.bot.booking.status.cancelled': 'Отменена',
   'builder.bot.booking.status.rescheduled': 'Перенесена',
   'builder.bot.booking.calendar.failed': 'Нет в Google Календаре',
@@ -2913,7 +2913,7 @@ export const ru = {
   'builder.bot.booking.channel.whatsapp': 'WhatsApp',
   'builder.bot.booking.conversationDeleted': 'разговор удалён',
   'builder.bot.booking.cancelConfirm':
-    'Отменить запись? Время освободится, событие в Google Календаре отменится. Клиенту сообщение не уйдёт — предупредите его сами.',
+    'Отменить запись? Время освободится, событие в Google Календаре отменится, клиенту придёт сообщение об отмене.',
   'builder.bot.booking.deleteConfirm':
     'Удалить запись без возврата? Имя и контакт клиента удалятся из Ketner.',
   'builder.bot.booking.cancelYes': 'Отменить запись',
@@ -2923,7 +2923,15 @@ export const ru = {
   'builder.bot.booking.cancel': 'Отменить',
   'builder.bot.booking.delete': 'Удалить',
   'builder.bot.booking.clientNotNotified':
-    'Когда вы отменяете запись здесь, клиент сообщения не получает — предупредите его сами.',
+    'О вашем решении и отмене клиент узнаёт в том же чате: в Telegram — сразу, в WhatsApp — если писал за последние сутки, на сайте — когда снова откроет чат.',
+  'builder.bot.booking.pending.create': 'Новая запись ждёт вашего решения до {until}.',
+  'builder.bot.booking.pending.reschedule':
+    'Клиент просит перенести запись на это время. Решите до {until} — иначе запись останется в прежнее время.',
+  'builder.bot.booking.pending.cancel':
+    'Клиент просит отменить запись. Решите до {until} — иначе запись останется.',
+  'builder.bot.booking.pending.expired': 'Срок решения истёк — изменение не применится.',
+  'builder.bot.booking.confirm': 'Подтвердить',
+  'builder.bot.booking.decline': 'Отклонить',
   'builder.bot.booking.problem.not_available':
     'запись клиентов пока доступна не всем аккаунтам — она появится чуть позже;',
   'builder.bot.booking.problem.not_platform':

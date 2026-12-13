@@ -1,6 +1,12 @@
-/** Уведомления владельцу агента-работника (письмо и Telegram, google/delivery-runtime.ts). */
+/**
+ * Уведомления владельцу агента-работника (письмо и Telegram, google/delivery-runtime.ts) и сообщения
+ * клиенту об итоге решения владельца (docs/AGENT_WORKER_V1.md, 6.1 и 6.2).
+ */
 
+import type { Language } from '../../types.js';
 import type { WorkerNotice } from './runtime.js';
+import { formatSlot } from './slots.js';
+import type { Booking, Decided, PendingChange } from './store.js';
 
 export function workerNoticeText(
   notice: WorkerNotice,
@@ -12,7 +18,7 @@ export function workerNoticeText(
         subject: 'Сегодня уже предел автоматических записей',
         text: [
           'Агент сегодня уже записал столько клиентов, сколько вы разрешили подтверждать без вас. Это защита от фальшивых записей.',
-          'Следующие клиенты сегодня оставляют контакт, и запись оформляете вы. Завтра агент снова записывает сам.',
+          'Следующие записи сегодня ждут вашего подтверждения: кнопки придут в Telegram, а в кабинете — в «Записях». Завтра агент снова записывает сам.',
           `Записи агента: ${link}`,
         ].join('\n'),
       };
@@ -35,4 +41,148 @@ export function workerNoticeText(
         ].join('\n'),
       };
   }
+}
+
+/** Что ждёт решения: данные для уведомления владельцу (без контакта клиента). */
+export interface DecisionRequest {
+  bookingId: string;
+  solutionId: string;
+  change: PendingChange;
+  serviceName: string;
+  customerName: string;
+  channel: Booking['channel'];
+  startsAt: string;
+  /** Перенос: прежнее время. */
+  previousStartsAt: string | null;
+  decisionUntil: string;
+  timeZone: string;
+}
+
+/**
+ * Текст из данных клиента и владельца — без `<`, `>` и `&`: сообщение Telegram размечено HTML, а
+ * имя пишет клиент.
+ */
+const plain = (value: string) => value.replace(/[<>&]/g, ' ').replace(/\s+/g, ' ').trim();
+
+const CHANNEL_NAMES: Record<Booking['channel'], string> = {
+  web: 'чат на сайте',
+  telegram: 'Telegram',
+  whatsapp: 'WhatsApp',
+};
+
+/** Уведомление владельцу о решении (6.1, пункт 2): письмо со ссылкой и Telegram с кнопками. */
+export function decisionRequestText(
+  request: DecisionRequest,
+  link: string,
+): { subject: string; text: string } {
+  const when = (iso: string) => formatSlot(Date.parse(iso), request.timeZone, 'ru');
+  const service = plain(request.serviceName);
+  const until = when(request.decisionUntil);
+  const who = `Клиент: ${plain(request.customerName)} (${CHANNEL_NAMES[request.channel]}).`;
+  switch (request.change) {
+    case 'create':
+      return {
+        subject: 'Запись ждёт вашего подтверждения',
+        text: [
+          `Новая запись: ${service}, ${when(request.startsAt)}.`,
+          who,
+          `Подтвердите или отклоните до ${until}. Не решите — время освободится, клиенту придёт сообщение.`,
+          `Записи агента: ${link}`,
+        ].join('\n'),
+      };
+    case 'reschedule':
+      return {
+        subject: 'Клиент просит перенести запись',
+        text: [
+          `Перенос: ${service}, ${request.previousStartsAt ? when(request.previousStartsAt) : '—'} → ${when(request.startsAt)}.`,
+          who,
+          `Подтвердите или отклоните до ${until}. Не решите — запись останется в прежнее время.`,
+          `Записи агента: ${link}`,
+        ].join('\n'),
+      };
+    case 'cancel':
+      return {
+        subject: 'Клиент просит отменить запись',
+        text: [
+          `Отмена: ${service}, ${when(request.startsAt)}.`,
+          who,
+          `Подтвердите или отклоните до ${until}. Не решите — запись останется.`,
+          `Записи агента: ${link}`,
+        ].join('\n'),
+      };
+  }
+}
+
+/**
+ * Сообщение клиенту об итоге (6.1, пункт 4; 6.2). `free` — ближайшее свободное время после отказа в
+ * новой записи (пусто — предложить написать).
+ */
+export function customerOutcomeText(
+  decided: Decided,
+  timeZone: string,
+  language: Language,
+  free: number[] = [],
+): string {
+  const en = language === 'en';
+  const when = (iso: string) => formatSlot(Date.parse(iso), timeZone, en ? 'en' : 'ru');
+  const { booking, previous, change, outcome } = decided;
+  const service = booking.serviceName;
+  if (change === 'create') {
+    if (outcome === 'confirmed') {
+      return en
+        ? `Your booking is confirmed: ${service}, ${when(booking.startsAt)}.`
+        : `Запись подтверждена: ${service}, ${when(booking.startsAt)}.`;
+    }
+    const times = free.map((ms) => formatSlot(ms, timeZone, en ? 'en' : 'ru')).join('; ');
+    if (en) {
+      return times
+        ? `Unfortunately, this time (${when(booking.startsAt)}) was not confirmed. Free: ${times}. Write which one suits you.`
+        : `Unfortunately, this time (${when(booking.startsAt)}) was not confirmed. Write, and we will find another time.`;
+    }
+    return times
+      ? `К сожалению, это время (${when(booking.startsAt)}) не подтвердили. Свободно: ${times}. Напишите, какое подходит.`
+      : `К сожалению, это время (${when(booking.startsAt)}) не подтвердили. Напишите — подберём другое.`;
+  }
+  if (change === 'reschedule') {
+    if (outcome === 'confirmed') {
+      return en
+        ? `The reschedule is confirmed: ${service}, now ${when(booking.startsAt)}.`
+        : `Перенос подтверждён: ${service}, теперь ${when(booking.startsAt)}.`;
+    }
+    if (decided.previousGone || !previous) {
+      return en
+        ? `The reschedule was not applied: the booking is no longer active. Write if you want to book again.`
+        : `Перенос не применён: прежней записи больше нет. Напишите, если хотите записаться снова.`;
+    }
+    const stays = when(previous.startsAt);
+    if (outcome === 'expired') {
+      return en
+        ? `The administrator did not confirm the reschedule in time — your booking stays: ${stays}. If your plans have changed, write.`
+        : `Администратор не успел подтвердить перенос — запись остаётся: ${stays}. Если планы изменились, напишите.`;
+    }
+    return en
+      ? `The administrator did not confirm the reschedule — your booking stays: ${stays}. If your plans have changed, write.`
+      : `Администратор не подтвердил перенос — запись остаётся: ${stays}. Если планы изменились, напишите.`;
+  }
+  if (outcome === 'confirmed') {
+    return en
+      ? `Your booking is cancelled: ${service}, ${when(booking.startsAt)}.`
+      : `Запись отменена: ${service}, ${when(booking.startsAt)}.`;
+  }
+  if (outcome === 'expired') {
+    return en
+      ? `The administrator did not confirm the cancellation in time — your booking stays: ${when(booking.startsAt)}. If your plans have changed, write.`
+      : `Администратор не успел подтвердить отмену — запись остаётся: ${when(booking.startsAt)}. Если планы изменились, напишите.`;
+  }
+  return en
+    ? `The administrator did not confirm the cancellation — your booking stays: ${when(booking.startsAt)}. If you have questions, write.`
+    : `Администратор не подтвердил отмену — запись остаётся: ${when(booking.startsAt)}. Если есть вопросы, напишите.`;
+}
+
+/** Отмена владельцем из кабинета: сообщение клиенту. */
+export function ownerCancelText(booking: Booking, timeZone: string, language: Language): string {
+  const when = formatSlot(Date.parse(booking.startsAt), timeZone, language === 'en' ? 'en' : 'ru');
+  return language === 'en'
+    ? `The administrator cancelled your booking: ${booking.serviceName}, ${when}. Write, and we will find another time.`
+    : `Администратор отменил запись: ${booking.serviceName}, ${when}. Напишите — подберём другое время.`;
 }

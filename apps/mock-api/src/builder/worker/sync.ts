@@ -51,6 +51,17 @@ export function syncOpOf(booking: Pick<Booking, 'status'>): SyncOp | null {
   return null;
 }
 
+/**
+ * Кто разрешил действие в Google, если вызывающий не сказал. Запись, подтверждённая владельцем, —
+ * `owner_approval:<id>` (6.1); автозапись — `risk_low`; отмена — заранее выданное разрешение.
+ * Отмену по решению владельца решение запускает само, с `owner_approval`; обход (если процесс упал
+ * между решением и запуском) отмену начнёт с `standing_permission:booking.change`.
+ */
+export function authorizationOf(booking: Pick<Booking, 'id' | 'confirmedBy'>, op: SyncOp): string {
+  if (op === 'cancel') return 'standing_permission:booking.change';
+  return booking.confirmedBy === 'owner' ? `owner_approval:${booking.id}` : 'risk_low';
+}
+
 export const syncSubject = (bookingId: string, op: SyncOp) => `${bookingId}:${op}`;
 
 function parseSubject(subject: string): { bookingId: string; op: SyncOp } | null {
@@ -97,9 +108,12 @@ export class BookingSync {
     this.log = deps.log ?? ((message) => console.warn(message));
   }
 
-  /** Сразу после записи, переноса или отмены — не дожидаясь обхода; ответ клиенту не ждёт. */
-  kick(booking: Booking): void {
-    const run = this.syncBooking(booking).catch((error: unknown) => {
+  /**
+   * Сразу после записи, переноса или отмены — не дожидаясь обхода; ответ клиенту не ждёт.
+   * `authorizedBy` — кто разрешил действие; по умолчанию — по строке (`authorizationOf`).
+   */
+  kick(booking: Booking, authorizedBy?: string): void {
+    const run = this.syncBooking(booking, authorizedBy).catch((error: unknown) => {
       this.log(`[booking] запись ${booking.id} в Google не начата: ${errorCode(error)}`);
     });
     this.pending.add(run);
@@ -195,7 +209,7 @@ export class BookingSync {
   }
 
   /** Начать действие для строки, если его ещё нет. */
-  private async syncBooking(booking: Booking): Promise<void> {
+  private async syncBooking(booking: Booking, authorizedBy?: string): Promise<void> {
     const journal = this.deps.journal();
     const op = syncOpOf(booking);
     if (!journal || !op || booking.calendarSynced) return;
@@ -216,7 +230,7 @@ export class BookingSync {
       leadId: booking.id,
       subject: syncSubject(booking.id, op),
       action: op === 'create' ? 'booking.create' : 'booking.change',
-      authorizedBy: op === 'create' ? 'risk_low' : 'standing_permission:booking.change',
+      authorizedBy: authorizedBy ?? authorizationOf(booking, op),
     });
     if (effect?.status === 'reserved') await this.run(journal, effect);
   }

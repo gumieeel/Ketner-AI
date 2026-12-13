@@ -254,6 +254,21 @@ export const ACTIONS = {
     requires: ['calendar_booking'],
     description: 'Перенос или отмена записи клиента',
   },
+  'booking.request': {
+    id: 'booking.request',
+    // Запись, перенос или отмена, ждущие владельца (docs/AGENT_WORKER_V1.md, 6.1 и 6.2): строка в
+    // Ketner держит время до решения, в Google ничего не пишется. Внешнее действие — только после
+    // «Подтвердить» владельца (`owner_approval:<id записи>`).
+    consequences: {
+      effect: 'draft',
+      reach: 'internal',
+      audience: 'single',
+      reversible: true,
+      impact: 'routine',
+    },
+    requires: ['calendar_booking'],
+    description: 'Запрос записи, переноса или отмены на решение владельцу',
+  },
   'booking.reminder': {
     id: 'booking.reminder',
     // Одно напоминание клиенту накануне визита — сообщение человеку, обратно не забрать.

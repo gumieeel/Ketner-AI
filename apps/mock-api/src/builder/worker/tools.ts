@@ -6,16 +6,18 @@
  * Ответ модели — короткий текст на английском без лишних данных: только время, услуга и id записей
  * этого клиента. Имена и контакты других клиентов модель не видит никогда.
  *
- * Что требует решения владельца (настройка «подтверждать», дневной предел, перенос ближе срока
- * `auto_before`), в этой версии передаётся человеку (`escalate` → форма контакта). Строки
- * «ждёт владельца» с кнопками — следующий шаг (раздел 13, пункт 4).
+ * Что требует решения владельца (настройка «подтверждать», дневной предел, перенос и отмена ближе
+ * срока `auto_before` или при «всегда через меня»), становится строкой «ждёт владельца» (6.1, 6.2):
+ * время держится до `decision_until`, владельцу — кнопки в Telegram и письмо, клиенту — итог по
+ * каналу. Действие такого вызова — `booking.request` (только Ketner); событие в Google появится
+ * лишь после «Подтвердить». Если на решение меньше 15 минут — передача человеку (`escalate`).
  */
 
 import type { LoopTool, ToolOutcome } from '../../agent-core/types.js';
 import type { RateLimiter } from '../../middleware/rate-limit.js';
 import type { Language } from '../../types.js';
 import { normalizeContact, whatsappNumber } from './contact.js';
-import { changeNeedsOwner, createNeedsOwner } from './policy.js';
+import { changeNeedsOwner, createNeedsOwner, decisionUntil } from './policy.js';
 import type { WorkerSettings } from './settings.js';
 import {
   checkStart,
@@ -58,6 +60,10 @@ export interface WorkerToolContext {
   changed: (booking: Booking) => void;
   /** Сегодня дневной предел автозаписей исчерпан (уведомление владельцу — одно в день). */
   dailyCapReached: () => void;
+  /**
+   * Изменение ждёт владельца: уведомление с кнопками. `previous` — прежняя запись при переносе.
+   */
+  requested: (booking: Booking, previous: Booking | null) => void;
 }
 
 type Outcome = ToolOutcome;
@@ -67,6 +73,13 @@ const human = (ctx: WorkerToolContext, ms: number) =>
 const slotLine = (ctx: WorkerToolContext, ms: number) =>
   `${localStamp(ms, ctx.settings.timeZone)} (${human(ctx, ms)})`;
 const say = (ctx: WorkerToolContext, ru: string, en: string) => (ctx.language === 'en' ? en : ru);
+
+/** Что сказать клиенту, пока решает владелец: на сайте — вернуться в этот чат (6.1, пункт 5). */
+const waitNote = (ctx: WorkerToolContext, until: string) =>
+  `A staff member must confirm it by ${slotLine(ctx, Date.parse(until))}; the time is held until then. Do not say it is confirmed. ` +
+  (ctx.channel === 'web'
+    ? 'Tell the customer the answer will appear in this chat: come back to it later.'
+    : 'Tell the customer the answer will come in this chat.');
 
 /** Отказ модели: код и короткая фраза; модель переспрашивает клиента. */
 const refuse = (code: string, message: string, meta: Record<string, unknown> = {}): Outcome => ({
@@ -165,6 +178,18 @@ async function checkNewTime(
   return { ok: true, start, end };
 }
 
+/** Состояние записи для модели в `my_bookings`. */
+function statusLine(ctx: WorkerToolContext, booking: Booking): string {
+  const until = booking.decisionUntil ? slotLine(ctx, Date.parse(booking.decisionUntil)) : '';
+  if (booking.pendingChange === 'create')
+    return `waiting for staff confirmation until ${until} (not confirmed yet)`;
+  if (booking.pendingChange === 'reschedule')
+    return `new time waiting for staff confirmation until ${until} (reschedule of ${booking.rescheduledFrom})`;
+  if (booking.pendingChange === 'cancel')
+    return `confirmed; cancellation waiting for staff confirmation until ${until}`;
+  return booking.status;
+}
+
 const stringArg = (input: unknown, key: string): unknown =>
   input && typeof input === 'object' ? (input as Record<string, unknown>)[key] : undefined;
 
@@ -251,12 +276,14 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
     },
   });
 
-  if (!createNeedsOwner(settings)) {
+  {
     const contactRequired = ctx.channel === 'web';
+    const ownerFirst = createNeedsOwner(settings);
     tools.push({
       name: 'book',
-      action: 'booking.create',
-      description: `Book the customer for a service at a time returned by free_slots. Call only after the customer chose the time and gave a name${contactRequired ? ' and a phone number or email' : ''}.`,
+      // «Подтверждать каждую запись»: вызов только создаёт запрос владельцу (6.1).
+      action: ownerFirst ? 'booking.request' : 'booking.create',
+      description: `Book the customer for a service at a time returned by free_slots${ownerFirst ? ' (a staff member confirms every booking)' : ''}. Call only after the customer chose the time and gave a name${contactRequired ? ' and a phone number or email' : ''}.`,
       parameters: {
         type: 'object',
         properties: {
@@ -363,6 +390,17 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
           const time = await checkNewTime(ctx, service.minutes, startRaw);
           if (!time.ok) return time.outcome;
           const now = ctx.now();
+          const until = decisionUntil('create', time.start, now);
+          if (ownerFirst && until === null) {
+            return handoff(
+              'needs_owner_late',
+              say(
+                ctx,
+                'До этого времени слишком мало, чтобы администратор успел подтвердить, — оставьте контакт, и вам ответят.',
+                'There is too little time before this slot for a staff member to confirm it — leave your contact and you will get a reply.',
+              ),
+            );
+          }
           const created = await ctx.bookings.create(
             {
               userId: ctx.userId,
@@ -383,6 +421,7 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
               autoPerDay: settings.confirm.autoPerDay,
               dayStart: businessDayStart(now, settings.timeZone),
               now,
+              owner: { always: ownerFirst, until },
             },
           );
           if (!created.ok) {
@@ -398,6 +437,16 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
                 `the customer already has ${settings.perCustomerActive} upcoming booking(s); offer to reschedule or cancel one (my_bookings)`,
               );
             }
+            if (created.code === 'decision_too_late') {
+              return handoff(
+                'needs_owner_late',
+                say(
+                  ctx,
+                  'До этого времени слишком мало, чтобы администратор успел подтвердить, — оставьте контакт, и вам ответят.',
+                  'There is too little time before this slot for a staff member to confirm it — leave your contact and you will get a reply.',
+                ),
+              );
+            }
             ctx.dailyCapReached();
             return handoff(
               'daily_cap',
@@ -409,6 +458,18 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
             );
           }
           booked = true;
+          if (created.capped) ctx.dailyCapReached();
+          if (created.booking.status === 'awaiting_owner') {
+            ctx.requested(created.booking, null);
+            return {
+              content: `Booking request saved, NOT confirmed yet: ${service.name}, ${slotLine(ctx, time.start)}. Booking id: ${created.booking.id}. ${waitNote(ctx, created.booking.decisionUntil!)}`,
+              meta: {
+                result: 'awaiting_owner',
+                bookingId: created.booking.id,
+                ...(created.capped ? { dailyCap: true } : {}),
+              },
+            };
+          }
           ctx.changed(created.booking);
           return {
             content: `Booked and confirmed: ${service.name}, ${slotLine(ctx, time.start)}. Booking id: ${created.booking.id}. The customer can reschedule or cancel in this chat.`,
@@ -439,7 +500,7 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
         content: mine
           .map(
             (booking) =>
-              `${booking.id}: ${booking.serviceName}, ${slotLine(ctx, Date.parse(booking.startsAt))}, ${booking.status}`,
+              `${booking.id}: ${booking.serviceName}, ${slotLine(ctx, Date.parse(booking.startsAt))}, ${statusLine(ctx, booking)}`,
           )
           .join('\n'),
         meta: { result: 'ok', count: mine.length },
@@ -447,33 +508,54 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
     },
   });
 
-  if (settings.confirm.change !== 'owner') {
-    const needOwner = (booking: Booking, code: 'reschedule' | 'cancel') =>
-      changeNeedsOwner(settings, Date.parse(booking.startsAt), ctx.now())
-        ? handoff(
-            `${code}_needs_owner`,
-            code === 'reschedule'
-              ? say(
-                  ctx,
-                  'Перенос так близко к записи подтвердит администратор — оставьте контакт, и вам ответят.',
-                  'A staff member will confirm a reschedule this close to the visit — leave your contact and you will get a reply.',
-                )
-              : say(
-                  ctx,
-                  'Отмену так близко к записи подтвердит администратор — оставьте контакт, и вам ответят.',
-                  'A staff member will confirm a cancellation this close to the visit — leave your contact and you will get a reply.',
-                ),
-          )
-        : null;
+  {
+    const changeAction = settings.confirm.change === 'owner' ? 'booking.request' : 'booking.change';
+    /**
+     * Перенос или отмена сейчас ждут владельца: срок решения; null — сам. Ждать некогда — передача
+     * человеку (6.2: «до записи совсем мало времени»).
+     */
+    const ownerDecision = (
+      booking: Booking,
+      code: 'reschedule' | 'cancel',
+    ): { until: number } | { outcome: Outcome } | null => {
+      const now = ctx.now();
+      const start = Date.parse(booking.startsAt);
+      if (!changeNeedsOwner(settings, start, now)) return null;
+      const until = decisionUntil('change', start, now);
+      if (until !== null) return { until };
+      return {
+        outcome: handoff(
+          `${code}_needs_owner`,
+          say(
+            ctx,
+            'До записи совсем мало времени — передам администратору: оставьте контакт, и вам ответят.',
+            'The visit is very soon — I will pass this to a staff member: leave your contact and you will get a reply.',
+          ),
+        ),
+      };
+    };
     const notOwn = () =>
       refuse(
         'not_found',
         'no such upcoming booking of this customer; call my_bookings. Bookings made from another chat are changed by a staff member (offer_contact).',
       );
+    const pending = () =>
+      refuse(
+        'pending',
+        'a change of this booking is already waiting for a staff decision; tell the customer the answer will come in this chat',
+      );
+    /** Своя подтверждённая запись без ожидающего изменения — или отказ модели. */
+    const changeable = async (id: unknown): Promise<Booking | Outcome> => {
+      const booking = await ownBooking(ctx, id);
+      if (!booking || (booking.status !== 'confirmed' && booking.pendingChange === null))
+        return notOwn();
+      if (booking.pendingChange !== null) return pending();
+      return booking;
+    };
 
     tools.push({
       name: 'reschedule',
-      action: 'booking.change',
+      action: changeAction,
       description:
         "Move one of the customer's own bookings (id from my_bookings) to a new time returned by free_slots.",
       parameters: {
@@ -494,27 +576,35 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
       }),
       async execute(value) {
         const args = value as { booking: unknown; start: unknown };
-        const booking = await ownBooking(ctx, args.booking);
-        if (!booking || booking.status !== 'confirmed' || booking.pendingChange) return notOwn();
-        const owner = needOwner(booking, 'reschedule');
-        if (owner) return owner;
+        const booking = await changeable(args.booking);
+        if (!('id' in booking)) return booking;
+        const owner = ownerDecision(booking, 'reschedule');
+        if (owner && 'outcome' in owner) return owner.outcome;
         const service = settings.services.find((item) => item.key === booking.serviceKey);
         const minutes =
           service?.minutes ??
           Math.round((Date.parse(booking.endsAt) - Date.parse(booking.startsAt)) / 60_000);
         const time = await checkNewTime(ctx, minutes, args.start);
         if (!time.ok) return time.outcome;
-        const moved = await ctx.bookings.reschedule(booking, time.start, time.end, {
-          bufferMinutes: settings.bufferMinutes,
-          now: ctx.now(),
-        });
+        const rules = { bufferMinutes: settings.bufferMinutes, now: ctx.now() };
+        const moved = owner
+          ? await ctx.bookings.requestReschedule(booking, time.start, time.end, rules, owner.until)
+          : await ctx.bookings.reschedule(booking, time.start, time.end, rules);
         if (!moved.ok) {
-          return moved.code === 'slot_taken'
-            ? refuse(
-                'slot_taken',
-                `this time has just been taken.${await alternatives(ctx, minutes, time.start)}`,
-              )
-            : notOwn();
+          if (moved.code === 'slot_taken') {
+            return refuse(
+              'slot_taken',
+              `this time has just been taken.${await alternatives(ctx, minutes, time.start)}`,
+            );
+          }
+          return moved.code === 'pending' ? pending() : notOwn();
+        }
+        if (owner) {
+          ctx.requested(moved.booking, booking);
+          return {
+            content: `Reschedule request saved, NOT confirmed yet: ${booking.serviceName} to ${slotLine(ctx, time.start)}. Until a staff member confirms, the booking stays at ${slotLine(ctx, Date.parse(booking.startsAt))}. ${waitNote(ctx, moved.booking.decisionUntil!)}`,
+            meta: { result: 'awaiting_owner', bookingId: moved.booking.id, from: booking.id },
+          };
         }
         ctx.changed(moved.booking);
         const old = await ctx.bookings.get(ctx.solutionId, booking.id);
@@ -528,7 +618,7 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
 
     tools.push({
       name: 'cancel',
-      action: 'booking.change',
+      action: changeAction,
       description:
         "Cancel one of the customer's own bookings (id from my_bookings) after the customer confirmed they want to cancel.",
       parameters: {
@@ -539,10 +629,19 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
       },
       parse: (input) => ({ ok: true, value: stringArg(input, 'booking') }),
       async execute(value) {
-        const booking = await ownBooking(ctx, value);
-        if (!booking || booking.status !== 'confirmed' || booking.pendingChange) return notOwn();
-        const owner = needOwner(booking, 'cancel');
-        if (owner) return owner;
+        const booking = await changeable(value);
+        if (!('id' in booking)) return booking;
+        const owner = ownerDecision(booking, 'cancel');
+        if (owner && 'outcome' in owner) return owner.outcome;
+        if (owner) {
+          const requested = await ctx.bookings.requestCancel(booking, owner.until);
+          if (!requested.ok) return requested.code === 'pending' ? pending() : notOwn();
+          ctx.requested(requested.booking, null);
+          return {
+            content: `Cancellation request saved, NOT done yet: ${booking.serviceName}, ${slotLine(ctx, Date.parse(booking.startsAt))}. Until a staff member confirms, the booking stays. ${waitNote(ctx, requested.booking.decisionUntil!)}`,
+            meta: { result: 'awaiting_owner', bookingId: booking.id },
+          };
+        }
         const cancelled = await ctx.bookings.cancel(booking);
         if (!cancelled) return notOwn();
         ctx.changed(cancelled);
@@ -570,8 +669,8 @@ export function workerInstructions(
         `- ${service.key}: ${service.name}, ${service.minutes} min${service.price ? `, ${service.price}` : ''}`,
     )
     .join('\n');
-  const canBook = !createNeedsOwner(settings);
-  const canChange = settings.confirm.change !== 'owner';
+  const ownerFirst = createNeedsOwner(settings);
+  const phone = settings.requirePhone;
   if (language === 'en') {
     return [
       '',
@@ -579,14 +678,13 @@ export function workerInstructions(
       `- Now at the business: ${today}, time zone ${tz}. All times are in this time zone.`,
       `- Services:\n${services}`,
       '- Before offering times call free_slots and offer only the times it returned. Pass start to other tools exactly as free_slots returned it.',
-      canBook
-        ? '- Book with the book tool yourself (do not use offer_contact for booking). Book only after the customer chose a time and gave a name' +
-          (settings.requirePhone ? ' and a phone number' : '') +
-          '; on the website also a phone number or email. Never say a booking is made unless book returned "Booked".'
-        : '- Bookings are confirmed by a staff member: show free times, then call offer_contact.',
-      canChange
-        ? "- To reschedule or cancel, call my_bookings and use its ids. Only this customer's bookings from this chat can be changed."
-        : '- Reschedules and cancellations are handled by a staff member: call offer_contact.',
+      '- Book with the book tool yourself (do not use offer_contact for booking). Book only after the customer chose a time and gave a name' +
+        (phone ? ' and a phone number' : '') +
+        '; on the website also a phone number or email. Never say a booking is made unless book returned "Booked".',
+      ownerFirst
+        ? '- A staff member confirms every booking: book saves a request and holds the time. Say it is not confirmed yet and the answer will come in this chat.'
+        : '- If a tool says a staff member must confirm, say it is not confirmed yet and the answer will come in this chat.',
+      "- To reschedule or cancel, call my_bookings and use its ids. Only this customer's bookings from this chat can be changed.",
       '- If a tool hands the conversation to a staff member, tell the customer briefly; do not promise a time.',
     ].join('\n');
   }
@@ -596,14 +694,13 @@ export function workerInstructions(
     `- Сейчас у бизнеса: ${today}, часовой пояс ${tz}. Всё время — в этом поясе.`,
     `- Услуги:\n${services}`,
     '- Прежде чем называть время, вызови free_slots и предлагай только то время, что он вернул. В другие инструменты передавай start ровно так, как его вернул free_slots.',
-    canBook
-      ? '- Записывай сам инструментом book (offer_contact для записи не нужен). Записывай, только когда клиент выбрал время и назвал имя' +
-        (settings.requirePhone ? ' и телефон' : '') +
-        '; на сайте — ещё телефон или почту. Не говори, что записал, если book не ответил «Booked».'
-      : '- Запись подтверждает администратор: покажи свободное время, затем вызови offer_contact.',
-    canChange
-      ? '- Для переноса и отмены вызови my_bookings и используй его id. Менять можно только записи этого клиента из этого чата.'
-      : '- Переносы и отмены — через администратора: вызови offer_contact.',
+    '- Записывай сам инструментом book (offer_contact для записи не нужен). Записывай, только когда клиент выбрал время и назвал имя' +
+      (phone ? ' и телефон' : '') +
+      '; на сайте — ещё телефон или почту. Не говори, что записал, если book не ответил «Booked».',
+    ownerFirst
+      ? '- Каждую запись подтверждает администратор: book сохраняет запрос и держит время. Скажи, что запись ещё не подтверждена и ответ придёт в этот чат.'
+      : '- Если инструмент ответил, что нужно подтверждение администратора, скажи, что это ещё не подтверждено и ответ придёт в этот чат.',
+    '- Для переноса и отмены вызови my_bookings и используй его id. Менять можно только записи этого клиента из этого чата.',
     '- Если инструмент передал разговор администратору — коротко скажи об этом клиенту, время не обещай.',
   ].join('\n');
 }
