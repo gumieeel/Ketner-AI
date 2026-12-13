@@ -716,3 +716,127 @@ export async function setBotLeadStatus(
     })
   ).lead;
 }
+
+// ─── Агент-работник: запись клиентов (docs/AGENT_WORKER_V1.md) ──────────────────────────────
+
+export const WORKER_WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+export type WorkerWeekday = (typeof WORKER_WEEKDAYS)[number];
+
+export const WORKER_LIMITS = {
+  services: 30,
+  intervalsPerDay: 4,
+  serviceName: 120,
+  price: 60,
+} as const;
+
+export interface WorkerService {
+  key: string;
+  name: string;
+  minutes: number;
+  price?: string;
+}
+
+export interface WorkerSettings {
+  enabled: boolean;
+  timeZone: string;
+  services: WorkerService[];
+  hours: Record<WorkerWeekday, Array<{ from: string; to: string }>>;
+  slotStepMinutes: 15 | 30 | 60;
+  bufferMinutes: number;
+  minLeadHours: number;
+  horizonDays: number;
+  perCustomerActive: number;
+  requirePhone: boolean;
+  confirm: {
+    create: 'auto' | 'owner';
+    change: 'auto' | 'owner' | 'auto_before';
+    changeBeforeHours: number;
+    autoPerDay: number;
+  };
+  reminders: { enabled: boolean; hour: number };
+  /** Календарь «Записи Ketner»: пишет только сервер. */
+  calendar?: { id: string };
+}
+
+export type WorkerProblem =
+  | 'not_available'
+  | 'not_platform'
+  | 'google_not_connected'
+  | 'google_reconnect'
+  | 'no_services'
+  | 'no_hours';
+
+export interface WorkerView {
+  available: boolean;
+  platform: boolean;
+  google: 'connected' | 'not_connected' | 'reconnect_required' | 'scope_missing';
+  settings: WorkerSettings;
+  problems: WorkerProblem[];
+}
+
+export type BookingStatus =
+  'confirmed' | 'awaiting_owner' | 'declined' | 'expired' | 'cancelled' | 'rescheduled';
+
+export interface BookingView {
+  id: string;
+  conversationId: string | null;
+  serviceKey: string;
+  serviceName: string;
+  startsAt: string;
+  endsAt: string;
+  customerName: string;
+  customerContact: string | null;
+  channel: 'web' | 'telegram' | 'whatsapp';
+  status: BookingStatus;
+  confirmedBy: 'auto' | 'owner' | null;
+  rescheduledFrom: string | null;
+  calendarSynced: boolean;
+  conversationDeleted: boolean;
+  /** Копия в Google: записана, идёт, не удалась; null — действия в Google нет. */
+  calendar: 'synced' | 'pending' | 'failed' | null;
+  createdAt: string;
+}
+
+export async function fetchWorker(id: string): Promise<WorkerView> {
+  return (await call<{ worker: WorkerView }>(`/${enc(id)}/worker`)).worker;
+}
+
+/** Настройки целиком, без `calendar`. Отказ включить — `409 cannot_enable`, `details.problems`. */
+export async function saveWorker(id: string, settings: WorkerSettings): Promise<WorkerView> {
+  const { calendar: _calendar, ...body } = settings;
+  return (
+    await call<{ worker: WorkerView }>(`/${enc(id)}/worker`, { method: 'PUT', ...json(body) })
+  ).worker;
+}
+
+export async function listBookings(id: string): Promise<BookingView[]> {
+  return (await call<{ bookings: BookingView[] }>(`/${enc(id)}/bookings`)).bookings;
+}
+
+export async function cancelBooking(id: string, bookingId: string): Promise<BookingView> {
+  return (
+    await call<{ booking: BookingView }>(`/${enc(id)}/bookings/${enc(bookingId)}/cancel`, {
+      method: 'POST',
+    })
+  ).booking;
+}
+
+export async function syncBooking(id: string, bookingId: string): Promise<BookingView> {
+  return (
+    await call<{ booking: BookingView }>(`/${enc(id)}/bookings/${enc(bookingId)}/sync`, {
+      method: 'POST',
+    })
+  ).booking;
+}
+
+export async function deleteBooking(
+  id: string,
+  bookingId: string,
+): Promise<{ declinedReschedule: boolean; message: string }> {
+  const { declinedReschedule, message } = await call<{
+    deleted: true;
+    declinedReschedule: boolean;
+    message: string;
+  }>(`/${enc(id)}/bookings/${enc(bookingId)}`, { method: 'DELETE' });
+  return { declinedReschedule, message };
+}

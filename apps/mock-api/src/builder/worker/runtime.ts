@@ -35,7 +35,7 @@ import {
 } from './settings.js';
 import type { Busy } from './slots.js';
 import type { Booking, BookingChannel, BookingStore } from './store.js';
-import { BookingSync, type BookingNotice } from './sync.js';
+import { BookingSync, type BookingNotice, type CalendarState, type ResyncResult } from './sync.js';
 import { businessDayStart } from './time.js';
 import { workerInstructions, workerTools } from './tools.js';
 import { agentWorkerEnabledFor } from './worker-switch.js';
@@ -118,10 +118,14 @@ export function channelOf(visitorId: string): BookingChannel {
   return 'web';
 }
 
-/** Запись для владельца: его данные целиком, плюс «разговор удалён». */
-export function ownerBooking(booking: Booking) {
+/**
+ * Запись для владельца: его данные целиком, разговор (для строки в окне удаления разговора) или
+ * «разговор удалён», и копия в Google (`null` — у записи нет действия в Google).
+ */
+export function ownerBooking(booking: Booking, calendar: CalendarState | null = null) {
   return {
     id: booking.id,
+    conversationId: booking.conversationId,
     serviceKey: booking.serviceKey,
     serviceName: booking.serviceName,
     startsAt: booking.startsAt,
@@ -134,6 +138,7 @@ export function ownerBooking(booking: Booking) {
     rescheduledFrom: booking.rescheduledFrom,
     calendarSynced: booking.calendarSynced,
     conversationDeleted: booking.conversationId === null,
+    calendar,
     createdAt: booking.createdAt,
   };
 }
@@ -453,11 +458,60 @@ export class WorkerRuntime {
     }
   }
 
-  async list(userId: string, solutionId: string): Promise<Booking[] | null> {
+  async list(
+    userId: string,
+    solutionId: string,
+  ): Promise<{ bookings: Booking[]; calendar: Record<string, CalendarState> } | null> {
     const solution = await this.ownBot(userId, solutionId);
     const bookings = this.deps.bookings();
     if (!solution || !bookings) return null;
-    return bookings.listForOwner(userId, solutionId, this.now(), 200);
+    const items = await bookings.listForOwner(userId, solutionId, this.now(), 200);
+    return { bookings: items, calendar: await this.sync.states(userId, items) };
+  }
+
+  /** «Записать в календарь»: копия в Google не удалась — повторить сейчас. */
+  async resync(
+    userId: string,
+    solutionId: string,
+    bookingId: string,
+    language: Language,
+  ): Promise<
+    OwnerResult<{ result: ResyncResult; booking: Booking; calendar: CalendarState | null }>
+  > {
+    const bookings = this.deps.bookings();
+    const booking = bookings ? await bookings.get(solutionId, bookingId) : null;
+    if (!bookings || !booking || booking.userId !== userId) {
+      return {
+        ok: false,
+        status: 404,
+        code: 'not_found',
+        message: text(language, 'Запись не найдена', 'Booking not found'),
+      };
+    }
+    if (this.googleState(userId).state !== 'connected') {
+      return {
+        ok: false,
+        status: 409,
+        code: 'google_reconnect',
+        message: text(
+          language,
+          'Сначала подключите Google снова (Автоматизации → Google), затем повторите.',
+          'Connect Google again first (Automations → Google), then try again.',
+        ),
+      };
+    }
+    const result = await this.sync.resync(booking);
+    if (result === 'unavailable') {
+      return {
+        ok: false,
+        status: 503,
+        code: 'unavailable',
+        message: text(language, 'Сервис временно недоступен.', 'Service unavailable.'),
+      };
+    }
+    const fresh = (await bookings.get(solutionId, bookingId)) ?? booking;
+    const states = await this.sync.states(userId, [fresh]);
+    return { ok: true, result, booking: fresh, calendar: states[fresh.id] ?? null };
   }
 
   /** Отмена владельцем: событие в Google — `cancelled`. Клиенту в этой версии сообщение не уходит. */

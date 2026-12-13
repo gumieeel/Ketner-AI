@@ -22,6 +22,7 @@ import {
   type DeliveryJournal,
   type DeliveryShape,
   isFinalFailure,
+  nextStepKey,
 } from '../../google/delivery-journal.js';
 import type { IntegrationConnectionStore } from '../../n8n/connection-store.js';
 import { DeploymentError, withGoogleToken, type GoogleTokenSource } from '../../n8n/deployments.js';
@@ -74,6 +75,12 @@ export interface BookingSyncDeps {
   log?: (message: string) => void;
 }
 
+/** Копия записи в Google для владельца: записана, идёт (или ждёт повтора), не удалась. */
+export type CalendarState = 'synced' | 'pending' | 'failed';
+
+export type ResyncResult =
+  'synced' | 'started' | 'retrying' | 'in_progress' | 'limit' | 'unavailable';
+
 /** Временные сбои: повтор по паузам. */
 const RETRYABLE: ReadonlySet<string> = new Set(['rate_limit', 'token_unavailable']);
 
@@ -119,6 +126,72 @@ export class BookingSync {
         this.log(`[booking] шаг ${effect.executionId} не продолжен: ${errorCode(error)}`);
       });
     }
+  }
+
+  /** Состояние копии в Google для списка «Записи» (только записи с действием в Google). */
+  async states(
+    userId: string,
+    bookings: readonly Booking[],
+  ): Promise<Record<string, CalendarState>> {
+    const journal = this.deps.journal();
+    const result: Record<string, CalendarState> = {};
+    const open = bookings.flatMap((booking) => {
+      const op = syncOpOf(booking);
+      if (!op) return [];
+      if (booking.calendarSynced) {
+        result[booking.id] = 'synced';
+        return [];
+      }
+      return [{ booking, subject: syncSubject(booking.id, op) }];
+    });
+    const latest =
+      journal && open.length > 0
+        ? await journal.latestFor(
+            userId,
+            open.map((item) => item.subject),
+          )
+        : new Map();
+    for (const { booking, subject } of open) {
+      const effect: DeliveryEffect | undefined = latest.get(subject);
+      result[booking.id] =
+        effect?.status === 'failed' && isFinalFailure(effect) ? 'failed' : 'pending';
+    }
+    return result;
+  }
+
+  /**
+   * Кнопка владельца «Записать в календарь»: копия не удалась окончательно (Google был отключён,
+   * календарь удалён) — новый шаг того же исполнения; ещё не начиналась — начать.
+   */
+  async resync(booking: Booking): Promise<ResyncResult> {
+    const journal = this.deps.journal();
+    const op = syncOpOf(booking);
+    if (!journal) return 'unavailable';
+    if (!op || booking.calendarSynced) return 'synced';
+    const latest = await journal.latest(booking.userId, syncSubject(booking.id, op));
+    if (!latest) {
+      await this.syncBooking(booking);
+      return 'started';
+    }
+    if (latest.status === 'committed') {
+      await this.settled(booking.id, booking.solutionId, op);
+      return 'synced';
+    }
+    if (latest.status !== 'failed') return 'in_progress';
+    let next: DeliveryEffect | null;
+    if (!isFinalFailure(latest)) {
+      next = await journal.retry(latest);
+    } else {
+      const stepKey = nextStepKey(latest.stepKey, BOOKING_SYNC);
+      if (!stepKey) return 'limit';
+      next = await journal.newStep(latest, stepKey);
+    }
+    if (!next) return 'in_progress';
+    // Новая поломка после исправления — снова повод сказать владельцу.
+    this.noticed.delete(`${booking.userId}:reconnect_required`);
+    this.noticed.delete(`${booking.userId}:calendar_missing`);
+    await this.run(journal, next);
+    return 'retrying';
   }
 
   /** Начать действие для строки, если его ещё нет. */

@@ -101,6 +101,7 @@ async function harness(options: Options = {}) {
       return structuredClone(solution);
     },
   };
+  let tokens: 'refreshed' | 'reconnect_required' = options.tokens ?? 'refreshed';
   const notices: WorkerNotice[] = [];
   const logs: string[] = [];
   const runtime = new WorkerRuntime({
@@ -109,8 +110,8 @@ async function harness(options: Options = {}) {
     solutions: () => solutions,
     connections,
     google: () => ({
-      ensureFresh: async () => options.tokens ?? 'refreshed',
-      refresh: async () => options.tokens ?? 'refreshed',
+      ensureFresh: async () => tokens,
+      refresh: async () => tokens,
     }),
     platformEnabled: () => options.platform ?? true,
     enabledFor: () => options.pilot ?? true,
@@ -133,6 +134,9 @@ async function harness(options: Options = {}) {
     solution: () => solution,
     calendarId,
     events: () => [...(calendar.events.get(calendarId())?.values() ?? [])],
+    setTokens(value: 'refreshed' | 'reconnect_required') {
+      tokens = value;
+    },
     advance(ms: number) {
       now += ms;
     },
@@ -314,6 +318,59 @@ test('book: время проверяет код — не по сетке, вн�
   assert.equal(taken.meta?.result, 'slot_taken');
   assert.match(taken.content, /2026-12-16T11:00/, 'предложены свободные в тот же день');
   assert.equal(h.bookings.rows.size, 0);
+});
+
+test('book: лимит IP при параллельных вызовах из разных разговоров — ровно 3', async () => {
+  const h = await harness({ settings: workerSettings({ perCustomerActive: 1 }) });
+  const ip = '198.51.100.50';
+  const times = ['10:00', '11:00', '12:00', '13:00', '14:00', '15:00'];
+  const results = await Promise.all(
+    times.map((time, i) =>
+      call(h.chat(`v_web00000000p${i}`, `conv-p${i}`, ip)!.tools, 'book', {
+        service: 'cut',
+        start: `2026-12-15T${time}`,
+        name: `Клиент ${i}`,
+        contact: `p${i}@example.com`,
+      }),
+    ),
+  );
+  const outcomes = results.map((result) => result.meta?.result);
+  assert.equal(outcomes.filter((result) => result === 'confirmed').length, 3, outcomes.join(','));
+  assert.equal(outcomes.filter((result) => result === 'too_many_bookings').length, 3);
+  assert.equal(h.bookings.rows.size, 3);
+});
+
+test('book: несостоявшаяся запись место в лимите IP не занимает', async () => {
+  const h = await harness({ settings: workerSettings({ perCustomerActive: 1 }) });
+  const ip = '198.51.100.60';
+  // Время занято владельцем: три отказа slot_taken с одного IP из разных разговоров.
+  h.calendar.ownerEvent(h.calendarId(), at('2026-12-15T10:00'), at('2026-12-15T11:00'));
+  for (let i = 0; i < 3; i += 1) {
+    const taken = await call(h.chat(`v_web00000000t${i}`, `conv-t${i}`, ip)!.tools, 'book', {
+      service: 'cut',
+      start: '2026-12-15T10:00',
+      name: 'А',
+      contact: `t${i}@example.com`,
+    });
+    assert.equal(taken.meta?.result, 'slot_taken');
+  }
+  // И отказ по сетке.
+  const offGrid = await call(h.chat('v_web00000000t8', 'conv-t8', ip)!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-15T10:10',
+    name: 'А',
+    contact: 't8@example.com',
+  });
+  assert.equal(offGrid.meta?.result, 'off_grid');
+  for (let i = 0; i < 3; i += 1) {
+    const ok = await call(h.chat(`v_web00000000s${i}`, `conv-s${i}`, ip)!.tools, 'book', {
+      service: 'cut',
+      start: `2026-12-15T1${i + 1}:00`,
+      name: 'Б',
+      contact: `s${i}@example.com`,
+    });
+    assert.equal(ok.meta?.result, 'confirmed');
+  }
 });
 
 test('book: лимит IP — 3 записи в час с одного адреса, 4-я передаётся человеку; IP нигде не хранится', async () => {
@@ -824,4 +881,67 @@ test('обход: раз в сутки удаляются записи стар�
   await h.runtime.sweep();
   assert.equal(h.bookings.rows.has(String(booked.meta?.bookingId)), false);
   assert.ok(h.logs.some((line) => line.includes('срок хранения: удалено записей 1')));
+});
+
+test('владелец: копия в Google не удалась — «failed» в списке, «Записать в календарь» дописывает', async () => {
+  const h = await harness({ tokens: 'reconnect_required' });
+  const booked = await call(h.chat('tg:1')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-16T10:00',
+    name: 'А',
+  });
+  const id = String(booked.meta?.bookingId);
+  await h.runtime.sync.drain();
+  const before = await h.runtime.list(USER, SOLUTION);
+  assert.equal(before?.calendar[id], 'failed');
+
+  // Подключение помечено «переподключить» — повтор не начинается, понятный отказ.
+  const connection = h.connections.activeOf(USER, 'google')!;
+  await h.connections.update(connection.id, { status: 'reconnect_required' });
+  const refused = await h.runtime.resync(USER, SOLUTION, id, 'ru');
+  assert.ok(!refused.ok);
+  assert.equal(refused.code, 'google_reconnect');
+  assert.equal(refused.status, 409);
+
+  // Владелец переподключил Google — дописывается.
+  await h.connections.update(connection.id, { status: 'connected' });
+  h.setTokens('refreshed');
+  const retried = await h.runtime.resync(USER, SOLUTION, id, 'ru');
+  assert.ok(retried.ok);
+  assert.equal(retried.result, 'retrying');
+  assert.equal(retried.calendar, 'synced');
+  assert.equal(h.events().find((event) => event.id === id)?.status, 'confirmed');
+  assert.equal((await h.runtime.list(USER, SOLUTION))?.calendar[id], 'synced');
+  const again = await h.runtime.resync(USER, SOLUTION, id, 'ru');
+  assert.ok(again.ok);
+  assert.equal(again.result, 'synced');
+  assert.equal(
+    ((await h.runtime.resync('someone-else', SOLUTION, id, 'ru')) as { status: number }).status,
+    404,
+  );
+});
+
+test('владелец: копия ждёт повтора — «pending»; «Записать в календарь» повторяет сразу', async () => {
+  const h = await harness();
+  h.calendar.failures.push({
+    match: 'POST /calendars/cal0',
+    status: 429,
+    reason: 'rateLimitExceeded',
+  });
+  const booked = await call(h.chat('tg:1')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-16T10:00',
+    name: 'А',
+  });
+  const id = String(booked.meta?.bookingId);
+  await h.runtime.sync.drain();
+  assert.equal((await h.runtime.list(USER, SOLUTION))?.calendar[id], 'pending');
+  const retried = await h.runtime.resync(USER, SOLUTION, id, 'ru');
+  assert.ok(retried.ok);
+  assert.equal(
+    retried.result,
+    'retrying',
+    'не окончательный сбой — повтор сразу, без ожидания паузы',
+  );
+  assert.equal((await h.runtime.list(USER, SOLUTION))?.calendar[id], 'synced');
 });

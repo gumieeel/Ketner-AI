@@ -111,6 +111,27 @@ export class RateLimiter {
     return false;
   }
 
+  /**
+   * Атомарно занять место в окне: лимит исчерпан — null, иначе момент записи (для `release`).
+   * Для действий, исход которых известен позже (проверка и запись идут асинхронно).
+   */
+  reserve(key: string): number | null {
+    if (this.isLimited(key)) return null;
+    const at = this.now();
+    this.record(key);
+    return at;
+  }
+
+  /** Вернуть занятое `reserve` место: действие не состоялось. */
+  release(key: string, at: number): void {
+    const list = this.hits.get(key);
+    if (!list) return;
+    const index = list.lastIndexOf(at);
+    if (index < 0) return;
+    list.splice(index, 1);
+    if (list.length === 0) this.hits.delete(key);
+  }
+
   reset(key: string): void {
     this.hits.delete(key);
   }
