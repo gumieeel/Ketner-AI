@@ -33,6 +33,12 @@ import { randomUUID } from 'node:crypto';
 import { notifyLead } from '../builder/lead-notify.js';
 import { Router, type Request, type Response } from 'express';
 import { AIGateway } from '../ai/gateway.js';
+import {
+  WorkerRuntime,
+  ownerBooking,
+  type WorkerRuntimeDeps,
+  type WorkerTurnInput,
+} from '../builder/worker/runtime.js';
 import { botPlatformEnabled, config, type AiConfig, type BotPlatformRuntime } from '../config.js';
 import { sendError } from '../middleware/errors.js';
 import { RateLimiter } from '../middleware/rate-limit.js';
@@ -154,6 +160,11 @@ export interface SolutionsRouterDeps {
   runtime?: BuilderRuntime;
   /** «Проверка агента»: пауза перед автопрогоном, мс (builder/auto-check.ts). Нет — выключена. */
   autoCheckDelayMs?: number;
+  /**
+   * Агент-работник (docs/AGENT_WORKER_V1.md): Google шаблонов и уведомления владельцу. Нет —
+   * агента-работника нет (инструментов записи и адресов …/worker, …/bookings).
+   */
+  worker?: Omit<WorkerRuntimeDeps, 'bookings' | 'journal' | 'solutions' | 'platformEnabled'>;
 }
 
 export interface BuilderRuntime {
@@ -165,6 +176,8 @@ export interface BuilderRuntime {
   tools: () => ToolExecutor | null;
   /** Попытки прохождения вопросов и прогресс. */
   attempts: () => AttemptService | null;
+  /** Агент-работник: записи клиентов (null — не настроен). */
+  worker: () => WorkerRuntime | null;
 }
 
 /**
@@ -183,6 +196,18 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
     });
   let builder: BuilderService | null = deps.service ?? null;
   let bots: BotService | null = null;
+  const botPlatformFlag = deps.botPlatform ?? config.botPlatformRuntime;
+  // Агент-работник: инструменты есть только на пути платформы, а он — только с журналом.
+  const worker = deps.worker
+    ? new WorkerRuntime({
+        ...deps.worker,
+        bookings: () => stores()?.bookings ?? null,
+        journal: () => stores()?.bookingJournal ?? null,
+        solutions: () => stores()?.builder ?? null,
+        platformEnabled: (solutionId) =>
+          Boolean(stores()?.journal) && botPlatformEnabled(botPlatformFlag, solutionId),
+      })
+    : null;
   const balanceUsd = (userId: string, plan: Parameters<CreditService['balance']>[1]) =>
     deps.credits?.balance(userId, plan).remainingUsd ?? 0;
   // Бесплатный лимит создания и проверки (раздел 4 проекта цен): общий для Builder, пробы бота и
@@ -224,7 +249,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
     const ready = stores();
     const service = getBuilder();
     if (!ready || !service) return null;
-    const botPlatform = deps.botPlatform ?? config.botPlatformRuntime;
+    const botPlatform = botPlatformFlag;
     const journal = ready.journal;
     const platformRuntime =
       journal && botPlatform.mode !== 'off' ? new BotAgentRuntime({ gateway, journal }) : null;
@@ -279,6 +304,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
         ? { telegramLinked: (userId: string) => deps.ownerTelegram!.canNotify(userId) }
         : {}),
       ...(deps.googleSheetState ? { googleSheetState: deps.googleSheetState } : {}),
+      ...(worker ? { worker: { turn: (input: WorkerTurnInput) => worker.turn(input) } } : {}),
     });
     return bots;
   };
@@ -321,6 +347,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
     materials: getMaterials,
     tools: getTools,
     attempts: getAttempts,
+    worker: () => worker,
   };
 }
 
@@ -1495,6 +1522,103 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
         return;
       }
       response.json({ message: ownerBotMessage(message) });
+    }),
+  );
+
+  // ─── Агент-работник (docs/AGENT_WORKER_V1.md): настройки и записи ───────────────────────
+  const workerReady = (response: Response): WorkerRuntime | null => {
+    const value = runtime.worker();
+    if (!value) sendError(response, 404, 'not_found', 'Запись клиентов недоступна');
+    return value;
+  };
+  const ownerError = (
+    response: Response,
+    result: { status: number; code: string; message: string; problems?: string[] },
+  ) =>
+    response.status(result.status).json({
+      error: {
+        code: result.code,
+        message: result.message,
+        ...(result.problems ? { problems: result.problems } : {}),
+      },
+    });
+
+  router.get(
+    '/:id/worker',
+    handle(async (_builder, caller, request, response) => {
+      const worker = workerReady(response);
+      if (!worker) return;
+      const view = await worker.view(caller.userId, String(request.params.id));
+      if (!view) return botNotFound(response);
+      response.json({ worker: view });
+    }),
+  );
+
+  router.put(
+    '/:id/worker',
+    handle(async (_builder, caller, request, response) => {
+      const worker = workerReady(response);
+      if (!worker) return;
+      if (limited(editLimiter, response, caller.userId)) return;
+      const result = await worker.save(
+        caller.userId,
+        String(request.params.id),
+        request.body ?? {},
+        caller.language,
+      );
+      if (!result.ok) return void ownerError(response, result);
+      response.json({ worker: result.view });
+    }),
+  );
+
+  router.get(
+    '/:id/bookings',
+    handle(async (_builder, caller, request, response) => {
+      const worker = workerReady(response);
+      if (!worker) return;
+      const items = await worker.list(caller.userId, String(request.params.id));
+      if (!items) return botNotFound(response);
+      response.json({ bookings: items.map(ownerBooking) });
+    }),
+  );
+
+  // Отмена владельцем: событие в Google — «отменено». Клиенту сообщение пока не уходит.
+  router.post(
+    '/:id/bookings/:bookingId/cancel',
+    handle(async (_builder, caller, request, response) => {
+      const worker = workerReady(response);
+      if (!worker) return;
+      if (limited(editLimiter, response, caller.userId)) return;
+      const result = await worker.cancel(
+        caller.userId,
+        String(request.params.id),
+        String(request.params.bookingId),
+        caller.language,
+      );
+      if (!result.ok) return void ownerError(response, result);
+      response.json({ booking: ownerBooking(result.booking), clientNotified: false });
+    }),
+  );
+
+  // Удаление: будущую подтверждённую — сначала отменить; ожидающий перенос отклоняется (раздел 10).
+  router.delete(
+    '/:id/bookings/:bookingId',
+    handle(async (_builder, caller, request, response) => {
+      const worker = workerReady(response);
+      if (!worker) return;
+      if (limited(editLimiter, response, caller.userId)) return;
+      const result = await worker.remove(
+        caller.userId,
+        String(request.params.id),
+        String(request.params.bookingId),
+        caller.language,
+      );
+      if (!result.ok) return void ownerError(response, result);
+      response.json({
+        deleted: true,
+        declinedReschedule: result.declinedReschedule,
+        message: result.message,
+      });
     }),
   );
 

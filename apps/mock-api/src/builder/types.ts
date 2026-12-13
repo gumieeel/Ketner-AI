@@ -5,6 +5,7 @@
  * модели (Auto) через общий AI Gateway.
  */
 
+import type { WorkerSettings } from './worker/settings.js';
 import type { Language } from '../types.js';
 import type { AutomationTemplateId, BotAutomations } from './automations.js';
 
@@ -89,6 +90,11 @@ export interface BotSettings {
    * тарифа выключена).
    */
   autoCheck?: BotAutoCheck;
+  /**
+   * Агент-работник: запись клиентов (docs/AGENT_WORKER_V1.md, 4; builder/worker/settings.ts). Пишет
+   * только PUT …/worker: общий PUT настроек бота это поле не принимает и не меняет.
+   */
+  worker?: WorkerSettings;
   /**
    * Старое поле шага «заявка → менеджер» (PR #80). Читается, пока нет `automations`; при первой
    * записи настроек переносится в `automations.lead_to_manager`. Нет и его — письмо да, Telegram нет.

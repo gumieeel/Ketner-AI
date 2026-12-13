@@ -83,6 +83,12 @@ test('риски словаря выводятся из последствий',
   assert.equal(actionRisk('record.delete'), 'critical');
   assert.equal(actionRisk('payment.refund'), 'critical');
   assert.equal(actionRisk('contract.sign'), 'critical');
+  // Агент-работник (docs/AGENT_WORKER_V1.md, 6).
+  assert.equal(actionRisk('calendar.read_availability'), 'low');
+  assert.equal(actionRisk('calendar.create_calendar'), 'low');
+  assert.equal(actionRisk('booking.create'), 'low');
+  assert.equal(actionRisk('booking.change'), 'medium');
+  assert.equal(actionRisk('booking.reminder'), 'medium');
 });
 
 test('одобрение — отдельно от риска: владелец ужесточает, но не ослабляет', () => {

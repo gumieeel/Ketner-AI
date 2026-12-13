@@ -200,6 +200,73 @@ export const ACTIONS = {
     requires: ['calendar_booking'],
     description: 'Событие в календаре владельца без участников (одна заявка)',
   },
+  'calendar.read_availability': {
+    id: 'calendar.read_availability',
+    // Агент-работник (docs/AGENT_WORKER_V1.md, 5 и 6): свободное время по рабочим часам, записям
+    // Ketner и событиям владельца в календаре «Записи Ketner». Клиент видит только время, без имён.
+    consequences: {
+      effect: 'read',
+      reach: 'external',
+      audience: 'single',
+      reversible: true,
+      impact: 'routine',
+    },
+    requires: ['calendar_booking'],
+    description: 'Свободное время и свои записи клиента',
+  },
+  'calendar.create_calendar': {
+    id: 'calendar.create_calendar',
+    // Календарь «Записи Ketner» при включении агента-работника (как «Заявки Ketner» у шаблона).
+    consequences: {
+      effect: 'write',
+      reach: 'external',
+      audience: 'single',
+      reversible: true,
+      impact: 'routine',
+    },
+    requires: ['calendar_booking'],
+    description: 'Календарь для записей в Google аккаунте владельца',
+  },
+  'booking.create': {
+    id: 'booking.create',
+    // Запись клиента в свободное время и событие без участников в «Записях Ketner». Обратима:
+    // запись отменяется. Владелец может включить «подтверждать каждую запись» (alwaysApprove).
+    consequences: {
+      effect: 'write',
+      reach: 'external',
+      audience: 'single',
+      reversible: true,
+      impact: 'routine',
+    },
+    requires: ['calendar_booking'],
+    description: 'Запись клиента на услугу',
+  },
+  'booking.change': {
+    id: 'booking.change',
+    // Перенос и отмена уже подтверждённой записи: заметно влияет на клиента и на день мастера.
+    consequences: {
+      effect: 'write',
+      reach: 'external',
+      audience: 'single',
+      reversible: true,
+      impact: 'significant',
+    },
+    requires: ['calendar_booking'],
+    description: 'Перенос или отмена записи клиента',
+  },
+  'booking.reminder': {
+    id: 'booking.reminder',
+    // Одно напоминание клиенту накануне визита — сообщение человеку, обратно не забрать.
+    consequences: {
+      effect: 'send',
+      reach: 'external',
+      audience: 'single',
+      reversible: false,
+      impact: 'routine',
+    },
+    requires: ['messengers'],
+    description: 'Напоминание клиенту о записи накануне',
+  },
   'record.update_significant': {
     id: 'record.update_significant',
     consequences: {

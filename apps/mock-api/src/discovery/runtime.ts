@@ -35,6 +35,12 @@ import {
   type ExecutionJournal,
 } from '../platform/journal.js';
 import {
+  MemoryBookingStore,
+  PostgresBookingStore,
+  type BookingStore,
+} from '../builder/worker/store.js';
+import { BOOKING_SYNC } from '../builder/worker/sync.js';
+import {
   MemoryCounterStore,
   PostgresCounterStore,
   type CounterStore,
@@ -73,6 +79,13 @@ export interface DiscoveryStores {
   deliveries?: DeliveryJournal;
   /** Запуски шаблонов n8n (docs/N8N_TEMPLATES.md, 4.2): те же таблицы, своё действие. */
   n8nDeliveries?: DeliveryJournal;
+  /**
+   * Записи агента-работника (docs/AGENT_WORKER_V1.md) — таблица 0022; в Postgres нужна транзакция
+   * (блокировка по решению). Нет — агент-работник недоступен.
+   */
+  bookings?: BookingStore;
+  /** Копия записей в Google Календаре: те же таблицы журнала, `kind = 'booking'`. */
+  bookingJournal?: DeliveryJournal;
 }
 
 let databaseExpected = false;
@@ -97,6 +110,12 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
     counters: new PostgresCounterStore(runner),
     deliveries: new PostgresDeliveryJournal(runner),
     n8nDeliveries: new PostgresDeliveryJournal(runner, N8N_DELIVERY, transaction),
+    ...(transaction
+      ? {
+          bookings: new PostgresBookingStore(runner, transaction),
+          bookingJournal: new PostgresDeliveryJournal(runner, BOOKING_SYNC),
+        }
+      : {}),
   };
 }
 
@@ -107,6 +126,7 @@ export function getDiscoveryStores(): DiscoveryStores | null {
   if (!memory) {
     const builder = new MemoryBuilderStore();
     const runs = new MemoryRunStore((ownerId, id) => builder.getSolution(ownerId, id));
+    const bookingJournal = new MemoryDeliveryJournal(Date.now, BOOKING_SYNC);
     memory = {
       store: new MemoryDiscoveryStore(),
       budget: new MemoryBudgetStore(),
@@ -121,6 +141,11 @@ export function getDiscoveryStores(): DiscoveryStores | null {
       counters: new MemoryCounterStore(),
       deliveries: new MemoryDeliveryJournal(),
       n8nDeliveries: new MemoryDeliveryJournal(Date.now, N8N_DELIVERY),
+      bookings: new MemoryBookingStore(
+        Date.now,
+        (id, op) => bookingJournal.executions.get(`booking:${id}:${op}`)?.status ?? null,
+      ),
+      bookingJournal,
     };
   }
   return memory;

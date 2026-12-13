@@ -53,6 +53,10 @@ import type { NotionConnections } from '../n8n/notion-connections.js';
 import type { NotionOAuthSettings } from '../n8n/notion-oauth.js';
 import { createN8nIntegrationRouter } from './n8n-integration.js';
 import { createN8nDelivery, startN8nDeliverySweep } from '../n8n/delivery-runtime.js';
+import { workerNoticeText } from '../builder/worker/notices.js';
+import { startWorkerSweep } from '../builder/worker/runtime.js';
+import { PostgresBookingStore } from '../builder/worker/store.js';
+import { agentWorkerEnabledForAnyone } from '../builder/worker/worker-switch.js';
 import type { N8nDelivery } from '../n8n/delivery.js';
 import type { AutomationDeploymentStore } from '../n8n/deployment-store.js';
 import type { Deployments } from '../n8n/deployments.js';
@@ -91,7 +95,11 @@ import {
 } from '../whatsapp-channel/switch.js';
 import { notifyBrokenWhatsApp } from '../whatsapp-channel/notices.js';
 import { createWhatsAppChannelRouter } from './whatsapp-channel.js';
-import { createSheetsDelivery, startSheetsSweep } from '../google/delivery-runtime.js';
+import {
+  createSheetsDelivery,
+  sendOwnerNotice,
+  startSheetsSweep,
+} from '../google/delivery-runtime.js';
 import type { SheetsDelivery } from '../google/delivery.js';
 import { googleOAuthSettings } from '../google/oauth.js';
 import { createAuthRouter } from './auth.js';
@@ -922,6 +930,28 @@ export function createApiRouter(deps: ApiDeps): Router {
   // на оба роутера: кабинет владельца (/solutions) и публичная страница бота (/b).
   const builderRuntime = createBuilderRuntime({
     ai: deps.ai,
+    // Агент-работник (docs/AGENT_WORKER_V1.md): Календарь — подключение Google шаблонов.
+    worker: {
+      connections: n8nDeps.store,
+      google: () => deps.googleTemplates?.connections ?? defaultGoogleTemplateConnections,
+      timeZoneOf: (userId) => activeGooglePrefs.timeZoneOf(userId),
+      notify: async (userId, notice) => {
+        await sendOwnerNotice(
+          {
+            ownerEmail: (id) => activeUserStore.findById(id)?.email ?? null,
+            mailer: ownerMailer(deps),
+            telegram: {
+              canNotify: (id) => (deps.botService ?? telegramBotService).canNotifyUser(id),
+              notifyOwner: (id, text) =>
+                (deps.botService ?? telegramBotService).notifyOwner(id, text),
+            },
+          },
+          userId,
+          `[booking] уведомление владельцу ${userId} (${notice})`,
+          workerNoticeText(notice, `${siteUrl()}/solutions`),
+        );
+      },
+    },
     ...(deps.autoCheckDelayMs !== undefined ? { autoCheckDelayMs: deps.autoCheckDelayMs } : {}),
     accountTiers: activeAccountTiers,
     userStore: activeUserStore,
@@ -979,6 +1009,15 @@ export function createApiRouter(deps: ApiDeps): Router {
       runtime: builderRuntime,
     }),
   );
+  // Обход записей агента-работника: копия в Google и срок хранения — только с таблицей 0022 в Postgres.
+  const workerRuntime = builderRuntime.worker();
+  if (workerRuntime) {
+    startWorkerSweep(
+      workerRuntime,
+      () =>
+        agentWorkerEnabledForAnyone() && platformStores()?.bookings instanceof PostgresBookingStore,
+    );
+  }
   // Публичная страница бота для клиентов: без входа, за тем же флагом.
   router.use(
     '/b',
