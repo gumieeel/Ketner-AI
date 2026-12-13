@@ -13,7 +13,7 @@ const proposal = doc('0017_telegram_channels.proposal.sql');
 const rollback = doc('0017_telegram_channels.rollback.sql');
 const MARKER = '-- 1. Канал: один бот Telegram владельца';
 
-test('0017: текст после заголовка дословно совпадает с одобренным; дальше — только 0018–0021', () => {
+test('0017: текст после заголовка дословно совпадает с одобренным; дальше — только 0018–0022', () => {
   const index = MIGRATIONS.findIndex((item) => item.id === '0017_telegram_channels');
   const last = MIGRATIONS[index]!;
   assert.deepEqual(
@@ -23,6 +23,7 @@ test('0017: текст после заголовка дословно совпа
       '0019_template_approval',
       '0020_whatsapp_channels',
       '0021_amocrm_provider',
+      '0022_agent_worker',
     ],
   );
   assert.ok(proposal.includes(MARKER));
