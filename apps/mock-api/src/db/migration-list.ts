@@ -1428,6 +1428,10 @@ CREATE INDEX agent_bookings_decision ON agent_bookings (decision_until) WHERE de
 -- Дневной предел автозаписей: созданные агентом сами, без переносов.
 CREATE INDEX agent_bookings_auto_day ON agent_bookings (solution_id, created_at)
   WHERE confirmed_by = 'auto' AND rescheduled_from IS NULL;
+-- Ссылка переноса: ON DELETE SET NULL у самоссылки иначе просматривал бы всю таблицу на каждую
+-- удалённую строку (удаление по сроку хранения идёт пачками).
+CREATE INDEX agent_bookings_rescheduled_from ON agent_bookings (rescheduled_from)
+  WHERE rescheduled_from IS NOT NULL;
 -- Срок хранения: 180 дней после визита.
 CREATE INDEX agent_bookings_retention ON agent_bookings (ends_at);
 

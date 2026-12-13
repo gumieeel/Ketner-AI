@@ -489,6 +489,10 @@ CREATE INDEX agent_bookings_decision ON agent_bookings (decision_until) WHERE de
 -- Дневной предел автозаписей: созданные агентом сами, без переносов.
 CREATE INDEX agent_bookings_auto_day ON agent_bookings (solution_id, created_at)
   WHERE confirmed_by = 'auto' AND rescheduled_from IS NULL;
+-- Ссылка переноса: ON DELETE SET NULL у самоссылки иначе просматривал бы всю таблицу на каждую
+-- удалённую строку (удаление по сроку хранения идёт пачками).
+CREATE INDEX agent_bookings_rescheduled_from ON agent_bookings (rescheduled_from)
+  WHERE rescheduled_from IS NOT NULL;
 -- Срок хранения: 180 дней после визита.
 CREATE INDEX agent_bookings_retention ON agent_bookings (ends_at);
 
@@ -607,6 +611,12 @@ END $$;
     `confirmed`.
 - **Удаление разговора:** записи остаются с `conversation_id = NULL`; текст окна удаления
   упоминает записи, только если они есть; напоминание — `skipped_no_channel`.
+- **Удаление записи владельцем в «Записях»** при ожидающем переносе: прямой `DELETE` прежней записи
+  отвергает `agent_bookings_pending_reschedule` — `SET NULL` у новой строки нарушил бы проверку.
+  Так и задумано. Код сначала отклоняет ожидающий перенос (новая строка — `declined`) или удаляет
+  обе строки одним запросом и отвечает владельцу понятным сообщением, а не ошибкой 500. Тест —
+  на это и на удаление решения с ожидающим переносом (каскад проходит; проверено владельцем на
+  PG17).
 - **Напоминание:** `skipped_late`, пересчёт при переносе, снятие при отмене, Telegram 403, окно
   WhatsApp, без двойной отправки при двух обходах.
 - **`catalog_lookup`:** только найденные строки, обрезка, недоступная таблица.

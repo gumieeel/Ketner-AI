@@ -200,6 +200,25 @@ test('0022 в Postgres: записи, сроки решения, контакт 
   );
   assert.equal((auto[0] as { n: number }).n, 1);
 
+  // Ожидающий перенос: прямое удаление прежней записи отвергается (SET NULL у новой строки нарушил бы
+  // проверку переноса) — ядро сначала отклоняет перенос или удаляет обе строки одним запросом.
+  await q(booking({ id: `'${id('f')}'`, status: `'confirmed'`, confirmed_by: `'owner'` }));
+  await q(
+    booking({
+      id: `'${id('g')}'`,
+      status: `'awaiting_owner'`,
+      pending_change: `'reschedule'`,
+      decision_until: `now() + interval '2 hours'`,
+      rescheduled_from: `'${id('f')}'`,
+    }),
+  );
+  await rejects(
+    'удаление прежней записи при ожидающем переносе',
+    `DELETE FROM agent_bookings WHERE id = '${id('f')}'`,
+    'agent_bookings_pending_reschedule',
+  );
+  await q(`DELETE FROM agent_bookings WHERE id IN ('${id('f')}', '${id('g')}')`);
+
   // Удаление разговора оставляет записи без разговора.
   await q(`DELETE FROM bot_conversations WHERE id = 'conv-w'`);
   const left = await q(`SELECT id, conversation_id FROM agent_bookings ORDER BY id`);
@@ -208,8 +227,19 @@ test('0022 в Postgres: записи, сроки решения, контакт 
     [null, null, null],
   );
 
+  // Индекс у самоссылки переноса: удаление строки не просматривает всю таблицу. Только своя схема:
+  // соседние тесты параллельно создают и удаляют свои схемы с той же таблицей.
+  const indexes = await q(
+    `SELECT indexdef FROM pg_indexes
+     WHERE schemaname = current_schema() AND indexname = 'agent_bookings_rescheduled_from'`,
+  );
+  assert.match(
+    String((indexes[0] as { indexdef: string } | undefined)?.indexdef),
+    /\(rescheduled_from\) WHERE \(rescheduled_from IS NOT NULL\)/,
+  );
+
   // Доступ только серверу.
-  const rls = await q(`SELECT relrowsecurity FROM pg_class WHERE relname = 'agent_bookings'`);
+  const rls = await q(`SELECT relrowsecurity FROM pg_class WHERE oid = 'agent_bookings'::regclass`);
   assert.equal((rls[0] as { relrowsecurity: boolean }).relrowsecurity, true);
 
   // Журнал по записи: свой вид, свой триггер, без среды агента и только по записи.
