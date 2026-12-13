@@ -327,3 +327,57 @@ test('агент-работник по HTTP: аккаунт не в пилоте
   assert.equal(worker.available, false);
   assert.ok(worker.problems.includes('not_available'));
 });
+
+test('таблица цен по HTTP: Google Таблица не подключена — понятный отказ; чужое — 404', async (t) => {
+  const app = await start();
+  t.after(() => {
+    setAgentWorkerPilotForTests(null);
+    app.close();
+  });
+  const owner = await signup(app.base, 'catalog-owner@example.com');
+  const stranger = await signup(app.base, 'catalog-stranger@example.com');
+  setAgentWorkerPilotForTests([owner.userId]);
+  await createBot(app.builderStore, owner.userId, 'sol-shop');
+  const call = (who: { token: string } | null, method: string, path: string, body?: unknown) =>
+    fetch(`${app.base}/api/solutions/sol-shop${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Guest-Id': 'guest_workertest',
+        ...(who ? { Authorization: `Bearer ${who.token}` } : {}),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const code = async (response: Response) =>
+    ((await response.json()) as { error: { code: string } }).error.code;
+  const file = { fileId: '1PriceFileId_abcdefghijklmnop' };
+
+  assert.equal((await call(null, 'POST', '/worker/catalog/preview', file)).status, 401);
+  assert.equal((await call(stranger, 'POST', '/worker/catalog/preview', file)).status, 404);
+  const view = await call(owner, 'GET', '/worker');
+  assert.equal(((await view.json()) as { worker: { prices: boolean } }).worker.prices, true);
+
+  const bad = await call(owner, 'POST', '/worker/catalog/preview', { fileId: 'x' });
+  assert.equal(bad.status, 400);
+  assert.equal(await code(bad), 'validation_failed');
+  const preview = await call(owner, 'POST', '/worker/catalog/preview', file);
+  assert.equal(preview.status, 409);
+  assert.equal(await code(preview), 'sheets_reconnect');
+  const save = await call(owner, 'PUT', '/worker/catalog', {
+    ...file,
+    sheet: 'Товары',
+    columns: { name: 0 },
+  });
+  assert.equal(save.status, 409);
+  assert.equal(await code(save), 'sheets_reconnect');
+
+  const refresh = await call(owner, 'POST', '/worker/catalog/refresh');
+  assert.equal(refresh.status, 409);
+  assert.equal(await code(refresh), 'no_catalog');
+  assert.equal((await call(stranger, 'DELETE', '/worker/catalog')).status, 404);
+  const removed = await call(owner, 'DELETE', '/worker/catalog');
+  assert.equal(removed.status, 200);
+  const settings = ((await removed.json()) as { worker: { settings: Record<string, unknown> } })
+    .worker.settings;
+  assert.equal(settings.catalog, undefined);
+});

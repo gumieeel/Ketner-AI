@@ -2944,6 +2944,40 @@ export const ru = {
   'builder.bot.booking.remindersHint':
     'Ketner отправит клиенту одно напоминание накануне в канал, где он записался: в Telegram — всегда, в WhatsApp — если клиент писал за последние сутки. На сайте напоминаний нет. Действует для записей, подтверждённых после включения.',
   'builder.bot.booking.reminderHour': 'Во сколько напоминать',
+  'builder.bot.booking.catalog.title': 'Цены и наличие',
+  'builder.bot.booking.catalog.lead':
+    'Агент будет называть цены и остатки из вашей Google Таблицы — только то, что в ней написано, с пометкой времени. Скидки и торг он передаёт вам. Ketner получает доступ только к выбранному файлу и только читает его; таблица перечитывается раз в 5 минут.',
+  'builder.bot.booking.catalog.pick': 'Выбрать таблицу',
+  'builder.bot.booking.catalog.pickOther': 'Выбрать другую',
+  'builder.bot.booking.catalog.pickTitle': 'Выберите таблицу с ценами',
+  'builder.bot.booking.catalog.pickFailed':
+    'Не удалось открыть окно Google. Обновите страницу и попробуйте ещё раз.',
+  'builder.bot.booking.catalog.noSheets':
+    'В этом файле нет листов с данными. Выберите другую таблицу.',
+  'builder.bot.booking.catalog.connectFirst':
+    'Сначала подключите Google Таблицу в карточке «Google Таблица» на этой странице — через это подключение Ketner получит доступ к выбранному файлу.',
+  'builder.bot.booking.catalog.pickerOff':
+    'Выбор таблицы пока недоступен — он появится чуть позже.',
+  'builder.bot.booking.catalog.current': 'Таблица «{title}», лист «{sheet}».',
+  'builder.bot.booking.catalog.untitled': 'Без названия',
+  'builder.bot.booking.catalog.file': 'Файл: «{title}». Выберите лист и колонки.',
+  'builder.bot.booking.catalog.sheet': 'Лист',
+  'builder.bot.booking.catalog.columnsHint':
+    'Первая строка листа — заголовки, дальше — по строке на товар или услугу. Читается до 2000 строк и колонки A–J.',
+  'builder.bot.booking.catalog.column.name': 'Название',
+  'builder.bot.booking.catalog.column.price': 'Цена',
+  'builder.bot.booking.catalog.column.stock': 'Остаток',
+  'builder.bot.booking.catalog.column.unit': 'Единица',
+  'builder.bot.booking.catalog.column.none': '— нет —',
+  'builder.bot.booking.catalog.columnTwice': 'Одна колонка выбрана дважды.',
+  'builder.bot.booking.catalog.save': 'Сохранить таблицу',
+  'builder.bot.booking.catalog.cancel': 'Отмена',
+  'builder.bot.booking.catalog.saved': 'Таблица сохранена. Агент отвечает о ценах по ней.',
+  'builder.bot.booking.catalog.refresh': 'Обновить сейчас',
+  'builder.bot.booking.catalog.refreshed': 'Таблица прочитана заново: строк — {rows}.',
+  'builder.bot.booking.catalog.remove': 'Отключить',
+  'builder.bot.booking.catalog.removed':
+    'Агент больше не читает таблицу. Сам файл в Google не тронут.',
   'builder.bot.booking.decline': 'Отклонить',
   'builder.bot.booking.problem.not_available':
     'запись клиентов пока доступна не всем аккаунтам — она появится чуть позже;',

@@ -713,6 +713,47 @@ async function suite(name: string, open: (t: test.TestContext) => Promise<Harnes
     );
   });
 
+  test(`${name}: напоминание — смена часа пересчитывает только запланированные`, async (t) => {
+    const h = await ready(t);
+    if (!h) return;
+    const now = Date.now();
+    const on = { enabled: true, hour: 18, timeZone: 'UTC' };
+    const start = BASE + 72 * HOUR;
+    const make = async (n: number, startsAt: number) => {
+      const made = await h.store.create(
+        input({
+          visitorId: `tg:${n}`,
+          conversationId: `conv-${n}`,
+          startsAt,
+          endsAt: startsAt + HOUR,
+        }),
+        rules({ reminders: on }),
+      );
+      assert.ok(made.ok);
+      return made.ok ? made.booking : null;
+    };
+    const soon = (await make(1, start))!;
+    const sent = (await make(2, start + 2 * HOUR))!;
+    const later = (await make(3, start + 48 * HOUR))!;
+    assert.equal(await h.store.settleReminder(sent.id, 'sent'), true);
+
+    const morning = { ...on, hour: 9 };
+    // Сейчас — сразу после 9:00 накануне первой записи: ей по новому правилу уже поздно.
+    const pastNine = reminderPlan(Date.parse(soon.startsAt), morning, now);
+    assert.equal(pastNine.status, 'scheduled');
+    const at = pastNine.status === 'scheduled' ? pastNine.at : 0;
+    assert.equal(await h.store.rescheduleReminders('sol-w', morning, at + 1), 2);
+    const nine = reminderPlan(Date.parse(later.startsAt), morning, at + 1);
+    assert.equal(
+      (await h.store.get('sol-w', later.id))?.remindAt,
+      nine.status === 'scheduled' ? new Date(nine.at).toISOString() : null,
+    );
+    assert.equal((await h.store.get('sol-w', soon.id))?.reminderStatus, 'skipped_late');
+    // Отправленное не трогается; чужое решение — тоже.
+    assert.equal((await h.store.get('sol-w', sent.id))?.reminderStatus, 'sent');
+    assert.equal(await h.store.rescheduleReminders('sol-other', morning, now), 0);
+  });
+
   test(`${name}: срок хранения`, async (t) => {
     const h = await ready(t);
     if (!h) return;

@@ -24,6 +24,7 @@ import type { Language } from '@/features/preferences/preferences-store';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
+import { CatalogBlock } from './catalog-block';
 
 /**
  * Агент-работник в кабинете бота (docs/AGENT_WORKER_V1.md): настройки записи и раздел «Записи».
@@ -102,6 +103,7 @@ export function BookingSection({
         onChanged={reload}
       />
       <WorkerForm id={id} view={view} onSaved={(next) => setView(next)} />
+      {view.prices ? <CatalogBlock id={id} view={view} onSaved={(next) => setView(next)} /> : null}
     </section>
   );
 }
@@ -478,7 +480,10 @@ function WorkerForm({
   const [error, setError] = useState<unknown>(null);
   const [problems, setProblems] = useState<WorkerProblem[]>([]);
   const [saved, setSaved] = useState(false);
-  const changed = JSON.stringify(settings) !== JSON.stringify(view.settings);
+  // Таблицу цен сохраняет свой блок (CatalogBlock): её смена — не несохранённые настройки.
+  const changed =
+    JSON.stringify({ ...settings, catalog: undefined }) !==
+    JSON.stringify({ ...view.settings, catalog: undefined });
   const enabledId = useId();
   const phoneId = useId();
   const remindId = useId();

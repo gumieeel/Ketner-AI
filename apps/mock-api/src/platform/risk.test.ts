@@ -89,6 +89,7 @@ test('риски словаря выводятся из последствий',
   assert.equal(actionRisk('booking.create'), 'low');
   assert.equal(actionRisk('booking.change'), 'medium');
   assert.equal(actionRisk('booking.reminder'), 'medium');
+  assert.equal(actionRisk('catalog.read'), 'low');
   // Запрос на решение владельцу (6.1): строка в Ketner, наружу ничего — сразу и при «подтверждать».
   assert.equal(actionRisk('booking.request'), 'low');
   assert.equal(

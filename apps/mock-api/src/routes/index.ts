@@ -974,6 +974,8 @@ export function createApiRouter(deps: ApiDeps): Router {
           decisionRequestText(request, `${siteUrl()}/solutions/${request.solutionId}#bookings`),
         );
       },
+      // Таблица цен (5.4): токен подключения Google Таблицы (`drive.file`, только выбранные файлы).
+      catalogToken: (userId) => sheetsDelivery.pickerToken(userId),
       customers: async (channel, solutionId, visitorId, text) => {
         const runtime =
           channel === 'telegram' ? customerChannels.telegram : customerChannels.whatsapp;

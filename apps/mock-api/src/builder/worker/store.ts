@@ -227,6 +227,12 @@ export interface BookingStore {
   dueReminders(now: number, limit: number): Promise<Booking[]>;
   /** Итог напоминания: только из `scheduled` (второй процесс строку уже не изменит). */
   settleReminder(id: string, status: ReminderStatus): Promise<boolean>;
+  /**
+   * Владелец сменил час или пояс напоминаний либо включил их снова: срок запланированных напоминаний
+   * агента пересчитывается по новому правилу (прошёл — `skipped_late`). Меняются только строки, всё
+   * ещё `scheduled`; отправленное и начатое (журнал) не трогается. Возвращает число строк.
+   */
+  rescheduleReminders(solutionId: string, rule: ReminderRule, now: number): Promise<number>;
 }
 
 /** Поля напоминания строки по плану. */
@@ -698,6 +704,20 @@ export class MemoryBookingStore implements BookingStore {
       .sort((a, b) => Date.parse(a.remindAt!) - Date.parse(b.remindAt!))
       .slice(0, limit)
       .map((row) => ({ ...row }));
+  }
+
+  async rescheduleReminders(solutionId: string, rule: ReminderRule, now: number) {
+    let changed = 0;
+    for (const row of this.rows.values()) {
+      if (row.solutionId !== solutionId || row.reminderStatus !== 'scheduled') continue;
+      this.rows.set(row.id, {
+        ...row,
+        ...reminderFields(reminderPlan(Date.parse(row.startsAt), rule, now)),
+        updatedAt: new Date(this.clock()).toISOString(),
+      });
+      changed += 1;
+    }
+    return changed;
   }
 
   async settleReminder(id: string, status: ReminderStatus) {
@@ -1383,6 +1403,36 @@ export class PostgresBookingStore implements BookingStore {
       [new Date(now).toISOString(), limit],
     );
     return rows.map(toBooking);
+  }
+
+  async rescheduleReminders(solutionId: string, rule: ReminderRule, now: number) {
+    const rows = await this.sql.query<{ id: string; starts_at: Date | string }>(
+      `SELECT id, starts_at FROM agent_bookings
+        WHERE solution_id = $1 AND reminder_status = 'scheduled'`,
+      [solutionId],
+    );
+    if (rows.length === 0) return 0;
+    const ids: string[] = [];
+    const statuses: ReminderStatus[] = [];
+    const at: Array<string | null> = [];
+    for (const row of rows) {
+      const [status, remindAt] = reminderParams(
+        reminderPlan(new Date(row.starts_at).getTime(), rule, now),
+      );
+      ids.push(row.id);
+      statuses.push(status);
+      at.push(remindAt);
+    }
+    // Условие `scheduled` — снова в UPDATE: обход мог закрыть напоминание между запросами.
+    const updated = await this.sql.query(
+      `UPDATE agent_bookings AS b
+          SET reminder_status = v.status, remind_at = v.at::timestamptz, updated_at = now()
+         FROM unnest($2::text[], $3::text[], $4::text[]) AS v(id, status, at)
+        WHERE b.id = v.id AND b.solution_id = $1 AND b.reminder_status = 'scheduled'
+        RETURNING b.id`,
+      [solutionId, ids, statuses, at],
+    );
+    return updated.length;
   }
 
   async settleReminder(id: string, status: ReminderStatus) {

@@ -214,6 +214,20 @@ export const ACTIONS = {
     requires: ['calendar_booking'],
     description: 'Свободное время и свои записи клиента',
   },
+  'catalog.read': {
+    id: 'catalog.read',
+    // Агент-работник (docs/AGENT_WORKER_V1.md, 5.4): строки таблицы цен, выбранной владельцем в
+    // Google Picker (`drive.file`, только этот файл). Только чтение; модель видит найденные строки.
+    consequences: {
+      effect: 'read',
+      reach: 'external',
+      audience: 'single',
+      reversible: true,
+      impact: 'routine',
+    },
+    requires: ['spreadsheets_sync'],
+    description: 'Цены и наличие из таблицы владельца',
+  },
   'calendar.create_calendar': {
     id: 'calendar.create_calendar',
     // Календарь «Записи Ketner» при включении агента-работника (как «Заявки Ketner» у шаблона).
