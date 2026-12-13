@@ -65,6 +65,15 @@ export interface Booking {
   updatedAt: string;
 }
 
+/**
+ * Строка для обхода копий в Google. `movedTo` — у перенесённой (`rescheduled`) записи: её новая
+ * строка и кто подтвердил перенос. Решение владельца хранится в самой новой строке
+ * (`confirmed_by = 'owner'`), поэтому обход знает, чьим решением отменяется прежнее событие.
+ */
+export interface UnsyncedBooking extends Booking {
+  movedTo: { id: string; confirmedBy: 'auto' | 'owner' } | null;
+}
+
 export interface NewBooking {
   userId: string;
   solutionId: string;
@@ -120,15 +129,16 @@ export type DecideResult =
   | { ok: false; code: 'not_found' | 'not_pending'; booking?: Booking };
 
 export type DeleteResult =
-  | { ok: true; declinedReschedule: boolean }
+  | { ok: true }
   | {
       ok: false;
       /**
-       * not_found — нет такой записи; cancel_first — будущая подтверждённая (сначала отменить, иначе
-       * в Google останется событие без записи); calendar_pending — отмена ещё не дошла до Google;
-       * conflict — база отказала (ожидающий перенос появился в ту же секунду).
+       * not_found — нет такой записи; decide_first — по записи (или её переносу) ждёт решение
+       * владельца: удаление оставило бы клиента без ответа; cancel_first — будущая подтверждённая
+       * (сначала отменить, иначе в Google останется событие без записи); calendar_pending — отмена
+       * ещё не дошла до Google; conflict — база отказала (запись изменилась в ту же секунду).
        */
-      code: 'not_found' | 'cancel_first' | 'calendar_pending' | 'conflict';
+      code: 'not_found' | 'decide_first' | 'cancel_first' | 'calendar_pending' | 'conflict';
     };
 
 export interface BookingStore {
@@ -198,7 +208,7 @@ export interface BookingStore {
    * Строки, чьё событие в Google ещё не совпадает с записью и для которых нужное действие ещё не
    * начато (начатое продолжает обход журнала; окончательный сбой ждёт владельца).
    */
-  unsynced(limit: number): Promise<Booking[]>;
+  unsynced(limit: number): Promise<UnsyncedBooking[]>;
   /** Срок хранения (180 дней после визита, раздел 10): удаляет старые строки пачкой. */
   purgeOlderThan(cutoff: number, limit: number): Promise<number>;
 }
@@ -583,21 +593,16 @@ export class MemoryBookingStore implements BookingStore {
         row,
         now,
         cancelInFlight(this.syncState(id, 'create'), this.syncState(id, 'cancel')),
+        this.pendingChild(id) !== undefined,
       );
       if (refusal) return { ok: false, code: refusal };
-      let declinedReschedule = false;
       for (const other of this.rows.values()) {
-        if (other.rescheduledFrom !== id) continue;
-        if (other.pendingChange === 'reschedule') {
-          declinedReschedule = true;
-          this.rows.set(other.id, { ...closedRow(other, 'declined'), rescheduledFrom: null });
-        } else {
+        if (other.rescheduledFrom === id)
           this.rows.set(other.id, { ...other, rescheduledFrom: null });
-        }
       }
       this.rows.delete(id);
       this.visitors.delete(id);
-      return { ok: true, declinedReschedule };
+      return { ok: true };
     });
   }
 
@@ -618,7 +623,18 @@ export class MemoryBookingStore implements BookingStore {
       )
       .sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt))
       .slice(0, limit)
-      .map((row) => ({ ...row }));
+      .map((row) => {
+        const next =
+          row.status === 'rescheduled'
+            ? [...this.rows.values()].find(
+                (other) => other.rescheduledFrom === row.id && other.confirmedBy !== null,
+              )
+            : undefined;
+        return {
+          ...row,
+          movedTo: next?.confirmedBy ? { id: next.id, confirmedBy: next.confirmedBy } : null,
+        };
+      });
   }
 
   async purgeOlderThan(cutoff: number, limit: number) {
@@ -693,7 +709,10 @@ function deleteRefusal(
   row: Booking,
   now: number,
   syncing: boolean,
-): 'cancel_first' | 'calendar_pending' | null {
+  pendingChild: boolean,
+): 'decide_first' | 'cancel_first' | 'calendar_pending' | null {
+  // Ждёт решения владельца сама запись (создание, отмена) или её перенос: клиент ждёт ответа.
+  if (row.pendingChange !== null || pendingChild) return 'decide_first';
   if (row.status === 'confirmed' && Date.parse(row.endsAt) > now) return 'cancel_first';
   if (
     (row.status === 'cancelled' || row.status === 'rescheduled') &&
@@ -1184,8 +1203,10 @@ export class PostgresBookingStore implements BookingStore {
     try {
       return await this.transaction(async (tx) => {
         await tx.query(LOCK_SQL, [solutionId]);
-        const rows = await tx.query<BookingRow>(
-          `SELECT * FROM agent_bookings WHERE id = $1 AND user_id = $2 AND solution_id = $3 FOR UPDATE`,
+        const rows = await tx.query<BookingRow & { pending_child: boolean }>(
+          `SELECT b.*, EXISTS (SELECT 1 FROM agent_bookings p
+                                WHERE p.rescheduled_from = b.id AND p.pending_change = 'reschedule') AS pending_child
+             FROM agent_bookings b WHERE b.id = $1 AND b.user_id = $2 AND b.solution_id = $3 FOR UPDATE`,
           [id, userId, solutionId],
         );
         if (!rows[0]) return { ok: false, code: 'not_found' } as const;
@@ -1202,20 +1223,13 @@ export class PostgresBookingStore implements BookingStore {
           toBooking(rows[0]),
           now,
           cancelInFlight(state('create'), state('cancel')),
+          rows[0].pending_child,
         );
         if (refusal) return { ok: false, code: refusal } as const;
-        // Ожидающий перенос этой записи: прямой DELETE отверг бы agent_bookings_pending_reschedule
-        // (SET NULL у новой строки нарушил бы проверку). Сначала перенос отклоняется — в той же
-        // транзакции, — затем запись удаляется.
-        const declined = await tx.query(
-          `UPDATE agent_bookings SET status = 'declined', pending_change = NULL, decision_until = NULL,
-                  updated_at = now()
-            WHERE rescheduled_from = $1 AND pending_change = 'reschedule'
-            RETURNING id`,
-          [id],
-        );
+        // Ожидающего переноса здесь нет (decide_first), а новый не появится: перенос берёт ту же
+        // блокировку решения. Прямой DELETE при нём отверг бы agent_bookings_pending_reschedule.
         await tx.query(`DELETE FROM agent_bookings WHERE id = $1 AND user_id = $2`, [id, userId]);
-        return { ok: true, declinedReschedule: declined.length > 0 } as const;
+        return { ok: true } as const;
       });
     } catch (error) {
       // Нарушение проверки (23514): понятный отказ, а не ошибка 500.
@@ -1235,8 +1249,14 @@ export class PostgresBookingStore implements BookingStore {
   }
 
   async unsynced(limit: number) {
-    const rows = await this.sql.query<BookingRow>(
-      `SELECT b.* FROM agent_bookings b
+    const rows = await this.sql.query<
+      BookingRow & { moved_to: string | null; moved_by: 'auto' | 'owner' | null }
+    >(
+      `SELECT b.*, n.id AS moved_to, n.confirmed_by AS moved_by FROM agent_bookings b
+         LEFT JOIN LATERAL (
+           SELECT m.id, m.confirmed_by FROM agent_bookings m
+            WHERE b.status = 'rescheduled' AND m.rescheduled_from = b.id AND m.confirmed_by IS NOT NULL
+            ORDER BY m.created_at DESC LIMIT 1) n ON true
         WHERE NOT b.calendar_synced AND b.status IN ('confirmed', 'cancelled', 'rescheduled')
           AND NOT EXISTS (
             SELECT 1 FROM executions x
@@ -1245,7 +1265,13 @@ export class PostgresBookingStore implements BookingStore {
         ORDER BY b.updated_at LIMIT $1`,
       [limit],
     );
-    return rows.map(toBooking);
+    return rows.map((row) => ({
+      ...toBooking(row),
+      movedTo:
+        row.moved_to !== null && row.moved_by !== null
+          ? { id: row.moved_to, confirmedBy: row.moved_by }
+          : null,
+    }));
   }
 
   async purgeOlderThan(cutoff: number, limit: number) {

@@ -284,10 +284,7 @@ async function suite(name: string, open: (t: test.TestContext) => Promise<Harnes
       code: 'cancelled',
     });
     await h.store.markSynced(id, 'cancelled');
-    assert.deepEqual(await h.store.deleteByOwner('u-w', 'sol-w', id, Date.now()), {
-      ok: true,
-      declinedReschedule: false,
-    });
+    assert.deepEqual(await h.store.deleteByOwner('u-w', 'sol-w', id, Date.now()), { ok: true });
     assert.equal(await h.store.get('sol-w', id), null);
   });
 
@@ -313,10 +310,7 @@ async function suite(name: string, open: (t: test.TestContext) => Promise<Harnes
       retry: false,
     });
     await h.store.cancel(failed.booking);
-    assert.deepEqual(await h.store.deleteByOwner('u-w', 'sol-w', a, Date.now()), {
-      ok: true,
-      declinedReschedule: false,
-    });
+    assert.deepEqual(await h.store.deleteByOwner('u-w', 'sol-w', a, Date.now()), { ok: true });
 
     // Отмена события окончательно не прошла: удалить можно (событие владелец уберёт сам).
     const made = await h.store.create(
@@ -333,9 +327,47 @@ async function suite(name: string, open: (t: test.TestContext) => Promise<Harnes
       code: 'calendar_missing',
       retry: false,
     });
-    assert.deepEqual(await h.store.deleteByOwner('u-w', 'sol-w', b, Date.now()), {
+    assert.deepEqual(await h.store.deleteByOwner('u-w', 'sol-w', b, Date.now()), { ok: true });
+  });
+
+  test(`${name}: удаление владельцем — пока клиент ждёт решения, сначала решить`, async (t) => {
+    const h = await ready(t);
+    if (!h) return;
+    const now = Date.now();
+    const refused = { ok: false, code: 'decide_first' };
+    // Новая запись ждёт владельца.
+    const asked = await h.store.create(
+      input(),
+      rules({ owner: { always: true, until: now + HOUR } }),
+    );
+    assert.ok(asked.ok);
+    if (!asked.ok) return;
+    assert.deepEqual(await h.store.deleteByOwner('u-w', 'sol-w', asked.booking.id, now), refused);
+    // Срок решения уже прошёл, но обход ещё не закрыл строку — всё равно сначала решение (истечёт).
+    assert.deepEqual(
+      await h.store.deleteByOwner('u-w', 'sol-w', asked.booking.id, now + 2 * HOUR),
+      refused,
+    );
+    assert.ok((await h.store.decide('u-w', 'sol-w', asked.booking.id, false, now)).ok);
+    assert.deepEqual(await h.store.deleteByOwner('u-w', 'sol-w', asked.booking.id, now), {
       ok: true,
-      declinedReschedule: false,
+    });
+
+    // Подтверждённая запись с ожидающей отменой: «сначала решить», а не «сначала отменить».
+    const made = await h.store.create(
+      input({ visitorId: 'tg:2', conversationId: 'conv-2' }),
+      rules(),
+    );
+    assert.ok(made.ok);
+    if (!made.ok) return;
+    const cancelling = await h.store.requestCancel(made.booking, now + HOUR);
+    assert.ok(cancelling.ok);
+    assert.deepEqual(await h.store.deleteByOwner('u-w', 'sol-w', made.booking.id, now), refused);
+    // Отказ в отмене — запись остаётся подтверждённой, дальше обычное правило.
+    assert.ok((await h.store.decide('u-w', 'sol-w', made.booking.id, false, now)).ok);
+    assert.deepEqual(await h.store.deleteByOwner('u-w', 'sol-w', made.booking.id, now), {
+      ok: false,
+      code: 'cancel_first',
     });
   });
 
@@ -667,7 +699,7 @@ test('Postgres: запись с сайта без контакта не вста
   );
 });
 
-test('Postgres: удаление записи с ожидающим переносом — перенос отклоняется, ответ без ошибки', async (t) => {
+test('Postgres: удаление записи с ожидающим переносом — сначала решение, ответ без ошибки', async (t) => {
   const h = await openPostgres(t);
   if (!h?.q) return t.skip('нет PGlite и TEST_DATABASE_URL');
   const q = h.q;
@@ -693,10 +725,15 @@ test('Postgres: удаление записи с ожидающим перено
     () => q(`DELETE FROM agent_bookings WHERE id = $1`, [old]),
     /agent_bookings_pending_reschedule/,
   );
+  // Клиент ждёт ответа по переносу — удаление не молча отклоняет его, а отказывает.
   assert.deepEqual(await h.store.deleteByOwner('u-w', 'sol-w', old, Date.now()), {
-    ok: true,
-    declinedReschedule: true,
+    ok: false,
+    code: 'decide_first',
   });
+  assert.equal((await h.store.get('sol-w', pending))?.pendingChange, 'reschedule');
+  const decided = await h.store.decide('u-w', 'sol-w', pending, false, Date.now());
+  assert.ok(decided.ok);
+  assert.deepEqual(await h.store.deleteByOwner('u-w', 'sol-w', old, Date.now()), { ok: true });
   assert.equal(await h.store.get('sol-w', old), null);
   const declined = await h.store.get('sol-w', pending);
   assert.equal(declined?.status, 'declined');
@@ -705,7 +742,7 @@ test('Postgres: удаление записи с ожидающим перено
   assert.equal(declined?.rescheduledFrom, null);
 });
 
-test('Postgres: будущая запись с ожидающим переносом — «сначала отменить», без ошибки 500', async (t) => {
+test('Postgres: будущая запись с ожидающим переносом — «сначала решить», без ошибки 500', async (t) => {
   const h = await openPostgres(t);
   if (!h?.q) return t.skip('нет PGlite и TEST_DATABASE_URL');
   const made = await h.store.create(input(), rules());
@@ -720,7 +757,7 @@ test('Postgres: будущая запись с ожидающим перенос
   );
   assert.deepEqual(await h.store.deleteByOwner('u-w', 'sol-w', made.booking.id, Date.now()), {
     ok: false,
-    code: 'cancel_first',
+    code: 'decide_first',
   });
   // Срок хранения не трогает запись, у которой ждёт перенос.
   assert.equal(await h.store.purgeOlderThan(Date.now() + 48 * HOUR, 100), 0);

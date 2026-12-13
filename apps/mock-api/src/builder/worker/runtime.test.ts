@@ -904,7 +904,7 @@ test('владелец: удаление — понятные отказы 409, 
     404,
   );
 
-  // Прошедшая запись с ожидающим переносом (строки «ждёт владельца» — шаг 4; здесь — прямо в хранилище).
+  // Прошедшая запись с ожидающим переносом (строка — прямо в хранилище).
   const past = await call(h.chat('tg:2')!.tools, 'book', {
     service: 'cut',
     start: '2026-12-15T10:00',
@@ -925,11 +925,17 @@ test('владелец: удаление — понятные отказы 409, 
     endsAt: new Date(at('2026-12-18T11:00')).toISOString(),
   });
   h.advance(at('2026-12-15T12:00') - h.now());
+  // Клиент ждёт решения по переносу — удаление отказывает понятным текстом, перенос не трогается.
   const withPending = await h.runtime.remove(USER, SOLUTION, pastId, 'ru');
-  assert.ok(withPending.ok);
-  assert.equal(withPending.declinedReschedule, true);
-  assert.match(withPending.message, /Ожидавший её перенос отклонён/);
-  assert.equal(h.bookings.rows.get(pendingId)?.status, 'declined');
+  assert.ok(!withPending.ok);
+  assert.equal((withPending as { status: number }).status, 409);
+  assert.equal((withPending as { code: string }).code, 'decide_first');
+  assert.match(
+    (withPending as { message: string }).message,
+    /клиент ждёт вашего решения. Сначала подтвердите или отклоните/,
+  );
+  assert.equal(h.bookings.rows.get(pendingId)?.pendingChange, 'reschedule');
+  assert.equal(h.bookings.rows.get(pastId)?.status, 'confirmed');
 
   // Чужое решение и чужая запись — 404.
   assert.equal(

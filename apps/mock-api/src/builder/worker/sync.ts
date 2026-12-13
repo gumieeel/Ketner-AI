@@ -30,7 +30,7 @@ import { GoogleApiError } from '../../n8n/google-calendar-api.js';
 import { grantsOf } from '../../n8n/google-oauth.js';
 import { bookingEventStatus, cancelBookingEvent, insertBookingEvent } from './google.js';
 import type { WorkerSettings } from './settings.js';
-import { BOOKING_ID, type Booking, type BookingStore } from './store.js';
+import { BOOKING_ID, type Booking, type BookingStore, type UnsyncedBooking } from './store.js';
 
 export const BOOKING_SYNC: DeliveryShape = {
   action: 'booking.create',
@@ -52,13 +52,23 @@ export function syncOpOf(booking: Pick<Booking, 'status'>): SyncOp | null {
 }
 
 /**
- * Кто разрешил действие в Google, если вызывающий не сказал. Запись, подтверждённая владельцем, —
- * `owner_approval:<id>` (6.1); автозапись — `risk_low`; отмена — заранее выданное разрешение.
- * Отмену по решению владельца решение запускает само, с `owner_approval`; обход (если процесс упал
- * между решением и запуском) отмену начнёт с `standing_permission:booking.change`.
+ * Кто разрешил действие в Google, если вызывающий не сказал (так начинает обход — например, если
+ * процесс упал между решением владельца и запуском). Решение берётся из строк, где оно хранится:
+ * - запись, подтверждённая владельцем, — `owner_approval:<id>` (6.1); автозапись — `risk_low`;
+ * - отмена события перенесённой записи — `owner_approval:<новый id>`, если перенос подтвердил
+ *   владелец (`movedTo.confirmedBy`);
+ * - иначе отмена — заранее выданное разрешение. Подтверждённая владельцем отмена в строке не
+ *   хранится (у отменённой нет поля «кто отменил»), её `owner_approval` ставит только само решение.
  */
-export function authorizationOf(booking: Pick<Booking, 'id' | 'confirmedBy'>, op: SyncOp): string {
-  if (op === 'cancel') return 'standing_permission:booking.change';
+export function authorizationOf(
+  booking: Pick<Booking, 'id' | 'confirmedBy'> & Partial<Pick<UnsyncedBooking, 'movedTo'>>,
+  op: SyncOp,
+): string {
+  if (op === 'cancel') {
+    return booking.movedTo?.confirmedBy === 'owner'
+      ? `owner_approval:${booking.movedTo.id}`
+      : 'standing_permission:booking.change';
+  }
   return booking.confirmedBy === 'owner' ? `owner_approval:${booking.id}` : 'risk_low';
 }
 
@@ -209,7 +219,10 @@ export class BookingSync {
   }
 
   /** Начать действие для строки, если его ещё нет. */
-  private async syncBooking(booking: Booking, authorizedBy?: string): Promise<void> {
+  private async syncBooking(
+    booking: Booking & Partial<Pick<UnsyncedBooking, 'movedTo'>>,
+    authorizedBy?: string,
+  ): Promise<void> {
     const journal = this.deps.journal();
     const op = syncOpOf(booking);
     if (!journal || !op || booking.calendarSynced) return;

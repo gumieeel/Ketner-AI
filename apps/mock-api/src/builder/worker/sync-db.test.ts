@@ -188,9 +188,45 @@ test('Postgres: копия записи в Google через журнал исп
     [`owner_approval:${askedId}`],
   );
 
+  // Перенос, подтверждённый владельцем, а процесс «упал» до запуска (kick не вызван): обход
+  // начинает и новое событие, и отмену прежнего с owner_approval:<новый id> — решение в новой строке.
+  const asking = await bookings.get('sol-w', askedId);
+  assert.ok(asking);
+  const moving = await bookings.requestReschedule(
+    asking,
+    start + 4 * HOUR,
+    start + 5 * HOUR,
+    { bufferMinutes: 0, now: Date.now() },
+    Date.now() + HOUR,
+  );
+  assert.ok(moving.ok);
+  const movedId = moving.booking.id;
+  const movedDecision = await bookings.decide('u-w', 'sol-w', movedId, true, Date.now());
+  assert.ok(movedDecision.ok);
+  assert.deepEqual(
+    (await bookings.unsynced(10)).map((row) => [row.id, row.movedTo]).sort(),
+    [
+      [askedId, { id: movedId, confirmedBy: 'owner' }],
+      [movedId, null],
+    ].sort(),
+  );
+  await sync.sweep();
+  await sync.drain();
+  const swept = await sql.runner.query<{ execution_id: string; authorized_by: string }>(
+    `SELECT f.execution_id, f.authorized_by FROM execution_effects f
+      WHERE f.execution_id = ANY($1::text[]) ORDER BY f.execution_id`,
+    [[`booking:${movedId}:create`, `booking:${askedId}:cancel`]],
+  );
+  assert.deepEqual(
+    swept.map((row) => [row.execution_id, row.authorized_by]).sort(),
+    [
+      [`booking:${askedId}:cancel`, `owner_approval:${movedId}`],
+      [`booking:${movedId}:create`, `owner_approval:${movedId}`],
+    ].sort(),
+  );
+  assert.equal(calendar.events.get(calendarId)?.get(askedId)?.status, 'cancelled');
+  assert.equal(calendar.events.get(calendarId)?.get(movedId)?.status, 'confirmed');
+
   // Строка снова синхронна — удалить владельцу можно (прошедшей она станет позже; здесь — будущая отменённая).
-  assert.deepEqual(await bookings.deleteByOwner('u-w', 'sol-w', id, Date.now()), {
-    ok: true,
-    declinedReschedule: false,
-  });
+  assert.deepEqual(await bookings.deleteByOwner('u-w', 'sol-w', id, Date.now()), { ok: true });
 });

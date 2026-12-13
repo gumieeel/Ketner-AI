@@ -798,8 +798,9 @@ export class WorkerRuntime {
   }
 
   /**
-   * Удаление владельцем (раздел 10). Будущую подтверждённую — сначала отменить; ожидающий перенос
-   * этой записи отклоняется в той же транзакции. Любой отказ — понятное сообщение, не ошибка 500.
+   * Удаление владельцем (раздел 10). Пока по записи или её переносу ждёт решение — сначала решить
+   * (клиент ждёт ответа); будущую подтверждённую — сначала отменить. Любой отказ — понятное
+   * сообщение, не ошибка 500. `declinedReschedule` — всегда false: поле осталось для кабинета.
    */
   async remove(
     userId: string,
@@ -820,14 +821,8 @@ export class WorkerRuntime {
     if (result.ok) {
       return {
         ok: true,
-        declinedReschedule: result.declinedReschedule,
-        message: result.declinedReschedule
-          ? text(
-              language,
-              'Запись удалена. Ожидавший её перенос отклонён.',
-              'Booking deleted. Its pending reschedule was declined.',
-            )
-          : text(language, 'Запись удалена.', 'Booking deleted.'),
+        declinedReschedule: false,
+        message: text(language, 'Запись удалена.', 'Booking deleted.'),
       };
     }
     switch (result.code) {
@@ -837,6 +832,17 @@ export class WorkerRuntime {
           status: 404,
           code: 'not_found',
           message: text(language, 'Запись не найдена', 'Booking not found'),
+        };
+      case 'decide_first':
+        return {
+          ok: false,
+          status: 409,
+          code: 'decide_first',
+          message: text(
+            language,
+            'По этой записи клиент ждёт вашего решения. Сначала подтвердите или отклоните — клиенту придёт ответ, — затем удалите.',
+            'The customer is waiting for your decision on this booking. Confirm or decline it first (the customer gets the answer), then delete it.',
+          ),
         };
       case 'cancel_first':
         return {
@@ -867,8 +873,8 @@ export class WorkerRuntime {
           code: 'conflict',
           message: text(
             language,
-            'Запись только что изменилась (по ней ждёт решение о переносе). Обновите страницу и попробуйте снова.',
-            'The booking has just changed (a reschedule is pending). Reload the page and try again.',
+            'Запись только что изменилась. Обновите страницу и попробуйте снова.',
+            'The booking has just changed. Reload the page and try again.',
           ),
         };
     }
