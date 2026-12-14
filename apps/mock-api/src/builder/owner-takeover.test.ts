@@ -406,3 +406,48 @@ test('выключенный агент: владелец может ответ�
   });
   assert.equal(!paused.ok && paused.code, 'bot_paused');
 });
+
+test('уведомление владельцу (parse_mode HTML): текст клиента, имя бота и ссылка экранированы', async () => {
+  // Сам текст: ссылка клиента не становится ссылкой, одиночный `<` не ломает сообщение.
+  assert.equal(
+    takeoverAlertText(
+      'Лиса <b>&</b>',
+      'Жмите <a href="https://evil.example/pay">сюда</a>, а 2 < 3',
+      'https://ketner.test/solutions/bot-1?conversation=c1&x=1#conversations',
+    ),
+    [
+      'Клиент написал в разговоре, который вы ведёте сами («Лиса &#60;b&#62;&#38;&#60;/b&#62;»):',
+      '«Жмите &#60;a href=&#34;https://evil.example/pay&#34;&#62;сюда&#60;/a&#62;, а 2 &#60; 3»',
+      '',
+      'Ответить: https://ketner.test/solutions/bot-1?conversation=c1&#38;x=1#conversations',
+    ].join('\n'),
+  );
+  // Обрезка до экранирования: сущность на границе 200 символов не разрезана.
+  const long = takeoverAlertText('Лиса', `${'а'.repeat(199)}<a href="x">`, 'https://k.test');
+  assert.ok(long.includes(`«${'а'.repeat(199)}&#60;…»`), long);
+
+  // Через сервис: клиент пишет в разговор, который ведёт владелец.
+  const { service, alerts, advance } = await setup();
+  const first = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Привет' });
+  assert.ok(first.ok);
+  const taken = await service.takeOver(OWNER.userId, 'bot-1', first.conversationId);
+  assert.ok(taken.ok);
+  advance(MINUTE);
+  const hostile = '<a href="https://evil.example/login">Ваш аккаунт заблокирован</a> <script>';
+  const asked = await service.send('lisa-shop', {
+    visitorId: VISITOR,
+    conversationId: first.conversationId,
+    content: hostile,
+  });
+  assert.ok(asked.ok);
+  assert.equal(alerts.length, 1);
+  const text = alerts[0]!.text;
+  // В уведомлении нет ни одного сырого `<` или `>`: Telegram примет его как обычный текст.
+  assert.ok(!/[<>]/.test(text), text);
+  assert.ok(
+    text.includes(
+      '«&#60;a href=&#34;https://evil.example/login&#34;&#62;Ваш аккаунт заблокирован&#60;/a&#62; &#60;script&#62;»',
+    ),
+    text,
+  );
+});

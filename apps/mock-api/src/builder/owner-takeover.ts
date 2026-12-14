@@ -4,6 +4,7 @@
  */
 
 import type { Language } from '../types.js';
+import { escapeHtml } from './lead-notify.js';
 import type { BotConversation, BotMessage } from './types.js';
 
 /** Без действий владельца разговор сам возвращается агенту (раздел 2). */
@@ -72,17 +73,22 @@ export function takeoverNotice(
       );
 }
 
-/** Уведомление владельцу в Telegram (бот Ketner): клиент написал, пока разговор у владельца. */
+/**
+ * Уведомление владельцу в Telegram (бот Ketner): клиент написал, пока разговор у владельца.
+ * Бот Ketner шлёт с parse_mode HTML, поэтому текст клиента, имя бота и ссылка экранированы
+ * (как в leadTelegramText): иначе клиент вставит владельцу свою ссылку, а любой `<` заставит
+ * Telegram отклонить сообщение. Обрезка — до экранирования, чтобы не разрезать `&#60;`.
+ */
 export function takeoverAlertText(name: string, question: string, link: string): string {
   const short =
     question.length > TAKEOVER_ALERT_CHARS
       ? `${question.slice(0, TAKEOVER_ALERT_CHARS)}…`
       : question;
   return [
-    `Клиент написал в разговоре, который вы ведёте сами («${name}»):`,
-    `«${short}»`,
+    `Клиент написал в разговоре, который вы ведёте сами («${escapeHtml(name)}»):`,
+    `«${escapeHtml(short)}»`,
     '',
-    `Ответить: ${link}`,
+    `Ответить: ${escapeHtml(link)}`,
   ].join('\n');
 }
 

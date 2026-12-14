@@ -67,7 +67,8 @@ function failureCode(error: unknown): string {
   return 'error';
 }
 
-const escapeHtml = (value: string) =>
+/** Экранирование для письма и Telegram с parse_mode HTML (`&`, `<`, `>`, `"`). */
+export const escapeHtml = (value: string) =>
   value.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
 
 /** Строки письма и сообщения: имя, контакт, вопрос и ссылка на заявки в кабинете. */
