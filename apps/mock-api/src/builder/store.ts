@@ -73,6 +73,34 @@ export interface BuilderStore {
   getConversation(solutionId: string, id: string): Promise<BotConversation | null>;
   /** Сохранить сообщение и обновить счётчик и время диалога. */
   addBotMessage(message: BotMessage): Promise<void>;
+  /**
+   * То же, но сообщение с таким id уже есть — ничего не меняется и `false` (ответ владельца с
+   * `clientMessageId`: повтор запроса не отправляется второй раз).
+   */
+  addBotMessageOnce(message: BotMessage): Promise<boolean>;
+  /** Итог доставки ответа владельца в канал (`data.delivery`). */
+  setBotMessageDelivery(solutionId: string, messageId: string, delivery: string): Promise<void>;
+  /**
+   * «Ответить самому» (docs/OWNER_TAKEOVER.md, раздел 2): разговор владельца переходит к нему.
+   * Уже у него и `owner_active_at >= staleBefore` — только новая активность (`started: false`);
+   * иначе — новое подключение с `now`. Чужой или нет такого — `null`.
+   */
+  takeOverConversation(
+    ownerId: string,
+    solutionId: string,
+    conversationId: string,
+    now: string,
+    staleBefore: string,
+  ): Promise<{ conversation: BotConversation; started: boolean } | null>;
+  /**
+   * Вернуть разговор агенту. `activeAt` — только если последняя активность владельца всё ещё она
+   * (возврат по сроку не затирает свежий ответ). `true` — разговор был у владельца и вернулся.
+   */
+  releaseConversation(
+    solutionId: string,
+    conversationId: string,
+    activeAt: string | null,
+  ): Promise<boolean>;
   /** Последние `limit` сообщений диалога (старые — первыми). */
   botHistory(solutionId: string, conversationId: string, limit: number): Promise<BotMessage[]>;
   /** Показывалась ли в разговоре форма заявки и оставлена ли заявка (builder/contact-policy.ts). */
@@ -96,7 +124,8 @@ export interface BuilderStore {
   ): Promise<{ leads: number } | null>;
   /**
    * Оценка ответа агента владельцем (👍/👎 в «Диалогах»), `null` — снять. Только ответ агента
-   * (`assistant`) в разговоре этого решения владельца; иначе `null`. Хранится в `data` сообщения.
+   * (`assistant` без `author`: не ответ сотрудника и не уведомление) в разговоре этого решения
+   * владельца; иначе `null`. Хранится в `data` сообщения.
    */
   rateBotMessage(
     ownerId: string,
@@ -387,6 +416,44 @@ export class MemoryBuilderStore implements BuilderStore {
     return found && found.solutionId === solutionId ? clone(found) : null;
   }
 
+  async addBotMessageOnce(message: BotMessage) {
+    if (this.botMessages.some((item) => item.id === message.id)) return false;
+    await this.addBotMessage(message);
+    return true;
+  }
+
+  async setBotMessageDelivery(solutionId: string, messageId: string, delivery: string) {
+    const found = this.botMessages.find(
+      (item) => item.id === messageId && item.solutionId === solutionId,
+    );
+    if (found) found.delivery = delivery;
+  }
+
+  async takeOverConversation(
+    ownerId: string,
+    solutionId: string,
+    conversationId: string,
+    now: string,
+    staleBefore: string,
+  ) {
+    const found = this.conversations.get(conversationId);
+    if (!found || found.solutionId !== solutionId || found.ownerId !== ownerId) return null;
+    const current = found.takeover;
+    const started = !current || current.activeAt < staleBefore;
+    found.takeover = started
+      ? { by: ownerId, since: now, activeAt: now }
+      : { ...current, activeAt: current.activeAt > now ? current.activeAt : now };
+    return { conversation: clone(found), started };
+  }
+
+  async releaseConversation(solutionId: string, conversationId: string, activeAt: string | null) {
+    const found = this.conversations.get(conversationId);
+    if (!found || found.solutionId !== solutionId || !found.takeover) return false;
+    if (activeAt !== null && found.takeover.activeAt !== activeAt) return false;
+    found.takeover = null;
+    return true;
+  }
+
   async addBotMessage(message: BotMessage) {
     this.botMessages.push(clone(message));
     const conversation = this.conversations.get(message.conversationId);
@@ -447,7 +514,8 @@ export class MemoryBuilderStore implements BuilderStore {
         item.conversationId === conversationId &&
         item.solutionId === solutionId &&
         item.ownerId === ownerId &&
-        item.role === 'assistant',
+        item.role === 'assistant' &&
+        !item.author,
     );
     if (!found) return null;
     if (rating) found.rating = rating;
@@ -764,10 +832,14 @@ interface ConversationRow {
   message_count: number | string;
   created_at: string | Date;
   updated_at: string | Date;
+  taken_over_by: string | null;
+  taken_over_at: string | Date | null;
+  owner_active_at: string | Date | null;
 }
 
-const CONVERSATION_COLUMNS =
+const CONVERSATION_INSERT_COLUMNS =
   'id, solution_id, user_id, visitor_id, message_count, created_at, updated_at';
+const CONVERSATION_COLUMNS = `${CONVERSATION_INSERT_COLUMNS}, taken_over_by, taken_over_at, owner_active_at`;
 
 const toConversation = (row: ConversationRow): BotConversation => ({
   id: row.id,
@@ -777,6 +849,14 @@ const toConversation = (row: ConversationRow): BotConversation => ({
   messageCount: Number(row.message_count),
   createdAt: iso(row.created_at),
   updatedAt: iso(row.updated_at),
+  takeover:
+    row.taken_over_by && row.taken_over_at && row.owner_active_at
+      ? {
+          by: row.taken_over_by,
+          since: iso(row.taken_over_at),
+          activeAt: iso(row.owner_active_at),
+        }
+      : null,
 });
 
 interface BotMessageRow {
@@ -796,7 +876,12 @@ const BOT_MESSAGE_COLUMNS =
   'id, conversation_id, solution_id, user_id, role, content, data, credits_usd, status, created_at';
 
 const toBotMessage = (row: BotMessageRow): BotMessage => {
-  const data = json<Pick<BotMessage, 'model' | 'offerContact' | 'noAnswer' | 'rating'>>(row.data, {
+  const data = json<
+    Pick<
+      BotMessage,
+      'model' | 'offerContact' | 'noAnswer' | 'rating' | 'author' | 'notice' | 'delivery'
+    >
+  >(row.data, {
     model: null,
     offerContact: false,
   });
@@ -811,6 +896,9 @@ const toBotMessage = (row: BotMessageRow): BotMessage => {
     offerContact: Boolean(data.offerContact),
     ...(data.noAnswer === true ? { noAnswer: true } : {}),
     ...(data.rating === 'good' || data.rating === 'bad' ? { rating: data.rating } : {}),
+    ...(data.author === 'owner' || data.author === 'notice' ? { author: data.author } : {}),
+    ...(data.notice === 'takeover' || data.notice === 'released' ? { notice: data.notice } : {}),
+    ...(typeof data.delivery === 'string' ? { delivery: data.delivery } : {}),
     creditsUsd: Number(row.credits_usd),
     status: row.status,
     createdAt: iso(row.created_at),
@@ -1170,7 +1258,7 @@ export class PostgresBuilderStore implements BuilderStore {
 
   async createConversation(conversation: BotConversation) {
     await this.db.query(
-      `INSERT INTO bot_conversations (${CONVERSATION_COLUMNS})
+      `INSERT INTO bot_conversations (${CONVERSATION_INSERT_COLUMNS})
        VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $7::timestamptz)`,
       [
         conversation.id,
@@ -1193,9 +1281,19 @@ export class PostgresBuilderStore implements BuilderStore {
   }
 
   async addBotMessage(message: BotMessage) {
-    await this.db.query(
+    await this.insertBotMessage(message, false);
+  }
+
+  async addBotMessageOnce(message: BotMessage) {
+    return this.insertBotMessage(message, true);
+  }
+
+  private async insertBotMessage(message: BotMessage, once: boolean): Promise<boolean> {
+    const inserted = await this.db.query<{ id: string }>(
       `INSERT INTO bot_messages (${BOT_MESSAGE_COLUMNS})
-       VALUES ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8, $9, $10::timestamptz)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8, $9, $10::timestamptz)
+       ${once ? 'ON CONFLICT (id) DO NOTHING' : ''}
+       RETURNING id`,
       [
         message.id,
         message.conversationId,
@@ -1207,17 +1305,74 @@ export class PostgresBuilderStore implements BuilderStore {
           model: message.model,
           offerContact: message.offerContact,
           ...(message.noAnswer === true ? { noAnswer: true } : {}),
+          ...(message.author ? { author: message.author } : {}),
+          ...(message.notice ? { notice: message.notice } : {}),
+          ...(message.delivery ? { delivery: message.delivery } : {}),
         }),
         message.creditsUsd,
         message.status,
         message.createdAt,
       ],
     );
+    if (inserted.length === 0) return false;
     await this.db.query(
       `UPDATE bot_conversations SET message_count = message_count + 1, updated_at = $2::timestamptz
        WHERE id = $1`,
       [message.conversationId, message.createdAt],
     );
+    return true;
+  }
+
+  async setBotMessageDelivery(solutionId: string, messageId: string, delivery: string) {
+    await this.db.query(
+      `UPDATE bot_messages SET data = data || jsonb_build_object('delivery', $3::text)
+       WHERE id = $1 AND solution_id = $2`,
+      [messageId, solutionId, delivery],
+    );
+  }
+
+  async takeOverConversation(
+    ownerId: string,
+    solutionId: string,
+    conversationId: string,
+    now: string,
+    staleBefore: string,
+  ) {
+    // Одна команда: SET видит прежние значения строки, поэтому «уже у владельца и не истекло»
+    // решается в той же строке без гонки двух запросов.
+    const rows = await this.db.query<ConversationRow & { started: boolean }>(
+      `WITH previous AS (
+         SELECT id, (taken_over_at IS NOT NULL AND owner_active_at >= $5::timestamptz) AS kept
+           FROM bot_conversations
+          WHERE id = $1 AND solution_id = $2 AND user_id = $3
+          FOR UPDATE
+       )
+       UPDATE bot_conversations c SET
+         taken_over_by = CASE WHEN p.kept THEN c.taken_over_by ELSE $3 END,
+         taken_over_at = CASE WHEN p.kept THEN c.taken_over_at ELSE $4::timestamptz END,
+         owner_active_at = CASE WHEN p.kept THEN GREATEST(c.owner_active_at, $4::timestamptz)
+                                ELSE $4::timestamptz END
+         FROM previous p
+        WHERE c.id = p.id
+       RETURNING ${CONVERSATION_COLUMNS.split(', ')
+         .map((column) => `c.${column}`)
+         .join(', ')}, NOT p.kept AS started`,
+      [conversationId, solutionId, ownerId, now, staleBefore],
+    );
+    const row = rows[0];
+    return row ? { conversation: toConversation(row), started: row.started === true } : null;
+  }
+
+  async releaseConversation(solutionId: string, conversationId: string, activeAt: string | null) {
+    const rows = await this.db.query<{ id: string }>(
+      `UPDATE bot_conversations
+          SET taken_over_by = NULL, taken_over_at = NULL, owner_active_at = NULL
+        WHERE id = $1 AND solution_id = $2 AND taken_over_at IS NOT NULL
+          AND ($3::timestamptz IS NULL OR owner_active_at = $3::timestamptz)
+        RETURNING id`,
+      [conversationId, solutionId, activeAt],
+    );
+    return rows.length > 0;
   }
 
   async contactState(solutionId: string, conversationId: string): Promise<ContactState> {
@@ -1274,7 +1429,7 @@ export class PostgresBuilderStore implements BuilderStore {
        SET data = CASE WHEN $5::text IS NULL THEN data - 'rating'
                        ELSE data || jsonb_build_object('rating', $5::text) END
        WHERE id = $1 AND conversation_id = $2 AND solution_id = $3 AND user_id = $4
-         AND role = 'assistant'
+         AND role = 'assistant' AND NOT (data ? 'author')
        RETURNING ${BOT_MESSAGE_COLUMNS}`,
       [messageId, conversationId, solutionId, ownerId, rating],
     );

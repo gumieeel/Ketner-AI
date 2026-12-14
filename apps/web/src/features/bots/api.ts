@@ -24,6 +24,17 @@ export interface PublicBotMessage {
   offerContact: boolean;
   status: 'complete' | 'error';
   createdAt: string;
+  /**
+   * Не агент (docs/OWNER_TAKEOVER.md): `owner` — ответ сотрудника, `notice` — уведомление
+   * «подключился человек» или «снова отвечает ИИ-помощник». У ответов агента поля нет.
+   */
+  author?: 'owner' | 'notice';
+}
+
+/** История диалога и ведёт ли его сейчас человек (тогда страница опрашивает историю). */
+export interface PublicHistory {
+  messages: PublicBotMessage[];
+  humanReplying: boolean;
 }
 
 export class BotApiError extends Error {
@@ -96,22 +107,29 @@ export async function fetchPublicBot(slug: string): Promise<PublicBot> {
   return (await call<{ bot: PublicBot }>(`/${enc(slug)}`)).bot;
 }
 
-export async function fetchHistory(
-  slug: string,
-  conversationId: string,
-): Promise<PublicBotMessage[]> {
-  return (
-    await call<{ messages: PublicBotMessage[] }>(
-      `/${enc(slug)}/conversations/${enc(conversationId)}?visitorId=${enc(visitorId())}`,
-    )
-  ).messages;
+export async function fetchHistory(slug: string, conversationId: string): Promise<PublicHistory> {
+  const history = await call<{ messages: PublicBotMessage[]; humanReplying?: boolean }>(
+    `/${enc(slug)}/conversations/${enc(conversationId)}?visitorId=${enc(visitorId())}`,
+  );
+  return { messages: history.messages, humanReplying: history.humanReplying === true };
+}
+
+/**
+ * Ответ на сообщение посетителя. `message: null` — разговор ведёт сотрудник, агент молчит
+ * (`humanReplying`); `notices` — уведомления перед ответом («снова отвечает ИИ-помощник»).
+ */
+export interface SentBotMessage {
+  conversationId: string;
+  message: PublicBotMessage | null;
+  humanReplying?: boolean;
+  notices?: PublicBotMessage[];
 }
 
 export function sendBotMessage(
   slug: string,
   content: string,
   conversationId: string | null,
-): Promise<{ conversationId: string; message: PublicBotMessage }> {
+): Promise<SentBotMessage> {
   return call(`/${enc(slug)}/messages`, {
     method: 'POST',
     body: JSON.stringify({

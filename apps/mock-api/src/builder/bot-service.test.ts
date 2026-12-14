@@ -246,9 +246,9 @@ test('диалог: ответ за счёт владельца, своя ист
   });
   assert.equal(first.ok, true);
   if (!first.ok) return;
-  assert.equal(first.message.content, 'Доставка — 1 500 ₸.');
-  assert.equal(first.message.offerContact, false);
-  assert.ok(!('creditsUsd' in first.message), 'расход владельца посетителю не виден');
+  assert.equal(first.message!.content, 'Доставка — 1 500 ₸.');
+  assert.equal(first.message!.offerContact, false);
+  assert.ok(!('creditsUsd' in first.message!), 'расход владельца посетителю не виден');
 
   // Запрос к модели: от имени владельца, промпт бота вместо правил чата, потолок цены ответа.
   const request = requests[0]!;
@@ -273,7 +273,8 @@ test('диалог: ответ за счёт владельца, своя ист
 
   // История — только своему посетителю.
   const history = await service.publicHistory('lisa-shop', VISITOR, first.conversationId);
-  assert.equal(history?.length, 4);
+  assert.equal(history?.messages.length, 4);
+  assert.equal(history?.humanReplying, false);
   assert.equal(
     await service.publicHistory('lisa-shop', 'v_someoneelse0001', first.conversationId),
     null,
@@ -307,7 +308,7 @@ test('деньги владельца: суточный потолок и пус
   setBalance(BOT_REPLY_CAP_USD / 2);
   const poor = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Привет' });
   assert.equal(poor.ok, true);
-  if (poor.ok) assert.equal(poor.message.offerContact, true);
+  if (poor.ok) assert.equal(poor.message!.offerContact, true);
   assert.equal(requests.length, 0);
 
   setBalance(1);
@@ -331,7 +332,7 @@ test('деньги владельца: суточный потолок и пус
   });
   const capped = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Привет' });
   assert.equal(capped.ok, true);
-  if (capped.ok) assert.equal(capped.message.offerContact, true);
+  if (capped.ok) assert.equal(capped.message!.offerContact, true);
   assert.equal(requests.length, 0, 'потолок достигнут — модель не вызывается');
 });
 
@@ -354,7 +355,7 @@ test('суточный потолок по журналу: удалённый р
     conversationId: first.conversationId,
     content: 'А доставка?',
   });
-  assert.ok(second.ok && !second.message.offerContact);
+  assert.ok(second.ok && !second.message!.offerContact);
   await drain();
   assert.equal(requests.length, 2);
   const before = await service.overview(OWNER.userId, 'bot-1');
@@ -371,7 +372,7 @@ test('суточный потолок по журналу: удалённый р
   );
   assert.deepEqual((await service.overview(OWNER.userId, 'bot-1'))?.today, before?.today);
   const capped = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Ещё вопрос' });
-  assert.ok(capped.ok && capped.message.offerContact);
+  assert.ok(capped.ok && capped.message!.offerContact);
   assert.equal(requests.length, 2, 'потолок достигнут — модель не вызывается');
   // Заглушка без модели — не ответ и не расход.
   assert.deepEqual((await service.overview(OWNER.userId, 'bot-1'))?.today, before?.today);
@@ -392,13 +393,13 @@ test('суточный потолок по журналу: на тарифе —
   await capAt50(store);
   for (const content of ['Цена?', 'А доставка?']) {
     const reply = await service.send('lisa-shop', { visitorId: VISITOR, content });
-    assert.ok(reply.ok && !reply.message.offerContact);
+    assert.ok(reply.ok && !reply.message!.offerContact);
   }
   await drain();
   assert.equal(requests[0]?.funding, 'tier');
   assert.equal((await service.overview(OWNER.userId, 'bot-1'))?.today.credits, 50);
   const capped = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Ещё вопрос' });
-  assert.ok(capped.ok && capped.message.offerContact);
+  assert.ok(capped.ok && capped.message!.offerContact);
   assert.equal(requests.length, 2, 'потолок достигнут — модель не вызывается');
 });
 
@@ -666,7 +667,8 @@ test('тарифы выключены (TIER_ENFORCED = false): ответ идё
   const { service, requests } = await setup({ tierUsage: usage });
   const reply = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Привет' });
   assert.equal(reply.ok, true);
-  if (reply.ok) assert.equal(reply.message.offerContact === true && !reply.message.content, false);
+  if (reply.ok)
+    assert.equal(reply.message!.offerContact === true && !reply.message!.content, false);
   assert.equal(requests.length, 1, 'модель вызвана: тарифы не ограничивают');
   assert.equal(requests[0]?.funding, undefined, 'платит баланс, как раньше');
   assert.deepEqual(lines, [
@@ -675,7 +677,7 @@ test('тарифы выключены (TIER_ENFORCED = false): ответ идё
   // Без баланса — как раньше: форма заявки.
   const poor = await setup({ tierUsage: usage, balance: 0 });
   const refused = await poor.service.send('lisa-shop', { visitorId: VISITOR, content: 'Привет' });
-  assert.ok(refused.ok && refused.message.offerContact);
+  assert.ok(refused.ok && refused.message!.offerContact);
   assert.equal(poor.requests.length, 0);
 });
 
@@ -688,14 +690,14 @@ test('тарифы включены: без тарифа — только фор
   // Тариф не назначен: посетитель видит форму, модель не вызывается.
   const none = await setup({ tierUsage: usage, balance: 10 });
   const form = await none.service.send('lisa-shop', { visitorId: VISITOR, content: 'Цена?' });
-  assert.ok(form.ok && form.message.offerContact);
+  assert.ok(form.ok && form.message!.offerContact);
   assert.equal(none.requests.length, 0);
 
   // Тариф Start, обращений мало: ответ модели за счёт тарифа даже при нулевом балансе.
   await tiers.set(OWNER.userId, 'start', 'admin');
   const paid = await setup({ tierUsage: usage, balance: 0 });
   const answered = await paid.service.send('lisa-shop', { visitorId: VISITOR, content: 'Цена?' });
-  assert.ok(answered.ok && !answered.message.offerContact);
+  assert.ok(answered.ok && !answered.message!.offerContact);
   assert.equal(paid.requests.length, 1);
   assert.equal(paid.requests[0]?.funding, 'tier', 'баланс не списывается');
 
@@ -709,14 +711,14 @@ test('тарифы включены: без тарифа — только фор
     visitorId: VISITOR,
     content: 'Цена?',
   });
-  assert.ok(graceReply.ok && !graceReply.message.offerContact);
+  assert.ok(graceReply.ok && !graceReply.message!.offerContact);
   assert.equal(graceSvc.requests.length, 1);
   used = 1_100;
   const over = tierUsageWith(() => used);
   await over.tiers.set(OWNER.userId, 'start', 'admin');
   const leads = await setup({ tierUsage: over.usage, balance: 10 });
   const leadReply = await leads.service.send('lisa-shop', { visitorId: VISITOR, content: 'Цена?' });
-  assert.ok(leadReply.ok && leadReply.message.offerContact);
+  assert.ok(leadReply.ok && leadReply.message!.offerContact);
   assert.equal(leads.requests.length, 0, 'режим заявок: модель не вызывается, баланс не тратится');
 });
 
@@ -752,14 +754,14 @@ test('счётчик не прочитан: тарифы выключены — 
   setTierEnforcedForTests(false);
   const off = await setup({ tierUsage: usage });
   const answered = await off.service.send('lisa-shop', { visitorId: VISITOR, content: 'Цена?' });
-  assert.ok(answered.ok && !answered.message.offerContact, 'посетитель не замечает сбоя счётчика');
+  assert.ok(answered.ok && !answered.message!.offerContact, 'посетитель не замечает сбоя счётчика');
   assert.equal(off.requests.length, 1);
 
   setTierEnforcedForTests(true);
   t.after(() => setTierEnforcedForTests(null));
   const on = await setup({ tierUsage: usage, balance: 10 });
   const form = await on.service.send('lisa-shop', { visitorId: VISITOR, content: 'Цена?' });
-  assert.ok(form.ok && form.message.offerContact, 'включены: форма заявки, а не ошибка');
+  assert.ok(form.ok && form.message!.offerContact, 'включены: форма заявки, а не ошибка');
   assert.equal(on.requests.length, 0, 'модель не вызывается');
 });
 
@@ -834,8 +836,8 @@ test('тарифы включены: 80% — одно письмо владел�
   const first = await leads.service.send('lisa-shop', { visitorId: VISITOR, content: 'Цена?' });
   const second = await leads.service.send('lisa-shop', { visitorId: VISITOR, content: 'Ау?' });
   await settle();
-  assert.ok(first.ok && first.message.offerContact);
-  assert.ok(second.ok && second.message.offerContact);
+  assert.ok(first.ok && first.message!.offerContact);
+  assert.ok(second.ok && second.message!.offerContact);
   assert.equal(leads.requests.length, 0);
   assert.deepEqual(
     sent.map((item) => item.kind),
@@ -883,7 +885,7 @@ test('сбой письма об объёме не ломает ответ по�
   const svc = await setup({ tierUsage: at80.usage, tierAlerts: flaky, balance: 0 });
   const reply = await svc.service.send('lisa-shop', { visitorId: VISITOR, content: 'Цена?' });
   await settle();
-  assert.ok(reply.ok && !reply.message.offerContact, 'посетитель получил ответ');
+  assert.ok(reply.ok && !reply.message!.offerContact, 'посетитель получил ответ');
   assert.equal(attempts, 1);
   assert.equal(claimed.size, 0, 'отметка снята — письмо не потеряно');
   assert.ok(logged.some((line) => /alert failed .*channel=email: smtp down/.test(line)));
@@ -916,7 +918,7 @@ test('хранилище отметок недоступно: ответ пос�
   const svc = await setup({ tierUsage: at80.usage, tierAlerts: broken, balance: 0 });
   const reply = await svc.service.send('lisa-shop', { visitorId: VISITOR, content: 'Цена?' });
   await settle();
-  assert.ok(reply.ok && !reply.message.offerContact, 'посетитель получил ответ');
+  assert.ok(reply.ok && !reply.message!.offerContact, 'посетитель получил ответ');
   assert.equal(errors.length, 1);
 });
 
@@ -996,9 +998,9 @@ test('вопрос без ответа: метка не видна посети�
   });
   assert.ok(first.ok);
   if (!first.ok) return;
-  assert.equal(first.message.content, 'Это уточнит сотрудник.');
-  assert.equal(first.message.offerContact, true);
-  assert.ok(!('noAnswer' in first.message), 'посетителю признак не отдаётся');
+  assert.equal(first.message!.content, 'Это уточнит сотрудник.');
+  assert.equal(first.message!.offerContact, true);
+  assert.ok(!('noAnswer' in first.message!), 'посетителю признак не отдаётся');
   const lead = await service.createLead('lisa-shop', {
     visitorId: VISITOR,
     conversationId: first.conversationId,
@@ -1015,8 +1017,8 @@ test('вопрос без ответа: метка не видна посети�
   });
   assert.ok(second.ok);
   if (!second.ok) return;
-  assert.equal(second.message.offerContact, false);
-  assert.ok(!second.message.content.includes('[['));
+  assert.equal(second.message!.offerContact, false);
+  assert.ok(!second.message!.content.includes('[['));
   const answered = await service.send('lisa-shop', {
     visitorId: VISITOR,
     conversationId: first.conversationId,
@@ -1066,22 +1068,22 @@ test('форма: показ один раз; дальше — «кнопкой 
 
   // 1. Первый раз — форма.
   const first = await say('Возите в Астану?');
-  assert.equal(first.message.offerContact, true);
-  assert.equal(first.message.content, 'Это уточнит сотрудник.');
+  assert.equal(first.message!.offerContact, true);
+  assert.equal(first.message!.content, 'Это уточнит сотрудник.');
   const conversationId = first.conversationId;
 
   // 2. Снова «нужен человек» — формы нет, одна фраза про кнопку «Оставить заявку»; промпт знает про форму.
   const second = await say('А в Караганду?', conversationId);
-  assert.equal(second.message.offerContact, false);
+  assert.equal(second.message!.offerContact, false);
   assert.equal(
-    second.message.content,
+    second.message!.content,
     'Это уточнит сотрудник.\n\nОставить контакт можно кнопкой «Оставить заявку» — вам ответят.',
   );
   assert.match(String(requests[1]!.assistant?.instructions), /форма заявки уже показана/);
 
   // 3. Посетитель сам просит человека / заказ — форма снова.
   const third = await say('Хочу заказать, соедините с менеджером', conversationId);
-  assert.equal(third.message.offerContact, true);
+  assert.equal(third.message!.offerContact, true);
 
   // 4. Посетитель оставил заявку из этого разговора — больше никакой формы.
   const lead = await service.createLead('lisa-shop', {
@@ -1093,9 +1095,9 @@ test('форма: показ один раз; дальше — «кнопкой 
   });
   assert.equal(lead.ok, true);
   const fourth = await say('Позовите человека, пожалуйста', conversationId);
-  assert.equal(fourth.message.offerContact, false, 'даже по прямой просьбе — заявка уже есть');
+  assert.equal(fourth.message!.offerContact, false, 'даже по прямой просьбе — заявка уже есть');
   assert.equal(
-    fourth.message.content,
+    fourth.message!.content,
     'Это уточнит сотрудник.\n\nВаша заявка уже у владельца — с вами свяжутся.',
   );
   assert.match(String(requests.at(-1)!.assistant?.instructions), /посетитель уже оставил заявку/);
@@ -1103,7 +1105,7 @@ test('форма: показ один раз; дальше — «кнопкой 
   // Новый разговор — снова один показ.
   const fresh = await say('Возите в Астану?');
   assert.notEqual(fresh.conversationId, conversationId);
-  assert.equal(fresh.message.offerContact, true);
+  assert.equal(fresh.message!.offerContact, true);
 });
 
 test('форма: ответ из данных владельца — без формы и без лишней фразы', async () => {
@@ -1114,8 +1116,8 @@ test('форма: ответ из данных владельца — без ф�
   });
   assert.equal(result.ok, true);
   if (!result.ok) return;
-  assert.equal(result.message.offerContact, false);
-  assert.equal(result.message.content, 'Доставка по Алматы — 1 500 ₸.');
+  assert.equal(result.message!.offerContact, false);
+  assert.equal(result.message!.content, 'Доставка по Алматы — 1 500 ₸.');
 });
 
 test('форма: ответ сервера без модели (нет баланса) — тоже не больше раза за разговор', async () => {
@@ -1124,7 +1126,7 @@ test('форма: ответ сервера без модели (нет бала
   const first = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Привет' });
   assert.equal(first.ok, true);
   if (!first.ok) return;
-  assert.equal(first.message.offerContact, true);
+  assert.equal(first.message!.offerContact, true);
   const second = await service.send('lisa-shop', {
     visitorId: VISITOR,
     conversationId: first.conversationId,
@@ -1132,9 +1134,9 @@ test('форма: ответ сервера без модели (нет бала
   });
   assert.equal(second.ok, true);
   if (!second.ok) return;
-  assert.equal(second.message.offerContact, false);
+  assert.equal(second.message!.offerContact, false);
   assert.equal(
-    second.message.content,
+    second.message!.content,
     'Сейчас я не могу ответить сам.\n\nОставить контакт можно кнопкой «Оставить заявку» — вам ответят.',
   );
   assert.equal(requests.length, 0, 'модель не вызывалась');

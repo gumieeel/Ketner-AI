@@ -3,8 +3,10 @@
  * DISCOVERY_ENABLED:
  *
  *   GET  /api/b/:slug                       имя, приветствие, кнопки, статус бота
- *   GET  /api/b/:slug/conversations/:conversationId?visitorId=…  история диалога посетителя
+ *   GET  /api/b/:slug/conversations/:conversationId?visitorId=…  история диалога посетителя и
+ *        `humanReplying` (разговор ведёт владелец: страница опрашивает историю раз в 5 с)
  *   POST /api/b/:slug/messages              `{ visitorId, conversationId?, content }` → ответ бота
+ *        (`message: null, humanReplying: true` — агент молчит, отвечает человек)
  *   POST /api/b/:slug/leads                 `{ visitorId, conversationId?, name, contact, question? }`
  *   POST /api/b/:slug/seen                  виджет открыт на сайте (адрес — из Origin), всегда 204
  *
@@ -30,6 +32,9 @@ export interface BotsRouterDeps {
 }
 
 const TEN_MINUTES = 10 * 60_000;
+/** Запросов истории за 10 минут с одного посетителя и с одного адреса. */
+export const HISTORY_PER_VISITOR = 240;
+export const HISTORY_PER_ADDRESS = 1200;
 
 export function createBotsRouter(deps: BotsRouterDeps): Router {
   const router = Router();
@@ -38,6 +43,11 @@ export function createBotsRouter(deps: BotsRouterDeps): Router {
   const perAddress = new RateLimiter(TEN_MINUTES, 60);
   const leadsPerAddress = new RateLimiter(60 * 60_000, 5);
   const seenPerAddress = new RateLimiter(TEN_MINUTES, 30);
+  // История: свой ограничитель, не общий с сообщениями. Пока разговор ведёт владелец, страница
+  // опрашивает историю раз в 5 секунд (≈120 запросов за 10 минут, docs/OWNER_TAKEOVER.md, 5) —
+  // запас вдвое на перезагрузки и вторую вкладку; модель здесь не вызывается.
+  const historyPerVisitor = new RateLimiter(TEN_MINUTES, HISTORY_PER_VISITOR);
+  const historyPerAddress = new RateLimiter(TEN_MINUTES, HISTORY_PER_ADDRESS);
 
   router.use((request, response, next) => {
     if (!enabled) {
@@ -85,16 +95,21 @@ export function createBotsRouter(deps: BotsRouterDeps): Router {
       sendError(response, 400, 'validation_failed', 'Некорректный посетитель.');
       return;
     }
-    const messages = await bots.publicHistory(
-      String(request.params.slug).toLowerCase(),
+    const slug = String(request.params.slug).toLowerCase();
+    if (historyPerVisitor.hit(`${slug}:${visitorId}`) || historyPerAddress.hit(address(request))) {
+      tooMany(response);
+      return;
+    }
+    const history = await bots.publicHistory(
+      slug,
       visitorId,
       String(request.params.conversationId),
     );
-    if (!messages) {
+    if (!history) {
       sendError(response, 404, 'not_found', 'Диалог не найден');
       return;
     }
-    response.json({ messages });
+    response.json(history);
   });
 
   router.post('/:slug/messages', async (request, response) => {
@@ -118,7 +133,12 @@ export function createBotsRouter(deps: BotsRouterDeps): Router {
         .json({ error: { code: result.code, message: result.message } });
       return;
     }
-    response.json({ conversationId: result.conversationId, message: result.message });
+    response.json({
+      conversationId: result.conversationId,
+      message: result.message,
+      humanReplying: result.humanReplying,
+      notices: result.notices,
+    });
   });
 
   // Отметка виджета (public/widget.js, navigator.sendBeacon). Ответ всегда 204 и пустой: по нему

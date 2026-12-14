@@ -24,6 +24,9 @@
  *   POST   /api/solutions/:id/bot/preview          проба «как клиент» `{ messages }` (за кредиты)
  *   GET    /api/solutions/:id/conversations        диалоги посетителей; GET …/conversations/:conversationId
  *   DELETE /api/solutions/:id/conversations/:conversationId  удалить разговор и заявки из него
+ *   POST   /api/solutions/:id/conversations/:conversationId/takeover  «Ответить самому»: агент молчит
+ *   DELETE /api/solutions/:id/conversations/:conversationId/takeover  вернуть разговор агенту
+ *   POST   /api/solutions/:id/conversations/:conversationId/replies  ответ владельца клиенту
  *   GET    /api/solutions/:id/leads                заявки; PATCH …/leads/:leadId `{ status }`
  *
  * Чужой помощник — 404.
@@ -53,6 +56,7 @@ import {
   botSettingsBodySchema,
   leadStatusBodySchema,
   messageRatingBodySchema,
+  ownerReplyBodySchema,
   messageBodySchema,
   testCaseBodySchema,
   verdictBodySchema,
@@ -62,6 +66,7 @@ import { AGENT_SPEC_MAX_TIMEOUT_MS } from '../platform/agent-spec.js';
 import { ensureExecutionReaper } from '../platform/execution-reaper.js';
 import type { ConnectionState } from '../builder/diagram.js';
 import { BotService, type BotOwner } from '../builder/bot-service.js';
+import { conversationChannel } from '../builder/owner-takeover.js';
 import { BuilderService, CHAT_HISTORY, type BuilderCaller } from '../builder/service.js';
 import type {
   BotConversation,
@@ -156,6 +161,16 @@ export interface SolutionsRouterDeps {
   onLeadCreated?: (lead: BotLead) => Promise<void>;
   /** Разговор удалён владельцем: забыть чат Telegram этого разговора. */
   onConversationDeleted?: (conversationId: string) => Promise<void>;
+  /**
+   * «Ответить самому» (docs/OWNER_TAKEOVER.md): сообщение клиенту в его канал (Telegram, WhatsApp) —
+   * `notifyCustomer` канала, код доставки.
+   */
+  customers?: (
+    channel: 'telegram' | 'whatsapp',
+    solutionId: string,
+    visitorId: string,
+    text: string,
+  ) => Promise<string>;
   /** Решение удалено: снять шаблоны n8n у него. */
   onSolutionDeleted?: (userId: string, solutionId: string) => Promise<void>;
   /** Состояние Google Таблицы владельца для схемы бота (подключение и тариф). */
@@ -308,6 +323,19 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       ...(deps.ownerTelegram
         ? { telegramLinked: (userId: string) => deps.ownerTelegram!.canNotify(userId) }
         : {}),
+      ...(deps.customers ? { customers: deps.customers } : {}),
+      // «Ответить самому»: клиент написал, пока разговор у владельца — Telegram владельцу.
+      ...(deps.ownerTelegram
+        ? {
+            ownerAlert: {
+              canNotify: (userId: string) => deps.ownerTelegram!.canNotify(userId),
+              notify: (userId: string, text: string) =>
+                deps.ownerTelegram!.notifyOwner(userId, text),
+              link: (solutionId: string, conversationId: string) =>
+                `${siteUrl()}/solutions/${solutionId}?conversation=${encodeURIComponent(conversationId)}#conversations`,
+            },
+          }
+        : {}),
       ...(deps.googleSheetState ? { googleSheetState: deps.googleSheetState } : {}),
       ...(worker ? { worker: { turn: (input: WorkerTurnInput) => worker.turn(input) } } : {}),
     });
@@ -385,9 +413,12 @@ function publicMessage(message: ChatMessage) {
   return rest;
 }
 
-function ownerConversation(item: BotConversation) {
-  const { ownerId: _owner, visitorId: _visitor, ...rest } = item;
-  return rest;
+function ownerConversation(
+  item: Omit<BotConversation, 'takeover'> & { takeover: { since: string; until: string } | null },
+) {
+  const { ownerId: _owner, visitorId, ...rest } = item;
+  // Канал — для «Ответить самому» (WhatsApp позже); сам id посетителя кабинету не нужен.
+  return { ...rest, channel: conversationChannel({ visitorId }) };
 }
 
 function ownerBotMessage(item: BotMessage) {
@@ -1490,16 +1521,90 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
     handle(async (_builder, caller, request, response) => {
       const bots = botsReady(response);
       if (!bots) return;
-      const messages = await bots.conversationMessages(
+      const found = await bots.conversationMessages(
         caller.userId,
         String(request.params.id),
         String(request.params.conversationId),
       );
-      if (!messages) {
+      if (!found) {
         sendError(response, 404, 'not_found', 'Диалог не найден');
         return;
       }
-      response.json({ messages: messages.map(ownerBotMessage) });
+      response.json({
+        messages: found.messages.map(ownerBotMessage),
+        takeover: found.takeover,
+        channel: found.channel,
+      });
+    }),
+  );
+
+  // «Ответить самому» (docs/OWNER_TAKEOVER.md): взять разговор, вернуть агенту, ответить клиенту.
+  const takeoverFail = (
+    response: Response,
+    result: { status: number; code: string; message: string },
+  ) => sendError(response, result.status, result.code, result.message);
+  router.post(
+    '/:id/conversations/:conversationId/takeover',
+    handle(async (_builder, caller, request, response) => {
+      const bots = botsReady(response);
+      if (!bots) return;
+      if (limited(editLimiter, response, caller.userId)) return;
+      const result = await bots.takeOver(
+        caller.userId,
+        String(request.params.id),
+        String(request.params.conversationId),
+      );
+      if (!result.ok) return takeoverFail(response, result);
+      response.json({
+        takeover: result.takeover,
+        notice: result.notice ? ownerBotMessage(result.notice) : null,
+      });
+    }),
+  );
+  router.delete(
+    '/:id/conversations/:conversationId/takeover',
+    handle(async (_builder, caller, request, response) => {
+      const bots = botsReady(response);
+      if (!bots) return;
+      if (limited(editLimiter, response, caller.userId)) return;
+      const result = await bots.release(
+        caller.userId,
+        String(request.params.id),
+        String(request.params.conversationId),
+      );
+      if (!result.ok) return takeoverFail(response, result);
+      response.json({ notice: result.notice ? ownerBotMessage(result.notice) : null });
+    }),
+  );
+  router.post(
+    '/:id/conversations/:conversationId/replies',
+    handle(async (_builder, caller, request, response) => {
+      const bots = botsReady(response);
+      if (!bots) return;
+      const parsed = ownerReplyBodySchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        sendError(
+          response,
+          400,
+          'validation_failed',
+          'Ожидается { content: 1–1000 символов, clientMessageId: uuid }.',
+        );
+        return;
+      }
+      if (limited(editLimiter, response, caller.userId)) return;
+      const result = await bots.ownerReply(
+        caller.userId,
+        String(request.params.id),
+        String(request.params.conversationId),
+        parsed.data,
+      );
+      if (!result.ok) return takeoverFail(response, result);
+      response.json({
+        message: ownerBotMessage(result.message),
+        notice: result.notice ? ownerBotMessage(result.notice) : null,
+        takeover: result.takeover,
+        duplicate: result.duplicate,
+      });
     }),
   );
 

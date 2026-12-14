@@ -933,3 +933,119 @@ test('сводка за неделю в Postgres: та же логика', async
     await sql.close();
   }
 });
+
+// «Ответить самому» (docs/OWNER_TAKEOVER.md, разделы 2–3): переходы состояния разговора,
+// сообщение с id один раз, доставка, 👍/👎 только ответу агента.
+async function takeoverContract(store: BuilderStore): Promise<void> {
+  await store.createSolution(
+    botSolution('t1', 'alice', 't-one'),
+    { solutionId: 't1', number: 1, config: defaultConfig('Бот', 'ru'), createdAt: NOW },
+    [],
+  );
+  await store.createConversation({
+    id: 'tc1',
+    solutionId: 't1',
+    ownerId: 'alice',
+    visitorId: 'v-tc1',
+    messageCount: 0,
+    createdAt: NOW,
+    updatedAt: NOW,
+  });
+  const at = (minutes: number) => new Date(Date.parse(NOW) + minutes * 60_000).toISOString();
+  const stale = (minutes: number) => at(minutes - 30);
+  assert.equal((await store.getConversation('t1', 'tc1'))?.takeover ?? null, null);
+
+  // Взять: новое подключение.
+  const first = await store.takeOverConversation('alice', 't1', 'tc1', at(0), stale(0));
+  assert.equal(first?.started, true);
+  assert.deepEqual(first?.conversation.takeover, { by: 'alice', since: at(0), activeAt: at(0) });
+  // Ещё раз в срок — только активность, начало то же.
+  const again = await store.takeOverConversation('alice', 't1', 'tc1', at(10), stale(10));
+  assert.equal(again?.started, false);
+  assert.deepEqual(again?.conversation.takeover, { by: 'alice', since: at(0), activeAt: at(10) });
+  assert.deepEqual((await store.getConversation('t1', 'tc1'))?.takeover, {
+    by: 'alice',
+    since: at(0),
+    activeAt: at(10),
+  });
+  assert.equal(
+    (await store.listConversations('alice', 't1', 10)).find((item) => item.id === 'tc1')?.takeover
+      ?.since,
+    at(0),
+  );
+  // Чужой владелец и чужое решение — `null`, состояние не меняется.
+  assert.equal(await store.takeOverConversation('bob', 't1', 'tc1', at(11), stale(11)), null);
+  assert.equal(await store.takeOverConversation('alice', 'other', 'tc1', at(11), stale(11)), null);
+
+  // Возврат по сроку с устаревшей активностью не затирает свежую.
+  assert.equal(await store.releaseConversation('t1', 'tc1', at(0)), false);
+  assert.equal((await store.getConversation('t1', 'tc1'))?.takeover?.activeAt, at(10));
+  // Срок истёк — снова взять: новое подключение с новым началом.
+  const later = await store.takeOverConversation('alice', 't1', 'tc1', at(41), stale(41));
+  assert.equal(later?.started, true);
+  assert.deepEqual(later?.conversation.takeover, { by: 'alice', since: at(41), activeAt: at(41) });
+  // Возврат с той же активностью и без условия.
+  assert.equal(await store.releaseConversation('t1', 'tc1', at(41)), true);
+  assert.equal((await store.getConversation('t1', 'tc1'))?.takeover, null);
+  assert.equal(await store.releaseConversation('t1', 'tc1', null), false);
+  await store.takeOverConversation('alice', 't1', 'tc1', at(50), stale(50));
+  assert.equal(await store.releaseConversation('other', 'tc1', null), false);
+  assert.equal(await store.releaseConversation('t1', 'tc1', null), true);
+
+  // Ответ владельца: id один раз, автор и доставка сохраняются, счётчик — один раз.
+  const owner: BotMessage = {
+    id: 'own_1',
+    conversationId: 'tc1',
+    solutionId: 't1',
+    ownerId: 'alice',
+    role: 'assistant',
+    content: 'Здравствуйте, это Алиса.',
+    model: null,
+    offerContact: false,
+    creditsUsd: 0,
+    status: 'complete',
+    author: 'owner',
+    createdAt: at(60),
+  };
+  assert.equal(await store.addBotMessageOnce(owner), true);
+  assert.equal(await store.addBotMessageOnce({ ...owner, content: 'другое' }), false);
+  await store.setBotMessageDelivery('t1', 'own_1', 'sent');
+  await store.addBotMessage({
+    ...owner,
+    id: 'notice_1',
+    content: 'Дальше вам отвечает человек.',
+    author: 'notice',
+    notice: 'takeover',
+    createdAt: at(61),
+  });
+  const history = await store.botHistory('t1', 'tc1', 10);
+  assert.deepEqual(
+    history.map((item) => [item.id, item.content, item.author, item.notice, item.delivery]),
+    [
+      ['own_1', 'Здравствуйте, это Алиса.', 'owner', undefined, 'sent'],
+      ['notice_1', 'Дальше вам отвечает человек.', 'notice', 'takeover', undefined],
+    ],
+  );
+  assert.equal((await store.getConversation('t1', 'tc1'))?.messageCount, 2);
+  // 👍/👎 — только ответу агента: ответ сотрудника и уведомление не оцениваются.
+  assert.equal(await store.rateBotMessage('alice', 't1', 'tc1', 'own_1', 'bad'), null);
+  assert.equal(await store.rateBotMessage('alice', 't1', 'tc1', 'notice_1', 'good'), null);
+}
+
+test('«Ответить самому» в памяти: взять, продлить, вернуть, ответ один раз', async () => {
+  await takeoverContract(new MemoryBuilderStore());
+});
+
+test('«Ответить самому» в Postgres: та же логика', async (t) => {
+  const sql = await openTestSql();
+  if (!sql) {
+    t.skip('нет PGlite и TEST_DATABASE_URL');
+    return;
+  }
+  try {
+    await runMigrations(sql.db, MIGRATIONS);
+    await takeoverContract(new PostgresBuilderStore(sql.runner));
+  } finally {
+    await sql.close();
+  }
+});

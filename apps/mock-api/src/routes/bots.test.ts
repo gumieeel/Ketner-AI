@@ -12,7 +12,7 @@ import test from 'node:test';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import express from 'express';
 import { createApp } from '../app.js';
-import { createBotsRouter } from './bots.js';
+import { createBotsRouter, HISTORY_PER_VISITOR } from './bots.js';
 import type { BotService } from '../builder/bot-service.js';
 import { BuilderService, defaultConfig } from '../builder/service.js';
 import { MemoryBuilderStore } from '../builder/store.js';
@@ -655,6 +655,205 @@ test('👍/👎 в «Диалогах»: оценка ответа агента 
     ).json()) as { messages: Array<Record<string, unknown>> };
     assert.ok(visitor.messages.every((item) => !('rating' in item)));
     assert.ok(again.messages.every((item) => !('rating' in item)));
+  } finally {
+    app.close();
+  }
+});
+
+async function takeoverBot(app: Awaited<ReturnType<typeof start>>, ownerId: string, slug: string) {
+  const now = new Date().toISOString();
+  await app.builderStore.createSolution(
+    {
+      id: slug,
+      ownerId,
+      type: 'customer_bot',
+      template: 'customer_bot',
+      bot: { slug, greeting: 'Привет', quickReplies: [], dailyCapCredits: 1000, corrections: [] },
+      status: 'active',
+      name: 'Лиса',
+      currentVersion: 1,
+      activeVersion: 1,
+      source: null,
+      createdAt: now,
+      updatedAt: now,
+      version: 1,
+    },
+    { solutionId: slug, number: 1, config: defaultConfig('Лиса', 'ru'), createdAt: now },
+    [],
+  );
+}
+
+test('«Ответить самому» по HTTP: опрос истории раз в 5 с не упирается в лимит (docs/OWNER_TAKEOVER.md, 5)', async () => {
+  const app = await start();
+  try {
+    const owner = await signup(app.base, 'takeover-poll@example.com');
+    await takeoverBot(app, owner.userId, 'poll-bot');
+    const visitorId = 'v_pollvisitor0001';
+    const first = (await (
+      await fetch(`${app.base}/api/b/poll-bot/messages`, {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify({ visitorId, content: 'Привет' }),
+      })
+    ).json()) as { conversationId: string };
+    const conversationId = first.conversationId;
+    const taken = await fetch(
+      `${app.base}/api/solutions/poll-bot/conversations/${conversationId}/takeover`,
+      { method: 'POST', headers: owner.headers },
+    );
+    assert.equal(taken.status, 200);
+
+    // 10 минут опроса раз в 5 секунд — 120 запросов истории, все без 429.
+    const poll = () =>
+      fetch(`${app.base}/api/b/poll-bot/conversations/${conversationId}?visitorId=${visitorId}`);
+    for (let index = 0; index < 120; index += 1) {
+      const response = await poll();
+      assert.equal(response.status, 200, `опрос ${index + 1}`);
+      const body = (await response.json()) as { humanReplying: boolean };
+      assert.equal(body.humanReplying, true);
+    }
+    // Опрос не тратит лимит сообщений: клиент по-прежнему может писать.
+    for (let index = 0; index < 19; index += 1) {
+      const sent = await fetch(`${app.base}/api/b/poll-bot/messages`, {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify({ visitorId, conversationId, content: `Вопрос ${index}` }),
+      });
+      assert.equal(sent.status, 200);
+      const body = (await sent.json()) as { message: unknown; humanReplying: boolean };
+      assert.deepEqual([body.message, body.humanReplying], [null, true]);
+    }
+    // У истории свой предел: запас вдвое на перезагрузки, дальше — 429.
+    for (let index = 120; index < HISTORY_PER_VISITOR; index += 1) {
+      assert.equal((await poll()).status, 200, `опрос ${index + 1}`);
+    }
+    assert.equal((await poll()).status, 429);
+  } finally {
+    app.close();
+  }
+});
+
+test('«Ответить самому» по HTTP: взять, ответить, вернуть — только владелец', async () => {
+  const app = await start();
+  try {
+    const owner = await signup(app.base, 'takeover-owner@example.com');
+    const stranger = await signup(app.base, 'takeover-stranger@example.com');
+    await takeoverBot(app, owner.userId, 'own-bot');
+    const visitorId = 'v_ownvisitor00001';
+    const first = (await (
+      await fetch(`${app.base}/api/b/own-bot/messages`, {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify({ visitorId, content: 'Привет' }),
+      })
+    ).json()) as { conversationId: string };
+    const path = `${app.base}/api/solutions/own-bot/conversations/${first.conversationId}`;
+
+    // Чужой — 404 на всё.
+    for (const [method, suffix] of [
+      ['POST', '/takeover'],
+      ['DELETE', '/takeover'],
+    ] as const) {
+      assert.equal(
+        (await fetch(`${path}${suffix}`, { method, headers: stranger.headers })).status,
+        404,
+      );
+    }
+    const replyBody = (content: string, id: string) =>
+      JSON.stringify({ content, clientMessageId: id });
+    assert.equal(
+      (
+        await fetch(`${path}/replies`, {
+          method: 'POST',
+          headers: stranger.headers,
+          body: replyBody('Привет', '00000000-0000-4000-8000-000000000001'),
+        })
+      ).status,
+      404,
+    );
+    // Без id или пустой ответ — 400.
+    assert.equal(
+      (
+        await fetch(`${path}/replies`, {
+          method: 'POST',
+          headers: owner.headers,
+          body: JSON.stringify({ content: 'Привет' }),
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (
+        await fetch(`${path}/replies`, {
+          method: 'POST',
+          headers: owner.headers,
+          body: replyBody('   ', '00000000-0000-4000-8000-000000000001'),
+        })
+      ).status,
+      400,
+    );
+
+    // Ответ владельца сам берёт разговор.
+    const replied = await fetch(`${path}/replies`, {
+      method: 'POST',
+      headers: owner.headers,
+      body: replyBody('Здравствуйте, это Алиса.', '00000000-0000-4000-8000-000000000002'),
+    });
+    assert.equal(replied.status, 200);
+    const repliedBody = (await replied.json()) as {
+      message: { author: string; content: string; ownerId?: string };
+      notice: { author: string } | null;
+      takeover: { since: string; until: string };
+    };
+    assert.equal(repliedBody.message.author, 'owner');
+    assert.equal(repliedBody.message.ownerId, undefined);
+    assert.equal(repliedBody.notice?.author, 'notice');
+
+    const list = (await (
+      await fetch(`${app.base}/api/solutions/own-bot/conversations`, { headers: owner.headers })
+    ).json()) as {
+      conversations: Array<{ id: string; takeover: unknown; channel: string; visitorId?: string }>;
+    };
+    const row = list.conversations.find((item) => item.id === first.conversationId)!;
+    assert.ok(row.takeover);
+    assert.equal(row.channel, 'web');
+    assert.equal(row.visitorId, undefined);
+    const opened = (await (await fetch(path, { headers: owner.headers })).json()) as {
+      messages: Array<{ author?: string }>;
+      takeover: unknown;
+      channel: string;
+    };
+    assert.deepEqual(
+      opened.messages.map((item) => item.author ?? 'agent'),
+      ['agent', 'agent', 'notice', 'owner'],
+    );
+    assert.ok(opened.takeover);
+
+    // Клиент видит ответ сотрудника с подписью.
+    const history = (await (
+      await fetch(
+        `${app.base}/api/b/own-bot/conversations/${first.conversationId}?visitorId=${visitorId}`,
+      )
+    ).json()) as { messages: Array<{ author?: string; content: string }>; humanReplying: boolean };
+    assert.equal(history.humanReplying, true);
+    assert.equal(history.messages.at(-1)?.author, 'owner');
+
+    // Вернуть агенту.
+    const released = await fetch(`${path}/takeover`, { method: 'DELETE', headers: owner.headers });
+    assert.equal(released.status, 200);
+    const back = (await (
+      await fetch(`${app.base}/api/b/own-bot/messages`, {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify({
+          visitorId,
+          conversationId: first.conversationId,
+          content: 'Спасибо',
+        }),
+      })
+    ).json()) as { message: { content: string } | null; humanReplying: boolean };
+    assert.equal(back.humanReplying, false);
+    assert.match(back.message?.content ?? '', /Спасибо/);
   } finally {
     app.close();
   }

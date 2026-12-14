@@ -15,11 +15,11 @@ const proposal = doc('0022_agent_worker.proposal.sql');
 const rollback = doc('0022_agent_worker.rollback.sql');
 const MARKER = '-- 1. Записи клиентов.';
 
-test('0022: после 0021 и последняя, текст после заголовка дословно совпадает с одобренным', () => {
+test('0022: после 0021, перед 0023, текст после заголовка дословно совпадает с одобренным', () => {
   const index = MIGRATIONS.findIndex((migration) => migration.id === '0022_agent_worker');
   const entry = MIGRATIONS[index]!;
   assert.equal(MIGRATIONS[index - 1]?.id, '0021_amocrm_provider');
-  assert.equal(index, MIGRATIONS.length - 1);
+  assert.equal(MIGRATIONS[index + 1]?.id, '0023_conversation_takeover');
   assert.ok(proposal.includes(MARKER));
   const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
   assert.equal(entry.sql.slice(entry.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);

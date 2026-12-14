@@ -233,6 +233,12 @@ export const messageRatingBodySchema = z.strictObject({
   rating: z.enum(['good', 'bad']).nullable(),
 });
 
+/** «Ответить самому»: ответ владельца клиенту; `clientMessageId` — против двойной отправки. */
+export const ownerReplyBodySchema = z.strictObject({
+  content: z.string().trim().min(1).max(1000),
+  clientMessageId: z.uuid(),
+});
+
 export const botMessageBodySchema = z.object({
   visitorId: z.string().regex(VISITOR_ID),
   conversationId: z.string().min(1).max(100).optional(),

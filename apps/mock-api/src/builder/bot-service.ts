@@ -45,6 +45,17 @@ import { allowanceRefusal } from '../billing/build-allowance.js';
 import type { TierAlerts } from '../billing/tier-alerts.js';
 import { decide, tierEnforced, type TierDecision, type TierUsage } from '../billing/tier-usage.js';
 import type { ExecutionJournal } from '../platform/journal.js';
+import {
+  conversationChannel,
+  humanReplying,
+  modelTurn,
+  staleBefore,
+  takeoverAlertText,
+  takeoverNotice,
+  takeoverSupported,
+  takeoverView,
+  TAKEOVER_ALERT_MS,
+} from './owner-takeover.js';
 
 /** Строка «Обращений в этом месяце: N из M» для панели бота. */
 function requestsView(decision: TierDecision) {
@@ -141,6 +152,23 @@ export interface BotServiceDeps {
   };
   /** Агент-работник (docs/AGENT_WORKER_V1.md): инструменты записи на пути платформы. */
   worker?: { turn: (input: WorkerTurnInput) => WorkerTurn | null };
+  /**
+   * «Ответить самому» (docs/OWNER_TAKEOVER.md): сообщение клиенту в его канал не в ответ на его
+   * сообщение — `notifyCustomer` канала (код доставки `sent | blocked | no_channel | …`).
+   */
+  customers?: (
+    channel: 'telegram' | 'whatsapp',
+    solutionId: string,
+    visitorId: string,
+    text: string,
+  ) => Promise<string>;
+  /** Уведомление владельцу в Telegram (бот Ketner): клиент написал, пока разговор у владельца. */
+  ownerAlert?: {
+    canNotify: (userId: string) => boolean;
+    notify: (userId: string, text: string) => Promise<void>;
+    /** Ссылка на разговор в кабинете. */
+    link: (solutionId: string, conversationId: string) => string;
+  };
   now?: () => Date;
 }
 
@@ -161,6 +189,11 @@ export interface ChannelReply {
   modelCalled: boolean;
   /** Исполнение уже закрыл путь платформы. */
   journaled: boolean;
+  /**
+   * Разговор у владельца («Ответить самому»): агент молчит, отправлять нечего. Исполнение закрывает
+   * обработчик как `cancelled` (обращение не засчитывается).
+   */
+  skipped?: boolean;
   costUsd: number;
   creditsUsd: number;
   errorCode: string | null;
@@ -189,6 +222,8 @@ export function publicBotMessage(message: BotMessage) {
     offerContact: message.offerContact,
     status: message.status,
     createdAt: message.createdAt,
+    // Не агент: ответ сотрудника или уведомление (docs/OWNER_TAKEOVER.md, раздел 5).
+    ...(message.author ? { author: message.author } : {}),
   };
 }
 
@@ -201,6 +236,8 @@ function dayStart(now: Date): string {
 
 export class BotService {
   private readonly now: () => Date;
+  /** Последнее уведомление владельцу «клиент написал» по разговору (мс). */
+  private readonly alerted = new Map<string, number>();
 
   constructor(private readonly deps: BotServiceDeps) {
     this.now = deps.now ?? (() => new Date());
@@ -248,7 +285,10 @@ export class BotService {
     const conversation = await this.deps.store.getConversation(solution.id, conversationId);
     if (!conversation || conversation.visitorId !== visitorId) return null;
     const messages = await this.deps.store.botHistory(solution.id, conversation.id, 100);
-    return messages.map(publicBotMessage);
+    return {
+      messages: messages.map(publicBotMessage),
+      humanReplying: humanReplying(conversation, this.now()),
+    };
   }
 
   async send(
@@ -257,12 +297,43 @@ export class BotService {
     /** IP посетителя (clientIp): только для лимита записей агента-работника, не сохраняется. */
     visitorIp?: string,
   ): Promise<
-    Ok<{ conversationId: string; message: ReturnType<typeof publicBotMessage> }> | BotError
+    | Ok<{
+        conversationId: string;
+        /** `null` — разговор ведёт владелец, агент молчит (`humanReplying`). */
+        message: ReturnType<typeof publicBotMessage> | null;
+        humanReplying: boolean;
+        /** Уведомления перед ответом (разговор вернулся агенту по сроку). */
+        notices: Array<ReturnType<typeof publicBotMessage>>;
+      }>
+    | BotError
   > {
     const solution = await this.publicBot(slug);
     if (!solution?.bot) return notFound();
     const config = await this.activeConfig(solution);
     const language = config?.language ?? 'ru';
+    // Разговор у владельца: сообщение сохраняется, агент молчит — даже у выключенного агента.
+    const existing =
+      input.conversationId !== undefined
+        ? await this.deps.store.getConversation(solution.id, input.conversationId)
+        : null;
+    if (existing && existing.visitorId === input.visitorId && humanReplying(existing, this.now())) {
+      await this.save(solution, existing, {
+        role: 'user',
+        content: input.content,
+        model: null,
+        offerContact: false,
+        creditsUsd: 0,
+        status: 'complete',
+      });
+      this.alertOwner(solution, existing, input.content);
+      return {
+        ok: true,
+        conversationId: existing.id,
+        message: null,
+        humanReplying: true,
+        notices: [],
+      };
+    }
     if (solution.status !== 'active' || !config) {
       return {
         ok: false,
@@ -279,10 +350,7 @@ export class BotService {
     if (!owner) return notFound();
 
     // Диалог посетителя: чужой или неизвестный id — новый диалог.
-    let conversation =
-      input.conversationId !== undefined
-        ? await this.deps.store.getConversation(solution.id, input.conversationId)
-        : null;
+    let conversation = existing;
     if (!conversation || conversation.visitorId !== input.visitorId) {
       conversation = await this.newConversation(solution, input.visitorId);
     }
@@ -294,6 +362,8 @@ export class BotService {
       creditsUsd: 0,
       status: 'complete',
     });
+    // Срок владельца истёк — разговор возвращается агенту, клиент видит уведомление.
+    const released = await this.releaseExpired(solution, conversation, language);
     const reply = await this.respond(
       solution,
       config,
@@ -309,7 +379,13 @@ export class BotService {
       false,
       visitorIp,
     );
-    return { ok: true, conversationId: conversation.id, message: publicBotMessage(reply.saved) };
+    return {
+      ok: true,
+      conversationId: conversation.id,
+      message: reply.saved ? publicBotMessage(reply.saved) : null,
+      humanReplying: reply.saved === null,
+      notices: released ? [publicBotMessage(released)] : [],
+    };
   }
 
   /** Новый диалог посетителя (страница бота: id браузера; Telegram: `tg:<chat.id>`). */
@@ -397,13 +473,34 @@ export class BotService {
     const { solution, conversation, userMessage } = input;
     const config = await this.activeConfig(solution);
     const language = config?.language ?? 'ru';
+    const skipped = (): ChannelReply => ({
+      text: '',
+      offerContact: false,
+      modelCalled: false,
+      journaled: false,
+      skipped: true,
+      costUsd: 0,
+      creditsUsd: 0,
+      errorCode: null,
+      funding: 'balance',
+      language,
+    });
+    // Разговор у владельца: агент молчит, владельцу — уведомление (docs/OWNER_TAKEOVER.md, 5).
+    if (humanReplying(conversation, this.now())) {
+      this.alertOwner(solution, conversation, userMessage.content);
+      return skipped();
+    }
+    const released = await this.releaseExpired(solution, conversation, language);
+    const withNotice = (reply: string) => (released ? `${released.content}\n\n${reply}` : reply);
     const owner = this.deps.owner(solution.ownerId);
     if (solution.status !== 'active' || !config || !owner) {
       return {
-        text: text(
-          language,
-          'Сейчас бот не отвечает. Оставьте имя и телефон — вам перезвонят.',
-          'The bot is not answering right now. Leave your name and phone number and you will get a call back.',
+        text: withNotice(
+          text(
+            language,
+            'Сейчас бот не отвечает. Оставьте имя и телефон — вам перезвонят.',
+            'The bot is not answering right now. Leave your name and phone number and you will get a call back.',
+          ),
         ),
         offerContact: true,
         modelCalled: false,
@@ -425,8 +522,18 @@ export class BotService {
       input.executionId,
       input.strictTopic === true,
     );
+    // Владелец взял разговор, пока модель отвечала: ответ агента не отправляется (раздел 5).
+    if (!reply.saved) {
+      return {
+        ...skipped(),
+        modelCalled: reply.modelCalled,
+        journaled: reply.journaled,
+        costUsd: reply.costUsd,
+        funding: reply.funding,
+      };
+    }
     return {
-      text: reply.saved.content,
+      text: withNotice(reply.saved.content),
       offerContact: reply.saved.offerContact,
       modelCalled: reply.modelCalled,
       journaled: reply.journaled,
@@ -453,7 +560,8 @@ export class BotService {
     strictTopic = false,
     visitorIp?: string,
   ): Promise<{
-    saved: BotMessage;
+    /** `null` — владелец взял разговор, пока модель отвечала: ответ не сохранён. */
+    saved: BotMessage | null;
     modelCalled: boolean;
     journaled: boolean;
     costUsd: number;
@@ -539,10 +647,14 @@ export class BotService {
       anonymous: false,
       language,
     };
+    // Уведомления о подключении человека модель не видит, ответы сотрудника — с пометкой.
     const dialog = [
       ...history
         .filter((item) => item.status === 'complete')
-        .map((item) => ({ role: item.role, content: item.content })),
+        .flatMap((item) => {
+          const turn = modelTurn(item, language);
+          return turn ? [turn] : [];
+        }),
       { role: 'user' as const, content: userMessage.content },
     ];
     // Агент-работник: инструменты записи — только на пути платформы (у прежнего пути их нет).
@@ -574,6 +686,18 @@ export class BotService {
     );
     // На тарифе баланс не списывается; суточный потолок бота считается по стоимости ответа.
     const replyCostUsd = tierFunded ? answer.costUsd : answer.creditsUsd;
+    // Пока модель отвечала, владелец взял разговор: ответ агента не сохраняется и не уходит.
+    const latest = await this.deps.store.getConversation(solution.id, conversation.id);
+    if (latest && humanReplying(latest, this.now())) {
+      return {
+        saved: null,
+        modelCalled: answer.model !== null,
+        journaled: answer.journaled === true,
+        costUsd: answer.costUsd,
+        errorCode: null,
+        funding,
+      };
+    }
     if (answer.error || !answer.text.trim()) {
       const offer = contact(true);
       const saved = await this.save(solution, conversation, {
@@ -814,17 +938,301 @@ export class BotService {
     conversation: BotConversation,
     message: Omit<BotMessage, 'id' | 'conversationId' | 'solutionId' | 'ownerId' | 'createdAt'>,
     id: string = randomUUID(),
+    createdAt: string = this.now().toISOString(),
   ): Promise<BotMessage> {
     const saved: BotMessage = {
       id,
       conversationId: conversation.id,
       solutionId: solution.id,
       ownerId: solution.ownerId,
-      createdAt: this.now().toISOString(),
+      createdAt,
       ...message,
     };
     await this.deps.store.addBotMessage(saved);
     return saved;
+  }
+
+  // ─── «Ответить самому» (docs/OWNER_TAKEOVER.md) ─────────────────────────────
+
+  /** Разговор сейчас ведёт владелец (часы сервиса — те же, что у ответа агента). */
+  isHumanReplying(conversation: BotConversation): boolean {
+    return humanReplying(conversation, this.now());
+  }
+
+  /**
+   * Срок владельца истёк (30 минут без действий): разговор возвращается агенту, уведомление
+   * сохраняется в разговоре. Условие на прочитанную активность не затирает свежий ответ владельца.
+   * Возвращает уведомление, если разговор вернулся сейчас.
+   */
+  private async releaseExpired(
+    solution: Solution,
+    conversation: BotConversation,
+    language: Language,
+  ): Promise<BotMessage | null> {
+    const takeover = conversation.takeover;
+    if (!takeover || humanReplying(conversation, this.now())) return null;
+    const released = await this.deps.store.releaseConversation(
+      solution.id,
+      conversation.id,
+      takeover.activeAt,
+    );
+    if (!released) return null;
+    return this.saveNotice(solution, conversation, 'released', language);
+  }
+
+  private async saveNotice(
+    solution: Solution,
+    conversation: BotConversation,
+    kind: 'takeover' | 'released',
+    language: Language,
+    createdAt?: string,
+  ): Promise<BotMessage> {
+    const config = await this.activeConfig(solution);
+    return this.save(
+      solution,
+      conversation,
+      {
+        role: 'assistant',
+        content: takeoverNotice(kind, config?.name ?? solution.name, language),
+        model: null,
+        offerContact: false,
+        creditsUsd: 0,
+        status: 'complete',
+        author: 'notice',
+        notice: kind,
+      },
+      undefined,
+      createdAt,
+    );
+  }
+
+  /** Сообщение не от агента — в канал клиента: Telegram `notifyCustomer`, сайт — уже в чате. */
+  private async deliverToCustomer(
+    solution: Solution,
+    conversation: BotConversation,
+    content: string,
+  ): Promise<string> {
+    const channel = conversationChannel(conversation);
+    if (channel === 'web') return 'in_chat';
+    if (!this.deps.customers) return 'no_channel';
+    try {
+      return await this.deps.customers(channel, solution.id, conversation.visitorId, content);
+    } catch (error) {
+      console.error('[takeover] сообщение клиенту не отправлено:', error);
+      return 'error';
+    }
+  }
+
+  /** Клиент написал, пока разговор у владельца: Telegram владельцу, не чаще раза в 5 минут. */
+  private alertOwner(solution: Solution, conversation: BotConversation, question: string): void {
+    const alert = this.deps.ownerAlert;
+    if (!alert || !alert.canNotify(solution.ownerId)) return;
+    const now = this.now().getTime();
+    const last = this.alerted.get(conversation.id);
+    if (last !== undefined && now - last < TAKEOVER_ALERT_MS) return;
+    this.alerted.set(conversation.id, now);
+    // Старые отметки не копятся: остаются только свежие.
+    if (this.alerted.size > 1000) {
+      for (const [key, at] of this.alerted)
+        if (now - at >= TAKEOVER_ALERT_MS) this.alerted.delete(key);
+    }
+    void alert
+      .notify(
+        solution.ownerId,
+        takeoverAlertText(solution.name, question, alert.link(solution.id, conversation.id)),
+      )
+      .catch((error: unknown) => {
+        console.error('[takeover] уведомление владельцу не отправлено:', error);
+      });
+  }
+
+  /** Разговор владельца, где можно ответить самому: свой бот, свой разговор, не WhatsApp. */
+  private async takeoverTarget(
+    ownerId: string,
+    id: string,
+    conversationId: string,
+  ): Promise<{ solution: Solution; conversation: BotConversation; language: Language } | BotError> {
+    const solution = await this.ownBot(ownerId, id);
+    const conversation = solution
+      ? await this.deps.store.getConversation(solution.id, conversationId)
+      : null;
+    if (!solution || !conversation || conversation.ownerId !== ownerId) {
+      return { ok: false, status: 404, code: 'not_found', message: 'Диалог не найден' };
+    }
+    if (!takeoverSupported(conversation)) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'channel_not_supported',
+        message: 'Ответить самому в WhatsApp можно будет позже.',
+      };
+    }
+    const language = (await this.activeConfig(solution))?.language ?? 'ru';
+    return { solution, conversation, language };
+  }
+
+  /**
+   * Взять разговор (или продлить): агент молчит. Новое подключение — уведомление клиенту в его
+   * канал и в разговор.
+   */
+  async takeOver(
+    ownerId: string,
+    id: string,
+    conversationId: string,
+  ): Promise<
+    | Ok<{
+        takeover: { since: string; until: string };
+        notice: BotMessage | null;
+        conversation: BotConversation;
+      }>
+    | BotError
+  > {
+    const target = await this.takeoverTarget(ownerId, id, conversationId);
+    if ('ok' in target) return target;
+    const now = this.now();
+    const result = await this.deps.store.takeOverConversation(
+      ownerId,
+      target.solution.id,
+      conversationId,
+      now.toISOString(),
+      staleBefore(now),
+    );
+    if (!result) return { ok: false, status: 404, code: 'not_found', message: 'Диалог не найден' };
+    let notice: BotMessage | null = null;
+    if (result.started) {
+      notice = await this.saveNotice(
+        target.solution,
+        result.conversation,
+        'takeover',
+        target.language,
+        now.toISOString(),
+      );
+      const delivery = await this.deliverToCustomer(
+        target.solution,
+        result.conversation,
+        notice.content,
+      );
+      if (delivery !== 'in_chat') {
+        await this.deps.store.setBotMessageDelivery(target.solution.id, notice.id, delivery);
+        notice = { ...notice, delivery };
+      }
+    }
+    return {
+      ok: true,
+      // Только что взят или продлён: активность — `now`, срок не истёк.
+      takeover: takeoverView(result.conversation, now)!,
+      notice,
+      conversation: result.conversation,
+    };
+  }
+
+  /** Вернуть разговор агенту: уведомление клиенту, если разговор был у владельца. */
+  async release(
+    ownerId: string,
+    id: string,
+    conversationId: string,
+  ): Promise<Ok<{ notice: BotMessage | null }> | BotError> {
+    const target = await this.takeoverTarget(ownerId, id, conversationId);
+    if ('ok' in target) return target;
+    const wasActive = humanReplying(target.conversation, this.now());
+    const released = await this.deps.store.releaseConversation(
+      target.solution.id,
+      conversationId,
+      null,
+    );
+    // Срок уже истёк: клиенту уведомление придёт перед следующим ответом агента — не сейчас.
+    if (!released || !wasActive) return { ok: true, notice: null };
+    let notice = await this.saveNotice(
+      target.solution,
+      target.conversation,
+      'released',
+      target.language,
+    );
+    const delivery = await this.deliverToCustomer(
+      target.solution,
+      target.conversation,
+      notice.content,
+    );
+    if (delivery !== 'in_chat') {
+      await this.deps.store.setBotMessageDelivery(target.solution.id, notice.id, delivery);
+      notice = { ...notice, delivery };
+    }
+    return { ok: true, notice };
+  }
+
+  /**
+   * Ответ владельца клиенту: берёт разговор (если он ещё не у владельца), сохраняется в разговоре и
+   * уходит в канал клиента. Повтор с тем же `clientMessageId` второй раз не отправляется.
+   */
+  async ownerReply(
+    ownerId: string,
+    id: string,
+    conversationId: string,
+    input: { content: string; clientMessageId: string },
+  ): Promise<
+    | Ok<{
+        message: BotMessage;
+        notice: BotMessage | null;
+        takeover: { since: string; until: string };
+        duplicate: boolean;
+      }>
+    | BotError
+  > {
+    const messageId = `own_${input.clientMessageId}`;
+    const target = await this.takeoverTarget(ownerId, id, conversationId);
+    if ('ok' in target) return target;
+    const { solution } = target;
+    const repeated = await this.findMessage(solution, conversationId, messageId);
+    const taken = await this.takeOver(ownerId, id, conversationId);
+    if (!taken.ok) return taken;
+    if (repeated) {
+      return {
+        ok: true,
+        message: repeated,
+        notice: taken.notice,
+        takeover: taken.takeover,
+        duplicate: true,
+      };
+    }
+    // Уведомление о подключении — раньше ответа в истории разговора.
+    const at = new Date(this.now().getTime() + (taken.notice ? 1 : 0)).toISOString();
+    const message: BotMessage = {
+      id: messageId,
+      conversationId,
+      solutionId: solution.id,
+      ownerId: solution.ownerId,
+      role: 'assistant',
+      content: input.content,
+      model: null,
+      offerContact: false,
+      creditsUsd: 0,
+      status: 'complete',
+      author: 'owner',
+      createdAt: at,
+    };
+    if (!(await this.deps.store.addBotMessageOnce(message))) {
+      // Тот же id сохранил параллельный запрос: он и отправит.
+      const existing = await this.findMessage(solution, conversationId, messageId);
+      if (!existing || existing.author !== 'owner') {
+        return { ok: false, status: 409, code: 'conflict', message: 'Повторите отправку.' };
+      }
+      return {
+        ok: true,
+        message: existing,
+        notice: taken.notice,
+        takeover: taken.takeover,
+        duplicate: true,
+      };
+    }
+    const delivery = await this.deliverToCustomer(solution, taken.conversation, input.content);
+    await this.deps.store.setBotMessageDelivery(solution.id, messageId, delivery);
+    return {
+      ok: true,
+      message: { ...message, delivery },
+      notice: taken.notice,
+      takeover: taken.takeover,
+      duplicate: false,
+    };
   }
 
   async createLead(
@@ -1098,13 +1506,22 @@ export class BotService {
 
   async conversations(ownerId: string, id: string) {
     if (!(await this.ownBot(ownerId, id))) return null;
-    return this.deps.store.listConversations(ownerId, id, 100);
+    const now = this.now();
+    const items = await this.deps.store.listConversations(ownerId, id, 100);
+    return items.map((item) => ({ ...item, takeover: takeoverView(item, now) }));
   }
 
   async conversationMessages(ownerId: string, id: string, conversationId: string) {
-    if (!(await this.ownBot(ownerId, id))) return null;
+    const solution = await this.ownBot(ownerId, id);
+    if (!solution) return null;
     const messages = await this.deps.store.listBotMessages(ownerId, id, conversationId);
-    return messages.length > 0 ? messages : null;
+    if (messages.length === 0) return null;
+    const conversation = await this.deps.store.getConversation(solution.id, conversationId);
+    return {
+      messages,
+      takeover: conversation ? takeoverView(conversation, this.now()) : null,
+      channel: conversation ? conversationChannel(conversation) : ('web' as const),
+    };
   }
 
   /**
