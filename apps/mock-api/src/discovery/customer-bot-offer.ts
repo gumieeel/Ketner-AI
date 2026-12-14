@@ -75,6 +75,8 @@ export function customerBotOffer(
     dataNeeded: ru
       ? ['Частые вопросы клиентов и ответы на них', 'Цены, условия, адрес и часы работы']
       : ['Common customer questions and answers', 'Prices, terms, address and opening hours'],
+    // Отвечать на вопросы клиентов словами из ваших материалов — это и есть работа ИИ.
+    simplerOption: null,
     integrationsNeeded: [],
     effort: 'low',
     effortReason: ru

@@ -77,7 +77,8 @@ routes/analyses.ts ── discovery/service.ts ─┬─ discovery/run-task.ts �
 | ----------------------------------------- | ----------------------------------------------------------------------------- |
 | `title`, `problem`, `solution`            | название, исходная проблема своими словами пользователя, предлагаемое решение |
 | `requires`                                | id из каталога возможностей (`capabilities.ts`); незнакомые id отбрасываются  |
-| `dataNeeded`, `integrationsNeeded`        | какие данные и подключения нужны                                              |
+| `dataNeeded`, `integrationsNeeded`        | что нужно от владельца для запуска (не пусто, honesty.ts) и подключения       |
+| `simplerOption`                           | хватит простой автоматизации без ИИ — как; иначе `null` (honesty.ts)          |
 | `effort`                                  | `low` / `medium` / `high` с объяснением                                       |
 | `risks`, `limitations`, `successCriteria` | риски, ограничения, критерии успеха                                           |
 | `impactInputs`                            | что нужно для оценки пользы: какая задача, сколько раз, сколько времени       |

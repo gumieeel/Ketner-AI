@@ -93,7 +93,13 @@ export interface Opportunity {
   solution: string;
   requires: CapabilityId[];
   otherRequirement: string | null;
+  /**
+   * Что нужно от владельца для запуска (прайс-лист, частые вопросы, часы работы, доступы). У новых
+   * анализов не пустой: пустой ответ модели сервер дополняет (discovery/honesty.ts).
+   */
   dataNeeded: string[];
+  /** Честность анализа: хватит простой автоматизации без ИИ — как; иначе null. У старых — нет. */
+  simplerOption?: string | null;
   integrationsNeeded: string[];
   effort: 'low' | 'medium' | 'high';
   effortReason: string;

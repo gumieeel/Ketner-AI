@@ -108,6 +108,7 @@ import type {
 } from './types.js';
 import { customerBotOffer, unsupportedMessagingChannels } from './customer-bot-offer.js';
 import { withLeadTemplates } from './lead-templates.js';
+import { launchNeeds, simplerOption } from './honesty.js';
 
 /** Кто делает запрос: личность только из сессии или гостевого id (routes/analyses.ts). */
 export interface DiscoveryCaller extends TaskCaller {
@@ -1547,6 +1548,7 @@ export class DiscoveryService {
           .filter((item) => isCapabilityReleased(item.capability))
           .map((item) => ({ need: item.label, status: item.status, hint: item.hint })),
         dataNeeded: opportunity.dataNeeded,
+        simplerOption: opportunity.simplerOption ?? null,
         integrationsNeeded: opportunity.integrationsNeeded,
         effort: opportunity.effort,
         risks: opportunity.risks,
@@ -1961,6 +1963,7 @@ export class DiscoveryService {
         analysis.language,
         item.otherRequirement,
       );
+      const recipe = acceptedRecipe(item.recipe, feasibility.status, item.requires);
       return {
         id: randomUUID(),
         analysisId: analysis.id,
@@ -1968,12 +1971,17 @@ export class DiscoveryService {
         position,
         title: item.title,
         area: item.area ?? null,
-        recipe: acceptedRecipe(item.recipe, feasibility.status, item.requires),
+        recipe,
         problem: item.problem,
         solution: item.solution,
         requires: item.requires,
         otherRequirement: item.otherRequirement ?? null,
-        dataNeeded: item.dataNeeded,
+        // Честность анализа (honesty.ts): что нужно от владельца — не пусто; простая альтернатива.
+        dataNeeded: launchNeeds(
+          { ...item, recipe: recipe ?? item.recipe ?? null },
+          analysis.language,
+        ),
+        simplerOption: simplerOption(item.simplerOption),
         integrationsNeeded: item.integrationsNeeded,
         effort: item.effort,
         effortReason: item.effortReason,

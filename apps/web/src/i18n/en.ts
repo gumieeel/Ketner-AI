@@ -1847,6 +1847,8 @@ export const en: Record<TranslationKey, string> = {
   'analysis.result.readyTitle': 'Ready to launch',
   'analysis.result.readyCount': '{ready} of {total}',
   'analysis.result.readyNote': 'opportunities can launch now',
+  'analysis.result.simpler':
+    'To be honest: for {count} of {total} tasks a simple automation without AI is enough — it is cheaper and more reliable. They are marked “Works without AI”.',
   'analysis.result.recommended': 'Start here',
   'analysis.result.showMore': 'More opportunities: {count}',
   'analysis.result.showLess': 'Show less',
@@ -1917,7 +1919,8 @@ export const en: Record<TranslationKey, string> = {
   'analysis.report.less': 'Collapse',
   'analysis.report.problem': 'Problem',
   'analysis.report.needs': 'What it takes',
-  'analysis.report.data': 'Data needed',
+  'analysis.report.launchNeeds': 'To launch, you provide:',
+  'analysis.report.simpler': 'Works without AI:',
   'analysis.report.integrations': 'Integrations',
   'analysis.report.effortTitle': 'Effort',
   'analysis.report.effort.low': 'Low effort',

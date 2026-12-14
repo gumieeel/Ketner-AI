@@ -1481,3 +1481,64 @@ test('проверки сервера после поиска: каналы кл
     );
   }
 });
+
+// ─── Честность анализа (пункт 7, discovery/honesty.ts) ───────────────────────
+
+test('честность анализа: у каждой рекомендации — что нужно от вас; «хватит без ИИ» сохраняется, отписка — нет', async () => {
+  const items = await readyOpportunities({
+    context: CONTEXT_NO_QUESTIONS,
+    discovery: JSON.stringify({
+      summary: 'Часть задач решается без ИИ.',
+      opportunities: [
+        {
+          title: 'Часы работы и адрес',
+          area: 'clients',
+          problem: 'Каждый день спрашивают, до скольки открыто',
+          solution: 'ИИ отвечает на вопрос о часах работы',
+          requires: ['customer_bot_page', 'text_generation'],
+          recipe: 'customer_bot',
+          dataNeeded: [],
+          simplerOption: 'Хватит автоответа с часами работы и адресом — без ИИ.',
+          effort: 'low',
+          impact: { taskId: 't1', automationShare: 'low', benefit: 'Меньше одинаковых вопросов' },
+        },
+        {
+          title: 'Черновики ответов',
+          area: 'routine',
+          recipe: 'personal_assistant',
+          problem: 'Однотипные вопросы',
+          solution: 'ИИ пишет черновик, вы проверяете',
+          requires: ['text_generation'],
+          dataNeeded: ['Примеры ваших удачных ответов'],
+          simplerOption: 'нет',
+          effort: 'low',
+          impact: { taskId: 't1', automationShare: 'medium', benefit: 'Быстрее отвечать' },
+        },
+        {
+          title: 'Связь с 1С',
+          area: 'sales',
+          problem: 'Остатки смотрят вручную',
+          solution: 'ИИ читает остатки',
+          requires: ['other'],
+          otherRequirement: 'Выгрузка остатков из 1С',
+          effort: 'high',
+          impact: { taskId: null, automationShare: 'low', benefit: 'Быстрее ответ про наличие' },
+        },
+      ],
+    }),
+  });
+  // Ни одной рекомендации без «что нужно от вас».
+  assert.ok(items.every((item) => item.dataNeeded.length > 0));
+  const hours = items.find((item) => item.title === 'Часы работы и адрес')!;
+  assert.deepEqual(hours.dataNeeded, [
+    'Частые вопросы клиентов и ответы на них',
+    'Цены или прайс-лист',
+    'Адрес, часы работы и условия',
+  ]);
+  assert.equal(hours.simplerOption, 'Хватит автоответа с часами работы и адресом — без ИИ.');
+  const drafts = items.find((item) => item.title === 'Черновики ответов')!;
+  assert.deepEqual(drafts.dataNeeded, ['Примеры ваших удачных ответов']);
+  assert.equal(drafts.simplerOption, null);
+  const oneC = items.find((item) => item.title === 'Связь с 1С')!;
+  assert.deepEqual(oneC.dataNeeded, ['Выгрузка остатков из 1С']);
+});
