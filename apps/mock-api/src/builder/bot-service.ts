@@ -34,10 +34,23 @@ import type {
   BotLead,
   BotMessageRating,
   BotMessage,
+  BotReplyDraft,
   BotSettings,
   Solution,
 } from './types.js';
 import { isToolConfig } from './types.js';
+import {
+  DRAFT_EMAIL_MS,
+  DRAFT_HOLD_REPEAT_MS,
+  DRAFT_STATS_DAYS,
+  draftCustomerText,
+  draftEmailText,
+  draftModeOf,
+  draftOutcome,
+  draftOwnerText,
+  draftRefusal,
+  newDraftId,
+} from './draft-mode.js';
 import type { BotAgentAnswer, BotAgentInput } from './bot-agent.js';
 import type { WorkerTurn, WorkerTurnInput } from './worker/runtime.js';
 import { PlatformUnavailableError } from './bot-platform-error.js';
@@ -161,7 +174,14 @@ export interface BotServiceDeps {
     solutionId: string,
     visitorId: string,
     text: string,
+    /** «Черновик»: после сообщения — диалог заявки (имя → телефон), как у ответа с формой. */
+    options?: { offerContact?: boolean },
   ) => Promise<string>;
+  /**
+   * «Черновик» (docs/DRAFT_MODE.md): черновик владельцу в бот Ketner с кнопками, итог решения в том
+   * же сообщении; без Telegram — письмо со ссылкой. Нет — черновики ждут только в кабинете.
+   */
+  drafts?: DraftNotices;
   /** Уведомление владельцу в Telegram (бот Ketner): клиент написал, пока разговор у владельца. */
   ownerAlert?: {
     canNotify: (userId: string) => boolean;
@@ -170,6 +190,38 @@ export interface BotServiceDeps {
     link: (solutionId: string, conversationId: string) => string;
   };
   now?: () => Date;
+}
+
+/** Каналы владельца для «Черновика» (routes/solutions.ts подключает бот Ketner и почту). */
+export interface DraftNotices {
+  canNotify(userId: string): boolean;
+  /** Сообщение с кнопками «Отправить»/«Исправить» (`html` уже экранирован). `null` — не дошло. */
+  notify(
+    userId: string,
+    html: string,
+    draftId: string,
+    link: string,
+  ): Promise<{ chatId: number; messageId: number } | null>;
+  /** Итог в том же сообщении, кнопки решения сняты. */
+  close(chatId: number, messageId: number, html: string, link: string): Promise<void>;
+  /** Письмо владельцу без Telegram (простой текст). */
+  email?(userId: string, message: { subject: string; text: string }): Promise<void>;
+  /** Разговор в кабинете. */
+  link(solutionId: string, conversationId: string): string;
+}
+
+/** Черновик для кабинета: без служебных полей Telegram. */
+export function draftView(draft: BotReplyDraft) {
+  return {
+    id: draft.id,
+    conversationId: draft.conversationId,
+    questionMessageId: draft.questionMessageId,
+    content: draft.content,
+    offerContact: draft.offerContact,
+    status: draft.status,
+    decideUntil: draft.decideUntil,
+    createdAt: draft.createdAt,
+  };
 }
 
 /** Ответ модели в общем виде: у прежнего пути `offerContact` нет, у платформы — признак эскалации. */
@@ -194,6 +246,11 @@ export interface ChannelReply {
    * обработчик как `cancelled` (обращение не засчитывается).
    */
   skipped?: boolean;
+  /**
+   * «Черновик»: ответ ждёт владельца. `text` — «Ответ проверяет сотрудник» (раз в час на разговор)
+   * или пусто: отправлять нечего, диалог заявки не начинается.
+   */
+  awaitingReview?: boolean;
   costUsd: number;
   creditsUsd: number;
   errorCode: string | null;
@@ -238,6 +295,10 @@ export class BotService {
   private readonly now: () => Date;
   /** Последнее уведомление владельцу «клиент написал» по разговору (мс). */
   private readonly alerted = new Map<string, number>();
+  /** Последнее письмо о черновике по агенту (мс): владельцу без Telegram — не чаще раза в 15 минут. */
+  private readonly draftEmailed = new Map<string, number>();
+  /** «Исправить» в Telegram: последний черновик, по которому владелец нажал кнопку. */
+  private readonly draftPrompts = new Map<string, string>();
 
   constructor(private readonly deps: BotServiceDeps) {
     this.now = deps.now ?? (() => new Date());
@@ -285,9 +346,13 @@ export class BotService {
     const conversation = await this.deps.store.getConversation(solution.id, conversationId);
     if (!conversation || conversation.visitorId !== visitorId) return null;
     const messages = await this.deps.store.botHistory(solution.id, conversation.id, 100);
+    const human = humanReplying(conversation, this.now());
     return {
       messages: messages.map(publicBotMessage),
-      humanReplying: humanReplying(conversation, this.now()),
+      humanReplying: human,
+      // «Черновик»: ответ агента ждёт владельца — страница опрашивает историю.
+      awaitingReview:
+        !human && (await this.deps.store.pendingDraft(solution.id, conversation.id)) !== null,
     };
   }
 
@@ -302,6 +367,8 @@ export class BotService {
         /** `null` — разговор ведёт владелец, агент молчит (`humanReplying`). */
         message: ReturnType<typeof publicBotMessage> | null;
         humanReplying: boolean;
+        /** «Черновик»: ответ агента ждёт владельца (`message: null`). */
+        awaitingReview: boolean;
         /** Уведомления перед ответом (разговор вернулся агенту по сроку). */
         notices: Array<ReturnType<typeof publicBotMessage>>;
       }>
@@ -331,6 +398,7 @@ export class BotService {
         conversationId: existing.id,
         message: null,
         humanReplying: true,
+        awaitingReview: false,
         notices: [],
       };
     }
@@ -383,7 +451,8 @@ export class BotService {
       ok: true,
       conversationId: conversation.id,
       message: reply.saved ? publicBotMessage(reply.saved) : null,
-      humanReplying: reply.saved === null,
+      humanReplying: reply.saved === null && !reply.draft,
+      awaitingReview: reply.draft !== undefined,
       notices: released ? [publicBotMessage(released)] : [],
     };
   }
@@ -522,6 +591,25 @@ export class BotService {
       input.executionId,
       input.strictTopic === true,
     );
+    // «Черновик»: ответ ждёт владельца; клиенту — «Ответ проверяет сотрудник» раз в час.
+    if (reply.draft) {
+      return {
+        text: reply.hold
+          ? withNotice(draftCustomerText.holding(language))
+          : released
+            ? released.content
+            : '',
+        offerContact: false,
+        modelCalled: reply.modelCalled,
+        journaled: reply.journaled,
+        awaitingReview: true,
+        costUsd: reply.costUsd,
+        creditsUsd: reply.creditsUsd ?? 0,
+        errorCode: null,
+        funding: reply.funding,
+        language,
+      };
+    }
     // Владелец взял разговор, пока модель отвечала: ответ агента не отправляется (раздел 5).
     if (!reply.saved) {
       return {
@@ -560,8 +648,14 @@ export class BotService {
     strictTopic = false,
     visitorIp?: string,
   ): Promise<{
-    /** `null` — владелец взял разговор, пока модель отвечала: ответ не сохранён. */
+    /** `null` — владелец взял разговор, пока модель отвечала, или ответ ждёт владельца (`draft`). */
     saved: BotMessage | null;
+    /** «Черновик»: ответ агента не сохранён в разговоре, а ждёт владельца. */
+    draft?: BotReplyDraft;
+    /** Клиенту канала — «Ответ проверяет сотрудник» (первый черновик за час). */
+    hold?: boolean;
+    /** Стоимость ответа модели для «расхода» (черновик: сообщения в разговоре нет). */
+    creditsUsd?: number;
     modelCalled: boolean;
     journaled: boolean;
     costUsd: number;
@@ -735,6 +829,34 @@ export class BotService {
     const offer = contact(parsed.offerContact || answer.offerContact === true);
     // «Ответа нет в данных владельца» — для сводки владельцу, форму не показывает.
     const noAnswer = parsed.noAnswer || answer.noAnswer === true;
+    // «Черновик» (docs/DRAFT_MODE.md): ответ модели не сохраняется и не уходит, а ждёт владельца.
+    // Обращение засчитывается: модель работала.
+    const draftMode = draftModeOf(bot);
+    if (draftMode) {
+      const started = await this.startDraft(
+        solution,
+        conversation,
+        userMessage,
+        applyContactNote(parsed.text, offer.note, language),
+        offer.offerContact,
+        draftMode.minutes,
+      );
+      tierUsage?.noteCounted(owner.userId);
+      if (tierFunded && decision?.tier) {
+        this.alert(owner.userId, decide(decision.tier, decision.used + 1, decision.periodEnd));
+      }
+      return {
+        saved: null,
+        draft: started.draft,
+        hold: started.hold,
+        creditsUsd: replyCostUsd,
+        modelCalled: true,
+        journaled: answer.journaled === true,
+        costUsd: answer.costUsd,
+        errorCode: null,
+        funding,
+      };
+    }
     const saved = await this.save(solution, conversation, {
       role: 'assistant',
       content: applyContactNote(parsed.text, offer.note, language),
@@ -1011,12 +1133,19 @@ export class BotService {
     solution: Solution,
     conversation: BotConversation,
     content: string,
+    options: { offerContact?: boolean } = {},
   ): Promise<string> {
     const channel = conversationChannel(conversation);
     if (channel === 'web') return 'in_chat';
     if (!this.deps.customers) return 'no_channel';
     try {
-      return await this.deps.customers(channel, solution.id, conversation.visitorId, content);
+      return await this.deps.customers(
+        channel,
+        solution.id,
+        conversation.visitorId,
+        content,
+        ...(options.offerContact ? [{ offerContact: true }] : []),
+      );
     } catch (error) {
       console.error('[takeover] сообщение клиенту не отправлено:', error);
       return 'error';
@@ -1098,6 +1227,8 @@ export class BotService {
       staleBefore(now),
     );
     if (!result) return { ok: false, status: 404, code: 'not_found', message: 'Диалог не найден' };
+    // «Черновик»: ждущий черновик отменяется — дальше отвечает владелец (DRAFT_MODE.md, раздел 2).
+    await this.cancelDrafts(target.solution, { conversationId }, 'takeover');
     let notice: BotMessage | null = null;
     if (result.started) {
       notice = await this.saveNotice(
@@ -1233,6 +1364,327 @@ export class BotService {
       takeover: taken.takeover,
       duplicate: false,
     };
+  }
+
+  // ─── «Черновик» (docs/DRAFT_MODE.md) ───────────────────────────────────────
+
+  /**
+   * Ответ агента становится ждущим черновиком (прежний ждущий в разговоре — `superseded`), владельцу
+   * — сообщение с кнопками. `hold` — первый черновик разговора за час: клиенту канала «Ответ
+   * проверяет сотрудник».
+   */
+  private async startDraft(
+    solution: Solution,
+    conversation: BotConversation,
+    question: BotMessage,
+    content: string,
+    offerContact: boolean,
+    minutes: number,
+  ): Promise<{ draft: BotReplyDraft; hold: boolean }> {
+    const now = this.now();
+    const iso = now.toISOString();
+    const last = await this.deps.store.lastDraftAt(solution.id, conversation.id);
+    const draft: BotReplyDraft = {
+      id: newDraftId(),
+      ownerId: solution.ownerId,
+      solutionId: solution.id,
+      conversationId: conversation.id,
+      questionMessageId: question.id,
+      content: content.slice(0, 4000),
+      offerContact,
+      status: 'pending',
+      decideUntil: new Date(now.getTime() + minutes * 60_000).toISOString(),
+      decidedAt: null,
+      sentMessageId: null,
+      ownerChat: null,
+      editPromptMessageId: null,
+      createdAt: iso,
+      updatedAt: iso,
+    };
+    const { superseded } = await this.deps.store.createDraft(draft);
+    for (const old of superseded) await this.closeOwnerMessage(solution, old);
+    await this.notifyDraftOwner(solution, draft, question.content, minutes);
+    return {
+      draft,
+      hold: last === null || now.getTime() - Date.parse(last) >= DRAFT_HOLD_REPEAT_MS,
+    };
+  }
+
+  /** Владельцу: бот Ketner с кнопками; без Telegram — письмо (не чаще раза в 15 минут на агента). */
+  private async notifyDraftOwner(
+    solution: Solution,
+    draft: BotReplyDraft,
+    question: string,
+    minutes: number,
+  ): Promise<void> {
+    const channel = this.deps.drafts;
+    if (!channel) return;
+    const link = channel.link(solution.id, draft.conversationId);
+    try {
+      if (channel.canNotify(solution.ownerId)) {
+        const sent = await channel.notify(
+          solution.ownerId,
+          draftOwnerText({ botName: solution.name, question, content: draft.content, minutes }),
+          draft.id,
+          link,
+        );
+        if (sent) {
+          await this.deps.store.setDraftOwnerMessage(draft.id, sent.chatId, sent.messageId);
+          draft.ownerChat = sent;
+        }
+        return;
+      }
+      if (!channel.email) return;
+      const now = this.now().getTime();
+      const last = this.draftEmailed.get(solution.id);
+      if (last !== undefined && now - last < DRAFT_EMAIL_MS) return;
+      this.draftEmailed.set(solution.id, now);
+      await channel.email(solution.ownerId, draftEmailText(solution.name, link));
+    } catch (error) {
+      console.error('[draft] уведомление владельцу не отправлено:', error);
+    }
+  }
+
+  /** Итог в сообщении владельцу, кнопки сняты. Сбой — в лог: решение уже записано. */
+  private async closeOwnerMessage(
+    solution: Solution,
+    draft: BotReplyDraft,
+    reason?: 'takeover' | 'off',
+  ): Promise<void> {
+    const channel = this.deps.drafts;
+    if (!channel || !draft.ownerChat) return;
+    try {
+      const question = await this.findMessage(
+        solution,
+        draft.conversationId,
+        draft.questionMessageId,
+      );
+      await channel.close(
+        draft.ownerChat.chatId,
+        draft.ownerChat.messageId,
+        draftOwnerText({
+          botName: solution.name,
+          question: question?.content ?? '',
+          content: draft.content,
+          minutes: 0,
+          outcome: draftOutcome(draft.status, reason),
+        }),
+        channel.link(solution.id, draft.conversationId),
+      );
+    } catch (error) {
+      console.error('[draft] итог в сообщении владельцу не записан:', error);
+    }
+  }
+
+  /**
+   * Клиент ждал ответа, а его не будет (срок вышел, «Черновик» выключен): сообщение с предложением
+   * оставить контакт — в разговоре и в канале клиента (Telegram и WhatsApp — с диалогом заявки).
+   */
+  private async offerContactAfterDraft(solution: Solution, draft: BotReplyDraft): Promise<void> {
+    const conversation = await this.deps.store.getConversation(solution.id, draft.conversationId);
+    if (!conversation) return;
+    const language = (await this.activeConfig(solution))?.language ?? 'ru';
+    const state = await this.deps.store.contactState(solution.id, conversation.id);
+    const content = draftCustomerText.expired(language);
+    const saved = await this.save(solution, conversation, {
+      role: 'assistant',
+      content,
+      model: null,
+      offerContact: !state.leadLeft,
+      creditsUsd: 0,
+      status: 'complete',
+    });
+    const delivery = await this.deliverToCustomer(solution, conversation, content, {
+      offerContact: !state.leadLeft,
+    });
+    if (delivery !== 'in_chat')
+      await this.deps.store.setBotMessageDelivery(solution.id, saved.id, delivery);
+  }
+
+  /** Отменить ждущие черновики (взял разговор, выключил «Черновик»). */
+  private async cancelDrafts(
+    solution: Solution,
+    where: { conversationId: string } | { solutionId: string },
+    reason: 'takeover' | 'off',
+  ): Promise<void> {
+    const closed = await this.deps.store.closeDrafts(where, 'cancelled', this.now().toISOString());
+    for (const draft of closed) {
+      // Владелец ответит сам — предложения контакта нет; выключил «Черновик» — клиент ждал ответа.
+      if (reason === 'off') await this.offerContactAfterDraft(solution, draft);
+      await this.closeOwnerMessage(solution, draft, reason);
+    }
+  }
+
+  /**
+   * Обход сроков (раз в минуту): истёкшие черновики — `expired`, клиенту предложение оставить
+   * контакт, кнопки у владельца сняты. Сбой отправки — в лог, без повтора (статус уже записан).
+   */
+  async expireDrafts(limit = 50): Promise<number> {
+    const closed = await this.deps.store.closeDrafts(
+      { due: true },
+      'expired',
+      this.now().toISOString(),
+      limit,
+    );
+    for (const draft of closed) {
+      try {
+        const solution = await this.deps.store.getSolution(draft.ownerId, draft.solutionId);
+        if (!solution) continue;
+        await this.offerContactAfterDraft(solution, draft);
+        await this.closeOwnerMessage(solution, draft);
+      } catch (error) {
+        console.error(`[draft] черновик ${draft.id}: срок вышел, клиенту не отправлено:`, error);
+      }
+    }
+    return closed.length;
+  }
+
+  /** Ждущие черновики агента и счётчики за 7 дней («пора выключать»). */
+  async drafts(ownerId: string, id: string) {
+    const solution = await this.ownBot(ownerId, id);
+    if (!solution) return null;
+    const since = new Date(this.now().getTime() - DRAFT_STATS_DAYS * 86_400_000).toISOString();
+    return {
+      enabled: draftModeOf(solution.bot) !== null,
+      drafts: (await this.deps.store.listPendingDrafts(ownerId, id)).map(draftView),
+      stats: { days: DRAFT_STATS_DAYS, ...(await this.deps.store.draftStats(id, since)) },
+    };
+  }
+
+  /**
+   * Решение владельца (кабинет или кнопка в Telegram): «Отправить» — ответ агента как есть,
+   * «Исправить» — текст владельца. Одна команда в хранилище; доставка в канал — после записи.
+   * `solutionId` — из адреса кабинета (чужой агент — «не найден»), у кнопки его нет.
+   */
+  async decideDraft(
+    ownerId: string,
+    draftId: string,
+    action: { kind: 'send' } | { kind: 'edit'; content: string },
+    solutionId?: string,
+  ): Promise<Ok<{ message: BotMessage; draft: BotReplyDraft }> | BotError> {
+    const notFoundDraft: BotError = {
+      ok: false,
+      status: 404,
+      code: 'not_found',
+      message: draftRefusal('not_found'),
+    };
+    const found = await this.deps.store.getDraft(ownerId, draftId);
+    if (!found || (solutionId !== undefined && found.solutionId !== solutionId))
+      return notFoundDraft;
+    const solution = await this.ownBot(ownerId, found.solutionId);
+    const conversation = solution
+      ? await this.deps.store.getConversation(solution.id, found.conversationId)
+      : null;
+    if (!solution || !conversation) return notFoundDraft;
+    const edited = action.kind === 'edit';
+    const content = edited ? action.content : found.content;
+    // Исправленный владельцем ответ — без формы заявки: текст писал человек.
+    const offerContact = edited ? false : found.offerContact;
+    const message: BotMessage = {
+      id: randomUUID(),
+      conversationId: conversation.id,
+      solutionId: solution.id,
+      ownerId: solution.ownerId,
+      role: 'assistant',
+      content,
+      model: null,
+      offerContact,
+      reviewed: edited ? 'edited' : 'sent',
+      creditsUsd: 0,
+      status: 'complete',
+      createdAt: this.now().toISOString(),
+    };
+    const result = await this.deps.store.decideDraft(
+      ownerId,
+      draftId,
+      edited ? 'edited' : 'sent',
+      message,
+    );
+    if (!result.ok) {
+      if (result.reason === 'not_found') return notFoundDraft;
+      const expired =
+        result.reason === 'expired' ||
+        result.draft?.status === 'expired' ||
+        (result.draft?.status === 'pending' && result.draft.decideUntil <= message.createdAt);
+      return {
+        ok: false,
+        status: 409,
+        code: expired ? 'draft_expired' : 'draft_decided',
+        message: draftRefusal(expired ? 'expired' : 'decided', result.draft ?? undefined),
+      };
+    }
+    const delivery = await this.deliverToCustomer(solution, conversation, content, {
+      offerContact,
+    });
+    if (delivery !== 'in_chat')
+      await this.deps.store.setBotMessageDelivery(solution.id, message.id, delivery);
+    await this.closeOwnerMessage(solution, result.draft);
+    return {
+      ok: true,
+      message: delivery === 'in_chat' ? message : { ...message, delivery },
+      draft: result.draft,
+    };
+  }
+
+  /** «Исправить» в Telegram: можно ли ещё (ждёт, срок не вышел). */
+  async draftEditable(ownerId: string, draftId: string): Promise<{ ok: true } | BotError> {
+    const draft = await this.deps.store.getDraft(ownerId, draftId);
+    if (!draft)
+      return { ok: false, status: 404, code: 'not_found', message: draftRefusal('not_found') };
+    const expired =
+      draft.status === 'expired' ||
+      (draft.status === 'pending' && draft.decideUntil <= this.now().toISOString());
+    if (expired)
+      return { ok: false, status: 409, code: 'draft_expired', message: draftRefusal('expired') };
+    if (draft.status !== 'pending')
+      return {
+        ok: false,
+        status: 409,
+        code: 'draft_decided',
+        message: draftRefusal('decided', draft),
+      };
+    return { ok: true };
+  }
+
+  /** Вопрос «Напишите ответ…» отправлен: ответ владельца на него — исправление. */
+  async rememberDraftPrompt(ownerId: string, draftId: string, promptMessageId: number) {
+    const saved = await this.deps.store.setDraftEditPrompt(ownerId, draftId, promptMessageId);
+    if (saved) this.draftPrompts.set(ownerId, draftId);
+    return saved;
+  }
+
+  /** Владелец нажал «Исправить», а черновик ещё ждёт: написал не ответом — бот подскажет. */
+  async awaitingDraftEdit(ownerId: string): Promise<boolean> {
+    const draftId = this.draftPrompts.get(ownerId);
+    if (!draftId) return false;
+    if ((await this.draftEditable(ownerId, draftId)).ok) return true;
+    this.draftPrompts.delete(ownerId);
+    return false;
+  }
+
+  /**
+   * Ответ владельца на вопрос «Исправить» в Telegram. `null` — это не ответ на ждущий вопрос
+   * (бот разбирается сам). Срок проверяется в момент ответа.
+   */
+  async draftEditFromTelegram(
+    ownerId: string,
+    chatId: number,
+    promptMessageId: number,
+    content: string,
+  ): Promise<{ ok: boolean; message: string } | null> {
+    const draft = await this.deps.store.draftByEditPrompt(ownerId, chatId, promptMessageId);
+    if (!draft) return null;
+    const text = content.trim();
+    if (!text) return { ok: false, message: 'Напишите ответ текстом — ответом на сообщение бота.' };
+    if (text.length > 1000) {
+      return {
+        ok: false,
+        message: `Ответ длиннее 1000 символов (${text.length}). Сократите и ответьте ещё раз на то же сообщение.`,
+      };
+    }
+    const result = await this.decideDraft(ownerId, draft.id, { kind: 'edit', content: text });
+    if (!result.ok) return { ok: false, message: result.message };
+    return { ok: true, message: '✏️ Исправленный ответ отправлен клиенту.' };
   }
 
   async createLead(
@@ -1424,6 +1876,9 @@ export class BotService {
         };
       }
       if (updated?.bot) {
+        // «Черновик» выключен: ждущие черновики отменяются, их клиентам — предложение контакта.
+        if (solution.bot.draftMode?.enabled && !updated.bot.draftMode?.enabled)
+          await this.cancelDrafts(updated, { solutionId: id }, 'off');
         // Исправления меняют ответы агента: проверить его снова (builder/auto-check.ts).
         if (JSON.stringify(updated.bot.corrections) !== JSON.stringify(solution.bot.corrections))
           this.deps.builder.scheduleAutoCheck(caller, id, ['corrections']);
@@ -1517,10 +1972,12 @@ export class BotService {
     const messages = await this.deps.store.listBotMessages(ownerId, id, conversationId);
     if (messages.length === 0) return null;
     const conversation = await this.deps.store.getConversation(solution.id, conversationId);
+    const draft = await this.deps.store.pendingDraft(solution.id, conversationId);
     return {
       messages,
       takeover: conversation ? takeoverView(conversation, this.now()) : null,
       channel: conversation ? conversationChannel(conversation) : ('web' as const),
+      draft: draft ? draftView(draft) : null,
     };
   }
 

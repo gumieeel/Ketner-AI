@@ -140,7 +140,12 @@ export class TelegramChannelRuntime {
    * (docs/AGENT_WORKER_V1.md, 6.1, пункт 5). `visitorId` — `tg:<chat>` разговора. Без журнала: строку
    * решения закрывает один процесс, повтора нет; сетевой сбой — исход неизвестен, повтора нет.
    */
-  async notifyCustomer(solutionId: string, visitorId: string, text: string): Promise<string> {
+  async notifyCustomer(
+    solutionId: string,
+    visitorId: string,
+    text: string,
+    options: { offerContact?: boolean } = {},
+  ): Promise<string> {
     const match = /^tg:(-?\d{1,20})$/.exec(visitorId);
     const channel = this.deps.channels.forSolution(solutionId);
     if (!match || !channel || channel.status !== 'connected') return 'no_channel';
@@ -148,7 +153,14 @@ export class TelegramChannelRuntime {
     const chatId = Number(match[1]);
     const chat = await this.deps.chats.get(channel.id, chatId);
     if (chat?.blockedAt) return 'blocked';
-    return this.send(channel, chatId, text, null);
+    const outcome = await this.send(channel, chatId, text, null);
+    // «Черновик»: ответ с формой или срок вышел — диалог заявки сразу за сообщением.
+    if (outcome === 'sent' && options.offerContact) {
+      const solution = await this.deps.bots()?.channelBot(solutionId, channel.userId);
+      const language = solution ? await this.languageOf(this.deps.bots()!, solution) : 'ru';
+      await this.startLead(channel, chatId, language);
+    }
+    return outcome;
   }
 
   /** Все фоновые обработки завершились (тесты). */
@@ -436,6 +448,11 @@ export class TelegramChannelRuntime {
         },
         error: reply.errorCode ? { code: reply.errorCode } : null,
       });
+    }
+    // «Черновик»: ответ ждёт владельца — клиенту только «Ответ проверяет сотрудник» (раз в час).
+    if (reply.awaitingReview) {
+      if (reply.text) await this.deliver(journal, execution, channel, chat.chatId, reply, solution);
+      return;
     }
     const sent = await this.deliver(journal, execution, channel, chat.chatId, reply, solution);
     // Нужен человек (модель, режим заявок, выключенный агент): диалог заявки — сразу за ответом.

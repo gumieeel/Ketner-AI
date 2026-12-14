@@ -27,6 +27,9 @@
  *   POST   /api/solutions/:id/conversations/:conversationId/takeover  «Ответить самому»: агент молчит
  *   DELETE /api/solutions/:id/conversations/:conversationId/takeover  вернуть разговор агенту
  *   POST   /api/solutions/:id/conversations/:conversationId/replies  ответ владельца клиенту
+ *   GET    /api/solutions/:id/drafts                       «Черновик»: ждущие и счётчики за 7 дней
+ *   POST   /api/solutions/:id/drafts/:draftId/send         отправить черновик как есть
+ *   POST   /api/solutions/:id/drafts/:draftId/edit         отправить исправленным { content }
  *   GET    /api/solutions/:id/leads                заявки; PATCH …/leads/:leadId `{ status }`
  *
  * Чужой помощник — 404.
@@ -57,6 +60,7 @@ import {
   leadStatusBodySchema,
   messageRatingBodySchema,
   ownerReplyBodySchema,
+  draftEditBodySchema,
   messageBodySchema,
   testCaseBodySchema,
   verdictBodySchema,
@@ -65,7 +69,7 @@ import { BotAgentRuntime } from '../builder/bot-agent.js';
 import { AGENT_SPEC_MAX_TIMEOUT_MS } from '../platform/agent-spec.js';
 import { ensureExecutionReaper } from '../platform/execution-reaper.js';
 import type { ConnectionState } from '../builder/diagram.js';
-import { BotService, type BotOwner } from '../builder/bot-service.js';
+import { BotService, draftView, type BotOwner } from '../builder/bot-service.js';
 import { conversationChannel } from '../builder/owner-takeover.js';
 import { BuilderService, CHAT_HISTORY, type BuilderCaller } from '../builder/service.js';
 import type {
@@ -170,6 +174,7 @@ export interface SolutionsRouterDeps {
     solutionId: string,
     visitorId: string,
     text: string,
+    options?: { offerContact?: boolean },
   ) => Promise<string>;
   /** Решение удалено: снять шаблоны n8n у него. */
   onSolutionDeleted?: (userId: string, solutionId: string) => Promise<void>;
@@ -336,6 +341,37 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
             },
           }
         : {}),
+      // «Черновик»: черновик владельцу в бот Ketner с кнопками; без Telegram — письмо со ссылкой.
+      drafts: {
+        canNotify: (userId: string) =>
+          Boolean(deps.ownerTelegram?.notifyDraft) && deps.ownerTelegram!.canNotify(userId),
+        notify: async (userId: string, html: string, draftId: string, link: string) =>
+          (await deps.ownerTelegram?.notifyDraft?.(userId, html, draftId, link)) ?? null,
+        close: async (chatId: number, messageId: number, html: string, link: string) => {
+          await deps.ownerTelegram?.closeDraft?.(chatId, messageId, html, link);
+        },
+        ...(deps.mailer
+          ? {
+              email: async (userId: string, message: { subject: string; text: string }) => {
+                const to = owner(userId)?.email;
+                if (!to || deps.mailer!.kind === 'none') return;
+                const escape = (value: string) =>
+                  value.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
+                await deps.mailer!.send({
+                  to,
+                  subject: message.subject,
+                  text: message.text,
+                  html: message.text
+                    .split('\n')
+                    .map((line) => `<p>${escape(line)}</p>`)
+                    .join(''),
+                });
+              },
+            }
+          : {}),
+        link: (solutionId: string, conversationId: string) =>
+          `${siteUrl()}/solutions/${solutionId}?conversation=${encodeURIComponent(conversationId)}#conversations`,
+      },
       ...(deps.googleSheetState ? { googleSheetState: deps.googleSheetState } : {}),
       ...(worker ? { worker: { turn: (input: WorkerTurnInput) => worker.turn(input) } } : {}),
     });
@@ -1534,7 +1570,60 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
         messages: found.messages.map(ownerBotMessage),
         takeover: found.takeover,
         channel: found.channel,
+        draft: found.draft,
       });
+    }),
+  );
+
+  // «Черновик» (docs/DRAFT_MODE.md, раздел 7): ждущие черновики, «Отправить», «Исправить».
+  router.get(
+    '/:id/drafts',
+    handle(async (_builder, caller, request, response) => {
+      const bots = botsReady(response);
+      if (!bots) return;
+      const found = await bots.drafts(caller.userId, String(request.params.id));
+      if (!found) {
+        sendError(response, 404, 'not_found', 'Решение не найдено');
+        return;
+      }
+      response.json(found);
+    }),
+  );
+  router.post(
+    '/:id/drafts/:draftId/send',
+    handle(async (_builder, caller, request, response) => {
+      const bots = botsReady(response);
+      if (!bots) return;
+      if (limited(editLimiter, response, caller.userId)) return;
+      const result = await bots.decideDraft(
+        caller.userId,
+        String(request.params.draftId),
+        { kind: 'send' },
+        String(request.params.id),
+      );
+      if (!result.ok) return takeoverFail(response, result);
+      response.json({ message: ownerBotMessage(result.message), draft: draftView(result.draft) });
+    }),
+  );
+  router.post(
+    '/:id/drafts/:draftId/edit',
+    handle(async (_builder, caller, request, response) => {
+      const bots = botsReady(response);
+      if (!bots) return;
+      const parsed = draftEditBodySchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        sendError(response, 400, 'validation_failed', 'Ожидается { content: 1–1000 символов }.');
+        return;
+      }
+      if (limited(editLimiter, response, caller.userId)) return;
+      const result = await bots.decideDraft(
+        caller.userId,
+        String(request.params.draftId),
+        { kind: 'edit', content: parsed.data.content },
+        String(request.params.id),
+      );
+      if (!result.ok) return takeoverFail(response, result);
+      response.json({ message: ownerBotMessage(result.message), draft: draftView(result.draft) });
     }),
   );
 
@@ -1928,6 +2017,15 @@ export interface OwnerTelegram {
   canNotify(userId: string): boolean;
   /** Не дошло — исключение. */
   notifyOwner(userId: string, text: string): Promise<void>;
+  /** «Черновик»: сообщение с кнопками решения (docs/DRAFT_MODE.md, раздел 5). */
+  notifyDraft?(
+    userId: string,
+    html: string,
+    draftId: string,
+    link: string,
+  ): Promise<{ chatId: number; messageId: number } | null>;
+  /** «Черновик»: итог решения в том же сообщении, кнопки сняты. */
+  closeDraft?(chatId: number, messageId: number, html: string, link: string): Promise<void>;
 }
 
 /**
