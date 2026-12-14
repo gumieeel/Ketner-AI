@@ -587,6 +587,29 @@ export class TelegramBotService implements TelegramPaymentsPort {
     return typeof messageId === 'number' ? { chatId: Number(chatId), messageId } : null;
   }
 
+  /**
+   * «Ответить самому» (docs/OWNER_TAKEOVER.md, раздел 13): клиент написал в разговор, который ведёт
+   * владелец. `html` уже экранирован (builder/owner-takeover.ts). Кнопки без id: разговор — по ссылке
+   * в тексте самого сообщения (`tk:r` — ответить, `tk:b` — вернуть агенту); ответ на это сообщение
+   * тоже уходит клиенту.
+   */
+  async notifyTakeover(userId: string, html: string, link: string): Promise<void> {
+    const chatId = this.deps.userStore.findById(userId)?.telegramChatId;
+    if (!chatId) throw new Error('Telegram не привязан');
+    const sent = await this.sendMessage(chatId, html, {
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: '✍️ Ответить клиенту', callback_data: 'tk:r' },
+            { text: '↩️ Вернуть агенту', callback_data: 'tk:b' },
+          ],
+          ...this.linkRow(link),
+        ],
+      },
+    });
+    if (sent === null) throw new Error('Telegram не принял сообщение');
+  }
+
   /** Итог решения по черновику в том же сообщении: кнопки решения сняты, ссылка остаётся. */
   async closeDraft(chatId: number, messageId: number, html: string, link: string): Promise<void> {
     await this.editMessage(chatId, messageId, html, this.linkRow(link));
@@ -616,6 +639,31 @@ export class TelegramBotService implements TelegramPaymentsPort {
 
   attachDraftDecisions(port: NonNullable<TelegramBotService['draftDecisions']>): void {
     this.draftDecisions = port;
+  }
+
+  /**
+   * Ответ клиенту из Telegram (кнопки `tk:`, ответ на уведомление или на вопрос «Ответить
+   * клиенту»): подключает routes/index.ts. `botText` — текст сообщения бота; `null` — не про это.
+   */
+  private takeoverReplies: {
+    prompt(
+      userId: string,
+      botText: string | undefined,
+    ): Promise<{ ok: true; html: string } | { ok: false; message: string } | null>;
+    reply(
+      userId: string,
+      botText: string | undefined,
+      content: string | undefined,
+      key: { chatId: number | string; messageId: number },
+    ): Promise<{ ok: boolean; message: string } | null>;
+    release(
+      userId: string,
+      botText: string | undefined,
+    ): Promise<{ ok: boolean; message: string } | null>;
+  } | null = null;
+
+  attachTakeoverReplies(port: NonNullable<TelegramBotService['takeoverReplies']>): void {
+    this.takeoverReplies = port;
   }
 
   /** Решения по записям агента-работника (кнопки `bk:`): подключает routes/index.ts. */
@@ -1250,6 +1298,9 @@ export class TelegramBotService implements TelegramPaymentsPort {
     // «Исправить» черновика: ответ владельца на вопрос бота.
     const draftReply = await this.handleDraftReply(msg);
     if (draftReply) return draftReply;
+    // «Ответить самому»: ответ владельца на уведомление или на вопрос «Ответить клиенту».
+    const takeoverReply = await this.handleTakeoverReply(msg);
+    if (takeoverReply) return takeoverReply;
 
     const text = msg.text?.trim() ?? '';
     const [rawCommand, ...rest] = text.split(/\s+/);
@@ -1318,6 +1369,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
     if (data.startsWith('rp:')) return this.handleResetPlanDecision(cb, chatId, data);
     if (data.startsWith('bk:')) return this.handleBookingDecision(cb, chatId, data);
     if (data.startsWith('dr:')) return this.handleDraftDecision(cb, chatId, data);
+    if (data === 'tk:r' || data === 'tk:b') return this.handleTakeoverButton(cb, chatId, data);
     if (data.startsWith('buy:')) {
       // Кнопки из старых напоминаний: оплата теперь в кабинете.
       await this.answerCallbackQuery(cb.id);
@@ -1429,6 +1481,81 @@ export class TelegramBotService implements TelegramPaymentsPort {
       await this.answerCallbackQuery(cb.id, 'Не получилось — попробуйте ещё раз', true);
       return { handled: true, action: 'draft_failed' };
     }
+  }
+
+  /**
+   * «✍️ Ответить клиенту» и «↩️ Вернуть агенту» в уведомлении «Ответить самому». Разговор — по
+   * ссылке в тексте сообщения с кнопкой (его пишет только бот); право — аккаунт, привязанный к чату,
+   * и его разговор (чужой — «не найден»). «Ответить» — вопрос с `force_reply`, ответ на него уходит
+   * клиенту.
+   */
+  private async handleTakeoverButton(
+    cb: NonNullable<TelegramUpdate['callback_query']>,
+    chatId: number | string,
+    data: string,
+  ): Promise<{ handled: boolean; action?: string }> {
+    const user = this.resolveUser(chatId);
+    if (!user) {
+      await this.answerCallbackQuery(cb.id, 'Этот Telegram не привязан к аккаунту', true);
+      return { handled: true, action: 'takeover_unlinked' };
+    }
+    const unavailable = async () => {
+      await this.answerCallbackQuery(
+        cb.id,
+        'Сейчас нельзя — откройте разговор в «Диалогах» кабинета',
+        true,
+      );
+      return { handled: true, action: 'takeover_unavailable' };
+    };
+    if (!this.takeoverReplies) return unavailable();
+    try {
+      if (data === 'tk:b') {
+        const result = await this.takeoverReplies.release(user.id, cb.message?.text);
+        if (!result) return unavailable();
+        await this.answerCallbackQuery(cb.id, result.message.slice(0, 190), !result.ok);
+        return { handled: true, action: result.ok ? 'takeover_released' : 'takeover_refused' };
+      }
+      const prompt = await this.takeoverReplies.prompt(user.id, cb.message?.text);
+      if (!prompt) return unavailable();
+      if (!prompt.ok) {
+        await this.answerCallbackQuery(cb.id, prompt.message.slice(0, 190), true);
+        return { handled: true, action: 'takeover_refused' };
+      }
+      await this.answerCallbackQuery(cb.id);
+      await this.sendMessage(chatId, prompt.html, {
+        reply_markup: { force_reply: true, input_field_placeholder: 'Ответ клиенту' },
+      });
+      return { handled: true, action: 'takeover_reply_prompt' };
+    } catch {
+      await this.answerCallbackQuery(cb.id, 'Не получилось — попробуйте ещё раз', true);
+      return { handled: true, action: 'takeover_failed' };
+    }
+  }
+
+  /**
+   * Ответ владельца на уведомление «Ответить самому» или на вопрос «Ответить клиенту»: уходит клиенту
+   * тем же каналом, что ответ из кабинета. Только ответ на сообщение бота (своё сообщение со ссылкой
+   * владелец мог написать сам). `null` — не про это.
+   */
+  private async handleTakeoverReply(
+    msg: NonNullable<TelegramUpdate['message']>,
+  ): Promise<{ handled: boolean; action?: string } | null> {
+    const replyTo = msg.reply_to_message;
+    if (!replyTo || !replyTo.from?.is_bot || !this.takeoverReplies) return null;
+    const user = this.resolveUser(msg.chat.id);
+    if (!user) return null;
+    let result: { ok: boolean; message: string } | null;
+    try {
+      result = await this.takeoverReplies.reply(user.id, replyTo.text, msg.text, {
+        chatId: msg.chat.id,
+        messageId: msg.message_id,
+      });
+    } catch {
+      result = { ok: false, message: 'Не получилось отправить — попробуйте ещё раз.' };
+    }
+    if (!result) return null;
+    await this.sendMessage(msg.chat.id, escapeHtml(result.message));
+    return { handled: true, action: result.ok ? 'takeover_replied' : 'takeover_reply_refused' };
   }
 
   /**

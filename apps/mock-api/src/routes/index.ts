@@ -1033,6 +1033,8 @@ export function createApiRouter(deps: ApiDeps): Router {
         (deps.botService ?? telegramBotService).notifyDraft(userId, html, draftId, link),
       closeDraft: (chatId, messageId, html, link) =>
         (deps.botService ?? telegramBotService).closeDraft(chatId, messageId, html, link),
+      notifyTakeover: (userId, html, link) =>
+        (deps.botService ?? telegramBotService).notifyTakeover(userId, html, link),
     },
   });
   router.use(
@@ -1097,6 +1099,16 @@ export function createApiRouter(deps: ApiDeps): Router {
       (await builderRuntime.bots()?.awaitingDraftEdit(userId)) ?? false,
   });
   startDraftSweep(() => builderRuntime.bots()?.expireDrafts() ?? null);
+  // «Ответить самому» из Telegram (docs/OWNER_TAKEOVER.md, раздел 13): ответ на уведомление или на
+  // вопрос «Ответить клиенту» уходит клиенту; кнопка «Вернуть агенту».
+  (deps.botService ?? telegramBotService).attachTakeoverReplies({
+    prompt: async (userId, botText) =>
+      (await builderRuntime.bots()?.telegramReplyPrompt(userId, botText)) ?? null,
+    reply: async (userId, botText, content, key) =>
+      (await builderRuntime.bots()?.telegramReply(userId, botText, content, key)) ?? null,
+    release: async (userId, botText) =>
+      (await builderRuntime.bots()?.telegramRelease(userId, botText)) ?? null,
+  });
   // Публичная страница бота для клиентов: без входа, за тем же флагом.
   router.use(
     '/b',

@@ -64,6 +64,11 @@ import {
   modelTurn,
   staleBefore,
   takeoverAlertText,
+  takeoverLinkOf,
+  takeoverPromptText,
+  telegramReplyId,
+  deliveryNote,
+  TAKEOVER_REPLY_CHARS,
   takeoverNotice,
   takeoverSupported,
   takeoverView,
@@ -185,7 +190,8 @@ export interface BotServiceDeps {
   /** Уведомление владельцу в Telegram (бот Ketner): клиент написал, пока разговор у владельца. */
   ownerAlert?: {
     canNotify: (userId: string) => boolean;
-    notify: (userId: string, text: string) => Promise<void>;
+    /** `html` уже экранирован; `link` — ссылка на разговор (кнопка «Открыть в Ketner»). */
+    notify: (userId: string, html: string, link: string) => Promise<void>;
     /** Ссылка на разговор в кабинете. */
     link: (solutionId: string, conversationId: string) => string;
   };
@@ -1165,11 +1171,9 @@ export class BotService {
       for (const [key, at] of this.alerted)
         if (now - at >= TAKEOVER_ALERT_MS) this.alerted.delete(key);
     }
+    const link = alert.link(solution.id, conversation.id);
     void alert
-      .notify(
-        solution.ownerId,
-        takeoverAlertText(solution.name, question, alert.link(solution.id, conversation.id)),
-      )
+      .notify(solution.ownerId, takeoverAlertText(solution.name, question, link), link)
       .catch((error: unknown) => {
         console.error('[takeover] уведомление владельцу не отправлено:', error);
       });
@@ -1357,12 +1361,106 @@ export class BotService {
     }
     const delivery = await this.deliverToCustomer(solution, taken.conversation, input.content);
     await this.deps.store.setBotMessageDelivery(solution.id, messageId, delivery);
+    // Владелец ответил: следующее сообщение клиента — снова уведомление (с телефона владелец иначе
+    // не узнал бы об ответе клиента в ближайшие 5 минут).
+    this.alerted.delete(conversationId);
     return {
       ok: true,
       message: { ...message, delivery },
       notice: taken.notice,
       takeover: taken.takeover,
       duplicate: false,
+    };
+  }
+
+  // ─── Ответ из Telegram (docs/OWNER_TAKEOVER.md, раздел 13) ─────────────────
+
+  /**
+   * Разговор, о котором сообщение бота Ketner (уведомление или вопрос «Ответить клиенту»): ссылка в
+   * его тексте лишь указывает разговор, а право — как в кабинете: свой бот, свой разговор.
+   */
+  private async telegramTarget(
+    ownerId: string,
+    botText: string | undefined,
+  ): Promise<
+    | { solution: Solution; conversation: BotConversation; language: Language; link: string }
+    | BotError
+    | null
+  > {
+    const found = takeoverLinkOf(botText);
+    if (!found) return null;
+    const target = await this.takeoverTarget(ownerId, found.solutionId, found.conversationId);
+    if ('ok' in target) return target;
+    const link =
+      this.deps.ownerAlert?.link(target.solution.id, target.conversation.id) ??
+      `/solutions/${target.solution.id}?conversation=${target.conversation.id}`;
+    return { ...target, link };
+  }
+
+  /** «✍️ Ответить клиенту»: текст вопроса с `force_reply` (HTML) или отказ. `null` — не про это. */
+  async telegramReplyPrompt(
+    ownerId: string,
+    botText: string | undefined,
+  ): Promise<{ ok: true; html: string } | { ok: false; message: string } | null> {
+    const target = await this.telegramTarget(ownerId, botText);
+    if (!target) return null;
+    if ('ok' in target) return { ok: false, message: telegramRefusal(target) };
+    return { ok: true, html: takeoverPromptText(target.solution.name, target.link) };
+  }
+
+  /**
+   * Ответ владельца на уведомление или на вопрос «Ответить клиенту»: то же, что ответ из кабинета
+   * (берёт разговор, сохраняется, уходит в канал клиента). Повтор того же сообщения Telegram —
+   * тот же `clientMessageId`, второй раз не отправляется. `null` — ответ не на такое сообщение.
+   */
+  async telegramReply(
+    ownerId: string,
+    botText: string | undefined,
+    content: string | undefined,
+    key: { chatId: number | string; messageId: number },
+  ): Promise<{ ok: boolean; message: string } | null> {
+    const found = takeoverLinkOf(botText);
+    if (!found) return null;
+    const text = content?.trim() ?? '';
+    if (!text) {
+      return { ok: false, message: 'Пока можно ответить клиенту только текстом.' };
+    }
+    if (text.length > TAKEOVER_REPLY_CHARS) {
+      return {
+        ok: false,
+        message: `Ответ длиннее ${TAKEOVER_REPLY_CHARS} символов (${text.length}). Сократите и ответьте ещё раз.`,
+      };
+    }
+    const target = await this.telegramTarget(ownerId, botText);
+    if (!target) return null;
+    if ('ok' in target) return { ok: false, message: telegramRefusal(target) };
+    const result = await this.ownerReply(ownerId, target.solution.id, target.conversation.id, {
+      content: text,
+      clientMessageId: telegramReplyId(key.chatId, key.messageId),
+    });
+    if (!result.ok) return { ok: false, message: telegramRefusal(result) };
+    if (result.duplicate) return { ok: true, message: 'Этот ответ уже отправлен.' };
+    const resumed = result.notice
+      ? '\nРазговор снова ведёте вы: агент молчит, пока вы не вернёте его агенту.'
+      : '';
+    return { ok: true, message: `${deliveryNote(result.message.delivery)}${resumed}` };
+  }
+
+  /** «↩️ Вернуть агенту» из уведомления. `null` — не про это. */
+  async telegramRelease(
+    ownerId: string,
+    botText: string | undefined,
+  ): Promise<{ ok: boolean; message: string } | null> {
+    const target = await this.telegramTarget(ownerId, botText);
+    if (!target) return null;
+    if ('ok' in target) return { ok: false, message: telegramRefusal(target) };
+    const result = await this.release(ownerId, target.solution.id, target.conversation.id);
+    if (!result.ok) return { ok: false, message: telegramRefusal(result) };
+    return {
+      ok: true,
+      message: result.notice
+        ? 'Разговор возвращён агенту, клиенту — уведомление.'
+        : 'Разговор уже у агента.',
     };
   }
 
@@ -2070,4 +2168,11 @@ function automationRefusal(
       `"${title}" cannot be turned on: Ketner does not perform such actions.`,
     ),
   };
+}
+
+/** Отказ сервиса — словами для владельца в Telegram. */
+function telegramRefusal(error: BotError): string {
+  if (error.status === 404)
+    return 'Разговор не найден — возможно, он удалён. Откройте «Диалоги» в кабинете.';
+  return error.message;
 }

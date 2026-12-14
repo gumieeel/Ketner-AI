@@ -26,6 +26,7 @@ import { createUserStore } from '../store/user-store.js';
 import { UsageStore } from '../store/usage-store.js';
 import { DocStore } from '../store/doc-store.js';
 import { WidgetInstalls, type WidgetInstall } from '../store/widget-install-store.js';
+import { telegramBotService, type TelegramBotService } from '../telegram/bot.js';
 import { isCodeMail, rememberCodeMails, signupAndVerify } from '../testing/signup.js';
 
 const gateway = {
@@ -44,7 +45,7 @@ const gateway = {
   },
 };
 
-async function start() {
+async function start(extra: { botService?: TelegramBotService } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ketner-bots-'));
   const codeMails: MailMessage[] = [];
   const otherMails: MailMessage[] = [];
@@ -71,6 +72,7 @@ async function start() {
     usageStore: new UsageStore(join(dir, 'usage.json')),
     discoveryEnabled: true,
     discovery: { stores },
+    ...extra,
     builder,
     chatGateway: gateway as never,
     mailer: {
@@ -981,5 +983,93 @@ test('«Черновик» по HTTP: включить, клиент ждёт, �
     );
   } finally {
     await app.close();
+  }
+});
+
+test('«Ответить самому» из Telegram по HTTP: уведомление с кнопками, ответ владельца уходит клиенту на сайт', async () => {
+  // Бот Ketner сервера, но уведомление записывается, а не уходит в Telegram (как lead-notify-wiring).
+  const alerts: Array<{ userId: string; html: string; link: string }> = [];
+  const overrides: Record<string, unknown> = {
+    canNotifyUser: () => true,
+    notifyTakeover: async (userId: string, html: string, link: string) => {
+      alerts.push({ userId, html, link });
+    },
+  };
+  const botService = new Proxy(telegramBotService, {
+    get(target, property, receiver) {
+      if (typeof property === 'string' && property in overrides) return overrides[property];
+      const member = Reflect.get(target, property, receiver) as unknown;
+      return typeof member === 'function'
+        ? (member as (...args: unknown[]) => unknown).bind(target)
+        : member;
+    },
+  }) as TelegramBotService;
+  const app = await start({ botService });
+  try {
+    const owner = await signup(app.base, 'takeover-telegram@example.com');
+    await takeoverBot(app, owner.userId, 'tg-reply-bot');
+    const visitorId = 'v_tgreplyvisitor01';
+    const say = async (content: string, conversationId?: string) =>
+      (await (
+        await fetch(`${app.base}/api/b/tg-reply-bot/messages`, {
+          method: 'POST',
+          headers: json,
+          body: JSON.stringify({
+            visitorId,
+            content,
+            ...(conversationId ? { conversationId } : {}),
+          }),
+        })
+      ).json()) as { conversationId: string };
+    const { conversationId } = await say('Привет');
+    const path = `${app.base}/api/solutions/tg-reply-bot/conversations/${conversationId}`;
+    assert.equal(
+      (await fetch(`${path}/takeover`, { method: 'POST', headers: owner.headers })).status,
+      200,
+    );
+    await say('Есть <a href="https://evil.example">доставка</a> < 3 дней?', conversationId);
+    const deadline = Date.now() + 2000;
+    while (alerts.length === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(alerts.length, 1);
+    const alert = alerts[0]!;
+    assert.equal(alert.userId, owner.userId);
+    assert.ok(!/<(?!\/?b>)/.test(alert.html), alert.html);
+    assert.ok(
+      alert.link.endsWith(`/solutions/tg-reply-bot?conversation=${conversationId}#conversations`),
+    );
+
+    // Владелец отвечает на уведомление в Telegram: текст, каким его вернёт Telegram.
+    const text = alert.html.replace(/&#(\d+);/g, (_, code: string) =>
+      String.fromCharCode(Number(code)),
+    );
+    const port = (
+      telegramBotService as unknown as {
+        takeoverReplies: {
+          reply(
+            userId: string,
+            botText: string,
+            content: string,
+            key: { chatId: number; messageId: number },
+          ): Promise<{ ok: boolean; message: string } | null>;
+        };
+      }
+    ).takeoverReplies;
+    const result = await port.reply(owner.userId, text, 'Да, завтра.', { chatId: 5, messageId: 7 });
+    assert.deepEqual(result, { ok: true, message: '✅ Отправлено клиенту.' });
+    const history = (await (
+      await fetch(
+        `${app.base}/api/b/tg-reply-bot/conversations/${conversationId}?visitorId=${visitorId}`,
+      )
+    ).json()) as { messages: Array<{ content: string; author?: string }>; humanReplying: boolean };
+    assert.deepEqual(history.messages.at(-1), {
+      ...history.messages.at(-1),
+      content: 'Да, завтра.',
+      author: 'owner',
+    });
+    assert.equal(history.humanReplying, true);
+  } finally {
+    app.close();
   }
 });
