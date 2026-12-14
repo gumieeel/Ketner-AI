@@ -16,6 +16,8 @@ import {
   listBotLeads,
   rateBotMessage,
   saveBot,
+  saveCase,
+  LIMITS,
   setBotLeadStatus,
   type BotConversationView,
   type BotDiagram,
@@ -27,6 +29,7 @@ import {
   type SolutionDetails,
 } from '@/features/builder/api';
 import { TIERS } from '@/features/billing/tiers';
+import { correctionCaseInput, correctionCriteria } from '@/features/builder/correction-case';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format-date';
@@ -55,7 +58,14 @@ import { notionApi, type NotionLeadDelivery } from '@/features/notion/api';
  * сегодня, проба «как клиент», заявки, диалоги с исправлением ответов, настройки страницы.
  * Поведение бота (знания, тон, запреты) — в общих настройках версиями, как у помощника.
  */
-export function BotPanel({ details }: { details: SolutionDetails }) {
+export function BotPanel({
+  details,
+  onDetails,
+}: {
+  details: SolutionDetails;
+  /** Вопрос из 👎 добавлен в «Проверку агента»: свежие данные решения (тест-кейсы). */
+  onDetails?: (details: SolutionDetails) => void;
+}) {
   const id = details.solution.id;
   const [overview, setOverview] = useState<BotOverview | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -104,6 +114,11 @@ export function BotPanel({ details }: { details: SolutionDetails }) {
         id={id}
         overview={overview}
         bookingConversations={bookingConversations}
+        casesLeft={LIMITS.cases - details.cases.length}
+        onAddCase={async (input, criteria) => {
+          const next = await saveCase(id, { input, criteria });
+          onDetails?.(next);
+        }}
         onSave={save}
         onDeleted={() => {
           setLeadsVersion((value) => value + 1);
@@ -747,12 +762,17 @@ function ConversationsSection({
   id,
   overview,
   bookingConversations,
+  casesLeft,
+  onAddCase,
   onSave,
   onDeleted,
 }: {
   id: string;
   overview: BotOverview;
   bookingConversations: ReadonlySet<string>;
+  /** Сколько ещё вопросов можно добавить в «Проверку агента». */
+  casesLeft: number;
+  onAddCase: (input: string, criteria: string[]) => Promise<void>;
   onSave: (patch: Partial<BotSettings>) => Promise<void>;
   onDeleted: () => void;
 }) {
@@ -872,6 +892,8 @@ function ConversationsSection({
                               : ''
                           }
                           canCorrect={overview.settings.corrections.length < BOT_LIMITS.corrections}
+                          canAddCase={casesLeft > 0}
+                          onAddCase={onAddCase}
                           onCorrect={(question, answer) =>
                             onSave({
                               corrections: [...overview.settings.corrections, { question, answer }],
@@ -931,19 +953,30 @@ function ConversationMessage({
   message,
   question,
   canCorrect,
+  canAddCase,
   onCorrect,
+  onAddCase,
   onRate,
 }: {
   message: BotMessageView;
   question: string;
   canCorrect: boolean;
+  /** В «Проверке агента» есть место для ещё одного вопроса. */
+  canAddCase: boolean;
   onCorrect: (question: string, answer: string) => Promise<void>;
+  /** Вопрос клиента и исправленный ответ — вопросом «Проверки агента». */
+  onAddCase: (input: string, criteria: string[]) => Promise<void>;
   /** 👍/👎 владельца; `null` — снять. 👎 открывает исправление ответа. */
   onRate: (rating: BotMessageRating | null) => Promise<void>;
 }) {
   const translator = useTranslation();
-  const { t } = translator;
+  const { t, language } = translator;
   const answerId = useId();
+  const caseId = useId();
+  // После 👎 исправление сразу становится и вопросом проверки (флажок включён).
+  const [addCase, setAddCase] = useState(true);
+  const [caseAdded, setCaseAdded] = useState(false);
+  const [caseError, setCaseError] = useState<unknown>(null);
   const [editing, setEditing] = useState(false);
   const [answer, setAnswer] = useState(message.content);
   const [busy, setBusy] = useState(false);
@@ -1033,9 +1066,10 @@ function ConversationMessage({
       {rateError ? <ErrorNotice error={rateError} redirect="/solutions" /> : null}
       {saved ? (
         <p role="status" className="text-[13px] text-success">
-          {t('builder.bot.settings.saved')}
+          {caseAdded ? t('builder.bot.rating.caseAdded') : t('builder.bot.settings.saved')}
         </p>
       ) : null}
+      {caseError ? <ErrorNotice error={caseError} redirect="/solutions" /> : null}
       {editing ? (
         <form
           className="mt-1 flex w-full flex-col gap-2 rounded-xl border border-stroke-strong px-4 py-3"
@@ -1043,13 +1077,23 @@ function ConversationMessage({
             event.preventDefault();
             setBusy(true);
             setError(null);
-            onCorrect(
-              question.slice(0, BOT_LIMITS.correctionChars),
-              answer.trim().slice(0, BOT_LIMITS.correctionChars),
-            )
-              .then(() => {
+            const fixed = answer.trim().slice(0, BOT_LIMITS.correctionChars);
+            const withCase = rating === 'bad' && canAddCase && addCase;
+            onCorrect(question.slice(0, BOT_LIMITS.correctionChars), fixed)
+              .then(async () => {
                 setEditing(false);
                 setSaved(true);
+                if (!withCase) return;
+                // Исправление уже сохранено; сбой проверки показывается отдельно.
+                try {
+                  await onAddCase(
+                    correctionCaseInput(question),
+                    correctionCriteria(fixed, language),
+                  );
+                  setCaseAdded(true);
+                } catch (caught) {
+                  setCaseError(caught);
+                }
               })
               .catch(setError)
               .finally(() => setBusy(false));
@@ -1066,6 +1110,20 @@ function ConversationMessage({
             onChange={(event) => setAnswer(event.target.value)}
             className={textareaClass}
           />
+          {rating === 'bad' && canAddCase ? (
+            <div className="flex items-start gap-2">
+              <input
+                id={caseId}
+                type="checkbox"
+                checked={addCase}
+                onChange={(event) => setAddCase(event.target.checked)}
+                className="mt-1 size-4 accent-accent"
+              />
+              <label htmlFor={caseId} className="text-[13px] leading-5 text-muted">
+                {t('builder.bot.rating.addCase')}
+              </label>
+            </div>
+          ) : null}
           {error ? <ErrorNotice error={error} redirect="/solutions" /> : null}
           <div className="flex gap-2">
             <Button type="submit" size="sm" loading={busy} disabled={busy || !answer.trim()}>
