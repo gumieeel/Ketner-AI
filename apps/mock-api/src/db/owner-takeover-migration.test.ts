@@ -15,11 +15,11 @@ const proposal = doc('0023_conversation_takeover.proposal.sql');
 const rollback = doc('0023_conversation_takeover.rollback.sql');
 const MARKER = 'ALTER TABLE bot_conversations\n';
 
-test('0023: после 0022 и последняя, текст дословно совпадает с одобренным', () => {
+test('0023: после 0022, перед 0024, текст дословно совпадает с одобренным', () => {
   const index = MIGRATIONS.findIndex((migration) => migration.id === '0023_conversation_takeover');
   const entry = MIGRATIONS[index]!;
   assert.equal(MIGRATIONS[index - 1]?.id, '0022_agent_worker');
-  assert.equal(index, MIGRATIONS.length - 1);
+  assert.equal(MIGRATIONS[index + 1]?.id, '0024_bot_reply_drafts');
   const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
   assert.equal(entry.sql.slice(entry.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);
   // Раздел 4 документа показывает те же команды (без комментариев к колонкам).

@@ -25,6 +25,7 @@ test('0017: текст после заголовка дословно совпа
       '0021_amocrm_provider',
       '0022_agent_worker',
       '0023_conversation_takeover',
+      '0024_bot_reply_drafts',
     ],
   );
   assert.ok(proposal.includes(MARKER));
