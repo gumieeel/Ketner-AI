@@ -558,6 +558,11 @@ export class WhatsAppChannelRuntime {
       });
     }
     const first = execution.inputMeta.firstReply === true;
+    // «Черновик»: ответ ждёт владельца — клиенту только «Ответ проверяет сотрудник» (раз в час).
+    if (reply.awaitingReview) {
+      if (reply.text) await this.deliver(journal, execution, channel, chat, reply, solution, first);
+      return;
+    }
     const sent = await this.deliver(journal, execution, channel, chat, reply, solution, first);
     if (sent && reply.offerContact) await this.startLead(channel, chat.waUser, reply.language);
   }
@@ -746,7 +751,12 @@ export class WhatsAppChannelRuntime {
    * (docs/AGENT_WORKER_V1.md, 6.1, пункт 5): только в окне 24 часа от последнего сообщения клиента и
    * не после «стоп». `visitorId` — `wa:<номер>` разговора.
    */
-  async notifyCustomer(solutionId: string, visitorId: string, text: string): Promise<string> {
+  async notifyCustomer(
+    solutionId: string,
+    visitorId: string,
+    text: string,
+    options: { offerContact?: boolean } = {},
+  ): Promise<string> {
     const waUser = visitorId.startsWith('wa:') ? visitorId.slice(3) : '';
     const channel = this.deps.channels.forSolution(solutionId);
     if (!WA_USER.test(waUser) || !channel || channel.status !== 'connected') return 'no_channel';
@@ -755,7 +765,15 @@ export class WhatsAppChannelRuntime {
     if (!chat || this.now() - Date.parse(chat.lastInboundAt) > SERVICE_WINDOW_MS)
       return 'outside_window';
     if (chat.stoppedAt) return 'stopped';
-    return this.send(channel, waUser, text.slice(0, 4096));
+    const outcome = await this.send(channel, waUser, text.slice(0, 4096));
+    // «Черновик»: ответ с формой или срок вышел — диалог заявки сразу за сообщением.
+    if (outcome === 'sent' && options.offerContact) {
+      const bots = this.deps.bots();
+      const solution = bots ? await bots.channelBot(solutionId, channel.userId) : null;
+      const language = (solution && (await bots!.channelLanguage(solution))) ?? 'ru';
+      await this.startLead(channel, waUser, language);
+    }
+    return outcome;
   }
 
   /**

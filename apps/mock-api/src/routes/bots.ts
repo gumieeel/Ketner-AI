@@ -4,9 +4,11 @@
  *
  *   GET  /api/b/:slug                       имя, приветствие, кнопки, статус бота
  *   GET  /api/b/:slug/conversations/:conversationId?visitorId=…  история диалога посетителя и
- *        `humanReplying` (разговор ведёт владелец: страница опрашивает историю раз в 5 с)
+ *        `humanReplying` (разговор ведёт владелец: страница опрашивает историю раз в 5 с) и
+ *        `awaitingReview` («Черновик»: ответ агента ждёт владельца — тот же опрос)
  *   POST /api/b/:slug/messages              `{ visitorId, conversationId?, content }` → ответ бота
- *        (`message: null, humanReplying: true` — агент молчит, отвечает человек)
+ *        (`message: null, humanReplying: true` — агент молчит, отвечает человек;
+ *        `message: null, awaitingReview: true` — ответ агента ждёт владельца)
  *   POST /api/b/:slug/leads                 `{ visitorId, conversationId?, name, contact, question? }`
  *   POST /api/b/:slug/seen                  виджет открыт на сайте (адрес — из Origin), всегда 204
  *
@@ -137,6 +139,7 @@ export function createBotsRouter(deps: BotsRouterDeps): Router {
       conversationId: result.conversationId,
       message: result.message,
       humanReplying: result.humanReplying,
+      awaitingReview: result.awaitingReview,
       notices: result.notices,
     });
   });

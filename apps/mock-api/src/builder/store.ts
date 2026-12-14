@@ -18,6 +18,8 @@ import type {
   TestCase,
   TestRun,
   BotMessageRating,
+  BotReplyDraft,
+  BotReplyDraftStatus,
 } from './types.js';
 import type { ContactState } from './contact-policy.js';
 
@@ -177,6 +179,57 @@ export interface BuilderStore {
     to: string,
     limit: number,
   ): Promise<UnansweredQuestion[]>;
+
+  // ─── «Черновик» (docs/DRAFT_MODE.md, таблица 0024) ─────────────────────────
+  /**
+   * Новый ждущий черновик. Прежний ждущий в этом разговоре становится `superseded` (раздел 2) и
+   * возвращается — снять его кнопки у владельца. В разговоре ждёт не больше одного черновика.
+   */
+  createDraft(draft: BotReplyDraft): Promise<{ superseded: BotReplyDraft[] }>;
+  /** Черновик владельца по id (чужой или нет такого — `null`). */
+  getDraft(ownerId: string, id: string): Promise<BotReplyDraft | null>;
+  /** Ждущий черновик разговора (клиент видит «Ответ проверяет сотрудник»). */
+  pendingDraft(solutionId: string, conversationId: string): Promise<BotReplyDraft | null>;
+  /** Ждущие черновики решения владельца, новые первыми (кабинет). */
+  listPendingDrafts(ownerId: string, solutionId: string): Promise<BotReplyDraft[]>;
+  /** Время последнего черновика разговора (Telegram: «Ответ проверяет сотрудник» раз в час). */
+  lastDraftAt(solutionId: string, conversationId: string): Promise<string | null>;
+  /** Черновики решения с `since`: всего и отправлено без правок (кабинет, «пора выключать»). */
+  draftStats(solutionId: string, since: string): Promise<{ total: number; sentAsIs: number }>;
+  /**
+   * Решение владельца одной командой (раздел 2, «Атомарность»): ждущий черновик с действующим
+   * сроком становится `sent`/`edited`, ответ `message` записывается в разговор. Иначе — причина:
+   * чужой или нет (`not_found`), срок вышел (`expired`), уже решён (`decided`).
+   */
+  decideDraft(
+    ownerId: string,
+    id: string,
+    status: 'sent' | 'edited',
+    message: BotMessage,
+  ): Promise<
+    | { ok: true; draft: BotReplyDraft }
+    | { ok: false; reason: 'not_found' | 'expired' | 'decided'; draft: BotReplyDraft | null }
+  >;
+  /**
+   * Закрыть ждущие черновики без отправки: истёкшие к `now` (обход сроков), разговора («Ответить
+   * самому») или решения (выключен «Черновик»). Возвращает закрытые.
+   */
+  closeDrafts(
+    where: { due: true } | { conversationId: string } | { solutionId: string },
+    status: Extract<BotReplyDraftStatus, 'expired' | 'cancelled'>,
+    now: string,
+    limit?: number,
+  ): Promise<BotReplyDraft[]>;
+  /** Сообщение владельцу с кнопками отправлено: запомнить, чтобы снять кнопки. */
+  setDraftOwnerMessage(id: string, chatId: number, messageId: number): Promise<void>;
+  /** «Исправить» в Telegram: вопрос бота отправлен. Только ждущий черновик владельца. */
+  setDraftEditPrompt(ownerId: string, id: string, promptMessageId: number): Promise<boolean>;
+  /** Ждущий черновик по вопросу «Исправить» в чате владельца. */
+  draftByEditPrompt(
+    ownerId: string,
+    chatId: number,
+    promptMessageId: number,
+  ): Promise<BotReplyDraft | null>;
 }
 
 /** Вопрос клиента без ответа в данных владельца (builder/weekly-leads.ts). */
@@ -205,6 +258,7 @@ export class MemoryBuilderStore implements BuilderStore {
   private readonly conversations = new Map<string, BotConversation>();
   private readonly botMessages: BotMessage[] = [];
   private readonly leads = new Map<string, BotLead>();
+  private readonly drafts = new Map<string, BotReplyDraft>();
 
   private owns(ownerId: string, solutionId: string): boolean {
     return this.solutions.get(solutionId)?.ownerId === ownerId;
@@ -258,6 +312,7 @@ export class MemoryBuilderStore implements BuilderStore {
     for (let index = this.botMessages.length - 1; index >= 0; index -= 1)
       if (this.botMessages[index]!.solutionId === id) this.botMessages.splice(index, 1);
     for (const [key, item] of this.leads) if (item.solutionId === id) this.leads.delete(key);
+    for (const [key, item] of this.drafts) if (item.solutionId === id) this.drafts.delete(key);
     for (const [key, thread] of this.threads) {
       if (thread.solutionId !== id) continue;
       this.threads.delete(key);
@@ -536,6 +591,8 @@ export class MemoryBuilderStore implements BuilderStore {
     for (let index = this.botMessages.length - 1; index >= 0; index -= 1)
       if (this.botMessages[index]!.conversationId === conversationId)
         this.botMessages.splice(index, 1);
+    for (const [key, item] of this.drafts)
+      if (item.conversationId === conversationId) this.drafts.delete(key);
     let leads = 0;
     for (const [key, item] of this.leads)
       if (item.solutionId === solutionId && item.conversationId === conversationId) {
@@ -627,6 +684,133 @@ export class MemoryBuilderStore implements BuilderStore {
       .reverse()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, limit);
+  }
+
+  // ─── «Черновик» ────────────────────────────────────────────────────────────
+
+  async createDraft(draft: BotReplyDraft) {
+    const superseded: BotReplyDraft[] = [];
+    for (const item of this.drafts.values()) {
+      if (item.conversationId !== draft.conversationId || item.status !== 'pending') continue;
+      Object.assign(item, {
+        status: 'superseded',
+        decidedAt: draft.createdAt,
+        updatedAt: draft.createdAt,
+      });
+      superseded.push(clone(item));
+    }
+    this.drafts.set(draft.id, clone(draft));
+    return { superseded };
+  }
+
+  async getDraft(ownerId: string, id: string) {
+    const found = this.drafts.get(id);
+    return found && found.ownerId === ownerId ? clone(found) : null;
+  }
+
+  async pendingDraft(solutionId: string, conversationId: string) {
+    const found = [...this.drafts.values()].find(
+      (item) =>
+        item.solutionId === solutionId &&
+        item.conversationId === conversationId &&
+        item.status === 'pending',
+    );
+    return found ? clone(found) : null;
+  }
+
+  async listPendingDrafts(ownerId: string, solutionId: string) {
+    return [...this.drafts.values()]
+      .filter(
+        (item) =>
+          item.ownerId === ownerId && item.solutionId === solutionId && item.status === 'pending',
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(clone);
+  }
+
+  async lastDraftAt(solutionId: string, conversationId: string) {
+    let last: string | null = null;
+    for (const item of this.drafts.values())
+      if (item.solutionId === solutionId && item.conversationId === conversationId)
+        if (last === null || item.createdAt > last) last = item.createdAt;
+    return last;
+  }
+
+  async draftStats(solutionId: string, since: string) {
+    const recent = [...this.drafts.values()].filter(
+      (item) => item.solutionId === solutionId && item.createdAt >= since,
+    );
+    return {
+      total: recent.length,
+      sentAsIs: recent.filter((item) => item.status === 'sent').length,
+    };
+  }
+
+  async decideDraft(
+    ownerId: string,
+    id: string,
+    status: 'sent' | 'edited',
+    message: BotMessage,
+  ): Promise<
+    | { ok: true; draft: BotReplyDraft }
+    | { ok: false; reason: 'not_found' | 'expired' | 'decided'; draft: BotReplyDraft | null }
+  > {
+    const found = this.drafts.get(id);
+    if (!found || found.ownerId !== ownerId) return { ok: false, reason: 'not_found', draft: null };
+    if (found.status !== 'pending') return { ok: false, reason: 'decided', draft: clone(found) };
+    if (found.decideUntil <= message.createdAt)
+      return { ok: false, reason: 'expired', draft: clone(found) };
+    Object.assign(found, {
+      status,
+      decidedAt: message.createdAt,
+      sentMessageId: message.id,
+      updatedAt: message.createdAt,
+    });
+    await this.addBotMessage(message);
+    return { ok: true, draft: clone(found) };
+  }
+
+  async closeDrafts(
+    where: { due: true } | { conversationId: string } | { solutionId: string },
+    status: 'expired' | 'cancelled',
+    now: string,
+    limit = 100,
+  ) {
+    const closed: BotReplyDraft[] = [];
+    for (const item of this.drafts.values()) {
+      if (closed.length >= limit) break;
+      if (item.status !== 'pending') continue;
+      if ('due' in where && item.decideUntil > now) continue;
+      if ('conversationId' in where && item.conversationId !== where.conversationId) continue;
+      if ('solutionId' in where && item.solutionId !== where.solutionId) continue;
+      Object.assign(item, { status, decidedAt: now, updatedAt: now });
+      closed.push(clone(item));
+    }
+    return closed;
+  }
+
+  async setDraftOwnerMessage(id: string, chatId: number, messageId: number) {
+    const found = this.drafts.get(id);
+    if (found) found.ownerChat = { chatId, messageId };
+  }
+
+  async setDraftEditPrompt(ownerId: string, id: string, promptMessageId: number) {
+    const found = this.drafts.get(id);
+    if (!found || found.ownerId !== ownerId || found.status !== 'pending' || !found.ownerChat)
+      return false;
+    found.editPromptMessageId = promptMessageId;
+    return true;
+  }
+
+  async draftByEditPrompt(ownerId: string, chatId: number, promptMessageId: number) {
+    const found = [...this.drafts.values()].find(
+      (item) =>
+        item.ownerId === ownerId &&
+        item.status === 'pending' &&
+        item.ownerChat?.chatId === chatId &&
+        item.editPromptMessageId === promptMessageId,
+    );
+    return found ? clone(found) : null;
   }
 
   async listLeads(ownerId: string, solutionId: string, limit: number) {
@@ -879,7 +1063,14 @@ const toBotMessage = (row: BotMessageRow): BotMessage => {
   const data = json<
     Pick<
       BotMessage,
-      'model' | 'offerContact' | 'noAnswer' | 'rating' | 'author' | 'notice' | 'delivery'
+      | 'model'
+      | 'offerContact'
+      | 'noAnswer'
+      | 'rating'
+      | 'author'
+      | 'notice'
+      | 'delivery'
+      | 'reviewed'
     >
   >(row.data, {
     model: null,
@@ -899,11 +1090,70 @@ const toBotMessage = (row: BotMessageRow): BotMessage => {
     ...(data.author === 'owner' || data.author === 'notice' ? { author: data.author } : {}),
     ...(data.notice === 'takeover' || data.notice === 'released' ? { notice: data.notice } : {}),
     ...(typeof data.delivery === 'string' ? { delivery: data.delivery } : {}),
+    ...(data.reviewed === 'sent' || data.reviewed === 'edited' ? { reviewed: data.reviewed } : {}),
     creditsUsd: Number(row.credits_usd),
     status: row.status,
     createdAt: iso(row.created_at),
   };
 };
+
+/** `bot_messages.data`: всё, кроме колонок. */
+const botMessageData = (message: BotMessage) =>
+  JSON.stringify({
+    model: message.model,
+    offerContact: message.offerContact,
+    ...(message.noAnswer === true ? { noAnswer: true } : {}),
+    ...(message.author ? { author: message.author } : {}),
+    ...(message.notice ? { notice: message.notice } : {}),
+    ...(message.delivery ? { delivery: message.delivery } : {}),
+    ...(message.reviewed ? { reviewed: message.reviewed } : {}),
+  });
+
+interface DraftRow {
+  id: string;
+  user_id: string;
+  solution_id: string;
+  conversation_id: string;
+  question_message_id: string;
+  content: string;
+  offer_contact: boolean;
+  status: BotReplyDraftStatus;
+  decide_until: string | Date;
+  decided_at: string | Date | null;
+  sent_message_id: string | null;
+  owner_chat_id: number | string | null;
+  owner_message_id: number | string | null;
+  edit_prompt_message_id: number | string | null;
+  created_at: string | Date;
+  updated_at: string | Date;
+}
+
+const DRAFT_COLUMNS =
+  'id, user_id, solution_id, conversation_id, question_message_id, content, offer_contact, status, ' +
+  'decide_until, decided_at, sent_message_id, owner_chat_id, owner_message_id, ' +
+  'edit_prompt_message_id, created_at, updated_at';
+
+const toDraft = (row: DraftRow): BotReplyDraft => ({
+  id: row.id,
+  ownerId: row.user_id,
+  solutionId: row.solution_id,
+  conversationId: row.conversation_id,
+  questionMessageId: row.question_message_id,
+  content: row.content,
+  offerContact: row.offer_contact === true,
+  status: row.status,
+  decideUntil: iso(row.decide_until),
+  decidedAt: row.decided_at ? iso(row.decided_at) : null,
+  sentMessageId: row.sent_message_id,
+  ownerChat:
+    row.owner_chat_id !== null && row.owner_message_id !== null
+      ? { chatId: Number(row.owner_chat_id), messageId: Number(row.owner_message_id) }
+      : null,
+  editPromptMessageId:
+    row.edit_prompt_message_id === null ? null : Number(row.edit_prompt_message_id),
+  createdAt: iso(row.created_at),
+  updatedAt: iso(row.updated_at),
+});
 
 interface LeadRow {
   id: string;
@@ -1301,14 +1551,7 @@ export class PostgresBuilderStore implements BuilderStore {
         message.ownerId,
         message.role,
         message.content,
-        JSON.stringify({
-          model: message.model,
-          offerContact: message.offerContact,
-          ...(message.noAnswer === true ? { noAnswer: true } : {}),
-          ...(message.author ? { author: message.author } : {}),
-          ...(message.notice ? { notice: message.notice } : {}),
-          ...(message.delivery ? { delivery: message.delivery } : {}),
-        }),
+        botMessageData(message),
         message.creditsUsd,
         message.status,
         message.createdAt,
@@ -1598,5 +1841,193 @@ export class PostgresBuilderStore implements BuilderStore {
       [leadId, ownerId],
     );
     return rows[0] ? toLead(rows[0]) : null;
+  }
+
+  // ─── «Черновик» (таблица bot_reply_drafts, 0024) ───────────────────────────
+
+  async createDraft(draft: BotReplyDraft) {
+    // Две команды без транзакции: прежний ждущий закрывается, новый вставляется. Параллельный
+    // черновик того же разговора (уникальный частичный индекс) — ещё один круг: он тоже заменяется.
+    const superseded: BotReplyDraft[] = [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const closed = await this.db.query<DraftRow>(
+        `UPDATE bot_reply_drafts
+            SET status = 'superseded', decided_at = $2::timestamptz, updated_at = $2::timestamptz
+          WHERE conversation_id = $1 AND status = 'pending'
+          RETURNING ${DRAFT_COLUMNS}`,
+        [draft.conversationId, draft.createdAt],
+      );
+      superseded.push(...closed.map(toDraft));
+      const inserted = await this.db.query<{ id: string }>(
+        `INSERT INTO bot_reply_drafts (${DRAFT_COLUMNS})
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8::timestamptz, NULL, NULL, NULL, NULL,
+                 NULL, $9::timestamptz, $9::timestamptz)
+         ON CONFLICT (conversation_id) WHERE status = 'pending' DO NOTHING
+         RETURNING id`,
+        [
+          draft.id,
+          draft.ownerId,
+          draft.solutionId,
+          draft.conversationId,
+          draft.questionMessageId,
+          draft.content,
+          draft.offerContact,
+          draft.decideUntil,
+          draft.createdAt,
+        ],
+      );
+      if (inserted.length > 0) return { superseded };
+    }
+    throw new Error('builder: черновик не записан — разговор занят параллельным черновиком');
+  }
+
+  async getDraft(ownerId: string, id: string) {
+    const rows = await this.db.query<DraftRow>(
+      `SELECT ${DRAFT_COLUMNS} FROM bot_reply_drafts WHERE id = $1 AND user_id = $2`,
+      [id, ownerId],
+    );
+    return rows[0] ? toDraft(rows[0]) : null;
+  }
+
+  async pendingDraft(solutionId: string, conversationId: string) {
+    const rows = await this.db.query<DraftRow>(
+      `SELECT ${DRAFT_COLUMNS} FROM bot_reply_drafts
+        WHERE conversation_id = $1 AND solution_id = $2 AND status = 'pending'`,
+      [conversationId, solutionId],
+    );
+    return rows[0] ? toDraft(rows[0]) : null;
+  }
+
+  async listPendingDrafts(ownerId: string, solutionId: string) {
+    const rows = await this.db.query<DraftRow>(
+      `SELECT ${DRAFT_COLUMNS} FROM bot_reply_drafts
+        WHERE solution_id = $1 AND user_id = $2 AND status = 'pending'
+        ORDER BY created_at DESC LIMIT 100`,
+      [solutionId, ownerId],
+    );
+    return rows.map(toDraft);
+  }
+
+  async lastDraftAt(solutionId: string, conversationId: string) {
+    const rows = await this.db.query<{ at: string | Date | null }>(
+      `SELECT max(created_at) AS at FROM bot_reply_drafts
+        WHERE conversation_id = $1 AND solution_id = $2`,
+      [conversationId, solutionId],
+    );
+    return rows[0]?.at ? iso(rows[0].at) : null;
+  }
+
+  async draftStats(solutionId: string, since: string) {
+    const rows = await this.db.query<{ total: number | string; sent: number | string }>(
+      `SELECT count(*) AS total, count(*) FILTER (WHERE status = 'sent') AS sent
+         FROM bot_reply_drafts WHERE solution_id = $1 AND created_at >= $2::timestamptz`,
+      [solutionId, since],
+    );
+    return { total: Number(rows[0]?.total ?? 0), sentAsIs: Number(rows[0]?.sent ?? 0) };
+  }
+
+  async decideDraft(
+    ownerId: string,
+    id: string,
+    status: 'sent' | 'edited',
+    message: BotMessage,
+  ): Promise<
+    | { ok: true; draft: BotReplyDraft }
+    | { ok: false; reason: 'not_found' | 'expired' | 'decided'; draft: BotReplyDraft | null }
+  > {
+    // Одна команда: черновик решён, ответ в разговоре, счётчик разговора — вместе. Двойное нажатие,
+    // кабинет и Telegram, нажатие и срок — побеждает одно.
+    const rows = await this.db.query<DraftRow>(
+      `WITH decided AS (
+         UPDATE bot_reply_drafts
+            SET status = $3, decided_at = $4::timestamptz, sent_message_id = $5,
+                updated_at = $4::timestamptz
+          WHERE id = $1 AND user_id = $2 AND status = 'pending' AND decide_until > $4::timestamptz
+          RETURNING ${DRAFT_COLUMNS}
+       ), saved AS (
+         INSERT INTO bot_messages (${BOT_MESSAGE_COLUMNS})
+         SELECT $5, conversation_id, solution_id, user_id, 'assistant', $6, $7::text::jsonb, 0,
+                'complete', $4::timestamptz
+           FROM decided
+         RETURNING conversation_id
+       ), counted AS (
+         UPDATE bot_conversations c
+            SET message_count = c.message_count + 1, updated_at = $4::timestamptz
+           FROM saved WHERE c.id = saved.conversation_id
+         RETURNING c.id
+       )
+       SELECT ${DRAFT_COLUMNS} FROM decided, (SELECT count(*) FROM counted) AS done`,
+      [
+        id,
+        ownerId,
+        status,
+        message.createdAt,
+        message.id,
+        message.content,
+        botMessageData(message),
+      ],
+    );
+    if (rows[0]) return { ok: true, draft: toDraft(rows[0]) };
+    const draft = await this.getDraft(ownerId, id);
+    if (!draft) return { ok: false, reason: 'not_found', draft: null };
+    return {
+      ok: false,
+      reason: draft.status === 'pending' ? 'expired' : 'decided',
+      draft,
+    };
+  }
+
+  async closeDrafts(
+    where: { due: true } | { conversationId: string } | { solutionId: string },
+    status: 'expired' | 'cancelled',
+    now: string,
+    limit = 100,
+  ) {
+    const [filter, value] =
+      'due' in where
+        ? ['decide_until <= $1::timestamptz', null]
+        : 'conversationId' in where
+          ? ['conversation_id = $4', where.conversationId]
+          : ['solution_id = $4', where.solutionId];
+    const rows = await this.db.query<DraftRow>(
+      `UPDATE bot_reply_drafts
+          SET status = $2, decided_at = $1::timestamptz, updated_at = $1::timestamptz
+        WHERE id IN (
+          SELECT id FROM bot_reply_drafts
+           WHERE status = 'pending' AND ${filter}
+           ORDER BY decide_until LIMIT $3
+           FOR UPDATE SKIP LOCKED
+        ) AND status = 'pending'
+        RETURNING ${DRAFT_COLUMNS}`,
+      value === null ? [now, status, limit] : [now, status, limit, value],
+    );
+    return rows.map(toDraft);
+  }
+
+  async setDraftOwnerMessage(id: string, chatId: number, messageId: number) {
+    await this.db.query(
+      `UPDATE bot_reply_drafts SET owner_chat_id = $2, owner_message_id = $3 WHERE id = $1`,
+      [id, chatId, messageId],
+    );
+  }
+
+  async setDraftEditPrompt(ownerId: string, id: string, promptMessageId: number) {
+    const rows = await this.db.query<{ id: string }>(
+      `UPDATE bot_reply_drafts SET edit_prompt_message_id = $3
+        WHERE id = $1 AND user_id = $2 AND status = 'pending' AND owner_chat_id IS NOT NULL
+        RETURNING id`,
+      [id, ownerId, promptMessageId],
+    );
+    return rows.length > 0;
+  }
+
+  async draftByEditPrompt(ownerId: string, chatId: number, promptMessageId: number) {
+    const rows = await this.db.query<DraftRow>(
+      `SELECT ${DRAFT_COLUMNS} FROM bot_reply_drafts
+        WHERE owner_chat_id = $1 AND edit_prompt_message_id = $2 AND status = 'pending'
+          AND user_id = $3`,
+      [chatId, promptMessageId, ownerId],
+    );
+    return rows[0] ? toDraft(rows[0]) : null;
   }
 }

@@ -5,7 +5,7 @@ import { MIGRATIONS } from '../db/migration-list.js';
 import { openTestSql } from '../testing/sql.js';
 import { defaultConfig } from './service.js';
 import { MemoryBuilderStore, PostgresBuilderStore, type BuilderStore } from './store.js';
-import type { BotMessage, Solution, TestCase, TestRun } from './types.js';
+import type { BotMessage, BotReplyDraft, Solution, TestCase, TestRun } from './types.js';
 import { isToolConfig } from './types.js';
 
 const NOW = '2026-10-31T10:00:00.000Z';
@@ -1045,6 +1045,161 @@ test('«Ответить самому» в Postgres: та же логика', as
   try {
     await runMigrations(sql.db, MIGRATIONS);
     await takeoverContract(new PostgresBuilderStore(sql.runner));
+  } finally {
+    await sql.close();
+  }
+});
+
+async function draftContract(store: BuilderStore): Promise<void> {
+  await store.createSolution(
+    botSolution('d1', 'alice', 'd-one'),
+    { solutionId: 'd1', number: 1, config: defaultConfig('Бот', 'ru'), createdAt: NOW },
+    [],
+  );
+  const at = (minutes: number) => new Date(Date.parse(NOW) + minutes * 60_000).toISOString();
+  for (const id of ['dc1', 'dc2']) {
+    await store.createConversation({
+      id,
+      solutionId: 'd1',
+      ownerId: 'alice',
+      visitorId: `v-${id}`,
+      messageCount: 0,
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+  }
+  const draftId = (letter: string) => `dr${letter.repeat(24)}`;
+  const draft = (letter: string, conversationId: string, minutes: number): BotReplyDraft => ({
+    id: draftId(letter),
+    ownerId: 'alice',
+    solutionId: 'd1',
+    conversationId,
+    questionMessageId: `q-${letter}`,
+    content: `Черновик ${letter}`,
+    offerContact: false,
+    status: 'pending',
+    decideUntil: at(minutes + 15),
+    decidedAt: null,
+    sentMessageId: null,
+    ownerChat: null,
+    editPromptMessageId: null,
+    createdAt: at(minutes),
+    updatedAt: at(minutes),
+  });
+  const reply = (id: string, minutes: number, content = 'Ответ'): BotMessage => ({
+    id,
+    conversationId: 'dc1',
+    solutionId: 'd1',
+    ownerId: 'alice',
+    role: 'assistant',
+    content,
+    model: null,
+    offerContact: false,
+    reviewed: 'sent',
+    creditsUsd: 0,
+    status: 'complete',
+    createdAt: at(minutes),
+  });
+
+  assert.deepEqual(await store.createDraft(draft('a', 'dc1', 0)), { superseded: [] });
+  assert.equal((await store.pendingDraft('d1', 'dc1'))?.id, draftId('a'));
+  // Новый вопрос — прежний черновик заменён, ждёт только новый.
+  const second = await store.createDraft(draft('b', 'dc1', 1));
+  assert.deepEqual(
+    second.superseded.map((item) => [item.id, item.status, item.decidedAt]),
+    [[draftId('a'), 'superseded', at(1)]],
+  );
+  assert.equal((await store.pendingDraft('d1', 'dc1'))?.id, draftId('b'));
+  assert.equal(await store.lastDraftAt('d1', 'dc1'), at(1));
+  assert.equal(await store.lastDraftAt('d1', 'dc2'), null);
+
+  // Кнопки владельца и «Исправить» в Telegram.
+  await store.setDraftOwnerMessage(draftId('b'), 500, 77);
+  assert.deepEqual((await store.getDraft('alice', draftId('b')))?.ownerChat, {
+    chatId: 500,
+    messageId: 77,
+  });
+  assert.equal(await store.setDraftEditPrompt('bob', draftId('b'), 78), false);
+  assert.equal(await store.setDraftEditPrompt('alice', draftId('a'), 78), false, 'уже заменён');
+  assert.equal(await store.setDraftEditPrompt('alice', draftId('b'), 78), true);
+  assert.equal((await store.draftByEditPrompt('alice', 500, 78))?.id, draftId('b'));
+  assert.equal(await store.draftByEditPrompt('bob', 500, 78), null);
+  assert.equal(await store.draftByEditPrompt('alice', 501, 78), null);
+  assert.equal(await store.getDraft('bob', draftId('b')), null);
+
+  // Решение: чужой — не найден; заменённый — уже решён; после срока — срок вышел.
+  assert.deepEqual(await store.decideDraft('bob', draftId('b'), 'sent', reply('m-x', 2)), {
+    ok: false,
+    reason: 'not_found',
+    draft: null,
+  });
+  const stale = await store.decideDraft('alice', draftId('a'), 'sent', reply('m-x', 2));
+  assert.equal(!stale.ok && stale.reason, 'decided');
+  const late = await store.decideDraft('alice', draftId('b'), 'sent', reply('m-x', 16));
+  assert.equal(!late.ok && late.reason, 'expired');
+  assert.equal((await store.botHistory('d1', 'dc1', 10)).length, 0, 'ничего не записано');
+
+  // В срок: черновик решён, ответ в разговоре одной командой; второе нажатие — уже решён.
+  const sent = await store.decideDraft('alice', draftId('b'), 'edited', reply('m-1', 3, 'Свой'));
+  assert.ok(sent.ok);
+  assert.equal(sent.draft.status, 'edited');
+  assert.equal(sent.draft.sentMessageId, 'm-1');
+  assert.equal(sent.draft.decidedAt, at(3));
+  const history = await store.botHistory('d1', 'dc1', 10);
+  assert.deepEqual(
+    history.map((item) => [item.id, item.content, item.reviewed]),
+    [['m-1', 'Свой', 'sent']],
+  );
+  assert.equal((await store.getConversation('d1', 'dc1'))?.messageCount, 1);
+  const again = await store.decideDraft('alice', draftId('b'), 'sent', reply('m-2', 4));
+  assert.equal(!again.ok && again.reason, 'decided');
+  assert.equal((await store.botHistory('d1', 'dc1', 10)).length, 1);
+  assert.equal(await store.draftByEditPrompt('alice', 500, 78), null, 'решён — не ждёт');
+
+  // Обход сроков: только истёкшие; отмена по разговору и по решению.
+  await store.createDraft(draft('c', 'dc1', 5));
+  await store.createDraft(draft('d', 'dc2', 20));
+  assert.deepEqual(await store.closeDrafts({ due: true }, 'expired', at(19)), [], 'ещё не срок');
+  assert.deepEqual(await store.closeDrafts({ due: true }, 'expired', at(20)), [
+    { ...draft('c', 'dc1', 5), status: 'expired', decidedAt: at(20), updatedAt: at(20) },
+  ]);
+  assert.deepEqual(await store.closeDrafts({ due: true }, 'expired', at(20)), []);
+  assert.deepEqual(
+    (await store.listPendingDrafts('alice', 'd1')).map((item) => item.id),
+    [draftId('d')],
+  );
+  assert.deepEqual(await store.listPendingDrafts('bob', 'd1'), []);
+  assert.deepEqual(await store.closeDrafts({ conversationId: 'dc1' }, 'cancelled', at(21)), []);
+  await store.createDraft(draft('e', 'dc1', 21));
+  const cancelled = await store.closeDrafts({ solutionId: 'd1' }, 'cancelled', at(22));
+  assert.deepEqual(cancelled.map((item) => item.id).sort(), [draftId('d'), draftId('e')]);
+  assert.equal(await store.pendingDraft('d1', 'dc2'), null);
+  // За период: 5 черновиков, без правок — ни одного (b исправлен).
+  assert.deepEqual(await store.draftStats('d1', at(0)), { total: 5, sentAsIs: 0 });
+  assert.deepEqual(await store.draftStats('d1', at(6)), { total: 2, sentAsIs: 0 });
+
+  // Удаление разговора и решения удаляет черновики.
+  await store.createDraft(draft('f', 'dc2', 23));
+  await store.deleteConversation('alice', 'd1', 'dc1');
+  assert.equal(await store.getDraft('alice', draftId('b')), null);
+  assert.equal((await store.getDraft('alice', draftId('f')))?.status, 'pending');
+  await store.deleteSolution('alice', 'd1');
+  assert.equal(await store.getDraft('alice', draftId('f')), null);
+}
+
+test('«Черновик» в памяти: один ждущий, решение, сроки, отмена, удаление', async () => {
+  await draftContract(new MemoryBuilderStore());
+});
+
+test('«Черновик» в Postgres: та же логика', async (t) => {
+  const sql = await openTestSql();
+  if (!sql) {
+    t.skip('нет PGlite и TEST_DATABASE_URL');
+    return;
+  }
+  try {
+    await runMigrations(sql.db, MIGRATIONS);
+    await draftContract(new PostgresBuilderStore(sql.runner));
   } finally {
     await sql.close();
   }

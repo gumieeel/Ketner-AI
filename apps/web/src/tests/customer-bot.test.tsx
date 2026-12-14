@@ -1484,3 +1484,251 @@ describe('«Ответить самому» (docs/OWNER_TAKEOVER.md)', () => {
     expect(screen.queryByText('Ведёте вы')).toBeNull();
   });
 });
+
+describe('«Черновик» (docs/DRAFT_MODE.md)', () => {
+  beforeEach(() => {
+    resetPreferences();
+    resetAuth();
+    window.localStorage.clear();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    setSiteFeatures(null);
+    vi.unstubAllGlobals();
+  });
+
+  it('страница бота: «Ответ проверяет сотрудник», опрос раз в 5 с, ответ появляется — отметка уходит', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-14T10:01:00.000Z'));
+    const question = {
+      id: 'u1',
+      role: 'user',
+      content: 'Сколько стоит доставка?',
+      offerContact: false,
+      status: 'complete',
+      createdAt: '2026-12-14T10:00:01.000Z',
+    };
+    let history: { messages: unknown[]; humanReplying: boolean; awaitingReview: boolean } = {
+      messages: [question],
+      humanReplying: false,
+      awaitingReview: true,
+    };
+    const calls = stubFetch((call) => {
+      if (call.path === '/api/b/lisa-shop') return json(200, { bot: BOT });
+      if (call.path === '/api/b/lisa-shop/messages') {
+        return json(200, {
+          conversationId: 'conv-d',
+          message: null,
+          humanReplying: false,
+          awaitingReview: true,
+          notices: [],
+        });
+      }
+      if (call.path.startsWith('/api/b/lisa-shop/conversations/conv-d')) {
+        return json(200, history);
+      }
+      return json(404, { error: { code: 'bot_not_found' } });
+    });
+    renderRoute('/b/lisa-shop');
+    fireEvent.change(await screen.findByLabelText('Ваше сообщение'), {
+      target: { value: 'Сколько стоит доставка?' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    expect(
+      await screen.findByText('Ответ проверяет сотрудник — обычно это несколько минут.'),
+    ).toBeVisible();
+    expect(screen.queryByText('Бот печатает…')).toBeNull();
+    const polls = () =>
+      calls.filter((call) => call.path.startsWith('/api/b/lisa-shop/conversations/')).length;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(polls()).toBe(1);
+
+    // Владелец отправил черновик: ответ на странице, без подписи «Сотрудник», отметка уходит.
+    history = {
+      humanReplying: false,
+      awaitingReview: false,
+      messages: [
+        question,
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: 'Доставка — 300 ₽, бесплатно от 3000 ₽.',
+          offerContact: false,
+          status: 'complete',
+          createdAt: '2026-12-14T10:01:04.000Z',
+        },
+      ],
+    };
+    await vi.advanceTimersByTimeAsync(5_000);
+    const reply = await screen.findByText('Доставка — 300 ₽, бесплатно от 3000 ₽.');
+    expect(within(reply.closest('li')!).queryByText('Сотрудник')).toBeNull();
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Ответ проверяет сотрудник — обычно это несколько минут.'),
+      ).toBeNull(),
+    );
+  });
+
+  it('кабинет: переключатель и срок, счётчики; «Исправить» с флажком «Проверки агента»; 409 — понятный отказ', async () => {
+    setSiteFeatures({ discovery: true });
+    useAuth.setState({
+      status: 'authenticated',
+      token: 'mock-token',
+      user: { id: 'u1', email: 'owner@example.com', name: 'Owner' } as never,
+    });
+    const details = botDetails();
+    let overview = botOverview();
+    const draft = (id: string, content: string) => ({
+      id,
+      conversationId: 'c1',
+      questionMessageId: 'm1',
+      content,
+      status: 'pending',
+      decideUntil: '2026-12-14T10:15:00.000Z',
+      createdAt: '2026-12-14T10:00:00.000Z',
+    });
+    const userMessage = {
+      id: 'm1',
+      conversationId: 'c1',
+      role: 'user',
+      content: 'Можно <b>оплатить</b> картой?',
+      model: null,
+      offerContact: false,
+      status: 'complete',
+      chargedCredits: 0,
+      createdAt: '2026-12-14T10:00:00.000Z',
+    };
+    let conversationDraft: unknown = draft('dr1', 'Да, принимаем карты.');
+    const calls = stubFetch((call) => {
+      const path = call.path.replace(/^\/api\/solutions/, '');
+      if (path === '/b1') return json(200, details);
+      if (path === '/b1/bot' && call.method === 'GET') return json(200, overview);
+      if (path === '/b1/bot' && call.method === 'PUT') {
+        overview = {
+          ...overview,
+          settings: { ...overview.settings, ...(call.body as Partial<BotOverview['settings']>) },
+        };
+        return json(200, overview);
+      }
+      if (path === '/b1/leads') return json(200, { leads: [] });
+      if (path === '/b1/drafts') {
+        return json(200, {
+          enabled: overview.settings.draftMode?.enabled === true,
+          drafts: conversationDraft ? [conversationDraft] : [],
+          stats: { days: 7, total: 4, sentAsIs: 3 },
+        });
+      }
+      if (path === '/b1/cases' && call.method === 'POST') return json(200, details);
+      if (path === '/b1/conversations') {
+        return json(200, {
+          conversations: [
+            {
+              id: 'c1',
+              solutionId: 'b1',
+              messageCount: 1,
+              createdAt: '2026-12-14T10:00:00.000Z',
+              updatedAt: '2026-12-14T10:00:00.000Z',
+              takeover: null,
+              channel: 'web',
+            },
+          ],
+        });
+      }
+      if (path === '/b1/conversations/c1') {
+        return json(200, {
+          messages: [userMessage],
+          takeover: null,
+          channel: 'web',
+          draft: conversationDraft,
+        });
+      }
+      if (path === '/b1/drafts/dr1/edit' && call.method === 'POST') {
+        conversationDraft = draft('dr2', 'Наличные тоже.');
+        return json(200, {
+          message: {
+            ...userMessage,
+            id: 'a1',
+            role: 'assistant',
+            content: String(call.body?.content),
+            reviewed: 'edited',
+          },
+          draft: { ...draft('dr1', 'Да, принимаем карты.'), status: 'edited' },
+        });
+      }
+      if (path === '/b1/drafts/dr2/send' && call.method === 'POST') {
+        return json(409, {
+          error: {
+            code: 'draft_expired',
+            message: 'Срок решения вышел — клиенту уже предложили оставить контакт.',
+          },
+        });
+      }
+      return json(404, { error: { code: 'not_found', message: '' } });
+    });
+    renderRoute('/solutions/b1');
+
+    // Включить «Черновик» со сроком 5 минут; неверный срок — «Сохранить» неактивна.
+    const settings = await screen.findByRole('group', { name: 'Режим «Черновик»' });
+    expect(within(settings).queryByLabelText('Время на решение, минут:')).toBeNull();
+    fireEvent.click(
+      within(settings).getByLabelText('Черновик: ответы агента сначала проверяете вы'),
+    );
+    const minutes = within(settings).getByLabelText('Время на решение, минут:');
+    expect(minutes).toHaveValue(15);
+    const saveButton = within(settings).getByRole('button', { name: 'Сохранить режим' });
+    fireEvent.change(minutes, { target: { value: '4' } });
+    expect(saveButton).toBeDisabled();
+    fireEvent.change(minutes, { target: { value: '5' } });
+    fireEvent.click(saveButton);
+    expect(await screen.findByText('Сохранено.')).toBeVisible();
+    const put = calls.find(
+      (call) => call.path === '/api/solutions/b1/bot' && call.method === 'PUT',
+    );
+    expect(put?.body).toEqual({ draftMode: { enabled: true, minutes: 5 } });
+    expect(
+      await screen.findByText(
+        'За 7 дней черновиков: 4, отправлено без правок: 3. Если почти все уходят без правок — режим можно выключить.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByText('Ждут решения: 1 — откройте разговор ниже.')).toBeVisible();
+
+    // Черновик в разговоре: «Исправить» → свой текст, флажок включён — вопрос в «Проверку агента».
+    fireEvent.click(await screen.findByRole('button', { name: /Сообщений: 1/ }));
+    const card = await screen.findByRole('group', {
+      name: 'Черновик ответа — клиент его ещё не видел',
+    });
+    expect(within(card).getByText('Да, принимаем карты.')).toBeVisible();
+    fireEvent.click(within(card).getByRole('button', { name: 'Исправить' }));
+    const field = within(card).getByLabelText('Исправленный ответ клиенту');
+    expect(field).toHaveValue('Да, принимаем карты.');
+    expect(within(card).getByRole('checkbox')).toBeChecked();
+    fireEvent.change(field, { target: { value: 'Да, картой и по СБП.' } });
+    fireEvent.click(within(card).getByRole('button', { name: 'Отправить исправленный' }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('group', { name: 'Черновик ответа — клиент его ещё не видел' }),
+      ).toBeNull(),
+    );
+    expect(screen.getByText('Да, картой и по СБП.').closest('li')).toBeVisible();
+    const edit = calls.find((call) => call.path === '/api/solutions/b1/drafts/dr1/edit');
+    expect(edit?.body).toEqual({ content: 'Да, картой и по СБП.' });
+    const addedCase = calls.find(
+      (call) => call.path === '/api/solutions/b1/cases' && call.method === 'POST',
+    );
+    expect(String(addedCase?.body?.input)).toContain('Можно <b>оплатить</b> картой?');
+
+    // Новый черновик (опрос раз в 5 с не ждём — переоткрываем разговор); срок вышел — отказ сервера.
+    const conversation = screen.getByRole('button', { name: /Сообщений: 1/ });
+    fireEvent.click(conversation);
+    fireEvent.click(conversation);
+    const next = await screen.findByRole('group', {
+      name: 'Черновик ответа — клиент его ещё не видел',
+    });
+    fireEvent.click(within(next).getByRole('button', { name: 'Отправить' }));
+    expect(
+      await within(next).findByText(
+        'Срок решения вышел — клиенту уже предложили оставить контакт.',
+      ),
+    ).toBeVisible();
+  });
+});

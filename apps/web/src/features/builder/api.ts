@@ -73,7 +73,14 @@ export interface BotSettings {
    * `enabled`.
    */
   autoCheck?: { enabled?: boolean; models?: string };
+  /**
+   * «Черновик» (docs/DRAFT_MODE.md): ответы агента сначала проверяете вы; срок решения 5–120 минут.
+   * Нет поля — выключен.
+   */
+  draftMode?: { enabled: boolean; minutes: number };
 }
+
+export const DRAFT_MINUTES = { min: 5, max: 120, default: 15 } as const;
 
 /** Не больше стольких автопроверок агента в сутки (AUTO_CHECKS_PER_DAY на сервере). */
 export const AUTO_CHECKS_PER_DAY = 5;
@@ -576,6 +583,8 @@ export interface BotMessageView {
   author?: 'owner' | 'notice';
   /** Доставка вашего ответа: `sent`, `in_chat` (сайт) или код ошибки (`blocked`, `no_channel`…). */
   delivery?: string;
+  /** «Черновик»: ответ агента ушёл после вашей проверки — как есть или исправленным. */
+  reviewed?: 'sent' | 'edited';
   status: 'complete' | 'error';
   chargedCredits: number;
   createdAt: string;
@@ -659,6 +668,51 @@ export interface BotConversationDetails {
   messages: BotMessageView[];
   takeover: ConversationTakeover | null;
   channel: ConversationChannel;
+  /** «Черновик»: ответ агента ждёт вашего решения (клиент его ещё не видел). */
+  draft: BotReplyDraftView | null;
+}
+
+/** Черновик ответа агента (docs/DRAFT_MODE.md). */
+export interface BotReplyDraftView {
+  id: string;
+  conversationId: string;
+  questionMessageId: string;
+  content: string;
+  offerContact: boolean;
+  status: 'pending' | 'sent' | 'edited' | 'expired' | 'superseded' | 'cancelled';
+  decideUntil: string;
+  createdAt: string;
+}
+
+export interface BotDraftsOverview {
+  enabled: boolean;
+  drafts: BotReplyDraftView[];
+  /** За `days` дней: черновиков всего и отправлено без правок («пора выключать»). */
+  stats: { days: number; total: number; sentAsIs: number };
+}
+
+export async function fetchDrafts(id: string): Promise<BotDraftsOverview> {
+  return call(`/${enc(id)}/drafts`);
+}
+
+/** «Отправить»: ответ агента уходит клиенту как есть. 409 — срок вышел или уже решено. */
+export async function sendDraft(
+  id: string,
+  draftId: string,
+): Promise<{ message: BotMessageView; draft: BotReplyDraftView }> {
+  return call(`/${enc(id)}/drafts/${enc(draftId)}/send`, { method: 'POST' });
+}
+
+/** «Исправить»: клиенту уходит ваш текст (до 1000 символов). */
+export async function editDraft(
+  id: string,
+  draftId: string,
+  content: string,
+): Promise<{ message: BotMessageView; draft: BotReplyDraftView }> {
+  return call(`/${enc(id)}/drafts/${enc(draftId)}/edit`, {
+    method: 'POST',
+    ...json({ content }),
+  });
 }
 
 export async function fetchBotConversation(
@@ -669,11 +723,13 @@ export async function fetchBotConversation(
     messages: BotMessageView[];
     takeover?: ConversationTakeover | null;
     channel?: ConversationChannel;
+    draft?: BotReplyDraftView | null;
   }>(`/${enc(id)}/conversations/${enc(conversationId)}`);
   return {
     messages: found.messages,
     takeover: found.takeover ?? null,
     channel: found.channel ?? 'web',
+    draft: found.draft ?? null,
   };
 }
 

@@ -96,6 +96,11 @@ export interface BotSettings {
    */
   worker?: WorkerSettings;
   /**
+   * «Черновик» (docs/DRAFT_MODE.md): ответ агента уходит клиенту только после владельца. Нет поля —
+   * выключен. Срок решения — 5–120 минут (по умолчанию 15).
+   */
+  draftMode?: DraftModeSettings;
+  /**
    * Старое поле шага «заявка → менеджер» (PR #80). Читается, пока нет `automations`; при первой
    * записи настроек переносится в `automations.lead_to_manager`. Нет и его — письмо да, Telegram нет.
    */
@@ -110,6 +115,38 @@ export interface BotAutoCheck {
    * отпечаток при ответе посетителю — модели сменились, проверка запускается снова. Пишет сервер.
    */
   models?: string;
+}
+
+export interface DraftModeSettings {
+  enabled: boolean;
+  minutes: number;
+}
+
+export type BotReplyDraftStatus =
+  'pending' | 'sent' | 'edited' | 'expired' | 'superseded' | 'cancelled';
+
+/** Черновик ответа агента (таблица `bot_reply_drafts`, миграция 0024). */
+export interface BotReplyDraft {
+  /** `dr` + 24 символа base32hex — влезает в `callback_data` Telegram. */
+  id: string;
+  ownerId: string;
+  solutionId: string;
+  conversationId: string;
+  /** Последнее сообщение клиента, на которое отвечает черновик. */
+  questionMessageId: string;
+  content: string;
+  offerContact: boolean;
+  status: BotReplyDraftStatus;
+  decideUntil: string;
+  decidedAt: string | null;
+  /** Ушедший клиенту ответ (`bot_messages.id`) — только у `sent` и `edited`. */
+  sentMessageId: string | null;
+  /** Сообщение владельцу в боте Ketner (снять кнопки после решения). */
+  ownerChat: { chatId: number; messageId: number } | null;
+  /** «Исправить» в Telegram: вопрос бота, ответом на который владелец пишет исправление. */
+  editPromptMessageId: number | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface LeadNotifySettings {
@@ -292,6 +329,11 @@ export interface BotMessage {
   notice?: 'takeover' | 'released';
   /** Доставка ответа владельца в канал (код `notifyCustomer`, `in_chat` — сайт). */
   delivery?: string;
+  /**
+   * «Черновик» (docs/DRAFT_MODE.md): ответ агента ушёл после проверки владельца — как есть (`sent`)
+   * или с исправлением (`edited`). Клиент подписи не видит: это ответ компании.
+   */
+  reviewed?: 'sent' | 'edited';
   /** Списано с кредитов владельца, $. */
   creditsUsd: number;
   status: 'complete' | 'error';

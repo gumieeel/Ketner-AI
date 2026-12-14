@@ -54,6 +54,7 @@ import type { NotionOAuthSettings } from '../n8n/notion-oauth.js';
 import { createN8nIntegrationRouter } from './n8n-integration.js';
 import { createN8nDelivery, startN8nDeliverySweep } from '../n8n/delivery-runtime.js';
 import { decisionRequestText, workerNoticeText } from '../builder/worker/notices.js';
+import { startDraftSweep } from '../builder/draft-mode.js';
 import { startWorkerSweep } from '../builder/worker/runtime.js';
 import { PostgresBookingStore } from '../builder/worker/store.js';
 import { agentWorkerEnabledForAnyone } from '../builder/worker/worker-switch.js';
@@ -937,9 +938,10 @@ export function createApiRouter(deps: ApiDeps): Router {
     solutionId: string,
     visitorId: string,
     text: string,
+    options?: { offerContact?: boolean },
   ): Promise<string> => {
     const runtime = channel === 'telegram' ? customerChannels.telegram : customerChannels.whatsapp;
-    return runtime ? runtime.notifyCustomer(solutionId, visitorId, text) : 'no_channel';
+    return runtime ? runtime.notifyCustomer(solutionId, visitorId, text, options) : 'no_channel';
   };
   const ownerNoticeDeps = (
     telegram: (userId: string, text: string) => Promise<void> = (userId, text) =>
@@ -1027,6 +1029,10 @@ export function createApiRouter(deps: ApiDeps): Router {
       canNotify: (userId) => (deps.botService ?? telegramBotService).canNotifyUser(userId),
       notifyOwner: (userId, text) =>
         (deps.botService ?? telegramBotService).notifyOwner(userId, text),
+      notifyDraft: (userId, html, draftId, link) =>
+        (deps.botService ?? telegramBotService).notifyDraft(userId, html, draftId, link),
+      closeDraft: (chatId, messageId, html, link) =>
+        (deps.botService ?? telegramBotService).closeDraft(chatId, messageId, html, link),
     },
   });
   router.use(
@@ -1063,6 +1069,34 @@ export function createApiRouter(deps: ApiDeps): Router {
         agentWorkerEnabledForAnyone() && platformStores()?.bookings instanceof PostgresBookingStore,
     );
   }
+  // «Черновик» (docs/DRAFT_MODE.md): кнопки и «Исправить» в боте Ketner — решает владелец
+  // черновика; обход сроков раз в минуту.
+  (deps.botService ?? telegramBotService).attachDraftDecisions({
+    send: async (userId, draftId) => {
+      const bots = builderRuntime.bots();
+      if (!bots)
+        return { ok: false, message: 'Сейчас решить нельзя — откройте «Диалоги» в кабинете' };
+      const result = await bots.decideDraft(userId, draftId, { kind: 'send' });
+      return result.ok
+        ? { ok: true, message: '✅ Отправлено клиенту' }
+        : { ok: false, message: result.message };
+    },
+    editable: async (userId, draftId) => {
+      const bots = builderRuntime.bots();
+      if (!bots)
+        return { ok: false, message: 'Сейчас решить нельзя — откройте «Диалоги» в кабинете' };
+      const result = await bots.draftEditable(userId, draftId);
+      return result.ok ? { ok: true, message: '' } : { ok: false, message: result.message };
+    },
+    rememberPrompt: async (userId, draftId, promptMessageId) =>
+      (await builderRuntime.bots()?.rememberDraftPrompt(userId, draftId, promptMessageId)) ?? false,
+    edit: async (userId, chatId, promptMessageId, text) =>
+      (await builderRuntime.bots()?.draftEditFromTelegram(userId, chatId, promptMessageId, text)) ??
+      null,
+    awaitingEdit: async (userId) =>
+      (await builderRuntime.bots()?.awaitingDraftEdit(userId)) ?? false,
+  });
+  startDraftSweep(() => builderRuntime.bots()?.expireDrafts() ?? null);
   // Публичная страница бота для клиентов: без входа, за тем же флагом.
   router.use(
     '/b',
