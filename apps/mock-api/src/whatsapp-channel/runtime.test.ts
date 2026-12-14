@@ -33,7 +33,7 @@ const CONFIG: WhatsAppPilotConfig = {
 };
 const NOW = Date.parse('2026-12-10T08:00:00.000Z');
 
-function solution(): Solution {
+function solution(draft = false): Solution {
   return {
     id: 'bot-1',
     ownerId: OWNER,
@@ -45,6 +45,7 @@ function solution(): Solution {
       quickReplies: ['Сколько стоит доставка по городу?', 'Цены', 'Адрес'],
       dailyCapCredits: 1000,
       corrections: [],
+      ...(draft ? { draftMode: { enabled: true, minutes: 15 } } : {}),
     },
     status: 'active',
     name: 'Лиса',
@@ -62,9 +63,13 @@ async function setup(
     platform?: boolean;
     autoProcess?: boolean;
     reply?: (request: GatewayRequest) => string;
+    /** «Черновик» включён; сообщения клиенту — через этот runtime и часы теста. */
+    draft?: boolean;
   } = {},
 ) {
   const store = new MemoryBuilderStore();
+  const clock = { now: NOW };
+  let runtimeRef: WhatsAppChannelRuntime | null = null;
   const requests: GatewayRequest[] = [];
   const scopes: boolean[] = [];
   const gateway = {
@@ -97,9 +102,16 @@ async function setup(
     ...(options.platform
       ? { platform: { enabled: () => true, answer: (input) => platformRuntime.answer(input) } }
       : {}),
+    ...(options.draft
+      ? {
+          customers: (_channel, solutionId, visitorId, text, extra) =>
+            runtimeRef!.notifyCustomer(solutionId, visitorId, text, extra),
+          now: () => new Date(clock.now),
+        }
+      : {}),
   });
   await store.createSolution(
-    solution(),
+    solution(options.draft === true),
     {
       solutionId: 'bot-1',
       number: 1,
@@ -120,7 +132,6 @@ async function setup(
     verifiedName: 'Test Number',
   });
   const logs: string[] = [];
-  const clock = { now: NOW };
   const notices: Array<{ channelId: string; code: string }> = [];
   const runtime = new WhatsAppChannelRuntime({
     channels,
@@ -136,6 +147,7 @@ async function setup(
     },
     ...(options.autoProcess === false ? { autoProcess: false } : {}),
   });
+  runtimeRef = runtime;
   let next = 1;
   const payload = (
     messages: Array<Record<string, unknown>>,
@@ -192,6 +204,7 @@ async function setup(
     [...journal.executions.values()].filter((item) => item.triggerKind === 'channel_event');
   return {
     store,
+    bots,
     journal,
     channels,
     channel,
@@ -438,4 +451,35 @@ test('сообщение клиенту по записи агента: толь
   t.clock.now = NOW + 2 * SERVICE_WINDOW_MS;
   await t.send(t.textMessage('Стоп'));
   assert.equal(await t.runtime.notifyCustomer('bot-1', visitor, 'x'), 'stopped');
+});
+
+test('«Черновик» в WhatsApp: «Ответ проверяет сотрудник», ответ после «Отправить»; срок — диалог заявки', async () => {
+  const t = await setup({ draft: true, reply: () => 'Доставка 300 ₽.' });
+  await t.send(t.textMessage('Есть доставка?'));
+  // Первый ответ в WhatsApp — с пометкой ИИ (раздел 9a), дальше — «проверяет сотрудник».
+  assert.deepEqual(
+    t.api.sent.map((item) => item.text),
+    ['Отвечает ИИ-помощник «Лиса».\n\nОтвет проверяет сотрудник, пришлём сюда.'],
+  );
+  const conversation = (await t.store.listConversations(OWNER, 'bot-1', 10))[0]!;
+  const draft = (await t.store.pendingDraft('bot-1', conversation.id))!;
+  const sent = await t.bots.decideDraft(OWNER, draft.id, { kind: 'send' });
+  assert.ok(sent.ok);
+  assert.equal(sent.message.delivery, 'sent');
+  assert.equal(t.api.sent.at(-1)!.text, 'Доставка 300 ₽.');
+
+  // Новый вопрос через час — снова «проверяет»; владелец молчит — срок, предложение и форма.
+  t.clock.now += 61 * 60_000;
+  await t.send(t.textMessage('А в субботу?'));
+  assert.equal(t.api.sent.at(-1)!.text, 'Ответ проверяет сотрудник, пришлём сюда.');
+  t.clock.now += 15 * 60_000;
+  assert.equal(await t.bots.expireDrafts(), 1);
+  await t.runtime.idle();
+  assert.deepEqual(
+    t.api.sent.slice(-2).map((item) => item.text),
+    [
+      'Сотрудник не успел проверить ответ. Оставьте контакт — вам ответят.',
+      'Оставьте контакт — вам ответят. Как к вам обращаться?',
+    ],
+  );
 });

@@ -858,3 +858,128 @@ test('«Ответить самому» по HTTP: взять, ответить,
     app.close();
   }
 });
+
+test('«Черновик» по HTTP: включить, клиент ждёт, «Отправить» и «Исправить» — только владелец', async () => {
+  const app = await start();
+  try {
+    const owner = await signup(app.base, 'draft-owner@example.com');
+    const stranger = await signup(app.base, 'draft-stranger@example.com');
+    await takeoverBot(app, owner.userId, 'draft-bot');
+    const settings = `${app.base}/api/solutions/draft-bot/bot`;
+    // Срок — 5–120 минут.
+    for (const minutes of [4, 121, 7.5]) {
+      const refused = await fetch(settings, {
+        method: 'PUT',
+        headers: owner.headers,
+        body: JSON.stringify({ draftMode: { enabled: true, minutes } }),
+      });
+      assert.equal(refused.status, 400, String(minutes));
+    }
+    const on = await fetch(settings, {
+      method: 'PUT',
+      headers: owner.headers,
+      body: JSON.stringify({ draftMode: { enabled: true, minutes: 5 } }),
+    });
+    assert.equal(on.status, 200);
+
+    const ask = async (visitorId: string, content: string) =>
+      (await (
+        await fetch(`${app.base}/api/b/draft-bot/messages`, {
+          method: 'POST',
+          headers: json,
+          body: JSON.stringify({ visitorId, content }),
+        })
+      ).json()) as { conversationId: string; message: unknown; awaitingReview: boolean };
+    const first = await ask('v_draftvisitor0001', 'Сколько стоит?');
+    assert.equal(first.message, null);
+    assert.equal(first.awaitingReview, true);
+    const history = (await (
+      await fetch(
+        `${app.base}/api/b/draft-bot/conversations/${first.conversationId}?visitorId=v_draftvisitor0001`,
+      )
+    ).json()) as { messages: Array<{ content: string }>; awaitingReview: boolean };
+    assert.equal(history.awaitingReview, true);
+    assert.deepEqual(
+      history.messages.map((item) => item.content),
+      ['Сколько стоит?'],
+    );
+
+    // Кабинет: ждущий черновик в списке и в разговоре; чужому — 404.
+    const drafts = `${app.base}/api/solutions/draft-bot/drafts`;
+    assert.equal((await fetch(drafts, { headers: stranger.headers })).status, 404);
+    const listed = (await (await fetch(drafts, { headers: owner.headers })).json()) as {
+      enabled: boolean;
+      drafts: Array<{ id: string; content: string; conversationId: string }>;
+      stats: { days: number; total: number; sentAsIs: number };
+    };
+    assert.equal(listed.enabled, true);
+    assert.equal(listed.drafts.length, 1);
+    assert.deepEqual(listed.stats, { days: 7, total: 1, sentAsIs: 0 });
+    const draftId = listed.drafts[0]!.id;
+    const opened = (await (
+      await fetch(`${app.base}/api/solutions/draft-bot/conversations/${first.conversationId}`, {
+        headers: owner.headers,
+      })
+    ).json()) as { draft: { id: string } | null };
+    assert.equal(opened.draft?.id, draftId);
+
+    const decide = (
+      who: { headers: Record<string, string> },
+      id: string,
+      kind: string,
+      body = {},
+    ) =>
+      fetch(`${drafts}/${id}/${kind}`, {
+        method: 'POST',
+        headers: who.headers,
+        body: JSON.stringify(body),
+      });
+    assert.equal((await decide(stranger, draftId, 'send')).status, 404);
+    assert.equal((await decide(owner, draftId, 'edit', { content: '' })).status, 400);
+    assert.equal((await decide(owner, draftId, 'edit', { content: 'a'.repeat(1001) })).status, 400);
+    assert.equal((await decide(owner, draftId, 'edit', { content: 'x', addCase: 1 })).status, 400);
+    const edited = await decide(owner, draftId, 'edit', { content: 'Цена — 500 ₽.' });
+    assert.equal(edited.status, 200);
+    const editedBody = (await edited.json()) as {
+      message: { content: string; reviewed: string; ownerId?: string };
+      draft: { status: string };
+    };
+    assert.equal(editedBody.message.content, 'Цена — 500 ₽.');
+    assert.equal(editedBody.message.reviewed, 'edited');
+    assert.equal(editedBody.message.ownerId, undefined);
+    assert.equal(editedBody.draft.status, 'edited');
+    // Повтор — 409 «уже решено».
+    const again = await decide(owner, draftId, 'send');
+    assert.equal(again.status, 409);
+    assert.equal(((await again.json()) as { error: { code: string } }).error.code, 'draft_decided');
+
+    // Клиент видит исправленный ответ без подписи сотрудника.
+    const after = (await (
+      await fetch(
+        `${app.base}/api/b/draft-bot/conversations/${first.conversationId}?visitorId=v_draftvisitor0001`,
+      )
+    ).json()) as {
+      messages: Array<{ content: string; author?: string; reviewed?: string }>;
+      awaitingReview: boolean;
+    };
+    assert.equal(after.awaitingReview, false);
+    assert.equal(after.messages.at(-1)?.content, 'Цена — 500 ₽.');
+    assert.equal(after.messages.at(-1)?.author, undefined);
+    assert.equal(after.messages.at(-1)?.reviewed, undefined, 'публично без пометки');
+
+    // «Отправить» как есть.
+    const second = await ask('v_draftvisitor0002', 'Где вы?');
+    const pending = (await (await fetch(drafts, { headers: owner.headers })).json()) as {
+      drafts: Array<{ id: string; conversationId: string }>;
+    };
+    const next = pending.drafts.find((item) => item.conversationId === second.conversationId)!;
+    const sent = await decide(owner, next.id, 'send');
+    assert.equal(sent.status, 200);
+    assert.equal(
+      ((await sent.json()) as { message: { reviewed: string } }).message.reviewed,
+      'sent',
+    );
+  } finally {
+    await app.close();
+  }
+});

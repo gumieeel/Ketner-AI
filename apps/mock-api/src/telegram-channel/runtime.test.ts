@@ -23,7 +23,7 @@ const TOKEN = '111111111:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawA';
 const OWNER = 'owner-1';
 const NOW = new Date();
 
-function solution(status: Solution['status'] = 'active'): Solution {
+function solution(status: Solution['status'] = 'active', draft = false): Solution {
   return {
     id: 'bot-1',
     ownerId: OWNER,
@@ -35,6 +35,7 @@ function solution(status: Solution['status'] = 'active'): Solution {
       quickReplies: ['Доставка', 'Цены'],
       dailyCapCredits: 1000,
       corrections: [],
+      ...(draft ? { draftMode: { enabled: true, minutes: 15 } } : {}),
     },
     status,
     name: 'Лиса',
@@ -54,9 +55,13 @@ async function setup(
     autoProcess?: boolean;
     reply?: (request: GatewayRequest) => string;
     enabledFor?: (userId: string) => boolean;
+    /** «Черновик» включён; ответы владельца и сроки — через этот runtime и часы теста. */
+    draft?: boolean;
   } = {},
 ) {
   const store = new MemoryBuilderStore();
+  const clock = { now: Date.now() };
+  let runtimeRef: TelegramChannelRuntime | null = null;
   const requests: GatewayRequest[] = [];
   const gateway = {
     async stream(request: GatewayRequest, callbacks: GatewayStreamCallbacks) {
@@ -87,9 +92,16 @@ async function setup(
     ...(options.platform
       ? { platform: { enabled: () => true, answer: (input) => platformRuntime.answer(input) } }
       : {}),
+    ...(options.draft
+      ? {
+          customers: (_channel, solutionId, visitorId, text, extra) =>
+            runtimeRef!.notifyCustomer(solutionId, visitorId, text, extra),
+          now: () => new Date(clock.now),
+        }
+      : {}),
   });
   await store.createSolution(
-    solution(options.status),
+    solution(options.status, options.draft === true),
     {
       solutionId: 'bot-1',
       number: 1,
@@ -110,7 +122,6 @@ async function setup(
   });
   const logs: string[] = [];
   const sleeps: number[] = [];
-  const clock = { now: Date.now() };
   const notices: Array<{ channelId: string; code: string }> = [];
   const runtime = new TelegramChannelRuntime({
     notifyBroken: async (broken, code) => {
@@ -130,6 +141,7 @@ async function setup(
     now: () => clock.now,
     ...(options.autoProcess === false ? { autoProcess: false } : {}),
   });
+  runtimeRef = runtime;
   let nextUpdate = 1;
   const message = (
     body: Record<string, unknown>,
@@ -717,4 +729,72 @@ test('«Ответить самому»: агент молчит, исполне
   await t.send(t.message({ text: 'А самовывоз есть?' }));
   assert.equal(t.requests.length, modelCalls + 1);
   assert.match(t.api.sent.at(-1)!.text, /А самовывоз есть\?/);
+});
+
+test('«Черновик»: клиенту «Ответ проверяет сотрудник», обращение засчитано; срок — диалог заявки', async () => {
+  const t = await setup({ draft: true });
+  await t.send(t.message({ text: 'Сколько стоит доставка?' }));
+  assert.equal(t.requests.length, 1, 'модель работала');
+  assert.deepEqual(
+    t.api.sent.map((item) => item.text),
+    ['Ответ проверяет сотрудник, пришлём сюда.'],
+  );
+  const last = t.executions().at(-1)!;
+  assert.deepEqual([last.status, last.stopReason], ['succeeded', 'answer']);
+  const counted = await t.journal.countRequests(
+    new Date(t.clock.now - 60_000).toISOString(),
+    new Date(t.clock.now + 60_000).toISOString(),
+  );
+  assert.equal(counted[0]?.count, 1, 'обращение засчитано');
+  // Ответ агента в разговор не попал; диалог заявки не начат.
+  assert.deepEqual(
+    (await t.conversationMessages()).map((item) => item.content),
+    ['Сколько стоит доставка?'],
+  );
+  assert.equal((await t.chats.get(t.channel.id, 555))!.leadStep, null);
+
+  // Второй вопрос в течение часа — «проверяет» не повторяется.
+  t.clock.now += 60_000;
+  await t.send(t.message({ text: 'А самовывоз?' }));
+  assert.equal(t.api.sent.length, 1);
+
+  // Срок вышел: предложение контакта и сразу диалог заявки (имя → телефон).
+  t.clock.now += 15 * 60_000;
+  assert.equal(await t.bots.expireDrafts(), 1);
+  await t.runtime.idle();
+  assert.deepEqual(
+    t.api.sent.slice(1).map((item) => item.text),
+    [
+      'Сотрудник не успел проверить ответ. Оставьте контакт — вам ответят.',
+      'Оставьте контакт — вам ответят. Как к вам обращаться?',
+    ],
+  );
+  assert.equal((await t.chats.get(t.channel.id, 555))!.leadStep, 'name');
+});
+
+test('«Черновик»: «Отправить» с формой — ответ в чат и диалог заявки; без формы — только ответ', async () => {
+  const t = await setup({
+    draft: true,
+    reply: (request) =>
+      String(request.messages.at(-1)?.content).includes('человек')
+        ? 'Передам менеджеру. [[CONTACT]]'
+        : 'Доставка 300 ₽.',
+  });
+  await t.send(t.message({ text: 'Сколько стоит доставка?' }));
+  const chat = (await t.chats.get(t.channel.id, 555))!;
+  const first = (await t.store.pendingDraft('bot-1', chat.conversationId))!;
+  const sent = await t.bots.decideDraft(OWNER, first.id, { kind: 'send' });
+  assert.ok(sent.ok);
+  assert.equal(sent.message.delivery, 'sent');
+  assert.equal(t.api.sent.at(-1)!.text, 'Доставка 300 ₽.');
+  assert.equal((await t.chats.get(t.channel.id, 555))!.leadStep, null);
+
+  t.clock.now += 61 * 60_000;
+  await t.send(t.message({ text: 'Позовите человека' }));
+  const second = (await t.store.pendingDraft('bot-1', chat.conversationId))!;
+  assert.equal(second.offerContact, true);
+  const offered = await t.bots.decideDraft(OWNER, second.id, { kind: 'send' });
+  assert.ok(offered.ok);
+  await t.runtime.idle();
+  assert.equal((await t.chats.get(t.channel.id, 555))!.leadStep, 'name');
 });

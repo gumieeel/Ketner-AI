@@ -54,6 +54,8 @@ class RecordingBot extends TelegramBotService {
   ): Promise<T | null> {
     this.calls.push({ method, body });
     if (method === 'createInvoiceLink') return `https://t.me/$inv_${this.calls.length}` as T;
+    // Как Telegram: отправленное сообщение с номером (черновик запоминает его, чтобы снять кнопки).
+    if (method === 'sendMessage') return { message_id: 1000 + this.calls.length } as T;
     return true as T;
   }
   last(method: string): ApiCall | undefined {
@@ -1622,4 +1624,127 @@ test('запись агента ждёт владельца: кнопки в Tel
   const edited = h.bot.last('editMessageText')!;
   assert.match(String(edited.body.text), /Подтверждено\. Клиенту отправлено сообщение\./);
   assert.equal(edited.body.reply_markup, undefined);
+});
+
+test('«Черновик»: кнопки в боте Ketner, «Исправить» — ответом на вопрос бота, решает только владелец', async (t) => {
+  const h = await harness();
+  t.after(() => h.server.close());
+  const { buyer } = await h.linkedBuyer(7987);
+  const { buyer: stranger } = await h.linkedBuyer(7988);
+  const id = 'dr' + 'a'.repeat(24);
+  // Текст уже экранирован (builder/draft-mode.ts) — бот отправляет его как есть, с кнопками.
+  const html = 'Клиент: «&#60;a href=&#34;x&#34;&#62;»';
+  const sentTo = await h.bot.notifyDraft(
+    buyer.user.id,
+    html,
+    id,
+    'https://ketner.org/solutions/s1',
+  );
+  const sent = h.bot.last('sendMessage')!;
+  assert.deepEqual(sentTo, { chatId: 7987, messageId: 1000 + h.bot.calls.length });
+  assert.equal(sent.body.text, html);
+  assert.equal(sent.body.parse_mode, 'HTML');
+  const keyboard = (
+    sent.body.reply_markup as { inline_keyboard: { callback_data?: string; url?: string }[][] }
+  ).inline_keyboard;
+  assert.deepEqual(
+    keyboard[0]!.map((button) => button.callback_data),
+    [`dr:s:${id}`, `dr:e:${id}`],
+  );
+  assert.equal(keyboard[1]![0]!.url, 'https://ketner.org/solutions/s1');
+  assert.ok(Buffer.byteLength(`dr:s:${id}`) <= 64);
+  // Не привязан — ничего не отправляется.
+  assert.equal(await h.bot.notifyDraft('nobody', html, id, 'https://ketner.org'), null);
+  // Ссылка не https (локально) — без кнопки-ссылки: Telegram её не примет.
+  await h.bot.notifyDraft(buyer.user.id, html, id, 'http://localhost:5173/solutions/s1');
+  const local = h.bot.last('sendMessage')!.body.reply_markup as { inline_keyboard: unknown[][] };
+  assert.equal(local.inline_keyboard.length, 1);
+
+  const calls: string[] = [];
+  let prompt: number | null = null;
+  h.bot.attachDraftDecisions({
+    send: async (userId, draftId) => {
+      calls.push(`send:${userId}:${draftId}`);
+      return userId === buyer.user.id
+        ? { ok: true, message: '✅ Отправлено клиенту' }
+        : { ok: false, message: 'Черновик не найден.' };
+    },
+    editable: async (userId) =>
+      userId === buyer.user.id
+        ? { ok: true, message: '' }
+        : { ok: false, message: 'Черновик не найден.' },
+    rememberPrompt: async (userId, draftId, promptMessageId) => {
+      calls.push(`prompt:${userId}:${draftId}`);
+      prompt = promptMessageId;
+      return true;
+    },
+    edit: async (userId, chatId, promptMessageId, text) => {
+      if (userId !== buyer.user.id || chatId !== 7987 || promptMessageId !== prompt) return null;
+      calls.push(`edit:${text}`);
+      return { ok: true, message: '✏️ Исправленный ответ отправлен клиенту.' };
+    },
+    awaitingEdit: async (userId) => userId === buyer.user.id && prompt !== null,
+  });
+
+  // Чужой аккаунт: решение спрашивается от его имени и получает «не найден».
+  await h.callback(7988, `dr:s:${id}`);
+  assert.equal(calls.at(-1), `send:${stranger.user.id}:${id}`);
+  assert.equal(h.bot.last('answerCallbackQuery')?.body.text, 'Черновик не найден.');
+  await h.callback(7988, `dr:e:${id}`);
+  assert.equal(h.bot.last('answerCallbackQuery')?.body.show_alert, true);
+  // Непривязанный чат — без решения.
+  const before = calls.length;
+  await h.callback(1234567, `dr:s:${id}`);
+  assert.equal(calls.length, before);
+  assert.match(String(h.bot.last('answerCallbackQuery')?.body.text), /не привязан/);
+
+  // «Исправить»: вопрос с force_reply, его номер запомнен.
+  await h.callback(7987, `dr:e:${id}`);
+  const ask = h.bot.last('sendMessage')!;
+  assert.match(String(ask.body.text), /^Напишите ответ клиенту ответом на это сообщение/);
+  assert.deepEqual(ask.body.reply_markup, {
+    force_reply: true,
+    input_field_placeholder: 'Ответ клиенту',
+  });
+  assert.equal(calls.at(-1), `prompt:${buyer.user.id}:${id}`);
+  // Написал не ответом — подсказка, клиенту ничего.
+  await h.message(7987, 'Доставка есть <b>завтра</b>');
+  assert.match(String(h.bot.last('sendMessage')?.body.text), /ответьте именно на сообщение/);
+  assert.ok(!calls.some((call) => call.startsWith('edit:')));
+  // Ответ на вопрос бота — исправление уходит.
+  await h.send({
+    message: {
+      message_id: 50,
+      date: 0,
+      chat: { id: 7987, type: 'private' },
+      from: { id: 7987, first_name: 'Ivan' },
+      text: 'Доставка есть <b>завтра</b>',
+      reply_to_message: { message_id: prompt!, text: String(ask.body.text) },
+    },
+  });
+  assert.equal(calls.at(-1), 'edit:Доставка есть <b>завтра</b>');
+  assert.equal(h.bot.last('sendMessage')?.body.text, '✏️ Исправленный ответ отправлен клиенту.');
+  // Ответ на старый вопрос «Исправить» (черновик решён или срок вышел) — понятный отказ.
+  prompt = -1;
+  await h.send({
+    message: {
+      message_id: 51,
+      date: 0,
+      chat: { id: 7987, type: 'private' },
+      from: { id: 7987, first_name: 'Ivan' },
+      text: 'Ещё вариант',
+      reply_to_message: { message_id: 4242, text: String(ask.body.text) },
+    },
+  });
+  assert.match(String(h.bot.last('sendMessage')?.body.text), /уже решён или срок вышел/);
+
+  // «Отправить» владельцем — ответ на нажатие; итог в сообщение дописывает сервис (closeDraft).
+  await h.callback(7987, `dr:s:${id}`);
+  assert.equal(h.bot.last('answerCallbackQuery')?.body.text, '✅ Отправлено клиенту');
+  await h.bot.closeDraft(7987, 9, 'итог <b>✅ Отправлено</b>', 'https://ketner.org/solutions/s1');
+  const closed = h.bot.last('editMessageText')!;
+  assert.equal(closed.body.text, 'итог <b>✅ Отправлено</b>');
+  assert.deepEqual(closed.body.reply_markup, {
+    inline_keyboard: [[{ text: 'Открыть в Ketner', url: 'https://ketner.org/solutions/s1' }]],
+  });
 });
