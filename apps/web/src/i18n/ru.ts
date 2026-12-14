@@ -1839,6 +1839,8 @@ export const ru = {
   'analysis.result.readyTitle': 'Можно запустить сразу',
   'analysis.result.readyCount': '{ready} из {total}',
   'analysis.result.readyNote': 'возможностей готовы к запуску',
+  'analysis.result.simpler':
+    'Честно: для {count} из {total} задач хватит простой автоматизации без ИИ — это дешевле и надёжнее. Они отмечены «Можно без ИИ».',
   'analysis.result.recommended': 'Рекомендуем начать',
   'analysis.result.showMore': 'Ещё возможности: {count}',
   'analysis.result.showLess': 'Свернуть',
@@ -1909,7 +1911,8 @@ export const ru = {
   'analysis.report.less': 'Свернуть',
   'analysis.report.problem': 'Проблема',
   'analysis.report.needs': 'Что нужно',
-  'analysis.report.data': 'Какие данные понадобятся',
+  'analysis.report.launchNeeds': 'Для запуска нужно от вас:',
+  'analysis.report.simpler': 'Можно без ИИ:',
   'analysis.report.integrations': 'Интеграции',
   'analysis.report.effortTitle': 'Сложность',
   'analysis.report.effort.low': 'Сложность низкая',

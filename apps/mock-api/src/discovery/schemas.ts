@@ -199,7 +199,13 @@ export const opportunityOutputSchema = z.object({
   ),
   /** Что именно нужно, если в `requires` есть `other`. */
   otherRequirement: text(200).nullable().optional().default(null),
+  /** Что владелец должен дать для запуска (прайс-лист, частые вопросы, часы работы, доступы). */
   dataNeeded: list(requiredText(160), 5),
+  /**
+   * Честность анализа: если задачу полностью решает простая автоматизация без ИИ — как именно
+   * (discovery/honesty.ts); иначе null.
+   */
+  simplerOption: text(300).nullable().optional().default(null).catch(null),
   integrationsNeeded: list(requiredText(120), 5),
   effort: z.enum(['low', 'medium', 'high']).catch('medium'),
   effortReason: text(220).default(''),

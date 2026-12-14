@@ -134,7 +134,10 @@ export interface OpportunityView {
   solution: string;
   requires: string[];
   otherRequirement: string | null;
+  /** Что нужно от владельца для запуска; у новых анализов не пустой (discovery/honesty.ts). */
   dataNeeded: string[];
+  /** Честность анализа: хватит простой автоматизации без ИИ — как; иначе null. У старых — нет. */
+  simplerOption?: string | null;
   integrationsNeeded: string[];
   effort: 'low' | 'medium' | 'high';
   effortReason: string;

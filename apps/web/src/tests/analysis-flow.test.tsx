@@ -945,7 +945,11 @@ describe('анализ задачи: начало, вопросы, резуль�
     const card = screen.getByRole('heading', { name: 'Черновики ответов' }).closest('li')!;
     const more = within(card).getByRole('button', { name: 'Подробнее' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
-    expect(within(card).getByText('Примеры прошлых ответов')).not.toBeVisible();
+    // Что нужно от владельца для запуска — на виду, а не в «Подробнее».
+    expect(within(card).getByTestId('launch-needs')).toHaveTextContent(
+      'Для запуска нужно от вас: Примеры прошлых ответов',
+    );
+    expect(within(card).getByText('Однотипные вопросы')).not.toBeVisible();
     fireEvent.click(more);
     expect(within(card).getByRole('button', { name: 'Свернуть' })).toHaveAttribute(
       'aria-expanded',
@@ -953,7 +957,6 @@ describe('анализ задачи: начало, вопросы, резуль�
     );
     for (const text of [
       'Однотипные вопросы',
-      'Примеры прошлых ответов',
       'Сложность низкая. Хватит чата',
       'Неточный ответ без проверки',
       'Не видит заказы',

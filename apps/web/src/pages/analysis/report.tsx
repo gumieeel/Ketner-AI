@@ -367,6 +367,8 @@ function SummaryCard({ analysis }: { analysis: AnalysisView }) {
     return sum ? [sum[0] + from, sum[1] + to] : [from, to];
   }, null);
   const readyNow = analysis.opportunities.filter((item) => statusOf(item) === 'now').length;
+  // Честность анализа: для скольких задач хватит простой автоматизации без ИИ.
+  const simpler = analysis.opportunities.filter((item) => item.simplerOption).length;
   const round = (value: number) => Math.round(value * 10) / 10;
 
   return (
@@ -383,6 +385,14 @@ function SummaryCard({ analysis }: { analysis: AnalysisView }) {
           <p className="mt-2 text-[15px] leading-6 text-muted">
             {analysis.summary ?? analysis.context?.summary ?? ''}
           </p>
+          {simpler > 0 ? (
+            <p className="mt-2 text-[15px] leading-6 text-text" data-testid="simpler-summary">
+              {t('analysis.result.simpler', {
+                count: simpler,
+                total: analysis.opportunities.length,
+              })}
+            </p>
+          ) : null}
           {/* Только администраторам (решает сервер): какая модель искала возможности. */}
           {analysis.showModel && analysis.stages.discovery?.model ? (
             <p className="mt-2 text-[13px] text-subtle" data-testid="discovery-model">
@@ -849,6 +859,22 @@ function OpportunityCard({
                   .join(' → ')}
               </p>
             ) : null}
+            {/* Честность анализа: что нужно от владельца — на виду, и простой путь без ИИ, если его хватит. */}
+            {item.dataNeeded.length > 0 ? (
+              <p className="mt-2 text-[14px] leading-6 text-text" data-testid="launch-needs">
+                <span className="font-medium">{t('analysis.report.launchNeeds')}</span>{' '}
+                {item.dataNeeded.map((need) => withoutEndPunctuation(need)).join(', ')}
+              </p>
+            ) : null}
+            {item.simplerOption ? (
+              <p
+                className="mt-2 rounded-lg bg-surface-2 px-3 py-2 text-[14px] leading-6 text-text"
+                data-testid="simpler-option"
+              >
+                <span className="font-medium">{t('analysis.report.simpler')}</span>{' '}
+                {item.simplerOption}
+              </p>
+            ) : null}
             <ul className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-muted">
               <li className="inline-flex items-center gap-1.5">
                 <ChartIcon aria-hidden="true" className="size-4 text-accent" />
@@ -942,11 +968,6 @@ function OpportunityCard({
               ))}
             </ul>
           </Field>
-          {item.dataNeeded.length > 0 ? (
-            <Field label={t('analysis.report.data')}>
-              <List items={item.dataNeeded} />
-            </Field>
-          ) : null}
           {item.integrationsNeeded.length > 0 ? (
             <Field label={t('analysis.report.integrations')}>
               <List items={item.integrationsNeeded} />

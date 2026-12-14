@@ -559,3 +559,69 @@ describe('«Хочу это»: лист ожидания у возможност
     expect(within(card).queryByRole('button', { name: 'Хочу это' })).toBeNull();
   });
 });
+
+describe('честность анализа (пункт 7): что нужно от вас, «Можно без ИИ»', () => {
+  beforeEach(() => {
+    resetPreferences();
+    resetAuth();
+    setSiteFeatures({ discovery: true });
+  });
+  afterEach(() => {
+    setSiteFeatures(null);
+    vi.unstubAllGlobals();
+  });
+
+  const base = ANALYSIS.opportunities[0]!;
+
+  it('«Для запуска нужно от вас» — на карточке, не в «Подробнее»; «Можно без ИИ» и строка в итоге', async () => {
+    signIn();
+    installApi(ESTIMATE, {
+      opportunities: [
+        {
+          ...base,
+          dataNeeded: ['Частые вопросы и ответы', 'Часы работы.'],
+          simplerOption: 'Хватит автоответа с часами работы и адресом.',
+        },
+        {
+          ...base,
+          id: 'o2',
+          position: 1,
+          priority: 1,
+          title: 'Черновики ответов',
+          dataNeeded: ['Примеры удачных ответов'],
+          simplerOption: null,
+        },
+      ],
+    });
+    renderRoute('/analyses/a1');
+    const hours = (
+      await screen.findByRole('heading', { name: 'ИИ-консультант по товарам' })
+    ).closest('li')!;
+    // Видно без раскрытия «Подробнее».
+    expect(within(hours).getByTestId('launch-needs')).toBeVisible();
+    expect(within(hours).getByTestId('launch-needs')).toHaveTextContent(
+      'Для запуска нужно от вас: Частые вопросы и ответы, Часы работы',
+    );
+    expect(within(hours).getByTestId('simpler-option')).toHaveTextContent(
+      'Можно без ИИ: Хватит автоответа с часами работы и адресом.',
+    );
+    const drafts = screen.getByRole('heading', { name: 'Черновики ответов' }).closest('li')!;
+    expect(within(drafts).getByTestId('launch-needs')).toHaveTextContent(
+      'Для запуска нужно от вас: Примеры удачных ответов',
+    );
+    expect(within(drafts).queryByTestId('simpler-option')).toBeNull();
+    expect(screen.getByTestId('simpler-summary')).toHaveTextContent(
+      'Честно: для 1 из 2 задач хватит простой автоматизации без ИИ — это дешевле и надёжнее.',
+    );
+  });
+
+  it('старый анализ (без этих полей) — без новых строк', async () => {
+    signIn();
+    installApi();
+    renderRoute('/analyses/a1');
+    await screen.findByRole('heading', { name: 'ИИ-консультант по товарам' });
+    expect(screen.queryByTestId('launch-needs')).toBeNull();
+    expect(screen.queryByTestId('simpler-option')).toBeNull();
+    expect(screen.queryByTestId('simpler-summary')).toBeNull();
+  });
+});
