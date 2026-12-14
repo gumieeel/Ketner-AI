@@ -25,6 +25,7 @@ import {
   type BotMessageRating,
   type BotMessageView,
   type BotOverview,
+  type BotReplyDraftView,
   type BotSettings,
   type ConversationChannel,
   type ConversationTakeover,
@@ -40,6 +41,7 @@ import { BotLinkAndQr, BotSiteInstall } from './bot-install';
 import { BotPreviewChat } from './bot-preview-chat';
 import { BookingSection } from './booking-section';
 import { ConversationTakeoverPanel } from './conversation-takeover';
+import { DraftCard, DraftModeSection } from './draft-review';
 import { GoogleSheetCard } from './google-sheet-card';
 import { NotionTemplateCard } from './notion-card';
 import { GoogleTemplatesCard } from './google-templates-card';
@@ -785,6 +787,8 @@ function ConversationsSection({
   const [messages, setMessages] = useState<BotMessageView[] | null>(null);
   // «Ответить самому» (docs/OWNER_TAKEOVER.md): состояние открытого разговора.
   const [takeover, setTakeover] = useState<ConversationTakeover | null>(null);
+  // «Черновик» (docs/DRAFT_MODE.md): ждущий решения ответ агента в открытом разговоре.
+  const [draft, setDraft] = useState<BotReplyDraftView | null>(null);
   const [channel, setChannel] = useState<ConversationChannel>('web');
   const [error, setError] = useState<unknown>(null);
   // «Удалить разговор»: сначала подтверждение, потом запрос; итог — строкой над списком.
@@ -822,31 +826,35 @@ function ConversationsSection({
     setOpen(conversationId);
     setMessages(null);
     setTakeover(null);
+    setDraft(null);
     try {
       const details = await fetchBotConversation(id, conversationId);
       setMessages(details.messages);
       setTakeover(details.takeover);
+      setDraft(details.draft);
       setChannel(details.channel);
     } catch (caught) {
       setError(caught);
     }
   };
 
-  // Разговор ведёте вы: новые сообщения клиента видны без перезагрузки (раз в 5 секунд, пока
-  // вкладка видима).
+  // Разговор ведёте вы или ждёт черновик: новые сообщения клиента (и черновик на новый вопрос,
+  // и его истечение) видны без перезагрузки — раз в 5 секунд, пока вкладка видима.
+  const watching = takeover !== null || draft !== null;
   useEffect(() => {
-    if (!open || !takeover) return;
+    if (!open || !watching) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'hidden') return;
       fetchBotConversation(id, open)
         .then((details) => {
           setMessages(details.messages);
           setTakeover(details.takeover);
+          setDraft(details.draft);
         })
         .catch(() => undefined);
     }, 5_000);
     return () => window.clearInterval(timer);
-  }, [id, open, takeover]);
+  }, [id, open, watching]);
 
   // Метка «Ведёте вы» в списке — по открытому разговору сразу, по остальным — с сервера.
   const takenOver = (item: BotConversationView) =>
@@ -857,6 +865,7 @@ function ConversationsSection({
       title={t('builder.bot.conversations.title')}
       lead={t('builder.bot.conversations.lead')}
     >
+      <DraftModeSection solutionId={id} settings={overview.settings} onSave={onSave} />
       {error ? (
         <div className="mt-4">
           <ErrorNotice error={error} redirect={`/solutions/${id}`} />
@@ -936,6 +945,23 @@ function ConversationsSection({
                       ))}
                     </ol>
                   )}
+                  {messages !== null && draft !== null ? (
+                    <DraftCard
+                      key={draft.id}
+                      solutionId={id}
+                      draft={draft}
+                      question={
+                        [...messages].reverse().find((entry) => entry.role === 'user')?.content ??
+                        ''
+                      }
+                      canAddCase={casesLeft > 0}
+                      onAddCase={onAddCase}
+                      onDecided={(message) => {
+                        setDraft(null);
+                        if (message) setMessages((current) => [...(current ?? []), message]);
+                      }}
+                    />
+                  ) : null}
                   {messages !== null ? (
                     <ConversationTakeoverPanel
                       solutionId={id}

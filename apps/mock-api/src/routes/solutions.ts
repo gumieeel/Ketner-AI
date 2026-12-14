@@ -37,7 +37,7 @@
 
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { notifyLead } from '../builder/lead-notify.js';
+import { escapeHtml, notifyLead } from '../builder/lead-notify.js';
 import { Router, type Request, type Response } from 'express';
 import { AIGateway } from '../ai/gateway.js';
 import {
@@ -355,15 +355,13 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
               email: async (userId: string, message: { subject: string; text: string }) => {
                 const to = owner(userId)?.email;
                 if (!to || deps.mailer!.kind === 'none') return;
-                const escape = (value: string) =>
-                  value.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
                 await deps.mailer!.send({
                   to,
                   subject: message.subject,
                   text: message.text,
                   html: message.text
                     .split('\n')
-                    .map((line) => `<p>${escape(line)}</p>`)
+                    .map((line) => `<p>${escapeHtml(line)}</p>`)
                     .join(''),
                 });
               },
