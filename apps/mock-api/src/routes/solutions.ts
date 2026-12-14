@@ -70,7 +70,7 @@ import { AGENT_SPEC_MAX_TIMEOUT_MS } from '../platform/agent-spec.js';
 import { ensureExecutionReaper } from '../platform/execution-reaper.js';
 import type { ConnectionState } from '../builder/diagram.js';
 import { BotService, draftView, type BotOwner } from '../builder/bot-service.js';
-import { conversationChannel } from '../builder/owner-takeover.js';
+import { conversationChannel, conversationLink } from '../builder/owner-takeover.js';
 import { BuilderService, CHAT_HISTORY, type BuilderCaller } from '../builder/service.js';
 import type {
   BotConversation,
@@ -334,10 +334,12 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
         ? {
             ownerAlert: {
               canNotify: (userId: string) => deps.ownerTelegram!.canNotify(userId),
-              notify: (userId: string, text: string) =>
-                deps.ownerTelegram!.notifyOwner(userId, text),
+              notify: (userId: string, html: string, link: string) =>
+                deps.ownerTelegram!.notifyTakeover
+                  ? deps.ownerTelegram!.notifyTakeover(userId, html, link)
+                  : deps.ownerTelegram!.notifyOwner(userId, html),
               link: (solutionId: string, conversationId: string) =>
-                `${siteUrl()}/solutions/${solutionId}?conversation=${encodeURIComponent(conversationId)}#conversations`,
+                conversationLink(siteUrl(), solutionId, conversationId),
             },
           }
         : {}),
@@ -368,7 +370,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
             }
           : {}),
         link: (solutionId: string, conversationId: string) =>
-          `${siteUrl()}/solutions/${solutionId}?conversation=${encodeURIComponent(conversationId)}#conversations`,
+          conversationLink(siteUrl(), solutionId, conversationId),
       },
       ...(deps.googleSheetState ? { googleSheetState: deps.googleSheetState } : {}),
       ...(worker ? { worker: { turn: (input: WorkerTurnInput) => worker.turn(input) } } : {}),
@@ -2024,6 +2026,8 @@ export interface OwnerTelegram {
   ): Promise<{ chatId: number; messageId: number } | null>;
   /** «Черновик»: итог решения в том же сообщении, кнопки сняты. */
   closeDraft?(chatId: number, messageId: number, html: string, link: string): Promise<void>;
+  /** «Ответить самому»: уведомление с кнопками «Ответить клиенту» и «Вернуть агенту». */
+  notifyTakeover?(userId: string, html: string, link: string): Promise<void>;
 }
 
 /**

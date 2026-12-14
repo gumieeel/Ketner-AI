@@ -1748,3 +1748,133 @@ test('«Черновик»: кнопки в боте Ketner, «Исправит�
     inline_keyboard: [[{ text: 'Открыть в Ketner', url: 'https://ketner.org/solutions/s1' }]],
   });
 });
+
+test('«Ответить самому» из Telegram: кнопки уведомления, ответ на уведомление и на вопрос бота уходит клиенту', async (t) => {
+  const h = await harness();
+  t.after(() => h.server.close());
+  const { buyer } = await h.linkedBuyer(7991);
+  const { buyer: stranger } = await h.linkedBuyer(7992);
+  const link = 'https://ketner.org/solutions/s1?conversation=c1#conversations';
+  // Текст уже экранирован (builder/owner-takeover.ts) — бот отправляет его как есть, с кнопками.
+  const html = `Клиент написал в разговоре, который вы ведёте сами («Лиса»):\n«&#60;a href=&#34;x&#34;&#62; 2 &#60; 3»\n\nОтветьте на это сообщение — ответ уйдёт клиенту.\nРазговор: ${link}`;
+  await h.bot.notifyTakeover(buyer.user.id, html, link);
+  const sent = h.bot.last('sendMessage')!;
+  assert.equal(sent.body.text, html);
+  assert.equal(sent.body.parse_mode, 'HTML');
+  assert.deepEqual(sent.body.reply_markup, {
+    inline_keyboard: [
+      [
+        { text: '✍️ Ответить клиенту', callback_data: 'tk:r' },
+        { text: '↩️ Вернуть агенту', callback_data: 'tk:b' },
+      ],
+      [{ text: 'Открыть в Ketner', url: link }],
+    ],
+  });
+  await assert.rejects(h.bot.notifyTakeover('nobody', html, link), /не привязан/);
+  // Текст, каким его вернёт Telegram (`message.text`): без разметки, сущности раскрыты.
+  const alertText = `Клиент написал в разговоре, который вы ведёте сами («Лиса»):\n«<a href="x"> 2 < 3»\n\nОтветьте на это сообщение — ответ уйдёт клиенту.\nРазговор: ${link}`;
+
+  const calls: string[] = [];
+  h.bot.attachTakeoverReplies({
+    prompt: async (userId, botText) => {
+      if (!botText?.startsWith('Клиент написал')) return null;
+      calls.push(`prompt:${userId}`);
+      return userId === buyer.user.id
+        ? { ok: true, html: `✍️ Ответ клиенту («Лиса &#60;b&#62;»): напишите…\nРазговор: ${link}` }
+        : { ok: false, message: 'Разговор не найден.' };
+    },
+    reply: async (userId, botText, content, key) => {
+      if (!botText?.includes(link)) return null;
+      calls.push(`reply:${userId}:${content}:${key.chatId}:${key.messageId}`);
+      return userId === buyer.user.id
+        ? { ok: true, message: `✅ Отправлено клиенту. <${content}>` }
+        : { ok: false, message: 'Разговор не найден.' };
+    },
+    release: async (userId, botText) => {
+      if (!botText?.includes(link)) return null;
+      calls.push(`release:${userId}`);
+      return { ok: true, message: 'Разговор возвращён агенту, клиенту — уведомление.' };
+    },
+  });
+  const press = (chatId: number, data: string, text = alertText) =>
+    h.send({
+      callback_query: {
+        id: 'cb',
+        from: { id: chatId, first_name: 'Ivan' },
+        message: { message_id: 9, chat: { id: chatId }, text },
+        data,
+      },
+    });
+  const replyTo = (
+    chatId: number,
+    messageId: number,
+    text: string | undefined,
+    to: { text: string; fromBot: boolean },
+  ) =>
+    h.send({
+      message: {
+        message_id: messageId,
+        date: 0,
+        chat: { id: chatId, type: 'private' },
+        from: { id: chatId, first_name: 'Ivan' },
+        ...(text === undefined ? {} : { text }),
+        reply_to_message: {
+          message_id: 9,
+          from: { id: 1, is_bot: to.fromBot, first_name: 'Ketner' },
+          text: to.text,
+        },
+      },
+    });
+
+  // «✍️ Ответить клиенту»: вопрос с force_reply, имя в нём уже экранировано сервисом.
+  await press(7991, 'tk:r');
+  const ask = h.bot.last('sendMessage')!;
+  assert.equal(calls.at(-1), `prompt:${buyer.user.id}`);
+  assert.equal(
+    ask.body.text,
+    `✍️ Ответ клиенту («Лиса &#60;b&#62;»): напишите…\nРазговор: ${link}`,
+  );
+  assert.equal(ask.body.parse_mode, 'HTML');
+  assert.deepEqual(ask.body.reply_markup, {
+    force_reply: true,
+    input_field_placeholder: 'Ответ клиенту',
+  });
+  // Чужой аккаунт и непривязанный чат — отказ, вопроса нет.
+  await press(7992, 'tk:r');
+  assert.equal(calls.at(-1), `prompt:${stranger.user.id}`);
+  assert.equal(h.bot.last('answerCallbackQuery')?.body.text, 'Разговор не найден.');
+  const before = calls.length;
+  await press(1234567, 'tk:r');
+  assert.equal(calls.length, before);
+  assert.match(String(h.bot.last('answerCallbackQuery')?.body.text), /не привязан/);
+  // Кнопка у сообщения без ссылки (сервис не узнал его) — понятный отказ.
+  await press(7991, 'tk:r', 'Другое сообщение');
+  assert.match(String(h.bot.last('answerCallbackQuery')?.body.text), /«Диалогах»/);
+
+  // Ответ на уведомление — уходит клиенту; ответ бота экранирован (в нём текст владельца).
+  await replyTo(7991, 60, 'Завтра <b>до 12</b>', { text: alertText, fromBot: true });
+  assert.equal(calls.at(-1), `reply:${buyer.user.id}:Завтра <b>до 12</b>:7991:60`);
+  assert.equal(
+    h.bot.last('sendMessage')?.body.text,
+    '✅ Отправлено клиенту. &lt;Завтра &lt;b&gt;до 12&lt;/b&gt;&gt;',
+  );
+  // Ответ на вопрос «Ответить клиенту» — тоже.
+  await replyTo(7991, 61, 'Здравствуйте!', { text: String(ask.body.text), fromBot: true });
+  assert.equal(calls.at(-1), `reply:${buyer.user.id}:Здравствуйте!:7991:61`);
+  // Фото без подписи — сервис получает пустой текст и отвечает подсказкой.
+  await replyTo(7991, 62, undefined, { text: alertText, fromBot: true });
+  assert.equal(calls.at(-1), `reply:${buyer.user.id}:undefined:7991:62`);
+
+  // Ответ на СВОЁ сообщение со ссылкой (не бота) — не ответ клиенту.
+  const counted = calls.length;
+  await replyTo(7991, 63, 'Клиенту', { text: alertText, fromBot: false });
+  assert.equal(calls.length, counted);
+
+  // «↩️ Вернуть агенту».
+  await press(7991, 'tk:b');
+  assert.equal(calls.at(-1), `release:${buyer.user.id}`);
+  assert.equal(
+    h.bot.last('answerCallbackQuery')?.body.text,
+    'Разговор возвращён агенту, клиенту — уведомление.',
+  );
+});

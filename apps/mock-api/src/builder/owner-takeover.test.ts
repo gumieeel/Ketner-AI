@@ -9,7 +9,7 @@ import test from 'node:test';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import { MemoryDiscoveryStore } from '../discovery/store.js';
 import { BotService, type BotOwner } from './bot-service.js';
-import { TAKEOVER_IDLE_MS, takeoverAlertText } from './owner-takeover.js';
+import { TAKEOVER_IDLE_MS, conversationLink, takeoverAlertText } from './owner-takeover.js';
 import { BuilderService, defaultConfig } from './service.js';
 import { MemoryBuilderStore } from './store.js';
 import type { Solution } from './types.js';
@@ -91,7 +91,7 @@ async function setup(
         alerts.push({ userId, text });
       },
       link: (solutionId, conversationId) =>
-        `https://ketner.test/solutions/${solutionId}#${conversationId}`,
+        conversationLink('https://ketner.test', solutionId, conversationId),
     },
     now,
   });
@@ -156,7 +156,7 @@ test('сайт: взять разговор — агент молчит, отв�
       text: takeoverAlertText(
         'Лиса',
         'Есть кто живой?',
-        `https://ketner.test/solutions/bot-1#${conversationId}`,
+        conversationLink('https://ketner.test', 'bot-1', conversationId),
       ),
     },
   ]);
@@ -419,7 +419,8 @@ test('уведомление владельцу (parse_mode HTML): текст к
       'Клиент написал в разговоре, который вы ведёте сами («Лиса &#60;b&#62;&#38;&#60;/b&#62;»):',
       '«Жмите &#60;a href=&#34;https://evil.example/pay&#34;&#62;сюда&#60;/a&#62;, а 2 &#60; 3»',
       '',
-      'Ответить: https://ketner.test/solutions/bot-1?conversation=c1&#38;x=1#conversations',
+      'Ответьте на это сообщение — ответ уйдёт клиенту.',
+      'Разговор: https://ketner.test/solutions/bot-1?conversation=c1&#38;x=1#conversations',
     ].join('\n'),
   );
   // Обрезка до экранирования: сущность на границе 200 символов не разрезана.
@@ -450,4 +451,198 @@ test('уведомление владельцу (parse_mode HTML): текст к
     ),
     text,
   );
+});
+
+// ─── Ответ из Telegram (docs/OWNER_TAKEOVER.md, раздел 13) ───────────────────
+
+/** Текст сообщения бота так, как его возвращает Telegram в `reply_to_message.text`: без разметки. */
+function plain(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, '')
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)));
+}
+
+test('ответ из Telegram на уведомление: уходит клиенту, повтор не дублирует, уведомления снова идут', async () => {
+  const { service, store, sent, alerts, advance } = await setup();
+  const solution = (await store.getSolution(OWNER.userId, 'bot-1'))!;
+  const conversation = await service.newConversation(solution, 'tg:4242');
+  const conversationId = conversation.id;
+  let seq = 0;
+  // Клиент пишет в Telegram-канал бота, пока разговор у владельца.
+  const customerWrites = async (content: string) => {
+    seq += 1;
+    const userMessage = await service.saveChannelMessage(
+      solution,
+      conversation,
+      content,
+      `m${seq}`,
+    );
+    const reply = await service.channelReply({
+      solution,
+      conversation: (await service.getConversation(solution, conversationId))!,
+      userMessage,
+      executionId: `exec_${seq}`,
+      triggerRef: `conversation:${conversationId}`,
+    });
+    assert.equal(reply.skipped, true);
+  };
+  assert.ok((await service.takeOver(OWNER.userId, 'bot-1', conversationId)).ok);
+  advance(MINUTE);
+  await customerWrites('Когда <b>доставка</b>?');
+  assert.equal(alerts.length, 1);
+  const alert = plain(alerts[0]!.text);
+  assert.match(alert, /Ответьте на это сообщение — ответ уйдёт клиенту\./);
+  assert.match(alert, /«Когда <b>доставка<\/b>\?»/);
+
+  // Ответ владельца — тот же путь, что из кабинета: в разговоре, клиенту — простым текстом.
+  sent.length = 0;
+  const key = { chatId: 777, messageId: 31 };
+  const reply = await service.telegramReply(
+    OWNER.userId,
+    alert,
+    '  Завтра <i>до 12</i> & позже ',
+    key,
+  );
+  assert.deepEqual(reply, { ok: true, message: '✅ Отправлено клиенту.' });
+  assert.deepEqual(sent, [
+    { channel: 'telegram', visitorId: 'tg:4242', text: 'Завтра <i>до 12</i> & позже' },
+  ]);
+  const history = await store.botHistory('bot-1', conversationId, 20);
+  const owned = history.filter((message) => message.author === 'owner');
+  assert.deepEqual(
+    owned.map((message) => message.content),
+    ['Завтра <i>до 12</i> & позже'],
+  );
+
+  // Telegram повторил вебхук — второй раз клиенту ничего не уходит.
+  const again = await service.telegramReply(
+    OWNER.userId,
+    alert,
+    'Завтра <i>до 12</i> & позже',
+    key,
+  );
+  assert.deepEqual(again, { ok: true, message: 'Этот ответ уже отправлен.' });
+  assert.equal(sent.length, 1);
+
+  // После ответа владельца следующее сообщение клиента — снова уведомление (не ждём 5 минут).
+  advance(MINUTE);
+  await customerWrites('Спасибо!');
+  assert.equal(alerts.length, 2);
+  // А без ответа владельца — как раньше, не чаще раза в 5 минут.
+  advance(MINUTE);
+  await customerWrites('Алло?');
+  assert.equal(alerts.length, 2);
+});
+
+test('ответ из Telegram: вопрос «Ответить клиенту», чужой разговор, пусто, длинно, не то сообщение', async () => {
+  const { service, sent, advance } = await setup();
+  const first = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Привет' });
+  assert.ok(first.ok);
+  const conversationId = first.conversationId;
+  assert.ok((await service.takeOver(OWNER.userId, 'bot-1', conversationId)).ok);
+  const alert = plain(
+    takeoverAlertText(
+      'Лиса',
+      'Привет',
+      conversationLink('https://ketner.test', 'bot-1', conversationId),
+    ),
+  );
+
+  // «✍️ Ответить клиенту»: вопрос с той же ссылкой, имя экранировано.
+  const prompt = await service.telegramReplyPrompt(OWNER.userId, alert);
+  assert.ok(prompt?.ok);
+  assert.ok(prompt.html.startsWith('✍️ Ответ клиенту («Лиса»)'), prompt.html);
+  const promptText = plain(prompt.html);
+  assert.ok(promptText.endsWith(`conversation=${conversationId}#conversations`), promptText);
+
+  // Ответ на вопрос — тоже уходит клиенту (сайт: в чате).
+  advance(MINUTE);
+  const reply = await service.telegramReply(OWNER.userId, promptText, 'Здравствуйте!', {
+    chatId: 777,
+    messageId: 40,
+  });
+  assert.deepEqual(reply, { ok: true, message: '✅ Отправлено клиенту.' });
+  const history = await service.publicHistory('lisa-shop', VISITOR, conversationId);
+  assert.equal(history?.messages.at(-1)?.content, 'Здравствуйте!');
+  assert.equal(history?.messages.at(-1)?.author, 'owner');
+
+  // Чужой аккаунт: ссылка лишь указывает разговор — «не найден», клиенту ничего.
+  const before = sent.length;
+  const stranger = await service.telegramReply('owner-2', alert, 'Я не владелец', {
+    chatId: 1,
+    messageId: 1,
+  });
+  assert.equal(stranger?.ok, false);
+  assert.match(stranger!.message, /Разговор не найден/);
+  assert.equal((await service.telegramReplyPrompt('owner-2', alert))?.ok, false);
+  assert.equal((await service.telegramRelease('owner-2', alert))?.ok, false);
+
+  // Пусто (фото без подписи) и длиннее 1000 символов — отказ с подсказкой.
+  const empty = await service.telegramReply(OWNER.userId, alert, undefined, {
+    chatId: 777,
+    messageId: 41,
+  });
+  assert.deepEqual(empty, { ok: false, message: 'Пока можно ответить клиенту только текстом.' });
+  const long = await service.telegramReply(OWNER.userId, alert, 'я'.repeat(1001), {
+    chatId: 777,
+    messageId: 42,
+  });
+  assert.equal(long?.ok, false);
+  assert.match(long!.message, /длиннее 1000 символов \(1001\)/);
+  assert.equal(sent.length, before);
+
+  // Ответ на другое сообщение бота (например, о заявке со ссылкой) — не про это: `null`.
+  const other = `Новая заявка «Лиса»\n${conversationLink('https://ketner.test', 'bot-1', conversationId)}`;
+  assert.equal(
+    await service.telegramReply(OWNER.userId, other, 'Текст', { chatId: 777, messageId: 43 }),
+    null,
+  );
+  assert.equal(await service.telegramReplyPrompt(OWNER.userId, other), null);
+  assert.equal(
+    await service.telegramReply(OWNER.userId, undefined, 'Текст', { chatId: 777, messageId: 44 }),
+    null,
+  );
+});
+
+test('ответ из Telegram: разговор уже вернулся агенту — ответ снова берёт его; «Вернуть агенту»', async () => {
+  const { service, advance } = await setup();
+  const first = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Привет' });
+  assert.ok(first.ok);
+  const conversationId = first.conversationId;
+  assert.ok((await service.takeOver(OWNER.userId, 'bot-1', conversationId)).ok);
+  const alert = plain(
+    takeoverAlertText(
+      'Лиса',
+      'Привет',
+      conversationLink('https://ketner.test', 'bot-1', conversationId),
+    ),
+  );
+
+  // «↩️ Вернуть агенту»: клиенту уведомление; повторно — «уже у агента».
+  assert.deepEqual(await service.telegramRelease(OWNER.userId, alert), {
+    ok: true,
+    message: 'Разговор возвращён агенту, клиенту — уведомление.',
+  });
+  assert.deepEqual(await service.telegramRelease(OWNER.userId, alert), {
+    ok: true,
+    message: 'Разговор уже у агента.',
+  });
+
+  // Ответ на старое уведомление: владелец снова ведёт разговор, агент молчит.
+  advance(TAKEOVER_IDLE_MS + MINUTE);
+  const reply = await service.telegramReply(OWNER.userId, alert, 'Это снова я', {
+    chatId: 777,
+    messageId: 50,
+  });
+  assert.equal(reply?.ok, true);
+  assert.match(reply!.message, /Разговор снова ведёте вы/);
+  advance(MINUTE);
+  const asked = await service.send('lisa-shop', {
+    visitorId: VISITOR,
+    conversationId,
+    content: 'Ок',
+  });
+  assert.ok(asked.ok);
+  assert.equal(asked.humanReplying, true);
+  assert.equal(asked.message, null);
 });
