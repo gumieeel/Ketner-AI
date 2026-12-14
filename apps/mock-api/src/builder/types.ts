@@ -248,7 +248,25 @@ export interface BotConversation {
   messageCount: number;
   createdAt: string;
   updatedAt: string;
+  /**
+   * «Ответить самому» (docs/OWNER_TAKEOVER.md): владелец ведёт разговор, агент молчит. Нет или
+   * `null` — разговор у агента. Срок (30 минут без действий владельца) проверяет код.
+   */
+  takeover?: ConversationTakeover | null;
 }
+
+/** Владелец ведёт разговор сам: кто, с какого момента, последнее действие. */
+export interface ConversationTakeover {
+  by: string;
+  since: string;
+  activeAt: string;
+}
+
+/**
+ * Автор сообщения `assistant`, если это не агент: ответ владельца («Ответить самому») или
+ * уведомление клиенту о подключении человека и возврате агенту.
+ */
+export type BotMessageAuthor = 'owner' | 'notice';
 
 export interface BotMessage {
   id: string;
@@ -268,6 +286,12 @@ export interface BotMessage {
   noAnswer?: boolean;
   /** Оценка ответа владельцем в «Диалогах» (👍/👎); нет — не оценён. Только у ответов агента. */
   rating?: BotMessageRating;
+  /** Не агент: ответ владельца или уведомление (docs/OWNER_TAKEOVER.md, раздел 3). */
+  author?: BotMessageAuthor;
+  /** Уведомление: владелец подключился или разговор вернулся агенту. */
+  notice?: 'takeover' | 'released';
+  /** Доставка ответа владельца в канал (код `notifyCustomer`, `in_chat` — сайт). */
+  delivery?: string;
   /** Списано с кредитов владельца, $. */
   creditsUsd: number;
   status: 'complete' | 'error';

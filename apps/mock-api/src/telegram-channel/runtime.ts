@@ -244,6 +244,14 @@ export class TelegramChannelRuntime {
       return { status: 200, outcome: 'replied_without_model' };
     }
 
+    // Разговор ведёт владелец («Ответить самому», docs/OWNER_TAKEOVER.md, 5): диалог заявки
+    // прерывается — дальше текст клиента читает человек.
+    const current = known ? await bots.getConversation(solution, known.conversationId) : null;
+    if (known?.leadStep && current && bots.isHumanReplying(current)) {
+      await this.deps.chats.setLead(channel.id, chatId, null);
+      known.leadStep = null;
+    }
+
     // Диалог заявки (раздел 4): вопросы формы — без модели и без обращения.
     if (known?.leadStep) {
       const outcome = await this.leadStep(
@@ -288,9 +296,7 @@ export class TelegramChannelRuntime {
     }
 
     // Текущий разговор чата (или новый); сообщение клиента — до записи в журнал и `200`.
-    let conversation: BotConversation | null = known
-      ? await bots.getConversation(solution, known.conversationId)
-      : null;
+    let conversation: BotConversation | null = current;
     if (!conversation) conversation = await bots.newConversation(solution, `tg:${chatId}`);
     // Клиент написал — значит, бот не заблокирован: отметка снимается (раздел 8).
     await this.deps.chats.upsert(channel.id, chatId, conversation.id);
@@ -398,6 +404,20 @@ export class TelegramChannelRuntime {
       executionId: execution.id,
       triggerRef: execution.triggerRef,
     });
+    // Разговор ведёт владелец: агент молчит, исполнение — без ответа и без обращения.
+    if (reply.skipped) {
+      if (!reply.journaled) {
+        await journal.finish(execution.id, execution.userId, {
+          status: 'cancelled',
+          stopReason: 'cancelled',
+          costUsd: reply.costUsd,
+          creditsUsd: reply.creditsUsd,
+          outputMeta: { channel: 'telegram', steps: 0, skipped: 'owner_takeover' },
+          error: null,
+        });
+      }
+      return;
+    }
     // Путь платформы закрыл исполнение сам; иначе — здесь. Обращение засчитывается, только если
     // модель вызывалась и ответила (platform/request-count.ts).
     if (!reply.journaled) {

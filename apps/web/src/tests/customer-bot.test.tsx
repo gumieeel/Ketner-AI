@@ -1237,3 +1237,250 @@ describe('страница бота: форма заявки и прокрутк
     }
   });
 });
+
+describe('«Ответить самому» (docs/OWNER_TAKEOVER.md)', () => {
+  const at = (second: number) => `2026-12-14T10:00:${String(second).padStart(2, '0')}.000Z`;
+  const visitorMessage = (id: string, content: string, second: number, extra = {}) => ({
+    id,
+    role: 'user',
+    content,
+    offerContact: false,
+    status: 'complete',
+    createdAt: at(second),
+    ...extra,
+  });
+
+  beforeEach(() => {
+    resetPreferences();
+    resetAuth();
+    window.localStorage.clear();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    setSiteFeatures(null);
+    vi.unstubAllGlobals();
+  });
+
+  it('страница бота: отвечает сотрудник — агент молчит, опрос раз в 5 с, подпись «Сотрудник», возврат', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-14T10:01:00.000Z'));
+    let history: { messages: unknown[]; humanReplying: boolean } = {
+      messages: [],
+      humanReplying: true,
+    };
+    const calls = stubFetch((call) => {
+      if (call.path === '/api/b/lisa-shop') return json(200, { bot: BOT });
+      if (call.path === '/api/b/lisa-shop/messages') {
+        return json(200, {
+          conversationId: 'conv-h',
+          message: null,
+          humanReplying: true,
+          notices: [],
+        });
+      }
+      if (call.path.startsWith('/api/b/lisa-shop/conversations/conv-h')) {
+        return json(200, history);
+      }
+      return json(404, { error: { code: 'bot_not_found' } });
+    });
+    renderRoute('/b/lisa-shop');
+    fireEvent.change(await screen.findByLabelText('Ваше сообщение'), {
+      target: { value: 'Есть кто живой?' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    expect(await screen.findByText('Вам отвечает сотрудник. Ответ появится здесь.')).toBeVisible();
+    expect(screen.getByText('Сейчас отвечает сотрудник')).toBeVisible();
+    expect(screen.queryByText('Бот печатает…')).toBeNull();
+
+    // Сотрудник ответил: через 5 секунд страница забирает историю.
+    history = {
+      humanReplying: true,
+      messages: [
+        visitorMessage('u1', 'Есть кто живой?', 1),
+        {
+          ...visitorMessage(
+            'n1',
+            'К разговору подключился сотрудник «Лиса». Дальше вам отвечает человек.',
+            2,
+          ),
+          role: 'assistant',
+          author: 'notice',
+        },
+        {
+          ...visitorMessage('o1', 'Да, это Алиса. Чем помочь?', 3),
+          role: 'assistant',
+          author: 'owner',
+        },
+      ],
+    };
+    await vi.advanceTimersByTimeAsync(5_000);
+    const reply = await screen.findByText('Да, это Алиса. Чем помочь?');
+    expect(within(reply.closest('li')!).getByText('Сотрудник')).toBeVisible();
+    expect(screen.getByText(/Дальше вам отвечает человек/).closest('li')).not.toHaveClass(
+      'items-start',
+    );
+    const polls = () =>
+      calls.filter((call) => call.path.startsWith('/api/b/lisa-shop/conversations/')).length;
+    expect(polls()).toBe(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(polls()).toBe(2);
+
+    // Вернули агенту: отметка исчезает, опрос редкий (30 с).
+    history = {
+      humanReplying: false,
+      messages: [
+        ...history.messages,
+        {
+          ...visitorMessage('n2', 'Дальше снова отвечает ИИ-помощник «Лиса».', 4),
+          role: 'assistant',
+          author: 'notice',
+        },
+      ],
+    };
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await screen.findByText('Дальше снова отвечает ИИ-помощник «Лиса».')).toBeVisible();
+    await waitFor(() =>
+      expect(screen.queryByText('Вам отвечает сотрудник. Ответ появится здесь.')).toBeNull(),
+    );
+    const afterRelease = polls();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(polls()).toBe(afterRelease);
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(polls()).toBe(afterRelease + 1);
+  });
+
+  it('кабинет: «Ответить самому» → ответ клиенту → «Вернуть агенту»; ответ не оценивается', async () => {
+    setSiteFeatures({ discovery: true });
+    useAuth.setState({
+      status: 'authenticated',
+      token: 'mock-token',
+      user: { id: 'u1', email: 'owner@example.com', name: 'Owner' } as never,
+    });
+    const details = botDetails();
+    const takeover = { since: '2026-12-14T10:00:00.000Z', until: '2026-12-14T10:30:00.000Z' };
+    const ownerMessage = (id: string, content: string, extra = {}) => ({
+      id,
+      conversationId: 'c1',
+      role: 'assistant',
+      content,
+      model: null,
+      offerContact: false,
+      status: 'complete',
+      chargedCredits: 0,
+      createdAt: '2026-12-14T10:00:02.000Z',
+      ...extra,
+    });
+    const calls = stubFetch((call) => {
+      const path = call.path.replace(/^\/api\/solutions/, '');
+      if (path === '/b1') return json(200, details);
+      if (path === '/b1/bot') return json(200, botOverview());
+      if (path === '/b1/leads') return json(200, { leads: [] });
+      if (path === '/b1/conversations') {
+        return json(200, {
+          conversations: [
+            {
+              id: 'c1',
+              solutionId: 'b1',
+              messageCount: 1,
+              createdAt: '2026-12-14T10:00:00.000Z',
+              updatedAt: '2026-12-14T10:00:00.000Z',
+              takeover: null,
+              channel: 'telegram',
+            },
+            {
+              id: 'c2',
+              solutionId: 'b1',
+              messageCount: 1,
+              createdAt: '2026-12-14T09:00:00.000Z',
+              updatedAt: '2026-12-14T09:00:00.000Z',
+              takeover: null,
+              channel: 'whatsapp',
+            },
+          ],
+        });
+      }
+      if (path === '/b1/conversations/c1/takeover' && call.method === 'POST') {
+        return json(200, {
+          takeover,
+          notice: ownerMessage(
+            'n1',
+            'К разговору подключился сотрудник «Лиса». Дальше вам отвечает человек.',
+            { author: 'notice', delivery: 'sent' },
+          ),
+        });
+      }
+      if (path === '/b1/conversations/c1/replies' && call.method === 'POST') {
+        return json(200, {
+          message: ownerMessage('own_1', String(call.body?.content), {
+            author: 'owner',
+            delivery: 'blocked',
+          }),
+          notice: null,
+          takeover,
+          duplicate: false,
+        });
+      }
+      if (path === '/b1/conversations/c1/takeover' && call.method === 'DELETE') {
+        return json(200, {
+          notice: ownerMessage('n2', 'Дальше снова отвечает ИИ-помощник «Лиса».', {
+            author: 'notice',
+            delivery: 'sent',
+          }),
+        });
+      }
+      if (path === '/b1/conversations/c1' || path === '/b1/conversations/c2') {
+        return json(200, {
+          messages: [
+            {
+              id: 'm1',
+              conversationId: path.slice(-2),
+              role: 'user',
+              content: 'Можно поговорить с человеком?',
+              model: null,
+              offerContact: false,
+              status: 'complete',
+              chargedCredits: 0,
+              createdAt: '2026-12-14T10:00:00.000Z',
+            },
+          ],
+          takeover: null,
+          channel: path.endsWith('c1') ? 'telegram' : 'whatsapp',
+        });
+      }
+      return json(404, { error: { code: 'not_found', message: '' } });
+    });
+    renderRoute('/solutions/b1');
+
+    // WhatsApp — позже: кнопка неактивна.
+    const [telegram, whatsapp] = await screen.findAllByRole('button', { name: /Сообщений: 1/ });
+    fireEvent.click(whatsapp!);
+    expect(await screen.findByText('Для WhatsApp — позже.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Ответить самому' })).toBeDisabled();
+
+    fireEvent.click(telegram!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ответить самому' }));
+    expect(await screen.findByText(/Разговор ведёте вы, агент молчит/)).toBeVisible();
+    expect(screen.getByText(/Дальше вам отвечает человек/)).toBeVisible();
+    expect(screen.getByText('Ведёте вы')).toBeVisible();
+
+    const field = screen.getByLabelText('Ваш ответ клиенту');
+    fireEvent.change(field, { target: { value: 'Здравствуйте, это Алиса.' } });
+    fireEvent.click(within(field.closest('form')!).getByRole('button', { name: 'Отправить' }));
+    const sent = await screen.findByText('Здравствуйте, это Алиса.');
+    const item = sent.closest('li')!;
+    expect(within(item).getByText('Вы')).toBeVisible();
+    expect(within(item).getByText('Не доставлено: клиент заблокировал бота.')).toBeVisible();
+    // Ваш ответ — не ответ агента: ни оценки, ни «Исправить».
+    expect(within(item).queryByRole('group', { name: 'Оценка ответа' })).toBeNull();
+    const reply = calls.find((call) => call.path === '/api/solutions/b1/conversations/c1/replies');
+    expect(reply?.body?.content).toBe('Здравствуйте, это Алиса.');
+    expect(String(reply?.body?.clientMessageId)).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Вернуть агенту' }));
+    expect(await screen.findByText('Дальше снова отвечает ИИ-помощник «Лиса».')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Ответить самому' })).toBeEnabled();
+    expect(screen.queryByText('Ведёте вы')).toBeNull();
+  });
+});

@@ -294,7 +294,7 @@ test('автопроверка: смена моделей Auto замечает�
   const ask = async (content: string) => {
     const sent = await bots.send('lisa-shop', { visitorId: VISITOR, content });
     assert.ok(sent.ok);
-    assert.match(sent.message.content, /Ответ на:/);
+    assert.match(sent.message!.content, /Ответ на:/);
   };
   // Агент ещё не проверялся после этого шага: отпечатка нет — выкладка не запускает проверок у всех.
   await ask('Привет');

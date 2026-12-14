@@ -28,6 +28,14 @@ import { translate, useTranslation, type TranslationKey } from '@/i18n';
 import { cn } from '@/lib/cn';
 
 const MESSAGE_MAX = 1000;
+/**
+ * Опрос истории (docs/OWNER_TAKEOVER.md, раздел 5): раз в 5 секунд, пока отвечает сотрудник; иначе
+ * раз в 30 секунд, чтобы подключение сотрудника было видно без нового вопроса, — только пока
+ * вкладка видима и в разговоре что-то было за последние 30 минут.
+ */
+const POLL_HUMAN_MS = 5_000;
+const POLL_IDLE_MS = 30_000;
+const POLL_RECENT_MS = 30 * 60_000;
 /** Места, где раскрывается форма заявки, кроме сообщений бота (там — id сообщения). */
 const END = 'end';
 const PAUSED = 'paused';
@@ -73,6 +81,12 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
   // Где показать «Заявка отправлена»; после заявки бот больше не предлагает форму в сообщениях.
   const [sentAt, setSentAt] = useState<string | null>(null);
   const [leadLeft, setLeadLeft] = useState(false);
+  // Разговор ведёт сотрудник («Ответить самому»): агент молчит, страница опрашивает историю.
+  const [humanReplying, setHumanReplying] = useState(false);
+  // Отправка идёт или только что прошла: ответ опроса, начатого до неё, не затирает переписку.
+  const sendSeq = useRef(0);
+  const sendingRef = useRef(false);
+  const lastAt = useRef<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const toggles = useRef(new Map<string, HTMLButtonElement>());
   const inputId = useId();
@@ -91,7 +105,9 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
       const saved = conversationStore.get(slug);
       if (saved) {
         try {
-          setMessages(await fetchHistory(slug, saved));
+          const history = await fetchHistory(slug, saved);
+          setMessages(history.messages);
+          setHumanReplying(history.humanReplying);
           setConversationId(saved);
         } catch {
           conversationStore.clear(slug);
@@ -105,6 +121,29 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  lastAt.current = messages.at(-1)?.createdAt ?? null;
+  sendingRef.current = sending;
+  useEffect(() => {
+    if (!conversationId) return;
+    const timer = window.setInterval(
+      () => {
+        if (document.visibilityState === 'hidden' || sendingRef.current) return;
+        const last = lastAt.current ? Date.parse(lastAt.current) : 0;
+        if (!humanReplying && Date.now() - last > POLL_RECENT_MS) return;
+        const seq = sendSeq.current;
+        fetchHistory(slug, conversationId)
+          .then((history) => {
+            if (seq !== sendSeq.current || sendingRef.current) return;
+            setMessages(history.messages);
+            setHumanReplying(history.humanReplying);
+          })
+          .catch(() => undefined);
+      },
+      humanReplying ? POLL_HUMAN_MS : POLL_IDLE_MS,
+    );
+    return () => window.clearInterval(timer);
+  }, [slug, conversationId, humanReplying]);
 
   // К концу переписки — только когда появилось новое сообщение. Раскрытие и сворачивание формы
   // переписку не двигают (раскрытая форма лишь показывается целиком, если ушла за край).
@@ -126,6 +165,7 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
   const send = async (text: string) => {
     const content = text.trim();
     if (!content || sending || !bot) return;
+    sendSeq.current += 1;
     setSending(true);
     setError(null);
     const temporary: Item = {
@@ -143,9 +183,11 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
       const result = await sendBotMessage(slug, content, conversationId);
       setConversationId(result.conversationId);
       conversationStore.set(slug, result.conversationId);
+      setHumanReplying(result.humanReplying === true);
       setMessages((current) => [
         ...current.map((item) => (item.id === temporary.id ? { ...item, pending: false } : item)),
-        result.message,
+        ...(result.notices ?? []),
+        ...(result.message ? [result.message] : []),
       ]);
     } catch (caught) {
       setMessages((current) => current.filter((item) => item.id !== temporary.id));
@@ -183,6 +225,7 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
     setForm(null);
     setSentAt(null);
     setLeadLeft(false);
+    setHumanReplying(false);
     setError(null);
   };
 
@@ -286,8 +329,14 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
           </h1>
           {/* Одна строка: на узком экране — короткая пометка, иначе шапка вырастает в три строки. */}
           <p className="truncate text-[12px] text-subtle">
-            <span className="sm:hidden">{t('botPage.aiNoteShort')}</span>
-            <span className="max-sm:hidden">{t('botPage.aiNote')}</span>
+            {humanReplying ? (
+              t('botPage.humanNote')
+            ) : (
+              <>
+                <span className="sm:hidden">{t('botPage.aiNoteShort')}</span>
+                <span className="max-sm:hidden">{t('botPage.aiNote')}</span>
+              </>
+            )}
           </p>
         </div>
         {/* Постоянная кнопка: форма в конце переписки, всегда доступна (и после заявки). */}
@@ -330,22 +379,38 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
                 {bot.greeting}
               </Bubble>
             ) : null}
-            {messages.map((item, index) => (
-              <Bubble
-                key={item.id}
-                role={item.role}
-                label={item.role === 'user' ? t('botPage.you') : bot.name}
-                faded={item.pending}
-                error={item.status === 'error'}
-                after={
-                  item.role === 'assistant' && item.offerContact && !leadLeft
-                    ? inlineOffer(item.id, questionBefore(index))
-                    : contactPanel(item.id)
-                }
-              >
-                {item.content}
-              </Bubble>
-            ))}
+            {messages.map((item, index) =>
+              item.author === 'notice' ? (
+                <li
+                  key={item.id}
+                  className="self-center px-4 text-center text-[13px] leading-5 text-muted"
+                >
+                  {item.content}
+                </li>
+              ) : (
+                <Bubble
+                  key={item.id}
+                  role={item.role}
+                  label={
+                    item.role === 'user'
+                      ? t('botPage.you')
+                      : item.author === 'owner'
+                        ? t('botPage.staff')
+                        : bot.name
+                  }
+                  caption={item.author === 'owner' ? t('botPage.staff') : undefined}
+                  faded={item.pending}
+                  error={item.status === 'error'}
+                  after={
+                    item.role === 'assistant' && item.offerContact && !leadLeft
+                      ? inlineOffer(item.id, questionBefore(index))
+                      : contactPanel(item.id)
+                  }
+                >
+                  {item.content}
+                </Bubble>
+              ),
+            )}
             {sending ? (
               <li className="flex items-center gap-2 text-[14px] text-muted">
                 <Spinner /> {t('botPage.thinking')}
@@ -380,7 +445,12 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
               {t(error)}
             </p>
           ) : null}
-          {!paused ? (
+          {humanReplying ? (
+            <p role="status" className="mb-2 text-[13px] leading-5 text-muted">
+              {t('botPage.humanReplying')}
+            </p>
+          ) : null}
+          {!paused || humanReplying ? (
             <form onSubmit={submit} className="flex items-end gap-2">
               <label htmlFor={inputId} className="sr-only">
                 {t('botPage.input')}
@@ -437,6 +507,7 @@ function Shell({ embed, children }: { embed: boolean; children: ReactNode }) {
 function Bubble({
   role,
   label,
+  caption,
   faded = false,
   error = false,
   after,
@@ -444,6 +515,8 @@ function Bubble({
 }: {
   role: 'user' | 'assistant';
   label: string;
+  /** Видимая подпись над сообщением: «Сотрудник» у ответа человека. */
+  caption?: string | undefined;
   faded?: boolean;
   error?: boolean;
   /** Под сообщением: кнопка «Оставить заявку» и форма, раскрытая на месте. */
@@ -452,6 +525,11 @@ function Bubble({
 }) {
   return (
     <li className={cn('flex flex-col', role === 'user' ? 'items-end' : 'items-start')}>
+      {caption ? (
+        <span aria-hidden="true" className="mb-1 px-1 text-[12px] font-medium text-muted">
+          {caption}
+        </span>
+      ) : null}
       <p
         className={cn(
           'max-w-[85%] rounded-2xl px-4 py-2.5 text-[15px] leading-6 break-words whitespace-pre-wrap',

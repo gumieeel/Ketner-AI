@@ -1469,4 +1469,30 @@ BEGIN
 END $$;
 `,
   },
+  {
+    // «Ответить самому» (docs/OWNER_TAKEOVER.md): владелец ведёт разговор сам. SQL одобрен владельцем
+    // 14.12.2026; текст дословно совпадает с docs/owner-takeover/0023_conversation_takeover.proposal.sql
+    // (тест db/owner-takeover-migration.test.ts), откат — …rollback.sql рядом.
+    id: '0023_conversation_takeover',
+    sql: `
+ALTER TABLE bot_conversations
+  -- Кто ведёт разговор: id пользователя Ketner (сейчас всегда владелец решения).
+  ADD COLUMN taken_over_by text,
+  -- С какого момента агент молчит.
+  ADD COLUMN taken_over_at timestamptz,
+  -- Последнее действие владельца в разговоре (взял разговор, ответил). Через 30 минут без
+  -- действий разговор сам возвращается агенту (проверка при следующем сообщении клиента).
+  ADD COLUMN owner_active_at timestamptz;
+
+ALTER TABLE bot_conversations ADD CONSTRAINT bot_conversations_takeover CHECK (
+  (taken_over_by IS NULL AND taken_over_at IS NULL AND owner_active_at IS NULL)
+  OR (
+    taken_over_by IS NOT NULL
+    AND taken_over_at IS NOT NULL
+    AND owner_active_at IS NOT NULL
+    AND owner_active_at >= taken_over_at
+  )
+);
+`,
+  },
 ];

@@ -679,3 +679,42 @@ test('сообщение клиенту по записи агента (итог
   assert.equal(await off.runtime.notifyCustomer('bot-1', 'tg:555', 'x'), 'no_channel');
   assert.equal(off.api.sent.length, 0);
 });
+
+test('«Ответить самому»: агент молчит, исполнение отменено без обращения, диалог заявки прерван', async () => {
+  const t = await setup();
+  await t.send(t.message({ text: 'Сколько стоит доставка?' }));
+  await t.send(t.message({ text: 'Оставить заявку' }));
+  const chat = (await t.chats.get(t.channel.id, 555))!;
+  assert.equal(chat.leadStep, 'name');
+  const taken = await t.bots.takeOver(OWNER, 'bot-1', chat.conversationId);
+  assert.ok(taken.ok);
+  const modelCalls = t.requests.length;
+  const sentBefore = t.api.sent.length;
+
+  // «Анна» — похоже на имя, но разговор ведёт человек: не шаг формы, а сообщение владельцу.
+  assert.deepEqual(await t.send(t.message({ text: 'Анна' })), {
+    status: 200,
+    outcome: 'accepted',
+  });
+  assert.equal((await t.chats.get(t.channel.id, 555))!.leadStep, null);
+  assert.equal(t.requests.length, modelCalls, 'модель не вызывается');
+  assert.equal(t.api.sent.length, sentBefore, 'бот ничего не отправляет');
+  const last = t.executions().at(-1)!;
+  assert.deepEqual(
+    [last.status, last.stopReason, last.outputMeta.skipped],
+    ['cancelled', 'cancelled', 'owner_takeover'],
+  );
+  assert.equal((await t.leads()).length, 0);
+  assert.equal((await t.conversationMessages()).at(-1)?.content, 'Анна');
+  const counted = await t.journal.countRequests(
+    new Date(Date.now() - 60_000).toISOString(),
+    new Date(Date.now() + 60_000).toISOString(),
+  );
+  assert.equal(counted[0]?.count, 1, 'засчитан только первый ответ агента');
+
+  // Вернуть агенту — следующий вопрос снова получает ответ агента.
+  await t.bots.release(OWNER, 'bot-1', chat.conversationId);
+  await t.send(t.message({ text: 'А самовывоз есть?' }));
+  assert.equal(t.requests.length, modelCalls + 1);
+  assert.match(t.api.sent.at(-1)!.text, /А самовывоз есть\?/);
+});

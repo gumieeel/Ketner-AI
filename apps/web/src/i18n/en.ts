@@ -2894,6 +2894,21 @@ export const en: Record<TranslationKey, string> = {
   'googleTemplates.reason.beforeApproval': 'request came before the email was turned on',
   'googleTemplates.reason.gmailRejected': 'Gmail rejected the email',
   'googleTemplates.reason.gmailMissing': 'Gmail is not allowed',
+  'builder.bot.takeover.start': 'Reply yourself',
+  'builder.bot.takeover.startHint':
+    'The agent goes quiet in this conversation and the customer sees that a person is replying. After 30 minutes without your messages, the conversation goes back to the agent.',
+  'builder.bot.takeover.whatsappLater': 'WhatsApp is coming later.',
+  'builder.bot.takeover.active':
+    "You are handling this conversation; the agent is quiet. If you don't write, the agent comes back on its own: {time}.",
+  'builder.bot.takeover.replyLabel': 'Your reply to the customer',
+  'builder.bot.takeover.send': 'Send',
+  'builder.bot.takeover.release': 'Hand back to the agent',
+  'builder.bot.takeover.badge': "You're replying",
+  'builder.bot.takeover.you': 'You',
+  'builder.bot.takeover.noticeLabel': 'The customer saw',
+  'builder.bot.takeover.notDelivered.blocked': 'Not delivered: the customer blocked the bot.',
+  'builder.bot.takeover.notDelivered.noChannel': 'Not delivered: the channel is disconnected.',
+  'builder.bot.takeover.notDelivered.other': 'Not delivered. Try again later.',
   'builder.bot.conversations.title': 'Conversations',
   'builder.bot.conversations.lead':
     'What customers ask and what the agent answers. A poor reply can be corrected — the agent will remember the right one.',
@@ -3118,6 +3133,9 @@ export const en: Record<TranslationKey, string> = {
   'botPage.error.generic': 'Could not send. Please try again.',
   'botPage.error.tooMany': 'Too many messages in a row. Please wait a few minutes.',
   'botPage.newConversation': 'New conversation',
+  'botPage.staff': 'Staff',
+  'botPage.humanNote': 'A staff member is replying',
+  'botPage.humanReplying': 'A staff member is replying to you. The reply will appear here.',
   'botPage.you': 'You',
   'botPage.retry': 'Try again',
   'botPage.aiNote':

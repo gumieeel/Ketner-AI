@@ -26,6 +26,8 @@ import {
   type BotMessageView,
   type BotOverview,
   type BotSettings,
+  type ConversationChannel,
+  type ConversationTakeover,
   type SolutionDetails,
 } from '@/features/builder/api';
 import { TIERS } from '@/features/billing/tiers';
@@ -37,6 +39,7 @@ import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BotLinkAndQr, BotSiteInstall } from './bot-install';
 import { BotPreviewChat } from './bot-preview-chat';
 import { BookingSection } from './booking-section';
+import { ConversationTakeoverPanel } from './conversation-takeover';
 import { GoogleSheetCard } from './google-sheet-card';
 import { NotionTemplateCard } from './notion-card';
 import { GoogleTemplatesCard } from './google-templates-card';
@@ -780,6 +783,9 @@ function ConversationsSection({
   const [items, setItems] = useState<BotConversationView[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [messages, setMessages] = useState<BotMessageView[] | null>(null);
+  // «Ответить самому» (docs/OWNER_TAKEOVER.md): состояние открытого разговора.
+  const [takeover, setTakeover] = useState<ConversationTakeover | null>(null);
+  const [channel, setChannel] = useState<ConversationChannel>('web');
   const [error, setError] = useState<unknown>(null);
   // «Удалить разговор»: сначала подтверждение, потом запрос; итог — строкой над списком.
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -815,12 +821,36 @@ function ConversationsSection({
     }
     setOpen(conversationId);
     setMessages(null);
+    setTakeover(null);
     try {
-      setMessages(await fetchBotConversation(id, conversationId));
+      const details = await fetchBotConversation(id, conversationId);
+      setMessages(details.messages);
+      setTakeover(details.takeover);
+      setChannel(details.channel);
     } catch (caught) {
       setError(caught);
     }
   };
+
+  // Разговор ведёте вы: новые сообщения клиента видны без перезагрузки (раз в 5 секунд, пока
+  // вкладка видима).
+  useEffect(() => {
+    if (!open || !takeover) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      fetchBotConversation(id, open)
+        .then((details) => {
+          setMessages(details.messages);
+          setTakeover(details.takeover);
+        })
+        .catch(() => undefined);
+    }, 5_000);
+    return () => window.clearInterval(timer);
+  }, [id, open, takeover]);
+
+  // Метка «Ведёте вы» в списке — по открытому разговору сразу, по остальным — с сервера.
+  const takenOver = (item: BotConversationView) =>
+    open === item.id ? takeover !== null : Boolean(item.takeover);
 
   return (
     <Section
@@ -852,11 +882,14 @@ function ConversationsSection({
                 onClick={() => void show(item.id)}
                 className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-5 py-3 text-left text-[14px] text-text hover:bg-surface-2/60 focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
               >
-                <span>
+                <span className="flex flex-wrap items-center gap-2">
                   {t('builder.bot.conversations.item', {
                     count: item.messageCount,
                     date: formatDateTime(item.updatedAt, language),
                   })}
+                  {takenOver(item) ? (
+                    <Badge tone="brand">{t('builder.bot.takeover.badge')}</Badge>
+                  ) : null}
                 </span>
                 <span className="text-muted">
                   {open === item.id
@@ -903,6 +936,26 @@ function ConversationsSection({
                       ))}
                     </ol>
                   )}
+                  {messages !== null ? (
+                    <ConversationTakeoverPanel
+                      solutionId={id}
+                      conversationId={item.id}
+                      channel={channel}
+                      takeover={takeover}
+                      onTakeover={(next) => {
+                        setTakeover(next);
+                        setItems(
+                          (current) =>
+                            current?.map((entry) =>
+                              entry.id === item.id ? { ...entry, takeover: next } : entry,
+                            ) ?? null,
+                        );
+                      }}
+                      onMessages={(added) =>
+                        setMessages((current) => [...(current ?? []), ...added])
+                      }
+                    />
+                  ) : null}
                   {confirming === item.id ? (
                     <div role="alert" className="mt-4 rounded-lg bg-warning-soft px-4 py-3">
                       <p className="text-[14px] leading-6 text-text">
@@ -985,7 +1038,9 @@ function ConversationMessage({
   const [rating, setRating] = useState<BotMessageRating | null>(message.rating ?? null);
   const [rateError, setRateError] = useState<unknown>(null);
   const user = message.role === 'user';
-  const canFix = !user && Boolean(question) && canCorrect && !saved;
+  // Ваш ответ клиенту и уведомления — не ответы агента: их не оценивают и не исправляют.
+  const agent = !user && !message.author;
+  const canFix = agent && Boolean(question) && canCorrect && !saved;
   // Повторное нажатие снимает оценку; 👎 сразу открывает «как надо было ответить».
   const rate = (next: BotMessageRating) => {
     const value = rating === next ? null : next;
@@ -998,10 +1053,23 @@ function ConversationMessage({
       setRateError(caught);
     });
   };
+  if (message.author === 'notice') {
+    return (
+      <li className="flex flex-col items-center gap-0.5 text-center">
+        <span className="text-[12px] text-subtle">{t('builder.bot.takeover.noticeLabel')}</span>
+        <p className="max-w-[85%] text-[13px] leading-5 text-muted">{message.content}</p>
+        <DeliveryNote delivery={message.delivery} />
+      </li>
+    );
+  }
   return (
     <li className={cn('flex flex-col gap-1', user ? 'items-end' : 'items-start')}>
       <span className="text-[12px] text-subtle">
-        {user ? t('builder.bot.conversations.client') : t('builder.bot.conversations.bot')}
+        {user
+          ? t('builder.bot.conversations.client')
+          : message.author === 'owner'
+            ? t('builder.bot.takeover.you')
+            : t('builder.bot.conversations.bot')}
       </span>
       <p
         className={cn(
@@ -1012,13 +1080,14 @@ function ConversationMessage({
       >
         {message.content}
       </p>
-      {!user && message.offerContact ? (
+      {message.author === 'owner' ? <DeliveryNote delivery={message.delivery} /> : null}
+      {agent && message.offerContact ? (
         <p className="text-[12px] text-subtle">{t('builder.bot.offerContact')}</p>
       ) : null}
-      {!user && message.noAnswer ? (
+      {agent && message.noAnswer ? (
         <p className="text-[12px] text-muted">{t('builder.bot.noAnswer')}</p>
       ) : null}
-      {!user && (message.status === 'complete' || (canFix && !editing)) ? (
+      {agent && (message.status === 'complete' || (canFix && !editing)) ? (
         <div className="flex flex-wrap items-center gap-1">
           {message.status === 'complete' ? (
             <div
@@ -1493,4 +1562,17 @@ function AmocrmDeliveryMark({
       ) : null}
     </span>
   );
+}
+
+/** Доставка вашего ответа или уведомления клиенту: показывается только сбой. */
+function DeliveryNote({ delivery }: { delivery: string | undefined }) {
+  const { t } = useTranslation();
+  if (!delivery || delivery === 'sent' || delivery === 'in_chat') return null;
+  const key: TranslationKey =
+    delivery === 'blocked'
+      ? 'builder.bot.takeover.notDelivered.blocked'
+      : delivery === 'no_channel'
+        ? 'builder.bot.takeover.notDelivered.noChannel'
+        : 'builder.bot.takeover.notDelivered.other';
+  return <p className="text-[12px] text-danger">{t(key)}</p>;
 }

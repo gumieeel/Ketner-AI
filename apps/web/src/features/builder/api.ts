@@ -541,12 +541,24 @@ export interface BotOverview {
   };
 }
 
+/** «Ответить самому» (docs/OWNER_TAKEOVER.md): с какого момента и когда разговор сам вернётся агенту. */
+export interface ConversationTakeover {
+  since: string;
+  until: string;
+}
+
+/** Канал разговора: страница бота и виджет, Telegram или WhatsApp. */
+export type ConversationChannel = 'web' | 'telegram' | 'whatsapp';
+
 export interface BotConversationView {
   id: string;
   solutionId: string;
   messageCount: number;
   createdAt: string;
   updatedAt: string;
+  /** Разговор ведёт владелец; `null` или нет поля (старый сервер) — агент. */
+  takeover?: ConversationTakeover | null;
+  channel?: ConversationChannel;
 }
 
 export interface BotMessageView {
@@ -560,6 +572,10 @@ export interface BotMessageView {
   noAnswer?: boolean;
   /** 👍/👎 владельца; нет — не оценён. */
   rating?: BotMessageRating;
+  /** Не агент: `owner` — ваш ответ клиенту, `notice` — уведомление клиенту о подключении и возврате. */
+  author?: 'owner' | 'notice';
+  /** Доставка вашего ответа: `sent`, `in_chat` (сайт) или код ошибки (`blocked`, `no_channel`…). */
+  delivery?: string;
   status: 'complete' | 'error';
   chargedCredits: number;
   createdAt: string;
@@ -639,13 +655,63 @@ export async function listBotConversations(id: string): Promise<BotConversationV
     .conversations;
 }
 
+export interface BotConversationDetails {
+  messages: BotMessageView[];
+  takeover: ConversationTakeover | null;
+  channel: ConversationChannel;
+}
+
 export async function fetchBotConversation(
   id: string,
   conversationId: string,
-): Promise<BotMessageView[]> {
-  return (
-    await call<{ messages: BotMessageView[] }>(`/${enc(id)}/conversations/${enc(conversationId)}`)
-  ).messages;
+): Promise<BotConversationDetails> {
+  const found = await call<{
+    messages: BotMessageView[];
+    takeover?: ConversationTakeover | null;
+    channel?: ConversationChannel;
+  }>(`/${enc(id)}/conversations/${enc(conversationId)}`);
+  return {
+    messages: found.messages,
+    takeover: found.takeover ?? null,
+    channel: found.channel ?? 'web',
+  };
+}
+
+/** «Ответить самому»: агент в разговоре молчит, клиенту — уведомление о подключении человека. */
+export async function takeOverConversation(
+  id: string,
+  conversationId: string,
+): Promise<{ takeover: ConversationTakeover; notice: BotMessageView | null }> {
+  return call(`/${enc(id)}/conversations/${enc(conversationId)}/takeover`, { method: 'POST' });
+}
+
+/** Вернуть разговор агенту: клиенту — уведомление «снова отвечает ИИ-помощник». */
+export async function releaseConversation(
+  id: string,
+  conversationId: string,
+): Promise<{ notice: BotMessageView | null }> {
+  return call(`/${enc(id)}/conversations/${enc(conversationId)}/takeover`, { method: 'DELETE' });
+}
+
+/**
+ * Ваш ответ клиенту тем же каналом (сайт или Telegram). Сам берёт разговор. `clientMessageId` —
+ * один на сообщение: повтор запроса второй раз не отправляется.
+ */
+export async function sendOwnerReply(
+  id: string,
+  conversationId: string,
+  content: string,
+  clientMessageId: string,
+): Promise<{
+  message: BotMessageView;
+  notice: BotMessageView | null;
+  takeover: ConversationTakeover;
+  duplicate: boolean;
+}> {
+  return call(`/${enc(id)}/conversations/${enc(conversationId)}/replies`, {
+    method: 'POST',
+    ...json({ content, clientMessageId }),
+  });
 }
 
 /** 👍/👎 ответу агента в «Диалогах»; `null` — снять оценку. Возвращает сообщение с оценкой. */

@@ -527,6 +527,20 @@ export class WhatsAppChannelRuntime {
         strictTopic: true,
       }),
     );
+    // Разговор ведёт владелец (в v1 для WhatsApp не включается — защита на будущее): без ответа.
+    if (reply.skipped) {
+      if (!reply.journaled) {
+        await journal.finish(execution.id, execution.userId, {
+          status: 'cancelled',
+          stopReason: 'cancelled',
+          costUsd: reply.costUsd,
+          creditsUsd: reply.creditsUsd,
+          outputMeta: { channel: 'whatsapp', steps: 0, skipped: 'owner_takeover' },
+          error: null,
+        });
+      }
+      return;
+    }
     if (!reply.journaled) {
       await journal.finish(execution.id, execution.userId, {
         status: reply.errorCode ? 'failed' : 'succeeded',

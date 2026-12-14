@@ -931,6 +931,16 @@ export function createApiRouter(deps: ApiDeps): Router {
     telegram?: TelegramChannelRuntime;
     whatsapp?: WhatsAppChannelRuntime;
   } = {};
+  // Сообщение клиенту не в ответ на его сообщение: итог решения по записи и «Ответить самому».
+  const notifyCustomer = async (
+    channel: 'telegram' | 'whatsapp',
+    solutionId: string,
+    visitorId: string,
+    text: string,
+  ): Promise<string> => {
+    const runtime = channel === 'telegram' ? customerChannels.telegram : customerChannels.whatsapp;
+    return runtime ? runtime.notifyCustomer(solutionId, visitorId, text) : 'no_channel';
+  };
   const ownerNoticeDeps = (
     telegram: (userId: string, text: string) => Promise<void> = (userId, text) =>
       (deps.botService ?? telegramBotService).notifyOwner(userId, text),
@@ -976,12 +986,10 @@ export function createApiRouter(deps: ApiDeps): Router {
       },
       // Таблица цен (5.4): токен подключения Google Таблицы (`drive.file`, только выбранные файлы).
       catalogToken: (userId) => sheetsDelivery.pickerToken(userId),
-      customers: async (channel, solutionId, visitorId, text) => {
-        const runtime =
-          channel === 'telegram' ? customerChannels.telegram : customerChannels.whatsapp;
-        return runtime ? runtime.notifyCustomer(solutionId, visitorId, text) : 'no_channel';
-      },
+      customers: notifyCustomer,
     },
+    // «Ответить самому» (docs/OWNER_TAKEOVER.md): ответ владельца — в канал клиента.
+    customers: notifyCustomer,
     ...(deps.autoCheckDelayMs !== undefined ? { autoCheckDelayMs: deps.autoCheckDelayMs } : {}),
     accountTiers: activeAccountTiers,
     userStore: activeUserStore,
