@@ -141,19 +141,36 @@ export function buildBotInstructions(
   return lines.join('\n');
 }
 
+/** Рассуждения модели: закрытый блок или незакрытый до конца ответа (ответ оборвался на них). */
+const REASONING_RE = /<think>[\s\S]*?(?:<\/think>|$)/gi;
+const REASONING_END = '</think>';
+
 /**
- * Ответ бота без служебных меток, признак «предложить оставить контакт» и признак «ответа нет в
- * данных владельца» (`noAnswer`, только для сводки владельцу — форму он не показывает).
+ * Ответ без рассуждений модели. Провайдер кладёт рассуждения в текст ответа блоком
+ * `<think>…</think>` (ai/providers/openrouter-provider.ts) — для чата владельца, где они свёрнуты;
+ * клиенту бота их показывать нельзя. Одинокий закрывающий тег — всё до него тоже рассуждения.
+ */
+export function withoutReasoning(text: string): string {
+  const stripped = text.replace(REASONING_RE, '');
+  const end = stripped.lastIndexOf(REASONING_END);
+  return end >= 0 ? stripped.slice(end + REASONING_END.length) : stripped;
+}
+
+/**
+ * Ответ бота без рассуждений модели и служебных меток, признак «предложить оставить контакт» и
+ * признак «ответа нет в данных владельца» (`noAnswer`, только для сводки владельцу — форму он не
+ * показывает). Метки внутри рассуждений не считаются.
  */
 export function parseBotReply(text: string): {
   text: string;
   offerContact: boolean;
   noAnswer: boolean;
 } {
+  const reply = withoutReasoning(text);
   return {
-    text: text.replace(MARKERS_RE, '\n').trim(),
-    offerContact: CONTACT_RE.test(text),
-    noAnswer: NO_ANSWER_RE.test(text),
+    text: reply.replace(MARKERS_RE, '\n').trim(),
+    offerContact: CONTACT_RE.test(reply),
+    noAnswer: NO_ANSWER_RE.test(reply),
   };
 }
 

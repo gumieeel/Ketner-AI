@@ -1048,6 +1048,47 @@ test('вопрос без ответа: метка не видна посети�
   );
 });
 
+test('рассуждения модели клиенту не уходят: блок <think> убран, метки в нём не считаются; только рассуждения — как пустой ответ', async () => {
+  // Блок рассуждений провайдер кладёт в текст ответа (openrouter-provider.ts) — для чата владельца.
+  assert.deepEqual(
+    parseBotReply(
+      `<think>\nКлиент спрашивает цену. ${CONTACT_MARKER}\n</think>\n\nБукет — 5 000 ₸.`,
+    ),
+    {
+      text: 'Букет — 5 000 ₸.',
+      offerContact: false,
+      noAnswer: false,
+    },
+  );
+  assert.equal(parseBotReply('<THINK>a</THINK>Ответ <think>b</think>дальше').text, 'Ответ дальше');
+  // Ответ оборвался на рассуждениях; одинокий закрывающий тег.
+  assert.equal(parseBotReply('<think>\nДумаю о цене…').text, '');
+  assert.equal(parseBotReply('рассуждение</think>\n\nОтвет.').text, 'Ответ.');
+
+  const { service, store } = await setup({
+    reply: (request) =>
+      String(request.messages.at(-1)?.content).includes('Цена')
+        ? `<think>\nВ данных: букет 5 000 ₸.\n</think>\n\nБукет — 5 000 ₸.`
+        : '<think>\nНе знаю, что ответить, думаю дальше',
+  });
+  const price = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Цена букета?' });
+  assert.ok(price.ok);
+  if (!price.ok) return;
+  assert.equal(price.message!.content, 'Букет — 5 000 ₸.');
+  const cut = await service.send('lisa-shop', {
+    visitorId: VISITOR,
+    conversationId: price.conversationId,
+    content: 'А розы есть?',
+  });
+  assert.ok(cut.ok);
+  if (!cut.ok) return;
+  assert.equal(cut.message!.status, 'error');
+  assert.ok(!cut.message!.content.includes('think'), cut.message!.content);
+  assert.equal(cut.message!.offerContact, true);
+  const saved = await store.botHistory('bot-1', price.conversationId, 10);
+  assert.ok(saved.every((item) => !/think|Не знаю, что ответить|В данных:/.test(item.content)));
+});
+
 // ── Форма заявки: не больше раза за разговор, на сервере (builder/contact-policy.ts) ──────────
 
 test('форма: показ один раз; дальше — «кнопкой «Оставить заявку»»; снова — только по прямой просьбе; после заявки — нет', async () => {

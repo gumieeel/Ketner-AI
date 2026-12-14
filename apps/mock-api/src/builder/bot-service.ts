@@ -24,7 +24,12 @@ import {
 } from './automations.js';
 import { toCredits } from '../services/entitlement.js';
 import type { Language, PlanId } from '../types.js';
-import { buildBotInstructions, parseBotReply, SLUG_PATTERN } from './bot-prompt.js';
+import {
+  buildBotInstructions,
+  parseBotReply,
+  SLUG_PATTERN,
+  withoutReasoning,
+} from './bot-prompt.js';
 import { applyContactNote, decideContact, type ContactState } from './contact-policy.js';
 import type { BuilderCaller, BuilderService } from './service.js';
 import type { BuilderStore } from './store.js';
@@ -798,7 +803,8 @@ export class BotService {
         funding,
       };
     }
-    if (answer.error || !answer.text.trim()) {
+    // Только рассуждения модели без ответа (оборвался на них) — как пустой ответ.
+    if (answer.error || !withoutReasoning(answer.text).trim()) {
       const offer = contact(true);
       const saved = await this.save(solution, conversation, {
         role: 'assistant',
@@ -1040,7 +1046,7 @@ export class BotService {
     answer: Awaited<ReturnType<BuilderService['answer']>> | null,
     funding: BotAgentInput['funding'],
   ): Promise<void> {
-    const failed = !answer || answer.error !== null || !answer.text.trim();
+    const failed = !answer || answer.error !== null || !withoutReasoning(answer.text).trim();
     try {
       await this.deps.journal!.finish(executionId, userId, {
         status: failed ? 'failed' : 'succeeded',
