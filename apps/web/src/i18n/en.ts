@@ -3063,6 +3063,9 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.rating.group': 'Rate the reply',
   'builder.bot.rating.good': 'Good reply',
   'builder.bot.rating.bad': 'Bad reply',
+  'builder.bot.rating.addCase':
+    'Add the question to the agent check: the corrected answer becomes the expected one, and the check will make sure the agent keeps answering this way.',
+  'builder.bot.rating.caseAdded': 'Saved. The question is added to the agent check.',
   'builder.bot.rating.badHint':
     'Write how the agent should have answered, and it will answer similar questions this way.',
   'builder.bot.noAnswer':

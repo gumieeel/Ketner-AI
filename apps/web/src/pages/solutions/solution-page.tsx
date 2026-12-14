@@ -211,7 +211,7 @@ function SolutionEditor({ id, initial }: { id: string; initial: SolutionDetails 
       ) : null}
 
       <ReadinessPanel details={details} onAct={act} />
-      {isBot ? <BotPanel details={details} /> : null}
+      {isBot ? <BotPanel details={details} onDetails={setDetails} /> : null}
       <ConfigSection key={solution.currentVersion} details={details} onAct={act} />
       <CasesSection details={details} onAct={act} />
       <RunSection details={details} onAct={act} />

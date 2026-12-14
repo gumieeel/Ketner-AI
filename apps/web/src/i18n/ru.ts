@@ -3041,6 +3041,9 @@ export const ru = {
   'builder.bot.rating.group': 'Оценка ответа',
   'builder.bot.rating.good': 'Хороший ответ',
   'builder.bot.rating.bad': 'Плохой ответ',
+  'builder.bot.rating.addCase':
+    'Добавить вопрос в «Проверку агента»: исправленный ответ станет ожидаемым, и проверка будет следить, чтобы агент так и отвечал.',
+  'builder.bot.rating.caseAdded': 'Сохранено. Вопрос добавлен в «Проверку агента».',
   'builder.bot.rating.badHint':
     'Напишите, как агент должен был ответить, — на похожие вопросы он будет отвечать так.',
   'builder.bot.noAnswer':

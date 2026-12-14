@@ -660,6 +660,108 @@ describe('кабинет бота: ссылка, код для сайта, за�
     ).toHaveLength(4);
   });
 
+  it('👎 → исправление и вопрос «Проверки агента» одной кнопкой (флажок включён по умолчанию)', async () => {
+    let details = botDetails();
+    let overview = botOverview();
+    const cases: Array<Record<string, unknown> | null> = [];
+    const answer = {
+      id: 'm2',
+      conversationId: 'c1',
+      role: 'assistant',
+      content: 'Не знаю.',
+      model: { id: 'auto', name: 'Auto' },
+      offerContact: false,
+      status: 'complete',
+      chargedCredits: 0,
+      createdAt: '2026-11-01T10:00:01.000Z',
+    };
+    stubFetch((call) => {
+      const path = call.path.replace(/^\/api\/solutions/, '');
+      if (path === '/b1') return json(200, details);
+      if (path === '/b1/bot' && call.method === 'PUT') {
+        overview = {
+          ...overview,
+          settings: { ...overview.settings, ...(call.body as object) },
+        } as BotOverview;
+        return json(200, overview);
+      }
+      if (path === '/b1/bot') return json(200, overview);
+      if (path === '/b1/leads') return json(200, { leads: [] });
+      if (path === '/b1/conversations') {
+        return json(200, {
+          conversations: [
+            {
+              id: 'c1',
+              solutionId: 'b1',
+              messageCount: 2,
+              createdAt: '2026-11-01T10:00:00.000Z',
+              updatedAt: '2026-11-01T10:00:01.000Z',
+            },
+          ],
+        });
+      }
+      if (path === '/b1/conversations/c1/messages/m2/rating') {
+        return json(200, { message: { ...answer, rating: call.body?.rating } });
+      }
+      if (path === '/b1/cases' && call.method === 'POST') {
+        cases.push(call.body);
+        details = {
+          ...details,
+          cases: [
+            ...details.cases,
+            { id: `k${cases.length}`, ...(call.body as { input: string; criteria: string[] }) },
+          ],
+        } as SolutionDetails;
+        return json(200, details);
+      }
+      if (path === '/b1/conversations/c1') {
+        return json(200, {
+          messages: [
+            {
+              id: 'm1',
+              conversationId: 'c1',
+              role: 'user',
+              content: 'Работаете в праздники?',
+              model: null,
+              offerContact: false,
+              status: 'complete',
+              chargedCredits: 0,
+              createdAt: '2026-11-01T10:00:00.000Z',
+            },
+            answer,
+          ],
+        });
+      }
+      return json(404, { error: { code: 'not_found', message: '' } });
+    });
+    renderRoute('/solutions/b1');
+    fireEvent.click(await screen.findByRole('button', { name: /Сообщений: 2/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Плохой ответ' }));
+    const box = await screen.findByRole('checkbox', {
+      name: /Добавить вопрос в «Проверку агента»/,
+    });
+    expect(box).toBeChecked();
+    fireEvent.change(screen.getByLabelText(/Напишите, как агент должен был ответить/), {
+      target: { value: 'Да, в праздники с 10 до 18. 1 января выходной.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить исправление' }));
+    expect(
+      await screen.findByText('Сохранено. Вопрос добавлен в «Проверку агента».'),
+    ).toBeVisible();
+    expect(cases).toEqual([
+      {
+        input: 'Работаете в праздники?',
+        criteria: ['По смыслу говорит: «Да, в праздники с 10 до 18. 1 января выходной.»'],
+      },
+    ]);
+    expect(overview.settings.corrections).toEqual([
+      {
+        question: 'Работаете в праздники?',
+        answer: 'Да, в праздники с 10 до 18. 1 января выходной.',
+      },
+    ]);
+  });
+
   it('«Удалить разговор»: подтверждение, отмена, удаление — разговора и заявки из него больше нет', async () => {
     const details = botDetails();
     let conversations = [
