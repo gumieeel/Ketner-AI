@@ -191,6 +191,10 @@ export function decodePayload(raw: string): StarsPayload | null {
   };
 }
 
+/** «Исправить» черновика: вопрос с `force_reply`; ответ владельца на него уходит клиенту. */
+const DRAFT_EDIT_PROMPT_START = 'Напишите ответ клиенту';
+const DRAFT_EDIT_PROMPT = `${DRAFT_EDIT_PROMPT_START} ответом на это сообщение (до 1000 символов). Он уйдёт клиенту вместо черновика.`;
+
 function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -553,6 +557,65 @@ export class TelegramBotService implements TelegramPaymentsPort {
       },
     });
     if (sent === null) throw new Error('Telegram не принял сообщение');
+  }
+
+  /**
+   * «Черновик» (docs/DRAFT_MODE.md, раздел 5): черновик ответа агента с кнопками «Отправить» и
+   * «Исправить» (`dr:s:<id>`, `dr:e:<id>` — 31 байт) и ссылкой на разговор. `html` уже экранирован
+   * (builder/draft-mode.ts). Возвращает сообщение — снять кнопки после решения или срока.
+   */
+  async notifyDraft(
+    userId: string,
+    html: string,
+    draftId: string,
+    link: string,
+  ): Promise<{ chatId: number; messageId: number } | null> {
+    const chatId = this.deps.userStore.findById(userId)?.telegramChatId;
+    if (!chatId) return null;
+    const sent = await this.sendMessage(chatId, html, {
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: '✅ Отправить', callback_data: `dr:s:${draftId}` },
+            { text: '✏️ Исправить', callback_data: `dr:e:${draftId}` },
+          ],
+          ...this.linkRow(link),
+        ],
+      },
+    });
+    const messageId = (sent as { message_id?: unknown } | null)?.message_id;
+    return typeof messageId === 'number' ? { chatId: Number(chatId), messageId } : null;
+  }
+
+  /** Итог решения по черновику в том же сообщении: кнопки решения сняты, ссылка остаётся. */
+  async closeDraft(chatId: number, messageId: number, html: string, link: string): Promise<void> {
+    await this.editMessage(chatId, messageId, html, this.linkRow(link));
+  }
+
+  /** «Открыть в Ketner»: кнопка-ссылка только на https (Telegram не принимает localhost). */
+  private linkRow(link: string): unknown[][] {
+    return /^https:\/\//.test(link) ? [[{ text: 'Открыть в Ketner', url: link }]] : [];
+  }
+
+  /** Решения по черновикам (кнопки `dr:`, ответ на «Исправить»): подключает routes/index.ts. */
+  private draftDecisions: {
+    send(userId: string, draftId: string): Promise<{ ok: boolean; message: string }>;
+    /** Можно ли ещё исправить (ждёт, срок не вышел). */
+    editable(userId: string, draftId: string): Promise<{ ok: boolean; message: string }>;
+    rememberPrompt(userId: string, draftId: string, promptMessageId: number): Promise<boolean>;
+    /** Ответ на вопрос «Исправить»; `null` — это не он. */
+    edit(
+      userId: string,
+      chatId: number,
+      promptMessageId: number,
+      text: string,
+    ): Promise<{ ok: boolean; message: string } | null>;
+    /** Владелец нажал «Исправить», черновик ещё ждёт (подсказка, если написал не ответом). */
+    awaitingEdit(userId: string): Promise<boolean>;
+  } | null = null;
+
+  attachDraftDecisions(port: NonNullable<TelegramBotService['draftDecisions']>): void {
+    this.draftDecisions = port;
   }
 
   /** Решения по записям агента-работника (кнопки `bk:`): подключает routes/index.ts. */
@@ -1184,6 +1247,10 @@ export class TelegramBotService implements TelegramPaymentsPort {
       return { handled: true, action: 'stars_refunded' };
     }
 
+    // «Исправить» черновика: ответ владельца на вопрос бота.
+    const draftReply = await this.handleDraftReply(msg);
+    if (draftReply) return draftReply;
+
     const text = msg.text?.trim() ?? '';
     const [rawCommand, ...rest] = text.split(/\s+/);
     const command = (rawCommand ?? '').replace(/@\w+$/, '').toLowerCase();
@@ -1217,6 +1284,16 @@ export class TelegramBotService implements TelegramPaymentsPort {
       return this.handleResetPlanRequest(chatId, arg);
     }
 
+    // Нажал «Исправить», но написал не ответом на вопрос бота — подсказка, клиенту ничего не уходит.
+    const owner = this.draftDecisions ? this.resolveUser(chatId) : null;
+    if (owner && text && (await this.draftDecisions!.awaitingEdit(owner.id))) {
+      await this.sendMessage(
+        chatId,
+        'Чтобы исправить черновик, ответьте именно на сообщение «Напишите ответ клиенту…»: нажмите на него и выберите «Ответить». Клиенту пока ничего не ушло.',
+      );
+      return { handled: true, action: 'draft_edit_hint' };
+    }
+
     await this.sendMessage(
       chatId,
       'Всё управление — в кабинете: кредиты, оплата, возвраты и вход на сайт.',
@@ -1240,6 +1317,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
     if (data.startsWith('rf:')) return this.handleRefundDecision(cb, chatId, data);
     if (data.startsWith('rp:')) return this.handleResetPlanDecision(cb, chatId, data);
     if (data.startsWith('bk:')) return this.handleBookingDecision(cb, chatId, data);
+    if (data.startsWith('dr:')) return this.handleDraftDecision(cb, chatId, data);
     if (data.startsWith('buy:')) {
       // Кнопки из старых напоминаний: оплата теперь в кабинете.
       await this.answerCallbackQuery(cb.id);
@@ -1301,6 +1379,87 @@ export class TelegramBotService implements TelegramPaymentsPort {
       await this.editMessage(chatId, messageId, `${before}<b>${escapeHtml(result.message)}</b>`);
     }
     return { handled: true, action: result.ok ? 'booking_decided' : 'booking_not_pending' };
+  }
+
+  /**
+   * «Отправить»/«Исправить» по черновику ответа агента. Решает только владелец: аккаунт, привязанный
+   * к этому чату (чужой — «Черновик не найден»). Срок и «уже решено» проверяет решение; итог в
+   * сообщение дописывает сервис (кнопки снимаются там же). «Исправить» — вопрос с `force_reply`:
+   * ответ владельца на него уходит клиенту.
+   */
+  private async handleDraftDecision(
+    cb: NonNullable<TelegramUpdate['callback_query']>,
+    chatId: number | string,
+    data: string,
+  ): Promise<{ handled: boolean; action?: string }> {
+    const [, kind, draftId] = data.split(':');
+    const user = this.resolveUser(chatId);
+    if (!user) {
+      await this.answerCallbackQuery(cb.id, 'Этот Telegram не привязан к аккаунту', true);
+      return { handled: true, action: 'draft_unlinked' };
+    }
+    if (!this.draftDecisions || !draftId || (kind !== 's' && kind !== 'e')) {
+      await this.answerCallbackQuery(
+        cb.id,
+        'Сейчас решить нельзя — откройте «Диалоги» в кабинете',
+        true,
+      );
+      return { handled: true, action: 'draft_unavailable' };
+    }
+    try {
+      if (kind === 's') {
+        const result = await this.draftDecisions.send(user.id, draftId);
+        await this.answerCallbackQuery(cb.id, result.message.slice(0, 190), !result.ok);
+        return { handled: true, action: result.ok ? 'draft_sent' : 'draft_refused' };
+      }
+      const editable = await this.draftDecisions.editable(user.id, draftId);
+      if (!editable.ok) {
+        await this.answerCallbackQuery(cb.id, editable.message.slice(0, 190), true);
+        return { handled: true, action: 'draft_refused' };
+      }
+      await this.answerCallbackQuery(cb.id);
+      const prompt = await this.sendMessage(chatId, DRAFT_EDIT_PROMPT, {
+        reply_markup: { force_reply: true, input_field_placeholder: 'Ответ клиенту' },
+      });
+      const promptId = (prompt as { message_id?: unknown } | null)?.message_id;
+      if (typeof promptId !== 'number') return { handled: true, action: 'draft_prompt_failed' };
+      await this.draftDecisions.rememberPrompt(user.id, draftId, promptId);
+      return { handled: true, action: 'draft_edit_prompt' };
+    } catch {
+      await this.answerCallbackQuery(cb.id, 'Не получилось — попробуйте ещё раз', true);
+      return { handled: true, action: 'draft_failed' };
+    }
+  }
+
+  /**
+   * Ответ владельца на вопрос «Исправить»: исправленный ответ уходит клиенту. Не ответ на ждущий
+   * вопрос, но ответ на такой вопрос бота — срок вышел или уже решено. `null` — не про черновик.
+   */
+  private async handleDraftReply(
+    msg: NonNullable<TelegramUpdate['message']>,
+  ): Promise<{ handled: boolean; action?: string } | null> {
+    const replyTo = msg.reply_to_message;
+    if (!replyTo || !this.draftDecisions) return null;
+    const user = this.resolveUser(msg.chat.id);
+    if (!user) return null;
+    const result = await this.draftDecisions.edit(
+      user.id,
+      Number(msg.chat.id),
+      replyTo.message_id,
+      msg.text ?? '',
+    );
+    if (result) {
+      await this.sendMessage(msg.chat.id, escapeHtml(result.message));
+      return { handled: true, action: result.ok ? 'draft_edited' : 'draft_edit_refused' };
+    }
+    if (replyTo.text?.startsWith(DRAFT_EDIT_PROMPT_START)) {
+      await this.sendMessage(
+        msg.chat.id,
+        'Этот черновик уже решён или срок вышел — клиенту ничего не ушло. Ответить можно в «Диалогах» → «Ответить самому».',
+      );
+      return { handled: true, action: 'draft_edit_stale' };
+    }
+    return null;
   }
 
   // ───────────── вход и привязка подтверждением ─────────────

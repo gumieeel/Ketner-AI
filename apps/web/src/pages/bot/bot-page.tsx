@@ -83,6 +83,9 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
   const [leadLeft, setLeadLeft] = useState(false);
   // Разговор ведёт сотрудник («Ответить самому»): агент молчит, страница опрашивает историю.
   const [humanReplying, setHumanReplying] = useState(false);
+  // «Черновик» (docs/DRAFT_MODE.md, 3): ответ агента проверяет сотрудник — опрос как у «человека».
+  const [awaitingReview, setAwaitingReview] = useState(false);
+  const waiting = humanReplying || awaitingReview;
   // Отправка идёт или только что прошла: ответ опроса, начатого до неё, не затирает переписку.
   const sendSeq = useRef(0);
   const sendingRef = useRef(false);
@@ -108,6 +111,7 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
           const history = await fetchHistory(slug, saved);
           setMessages(history.messages);
           setHumanReplying(history.humanReplying);
+          setAwaitingReview(history.awaitingReview);
           setConversationId(saved);
         } catch {
           conversationStore.clear(slug);
@@ -130,20 +134,21 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
       () => {
         if (document.visibilityState === 'hidden' || sendingRef.current) return;
         const last = lastAt.current ? Date.parse(lastAt.current) : 0;
-        if (!humanReplying && Date.now() - last > POLL_RECENT_MS) return;
+        if (!waiting && Date.now() - last > POLL_RECENT_MS) return;
         const seq = sendSeq.current;
         fetchHistory(slug, conversationId)
           .then((history) => {
             if (seq !== sendSeq.current || sendingRef.current) return;
             setMessages(history.messages);
             setHumanReplying(history.humanReplying);
+            setAwaitingReview(history.awaitingReview);
           })
           .catch(() => undefined);
       },
-      humanReplying ? POLL_HUMAN_MS : POLL_IDLE_MS,
+      waiting ? POLL_HUMAN_MS : POLL_IDLE_MS,
     );
     return () => window.clearInterval(timer);
-  }, [slug, conversationId, humanReplying]);
+  }, [slug, conversationId, waiting]);
 
   // К концу переписки — только когда появилось новое сообщение. Раскрытие и сворачивание формы
   // переписку не двигают (раскрытая форма лишь показывается целиком, если ушла за край).
@@ -184,6 +189,7 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
       setConversationId(result.conversationId);
       conversationStore.set(slug, result.conversationId);
       setHumanReplying(result.humanReplying === true);
+      setAwaitingReview(result.awaitingReview === true);
       setMessages((current) => [
         ...current.map((item) => (item.id === temporary.id ? { ...item, pending: false } : item)),
         ...(result.notices ?? []),
@@ -226,6 +232,7 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
     setSentAt(null);
     setLeadLeft(false);
     setHumanReplying(false);
+    setAwaitingReview(false);
     setError(null);
   };
 
@@ -448,6 +455,10 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
           {humanReplying ? (
             <p role="status" className="mb-2 text-[13px] leading-5 text-muted">
               {t('botPage.humanReplying')}
+            </p>
+          ) : awaitingReview ? (
+            <p role="status" className="mb-2 text-[13px] leading-5 text-muted">
+              {t('botPage.awaitingReview')}
             </p>
           ) : null}
           {!paused || humanReplying ? (

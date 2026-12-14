@@ -196,6 +196,11 @@ export const botSettingsBodySchema = z
     leadNotify: z.object({ email: z.boolean(), telegram: z.boolean() }).strict(),
     /** «Проверка агента»: прогон тест-кейсов сам после изменений (builder/auto-check.ts). */
     autoCheck: z.strictObject({ enabled: z.boolean() }),
+    /** «Черновик» (docs/DRAFT_MODE.md): ответы агента сначала проверяет владелец. */
+    draftMode: z.strictObject({
+      enabled: z.boolean(),
+      minutes: z.number().int().min(5).max(120),
+    }),
     // Переключатели каталога автоматизаций (builder/automations.ts).
     automations: z
       .object({
@@ -234,6 +239,11 @@ export const messageRatingBodySchema = z.strictObject({
 });
 
 /** «Ответить самому»: ответ владельца клиенту; `clientMessageId` — против двойной отправки. */
+/** «Черновик»: исправленный ответ владельца (docs/DRAFT_MODE.md, раздел 7). */
+export const draftEditBodySchema = z.strictObject({
+  content: z.string().trim().min(1).max(1000),
+});
+
 export const ownerReplyBodySchema = z.strictObject({
   content: z.string().trim().min(1).max(1000),
   clientMessageId: z.uuid(),

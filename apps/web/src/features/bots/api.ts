@@ -35,6 +35,8 @@ export interface PublicBotMessage {
 export interface PublicHistory {
   messages: PublicBotMessage[];
   humanReplying: boolean;
+  /** «Черновик»: ответ агента ждёт проверки сотрудника — страница тоже опрашивает историю. */
+  awaitingReview: boolean;
 }
 
 export class BotApiError extends Error {
@@ -108,10 +110,16 @@ export async function fetchPublicBot(slug: string): Promise<PublicBot> {
 }
 
 export async function fetchHistory(slug: string, conversationId: string): Promise<PublicHistory> {
-  const history = await call<{ messages: PublicBotMessage[]; humanReplying?: boolean }>(
-    `/${enc(slug)}/conversations/${enc(conversationId)}?visitorId=${enc(visitorId())}`,
-  );
-  return { messages: history.messages, humanReplying: history.humanReplying === true };
+  const history = await call<{
+    messages: PublicBotMessage[];
+    humanReplying?: boolean;
+    awaitingReview?: boolean;
+  }>(`/${enc(slug)}/conversations/${enc(conversationId)}?visitorId=${enc(visitorId())}`);
+  return {
+    messages: history.messages,
+    humanReplying: history.humanReplying === true,
+    awaitingReview: history.awaitingReview === true,
+  };
 }
 
 /**
@@ -122,6 +130,8 @@ export interface SentBotMessage {
   conversationId: string;
   message: PublicBotMessage | null;
   humanReplying?: boolean;
+  /** «Черновик»: `message: null`, ответ придёт после проверки сотрудника. */
+  awaitingReview?: boolean;
   notices?: PublicBotMessage[];
 }
 
