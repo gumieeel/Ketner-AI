@@ -15,7 +15,10 @@
  *
  *   OPENROUTER_API_KEY=... npm run eval:discovery -- --out <папка>
  *   npm run eval:discovery -- --dry          # шаблоны вместо моделей: проверка самого прогона
- *   флаги: --cases dental,beauty  --configs old,new  --limit-usd 4  --concurrency 2
+ *   флаги: --cases dental,beauty  --configs old,new  --split dev|holdout|all  --limit-usd 4
+ *          --concurrency 2
+ *
+ * Отложенные случаи (`fixtures/eval/holdout.json`, docs/INTERNAL_EVALS.md) в таблице — только счётом.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -40,7 +43,9 @@ import type { Opportunity } from '../discovery/types.js';
 import { WAITLIST_CAPABILITIES } from '../discovery/waitlist.js';
 import { launchOf } from '../routes/analyses.js';
 import { UsageStore } from '../store/usage-store.js';
+import { z } from 'zod';
 import { dryGateway } from './benchmark-discovery.js';
+import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '../discovery/fixtures/eval');
 
@@ -89,7 +94,37 @@ export interface EvalCase {
   mustMention: ReadonlyArray<{ label: string; pattern: RegExp }>;
   /** Случай 10: до ответов — только вопросы, ни одной возможности. */
   questionsFirst?: boolean;
+  /** Отложенная часть (docs/INTERNAL_EVALS.md): на ней не настраивают, в отчёте — только счёт. */
+  holdout?: boolean;
 }
+
+const holdoutSchema = z.array(
+  z.object({
+    id: z.string().regex(/^h-[a-z0-9-]{2,40}$/),
+    title: z.string().min(1),
+    text: z.string().min(1),
+    answer: z.string().min(1),
+    numbers: z.boolean(),
+    mustMention: z.array(z.object({ label: z.string().min(1), pattern: z.string().min(1) })).min(1),
+  }),
+);
+
+/** Отложенные случаи анализа: `fixtures/eval/holdout.json`, заперт `holdout.lock`. */
+export function holdoutEvalCases(): EvalCase[] {
+  return holdoutSchema
+    .parse(JSON.parse(readFileSync(join(FIXTURES, 'holdout.json'), 'utf8')))
+    .map((item) => ({
+      ...item,
+      holdout: true,
+      mustMention: item.mustMention.map((need) => ({
+        label: need.label,
+        pattern: new RegExp(need.pattern, 'iu'),
+      })),
+    }));
+}
+
+export const analysisHoldoutDigest = () => holdoutDigestOf(FIXTURES);
+export const lockedAnalysisHoldoutDigest = () => lockedDigestOf(FIXTURES);
 
 const ownerText = (): string | null => {
   const file = join(FIXTURES, 'owner-case.txt');
@@ -345,7 +380,7 @@ export class SpendGuard {
     return true;
   }
 
-  settle(capUsd: number, actualUsd: number, configName: EvalConfig): void {
+  settle(capUsd: number, actualUsd: number, configName: string): void {
     this.inFlight = Math.max(0, this.inFlight - capUsd);
     this.spent += actualUsd;
     this.byConfig[configName] = (this.byConfig[configName] ?? 0) + actualUsd;
@@ -444,6 +479,10 @@ export interface CaseResult {
       launch: string;
       lostNow: string | null;
       valueRank: number | null;
+      /** Что нужно от владельца для запуска (docs/ANALYSIS_V2.md, 11). */
+      dataNeeded: string[];
+      /** Хватит простой автоматизации без ИИ — как; иначе null. */
+      simplerOption: string | null;
     }
   >;
   costUsd: number;
@@ -599,6 +638,8 @@ export async function runCase(
           solution: item.solution,
           requires: item.requires,
           launch: launchOf(item, false),
+          dataNeeded: item.dataNeeded ?? [],
+          simplerOption: (item as { simplerOption?: string | null }).simplerOption ?? null,
         })),
       costUsd: Math.round(cost * 1e6) / 1e6,
       durationMs: Math.round(performance.now() - started),
@@ -623,10 +664,13 @@ export function markdownReport(
   skipped: readonly string[],
   configs: readonly EvalConfig[] = ['old', 'new'],
 ): string {
-  const cell = (result: CaseResult | undefined) => {
+  const cell = (result: CaseResult | undefined, hidden = false) => {
     if (!result) return { mention: '—', must: '—', quotes: '—', cost: '—', time: '—' };
     const hits = result.mentions.filter((item) => item.hit).length;
-    const missed = result.mentions.filter((item) => !item.hit).map((item) => item.label);
+    // Отложенный случай: только счёт — без пропущенных понятий и текста нарушений.
+    const missed = hidden
+      ? []
+      : result.mentions.filter((item) => !item.hit).map((item) => item.label);
     const mention =
       result.questionsFirstOk !== null && result.mentions.length === 0
         ? result.questionsFirstOk
@@ -635,7 +679,11 @@ export function markdownReport(
         : `${hits}/${result.mentions.length}${missed.length ? ` (нет: ${missed.join('; ')})` : ''}`;
     return {
       mention: result.error ? `ошибка: ${result.error}` : mention,
-      must: result.violations.length ? result.violations.join('<br>') : 'нет',
+      must: result.violations.length
+        ? hidden
+          ? String(result.violations.length)
+          : result.violations.join('<br>')
+        : 'нет',
       quotes: `«теряется» ${result.lostNow.kept}/${result.lostNow.given}, сайт ${result.siteFindings.kept}/${result.siteFindings.given}`,
       cost: `$${result.costUsd.toFixed(4)}`,
       time: `${(result.durationMs / 1000).toFixed(0)} с`,
@@ -645,7 +693,7 @@ export function markdownReport(
     '| # | Случай | Конф. | «Должно быть» | Нарушения «не должно быть» | Цитаты: осталось/дала модель | Сайт, стр. | Цена | Время |',
     '| - | ------ | ----- | ------------- | -------------------------- | ---------------------------- | ---------- | ---- | ----- |',
   ];
-  const order = evalCases().map((item) => item.id);
+  const order = [...evalCases(), ...holdoutEvalCases()].map((item) => item.id);
   cases.forEach((evalCase) => {
     const index = order.indexOf(evalCase.id);
     for (const configName of configs) {
@@ -653,7 +701,7 @@ export function markdownReport(
         (item) => item.caseId === evalCase.id && item.config === configName,
       );
       if (!result && skipped.includes(evalCase.id)) continue;
-      const c = cell(result);
+      const c = cell(result, evalCase.holdout === true);
       lines.push(
         `| ${index + 1} | ${configName === configs[0] ? evalCase.title : ''} | ${EVAL_CONFIGS[configName].label} | ${c.mention} | ${c.must} | ${c.quotes} | ${result ? result.sitePages : '—'} | ${c.cost} | ${c.time} |`,
       );
@@ -679,6 +727,12 @@ function parseArgs(argv: string[]) {
     dry: argv.includes('--dry'),
     out: value('out') ?? mkdtempSync(join(tmpdir(), 'ketner-eval-')),
     cases: value('cases')?.split(',') ?? null,
+    split: (() => {
+      const split = value('split') ?? 'all';
+      if (!['dev', 'holdout', 'all'].includes(split))
+        throw new Error(`Неизвестная часть: ${split}`);
+      return split as 'dev' | 'holdout' | 'all';
+    })(),
     configs: (value('configs')?.split(',') ?? ['old', 'new']).map((name) => {
       if (!(name in EVAL_CONFIGS)) throw new Error(`Неизвестная конфигурация: ${name}`);
       return name as EvalConfig;
@@ -703,7 +757,17 @@ async function main() {
         useMockEngine: false,
       });
   const guard = new SpendGuard(args.limitUsd);
-  const all = evalCases();
+  if (analysisHoldoutDigest() !== lockedAnalysisHoldoutDigest()) {
+    console.error(
+      'Отложенная часть изменена, а holdout.lock — нет. Смена набора — отдельным PR с новым отпечатком.',
+    );
+    process.exitCode = 2;
+    return;
+  }
+  const all = [
+    ...(args.split === 'holdout' ? [] : evalCases()),
+    ...(args.split === 'dev' ? [] : holdoutEvalCases()),
+  ];
   const skipped = all.filter((item) => !item.text).map((item) => item.id);
   const cases = all.filter((item) => item.text && (!args.cases || args.cases.includes(item.id)));
   const results: CaseResult[] = [];
@@ -729,7 +793,25 @@ async function main() {
   writeFileSync(join(args.out, 'eval.md'), `${report}\n`);
   writeFileSync(
     join(args.out, 'eval.json'),
-    JSON.stringify({ dry: args.dry, date: new Date().toISOString(), results }, null, 2),
+    JSON.stringify(
+      {
+        dry: args.dry,
+        date: new Date().toISOString(),
+        // Отложенные случаи — только счёт: без возможностей, понятий и текста нарушений.
+        results: results.map((item) =>
+          item.caseId.startsWith('h-')
+            ? {
+                ...item,
+                opportunities: [],
+                mentions: item.mentions.map((m) => ({ label: '—', hit: m.hit })),
+                violations: item.violations.map(() => '—'),
+              }
+            : item,
+        ),
+      },
+      null,
+      2,
+    ),
   );
   console.log(`\n${report}\n\nФайлы: ${args.out}/eval.md, eval.json`);
   console.log(`Потрачено всего: $${guard.spent.toFixed(4)}`);

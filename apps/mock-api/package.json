@@ -19,6 +19,7 @@
     "db:test": "tsx src/scripts/test-db.ts",
     "bench:discovery": "tsx src/scripts/benchmark-discovery.ts",
     "eval:discovery": "tsx src/scripts/eval-discovery.ts",
+    "eval:agent": "tsx src/scripts/eval-agent.ts",
     "erase-account": "tsx src/scripts/erase-account.ts"
   },
   "dependencies": {

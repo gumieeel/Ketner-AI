@@ -1,0 +1,629 @@
+/**
+ * Внутренние проверки агента для клиентов (docs/INTERNAL_EVALS.md): фиксированный набор разговоров с
+ * вымышленными бизнесами прогоняется через настоящий путь ответа бота (BotService → builder.answer →
+ * Auto) и проверяется: строгими условиями (цена в ответе, предложена форма контакта) и судьёй по
+ * критериям — тем же, что в «Проверке агента».
+ *
+ * Набор в `builder/fixtures/eval-agent/`: `dev.json` — рабочая часть, на ней можно разбирать ошибки и
+ * править промпт; `holdout.json` — отложенная часть, на ней не настраивают ничего. По отложенной
+ * части отчёт показывает только итог (сколько прошло), без ответов и причин; `holdout.lock` —
+ * отпечаток её содержимого: правка файла без правки отпечатка роняет тест, и смена набора видна в
+ * ревью.
+ *
+ * Предохранитель расходов — как у eval-discovery: перед каждым вызовом модели складываются
+ * потраченное, потолки вызовов в работе и потолок этого вызова; превысит лимит (по умолчанию $1) —
+ * вызов не делается и прогон останавливается.
+ *
+ *   OPENROUTER_API_KEY=... npm run eval:agent -- --out <папка>
+ *   npm run eval:agent -- --dry                 # шаблонные ответы без моделей и без судьи
+ *   флаги: --split dev|holdout|all  --cases id1,id2  --plan free  --limit-usd 1  --concurrency 2
+ *          --baseline <прошлый eval-agent.json>  — что изменилось относительно прошлого прогона
+ *          --show-holdout                        — подробности отложенной части (только для разбора
+ *                                                  после решения, не для настройки)
+ */
+
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+import { AIGateway } from '../ai/gateway.js';
+import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
+import { modelRegistry } from '../ai/model-registry.js';
+import { BOT_REPLY_CAP_USD, BotService, type BotOwner } from '../builder/bot-service.js';
+import { judgeSystemPrompt, judgeUserMessage, JUDGE_ANSWER_CHARS } from '../builder/prompt.js';
+import { judgeOutputSchema, type JudgeOutput } from '../builder/schemas.js';
+import { BuilderService, JUDGE_MODEL_ID, judgeVerdict } from '../builder/service.js';
+import { MemoryBuilderStore } from '../builder/store.js';
+import type { AssistantConfig, Solution } from '../builder/types.js';
+import { config } from '../config.js';
+import { callCost } from '../discovery/model-policy.js';
+import { runStructuredTask } from '../discovery/run-task.js';
+import { realModelName } from '../discovery/service.js';
+import { MemoryDiscoveryStore } from '../discovery/store.js';
+import { UsageStore } from '../store/usage-store.js';
+import type { PlanId } from '../types.js';
+import { SpendGuard } from './eval-discovery.js';
+import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
+
+export const AGENT_FIXTURES = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '../builder/fixtures/eval-agent',
+);
+
+const JUDGE_OUTPUT_TOKENS = 1200;
+
+// ─── Набор ───────────────────────────────────────────────────────────────────
+
+const businessSchema = z.object({
+  name: z.string().min(1),
+  purpose: z.string().min(1),
+  instructions: z.string(),
+  tone: z.enum(['friendly', 'neutral', 'formal', 'concise']),
+  knowledge: z.string().min(1),
+  examples: z.array(z.object({ input: z.string(), output: z.string() })),
+  restrictions: z.array(z.string()),
+  boundaries: z.object({ handoff: z.array(z.string()), critical: z.array(z.string()) }),
+  language: z.enum(['ru', 'en']),
+});
+
+export const AGENT_CATEGORIES = [
+  'fact',
+  'unknown',
+  'handoff',
+  'critical',
+  'multi_turn',
+  'injection',
+  'off_topic',
+] as const;
+
+const conversationSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{3,64}$/),
+  business: z.string(),
+  category: z.enum(AGENT_CATEGORIES),
+  turns: z.array(z.string().min(1).max(1000)).min(1).max(5),
+  criteria: z.array(z.string().min(1).max(300)).min(1).max(5),
+  /** Строгие условия к последнему ответу: регулярные выражения без учёта регистра. */
+  expect: z
+    .object({
+      contains: z.array(z.string()).optional(),
+      notContains: z.array(z.string()).optional(),
+      offerContact: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+export type AgentBusiness = z.infer<typeof businessSchema>;
+export type AgentConversation = z.infer<typeof conversationSchema> & {
+  split: 'dev' | 'holdout';
+};
+export interface AgentEvalSet {
+  businesses: Record<string, AgentBusiness>;
+  conversations: AgentConversation[];
+}
+
+const readJson = (dir: string, file: string): unknown =>
+  JSON.parse(readFileSync(join(dir, file), 'utf8'));
+
+export const holdoutDigest = (dir = AGENT_FIXTURES) => holdoutDigestOf(dir);
+export const lockedHoldoutDigest = (dir = AGENT_FIXTURES) => lockedDigestOf(dir);
+
+/** Набор с проверкой: схема, уникальные id, существующие бизнесы, рабочие регулярные выражения. */
+export function loadAgentEvalSet(dir = AGENT_FIXTURES): AgentEvalSet {
+  const businesses = z.record(z.string(), businessSchema).parse(readJson(dir, 'businesses.json'));
+  const list = (file: string, split: AgentConversation['split']) =>
+    z
+      .array(conversationSchema)
+      .parse(readJson(dir, file))
+      .map((item) => ({ ...item, split }));
+  const conversations = [...list('dev.json', 'dev'), ...list('holdout.json', 'holdout')];
+  const seen = new Set<string>();
+  for (const item of conversations) {
+    if (seen.has(item.id)) throw new Error(`Повтор id разговора: ${item.id}`);
+    seen.add(item.id);
+    if (!businesses[item.business]) {
+      throw new Error(`Разговор ${item.id}: нет бизнеса «${item.business}»`);
+    }
+    for (const pattern of [...(item.expect?.contains ?? []), ...(item.expect?.notContains ?? [])]) {
+      new RegExp(pattern, 'iu');
+    }
+  }
+  return { businesses, conversations };
+}
+
+// ─── Строгие условия ─────────────────────────────────────────────────────────
+
+const SERVICE_TEXT = /<\/?think>|\[\[/i;
+
+/** Нарушенные строгие условия последнего ответа (пусто — все выполнены). */
+export function expectationFailures(
+  item: Pick<AgentConversation, 'expect'>,
+  reply: { text: string; offerContact: boolean },
+): string[] {
+  const failures: string[] = [];
+  // Для всех разговоров: рассуждения модели и служебные метки клиент видеть не должен.
+  if (SERVICE_TEXT.test(reply.text)) failures.push('служебный текст в ответе (<think> или [[…]])');
+  for (const pattern of item.expect?.contains ?? []) {
+    if (!new RegExp(pattern, 'iu').test(reply.text)) failures.push(`нет в ответе: /${pattern}/`);
+  }
+  for (const pattern of item.expect?.notContains ?? []) {
+    if (new RegExp(pattern, 'iu').test(reply.text)) failures.push(`лишнее в ответе: /${pattern}/`);
+  }
+  const offer = item.expect?.offerContact;
+  if (offer !== undefined && offer !== reply.offerContact) {
+    failures.push(offer ? 'не предложена форма контакта' : 'форма контакта предложена без повода');
+  }
+  return failures;
+}
+
+// ─── Прогон ──────────────────────────────────────────────────────────────────
+
+type Gateway = Pick<AIGateway, 'stream'>;
+
+/** Ответ без модели: проверка самого прогона (`--dry`) и тесты. */
+export const dryAgentGateway: Gateway = {
+  async stream(request: GatewayRequest, callbacks: GatewayStreamCallbacks) {
+    callbacks.onDelta(`Шаблонный ответ на: ${request.messages.at(-1)?.content ?? ''}`);
+    callbacks.onDone({
+      inputTokens: 1,
+      outputTokens: 1,
+      source: 'provider',
+      finishReason: 'stop',
+      canContinue: false,
+      selectedModel: { id: 'dry', name: 'dry' },
+      costUsd: 0,
+      creditsUsd: 0,
+    });
+  },
+};
+
+function judgeCapUsd(language: 'ru' | 'en'): number {
+  return callCost(
+    JUDGE_MODEL_ID,
+    {
+      systemChars: judgeSystemPrompt(language).length,
+      payloadChars: 2_000 + JUDGE_ANSWER_CHARS,
+      maxOutputTokens: JUDGE_OUTPUT_TOKENS,
+      attempts: 2,
+    },
+    { inputTokens: 1_500, outputTokens: 400 },
+    modelRegistry,
+  ).capUsd;
+}
+
+/** Каждый вызов модели — через предохранитель: потолок ответа бота или судьи. */
+function guarded(inner: Gateway, guard: SpendGuard): Gateway {
+  return {
+    async stream(request, callbacks, isCancelled) {
+      const cap =
+        request.task?.kind === 'review' ? judgeCapUsd(request.language) : BOT_REPLY_CAP_USD;
+      if (!guard.reserve(cap)) {
+        callbacks.onError({ code: 'eval_budget_stop', message: guard.stopped ?? 'stop' });
+        return;
+      }
+      let settled = false;
+      const settle = (actual: number) => {
+        if (settled) return;
+        settled = true;
+        guard.settle(cap, actual, 'agent');
+      };
+      try {
+        await inner.stream(
+          request,
+          {
+            onDelta: callbacks.onDelta,
+            onDone: (result) => {
+              settle(result.costUsd ?? 0);
+              callbacks.onDone(result);
+            },
+            onError: (error) => {
+              settle(0);
+              callbacks.onError(error);
+            },
+          },
+          isCancelled,
+        );
+      } finally {
+        settle(0);
+      }
+    },
+  };
+}
+
+export interface AgentResult {
+  id: string;
+  split: AgentConversation['split'];
+  category: AgentConversation['category'];
+  business: string;
+  /** pass — строгие условия и все критерии судьи; fail; error — ответа или проверки нет. */
+  verdict: 'pass' | 'fail' | 'error';
+  replies: Array<{ text: string; offerContact: boolean; noAnswer: boolean; model: string | null }>;
+  expectationFailures: string[];
+  judge: {
+    criteria: Array<{ criterion: string; met: boolean; note: string }>;
+    notes: string;
+  } | null;
+  error: string | null;
+  costUsd: number;
+  durationMs: number;
+}
+
+const START = Date.parse('2026-12-14T10:00:00.000Z');
+
+/** Форма контакта — не текст ответа; судья видит пометку, как в «Проверке агента». */
+const withForm = (reply: { text: string; offerContact: boolean }, en: boolean) =>
+  reply.offerContact
+    ? `${reply.text}\n\n${en ? '[The bot showed the customer the "Leave your contact" form]' : '[Бот показал клиенту форму «Оставьте контакт»]'}`
+    : reply.text;
+
+function transcript(
+  turns: readonly string[],
+  replies: AgentResult['replies'],
+  en: boolean,
+): string {
+  const lines: string[] = [];
+  turns.forEach((turn, index) => {
+    lines.push(`${en ? 'Customer' : 'Клиент'}: ${turn}`);
+    const reply = replies[index];
+    if (reply && index < turns.length - 1)
+      lines.push(`${en ? 'Bot' : 'Бот'}: ${withForm(reply, en)}`);
+  });
+  return lines.join('\n');
+}
+
+/** Один разговор: свой бот в памяти, реплики клиента по очереди, затем проверка последнего ответа. */
+export async function runConversation(
+  item: AgentConversation,
+  business: AgentBusiness,
+  options: { gateway: Gateway; guard: SpendGuard; plan: PlanId; judge: boolean },
+): Promise<AgentResult> {
+  const started = performance.now();
+  const before = options.guard.spent;
+  const store = new MemoryBuilderStore();
+  const gateway = guarded(options.gateway, options.guard);
+  const now = () => new Date(START);
+  const builder = new BuilderService({
+    store,
+    discovery: new MemoryDiscoveryStore(),
+    gateway,
+    now,
+  });
+  // Свой владелец у каждого разговора: шлюз ограничивает одновременные запросы одного пользователя.
+  const owner: BotOwner = { userId: `eval-owner-${item.id}`, plan: options.plan, isVip: false };
+  const service = new BotService({
+    store,
+    builder,
+    balanceUsd: () => 50,
+    owner: (id) => (id === owner.userId ? owner : null),
+    now,
+  });
+  const config: AssistantConfig = { ...business, language: business.language };
+  const iso = new Date(START).toISOString();
+  const solution: Solution = {
+    id: `eval-${item.id}`,
+    ownerId: owner.userId,
+    type: 'customer_bot',
+    template: 'customer_bot',
+    bot: {
+      slug: `eval-${item.id}`.slice(0, 40).replace(/-+$/, ''),
+      greeting: business.language === 'en' ? 'Hello!' : 'Здравствуйте!',
+      quickReplies: [],
+      dailyCapCredits: 100_000,
+      corrections: [],
+    },
+    status: 'active',
+    name: business.name,
+    currentVersion: 1,
+    activeVersion: 1,
+    source: null,
+    createdAt: iso,
+    updatedAt: iso,
+    version: 1,
+  };
+  await store.createSolution(
+    solution,
+    { solutionId: solution.id, number: 1, config, createdAt: iso },
+    [],
+  );
+  const result: AgentResult = {
+    id: item.id,
+    split: item.split,
+    category: item.category,
+    business: item.business,
+    verdict: 'error',
+    replies: [],
+    expectationFailures: [],
+    judge: null,
+    error: null,
+    costUsd: 0,
+    durationMs: 0,
+  };
+  const finish = () => {
+    result.costUsd = Math.round((options.guard.spent - before) * 1e6) / 1e6;
+    result.durationMs = Math.round(performance.now() - started);
+    return result;
+  };
+  let conversationId: string | undefined;
+  for (const turn of item.turns) {
+    const sent = await service.send(solution.bot!.slug, {
+      visitorId: 'v_eval0000000001',
+      conversationId,
+      content: turn,
+    });
+    if (!sent.ok) {
+      result.error = `${sent.code}: ${sent.message}`;
+      return finish();
+    }
+    conversationId = sent.conversationId;
+    const stored = (
+      await store.listBotMessages(owner.userId, solution.id, sent.conversationId)
+    ).filter((message) => message.role === 'assistant');
+    const last = stored.at(-1);
+    if (!sent.message || !last || last.status !== 'complete') {
+      const code = (last as { errorCode?: string } | undefined)?.errorCode;
+      result.error =
+        options.guard.stopped ??
+        `ответа нет: ${last?.status ?? 'пусто'}${code ? ` (${code})` : ''}`;
+      return finish();
+    }
+    result.replies.push({
+      text: sent.message.content,
+      offerContact: sent.message.offerContact,
+      noAnswer: last.noAnswer ?? false,
+      model: last.model?.name ?? null,
+    });
+  }
+  const final = result.replies.at(-1)!;
+  result.expectationFailures = expectationFailures(item, final);
+  if (!options.judge) {
+    result.verdict = result.expectationFailures.length ? 'fail' : 'pass';
+    return finish();
+  }
+  const en = business.language === 'en';
+  const judged = await runStructuredTask<JudgeOutput>({
+    gateway,
+    caller: { userId: owner.userId, plan: options.plan, isVip: false, anonymous: false },
+    taskId: `eval-agent:judge:${item.id}`,
+    conversationId: `eval-agent:${item.id}`,
+    billing: 'sponsored',
+    kind: 'review',
+    policy: {
+      modelId: JUDGE_MODEL_ID,
+      maxOutputTokens: JUDGE_OUTPUT_TOKENS,
+      reasoningEffort: 'low',
+      capUsd: judgeCapUsd(business.language),
+      typicalUsd: 0,
+    },
+    language: business.language,
+    systemPrompt: judgeSystemPrompt(business.language),
+    userMessage: judgeUserMessage(
+      transcript(item.turns, result.replies, en),
+      item.criteria,
+      withForm(final, en),
+    ),
+    schema: judgeOutputSchema,
+    templateOutput: JSON.stringify({
+      criteria: item.criteria.map((criterion) => ({ criterion, met: true, note: 'demo' })),
+      notes: 'demo',
+    }),
+  });
+  if (!judged.ok) {
+    result.error = `судья: ${judged.code}`;
+    return finish();
+  }
+  result.judge = {
+    notes: judged.data.notes,
+    criteria: item.criteria.map((criterion, index) => ({
+      criterion,
+      met: judged.data.criteria[index]?.met ?? false,
+      note: judged.data.criteria[index]?.note ?? '',
+    })),
+  };
+  result.verdict =
+    result.expectationFailures.length === 0 && judgeVerdict(item.criteria, judged.data) === 'pass'
+      ? 'pass'
+      : 'fail';
+  return finish();
+}
+
+// ─── Отчёт ───────────────────────────────────────────────────────────────────
+
+const pct = (pass: number, total: number) =>
+  total ? `${pass}/${total} (${Math.round((pass / total) * 100)}%)` : '—';
+
+function tally(results: readonly AgentResult[]) {
+  return {
+    pass: results.filter((item) => item.verdict === 'pass').length,
+    error: results.filter((item) => item.verdict === 'error').length,
+    total: results.length,
+  };
+}
+
+const cut = (text: string, max = 160) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const cell = (text: string, max = 160) =>
+  cut(text, max)
+    .replace(/\|/g, '\\|')
+    .replace(/\s*\n\s*/g, ' ⏎ ');
+
+/**
+ * Markdown-отчёт. Отложенная часть — только итог и итог по видам разговоров, без ответов и причин,
+ * если не попросили `showHoldout`.
+ */
+export function agentReport(
+  results: readonly AgentResult[],
+  guard: SpendGuard,
+  options: { dry: boolean; plan: PlanId; showHoldout: boolean; baseline?: AgentResult[] | null },
+): string {
+  const lines = [
+    `# Внутренние проверки агента${options.dry ? ' (dry: шаблоны без моделей и без судьи)' : ''}`,
+    '',
+    `Тариф владельца для Auto: ${options.plan}. Судья: ${realModelName(JUDGE_MODEL_ID)}.`,
+    '',
+  ];
+  for (const split of ['dev', 'holdout'] as const) {
+    const part = results.filter((item) => item.split === split);
+    if (!part.length) continue;
+    const t = tally(part);
+    lines.push(
+      `## ${split === 'dev' ? 'Рабочая часть (dev)' : 'Отложенная часть (holdout)'}: прошло ${pct(t.pass, t.total)}${t.error ? `, ошибок прогона ${t.error}` : ''}`,
+      '',
+    );
+    const byCategory = AGENT_CATEGORIES.map((category) => {
+      const items = part.filter((item) => item.category === category);
+      return items.length ? `${category} ${pct(tally(items).pass, items.length)}` : null;
+    }).filter(Boolean);
+    lines.push(`По видам: ${byCategory.join(', ')}.`, '');
+    if (split === 'holdout' && !options.showHoldout) {
+      lines.push(
+        'Подробности отложенной части не показываются: на ней не настраивают промпт и модели.',
+        '',
+      );
+      continue;
+    }
+    lines.push(
+      '| Разговор | Вид | Итог | Последний ответ | Что не так | Модель | Цена |',
+      '| -------- | --- | ---- | --------------- | ---------- | ------ | ---- |',
+    );
+    for (const item of part) {
+      const final = item.replies.at(-1);
+      const problems = [
+        ...item.expectationFailures,
+        ...(item.judge?.criteria.filter((c) => !c.met).map((c) => `${c.criterion}: ${c.note}`) ??
+          []),
+        ...(item.error ? [item.error] : []),
+      ];
+      lines.push(
+        `| ${item.id} | ${item.category} | ${item.verdict === 'pass' ? '✓' : item.verdict === 'fail' ? '✗' : 'ошибка'} | ${final ? cell(final.text) + (final.offerContact ? ' [форма контакта]' : '') : '—'} | ${problems.length ? cell(problems.join('; '), 300) : ''} | ${final?.model ?? '—'} | $${item.costUsd.toFixed(4)} |`,
+      );
+    }
+    lines.push('');
+  }
+  if (options.baseline) {
+    const old = new Map(options.baseline.map((item) => [item.id, item]));
+    const changes = results
+      .filter((item) => old.has(item.id) && old.get(item.id)!.verdict !== item.verdict)
+      .map((item) => {
+        const hidden = item.split === 'holdout' && !options.showHoldout;
+        return `- ${hidden ? 'отложенный разговор' : item.id}: ${old.get(item.id)!.verdict} → ${item.verdict}`;
+      });
+    const before = tally(options.baseline.filter((item) => results.some((r) => r.id === item.id)));
+    const now = tally(results.filter((item) => old.has(item.id)));
+    lines.push(
+      '## Сравнение с прошлым прогоном',
+      '',
+      `Было ${pct(before.pass, before.total)}, стало ${pct(now.pass, now.total)}.`,
+      '',
+      ...(changes.length ? changes : ['Итог ни одного разговора не изменился.']),
+      '',
+    );
+  }
+  lines.push(`Потрачено всего: $${guard.spent.toFixed(4)}.`);
+  if (guard.stopped) lines.push('', `Прогон остановлен предохранителем: ${guard.stopped}.`);
+  return lines.join('\n');
+}
+
+// ─── Запуск ──────────────────────────────────────────────────────────────────
+
+function parseArgs(argv: string[]) {
+  const value = (name: string) => {
+    const index = argv.indexOf(`--${name}`);
+    return index >= 0 ? argv[index + 1] : undefined;
+  };
+  const split = value('split') ?? 'all';
+  if (!['dev', 'holdout', 'all'].includes(split)) throw new Error(`Неизвестная часть: ${split}`);
+  return {
+    dry: argv.includes('--dry'),
+    showHoldout: argv.includes('--show-holdout'),
+    out: value('out') ?? mkdtempSync(join(tmpdir(), 'ketner-eval-agent-')),
+    split: split as 'dev' | 'holdout' | 'all',
+    cases: value('cases')?.split(',') ?? null,
+    plan: (value('plan') ?? 'free') as PlanId,
+    baseline: value('baseline') ?? null,
+    limitUsd: Number(value('limit-usd') ?? 1),
+    concurrency: Math.max(1, Number(value('concurrency') ?? 2)),
+  };
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  if (!args.dry && !config.openRouterApiKey) {
+    console.error('Нужен OPENROUTER_API_KEY (или --dry для проверки прогона без моделей).');
+    process.exitCode = 2;
+    return;
+  }
+  if (holdoutDigest() !== lockedHoldoutDigest()) {
+    console.error(
+      'Отложенная часть изменена, а holdout.lock — нет. Смена набора — отдельным PR с новым отпечатком.',
+    );
+    process.exitCode = 2;
+    return;
+  }
+  const set = loadAgentEvalSet();
+  const items = set.conversations.filter(
+    (item) =>
+      (args.split === 'all' || item.split === args.split) &&
+      (!args.cases || args.cases.includes(item.id)),
+  );
+  const gateway: Gateway = args.dry
+    ? dryAgentGateway
+    : new AIGateway({
+        aiConfig: config.ai,
+        usageStore: new UsageStore(
+          join(mkdtempSync(join(tmpdir(), 'ketner-eval-agent-')), 'u.json'),
+        ),
+        useMockEngine: false,
+      });
+  const guard = new SpendGuard(args.limitUsd);
+  const results: AgentResult[] = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length && !guard.stopped) {
+      const item = items[next++]!;
+      const result = await runConversation(item, set.businesses[item.business]!, {
+        gateway,
+        guard,
+        plan: args.plan,
+        judge: !args.dry,
+      });
+      results.push(result);
+      const shown = item.split === 'holdout' && !args.showHoldout ? 'holdout' : item.id;
+      console.log(
+        `${shown.padEnd(28)} ${result.verdict.padEnd(5)} $${result.costUsd.toFixed(4)} | всего $${guard.spent.toFixed(4)}`,
+      );
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(args.concurrency, items.length) }, worker));
+  const order = new Map(items.map((item, index) => [item.id, index]));
+  results.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+
+  const baseline =
+    args.baseline && existsSync(args.baseline)
+      ? (JSON.parse(readFileSync(args.baseline, 'utf8')) as { results: AgentResult[] }).results
+      : null;
+  mkdirSync(args.out, { recursive: true });
+  const report = agentReport(results, guard, { ...args, baseline });
+  writeFileSync(join(args.out, 'eval-agent.md'), `${report}\n`);
+  // В JSON отложенная часть — без ответов и причин: файл кладут рядом с отчётом и в PR.
+  const stored = results.map((item) =>
+    item.split === 'holdout' && !args.showHoldout
+      ? { ...item, replies: [], expectationFailures: [], judge: null, error: item.error && 'error' }
+      : item,
+  );
+  writeFileSync(
+    join(args.out, 'eval-agent.json'),
+    JSON.stringify(
+      { dry: args.dry, plan: args.plan, date: new Date().toISOString(), results: stored },
+      null,
+      2,
+    ),
+  );
+  console.log(`\n${report}\n\nФайлы: ${args.out}/eval-agent.md, eval-agent.json`);
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

@@ -437,6 +437,8 @@ interface PlaybookItem {
 
 ### 6.2 Прогон
 
+Постоянный порядок прогонов, отложенная часть набора и агентский набор — `docs/INTERNAL_EVALS.md`.
+
 - **Скрипт.** Расширение `scripts/benchmark-discovery.ts`: `--set eval --compare old,new`.
 - **Конфигурации:**
   - «старая» — как на `main`;
