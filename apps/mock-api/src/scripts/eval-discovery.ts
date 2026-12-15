@@ -709,6 +709,14 @@ export function markdownReport(
   });
   const total = (configName: EvalConfig) =>
     results.filter((item) => item.config === configName).reduce((s, i) => s + i.costUsd, 0);
+  // Доля «Можно без ИИ» — только счёт: у агентов для клиентов должно быть `null` (#180, 15.12.2026).
+  const simpler = (configName: EvalConfig) => {
+    const items = results
+      .filter((item) => item.config === configName)
+      .flatMap((item) => item.opportunities);
+    return `${EVAL_CONFIGS[configName].label} ${items.filter((item) => item.simplerOption).length} из ${items.length}`;
+  };
+  lines.push('', `«Можно без ИИ» (задач): ${configs.map(simpler).join(', ')}.`);
   lines.push(
     '',
     `Потрачено всего: $${guard.spent.toFixed(4)} (${configs.map((name) => `${EVAL_CONFIGS[name].label} $${(guard.byConfig[name] ?? 0).toFixed(4)}`).join(', ')}); по этапам анализов: ${configs.map((name) => `${EVAL_CONFIGS[name].label} $${total(name).toFixed(4)}`).join(', ')}.`,

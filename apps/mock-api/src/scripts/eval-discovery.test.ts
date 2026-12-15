@@ -116,9 +116,22 @@ test('отложенная часть анализа: заперта отпеч�
     sitePages: 0,
     error: null,
   });
+  const op = (simplerOption: string | null) => ({
+    title: 'Задача',
+    solution: 'Решение',
+    requires: [],
+    launch: '',
+    lostNow: null,
+    valueRank: null,
+    dataNeeded: [],
+    simplerOption,
+  });
   const report = markdownReport(
     [dental, holdout[0]!],
-    [result(dental), result(holdout[0]!)],
+    [
+      { ...result(dental), opportunities: [op('Хватит таблицы'), op(null)] },
+      { ...result(holdout[0]!), opportunities: [op(null)] },
+    ],
     new SpendGuard(1),
     [],
     ['new'],
@@ -128,4 +141,5 @@ test('отложенная часть анализа: заперта отпеч�
   assert.match(devRow!, /Тайная возможность/);
   assert.match(holdoutRow!, /\| 1\/3 \| 1 \|/);
   assert.doesNotMatch(holdoutRow!, /нет:|Тайная|продлен|пробн/);
+  assert.match(report, /«Можно без ИИ» \(задач\): Sonnet medium 1 из 3\./);
 });

@@ -168,11 +168,27 @@ const EMPTY_ANSWER =
   /^(нет|не требуется|не нужно|не подходит|отсутствует|no|none|n\/a|null|not applicable|-|—|–)\.?$/i;
 
 /**
+ * Частичная замена, а не «тот же результат без ИИ»: «пока можно», «как минимум», «снимет часть»,
+ * «…, но он не соберёт данные». Прогон набора оценки 14.12.2026
+ * (docs/evals/ANALYSIS_HONESTY_2026-12-14.md): так модель писала у агентов для клиентов.
+ */
+const PARTIAL_RU =
+  /(^|[^а-яё])(част(ь|и|ично|ичн[а-яё]*)|пока|на первое время|минимум|минимальн[а-яё]*|хотя бы)(?![а-яё])|(^|[^а-яё])но\s+((он|она|оно|они|это|так)\s+)?не(?![а-яё])/iu;
+const PARTIAL_EN =
+  /\b(part|partial|partially|for now|at least|in the meantime|minimum|minimal)\b|\bbut\s+((it|this|they)\s+)?(won't|will not|can't|cannot|doesn't|does not|don't)\b/i;
+/** Ручная работа («вручную», «звонком», «ручной работой») — не автоматизация. Прогон 15.12.2026. */
+const MANUAL_RU = /(^|[^а-яё])(вручную|звонком)(?![а-яё])|ручн[а-яё]*\s+работ/iu;
+const MANUAL_EN = /\b(manually|by hand|manual work|by phone call)\b/i;
+
+/**
  * «Хватит простой автоматизации без ИИ»: как обойтись без ИИ (форма заявки, автоответ, шаблон,
- * таблица, напоминание по расписанию). Пусто или отписка — `null`.
+ * таблица, напоминание по расписанию) — с тем же результатом. Пусто, отписка, частичная замена
+ * или ручная работа — `null`.
  */
 export function simplerOption(value: string | null | undefined): string | null {
   const text = value?.trim() ?? '';
   if (!text || EMPTY_ANSWER.test(text)) return null;
+  if (PARTIAL_RU.test(text) || PARTIAL_EN.test(text)) return null;
+  if (MANUAL_RU.test(text) || MANUAL_EN.test(text)) return null;
   return text;
 }
