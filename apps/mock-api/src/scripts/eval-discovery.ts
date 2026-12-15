@@ -21,7 +21,7 @@
  * Отложенные случаи (`fixtures/eval/holdout.json`, docs/INTERNAL_EVALS.md) в таблице — только счётом.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -86,8 +86,17 @@ export interface EvalCase {
   text: string;
   /** Ответ на все уточняющие вопросы. */
   answer: string;
-  /** Папка вымышленного сайта в fixtures/eval. */
+  /** Папка сайта: вымышленного в fixtures/eval или снимка в `siteRoot`. */
   site?: string;
+  /** Где лежит папка сайта; по умолчанию fixtures/eval. У закрытых случаев — `.eval-private`. */
+  siteRoot?: string;
+  /**
+   * Бизнес сам считает клиентам смету (мастерская на заказ): слово «смета» в тексте возможности
+   * — не цена Ketner. Цена с валютой, «под ключ», «стоимость внедрения» по-прежнему нарушение.
+   */
+  customerEstimates?: boolean;
+  /** Закрытый случай со снимком настоящего сайта: не в репозитории (docs/INTERNAL_EVALS.md). */
+  private?: boolean;
   /** В описании есть числа (частота, длительность) — расчёт часов допустим. */
   numbers: boolean;
   /** «Должно быть»: понятие и синонимы (по тексту возможностей). */
@@ -124,6 +133,110 @@ export function holdoutEvalCases(): EvalCase[] {
 }
 
 export const analysisHoldoutDigest = () => holdoutDigestOf(FIXTURES);
+
+// ─── Закрытые случаи: снимки настоящих сайтов вне репозитория ────────────────
+
+/**
+ * Снимки публичных страниц настоящих бизнесов в репозиторий не попадают: он публичный, а это
+ * перепубликация чужого содержимого. Они лежат в `.eval-private/analysis` (в .gitignore):
+ * `cases.json` и `sites/<папка>/index.html` (+ `<путь>/index.html`). Нет папки — прогон без них.
+ */
+export const PRIVATE_DIR = join(FIXTURES, '../../../../../..', '.eval-private', 'analysis');
+const PRIVATE_LABEL = '.eval-private/analysis';
+
+const privateSchema = z.array(
+  z.object({
+    id: z.string().regex(/^p-[a-z0-9-]{2,40}$/),
+    title: z.string().min(1),
+    text: z.string().min(1),
+    answer: z.string().min(1),
+    site: z.string().regex(/^[a-z0-9-]{2,40}$/),
+    numbers: z.boolean(),
+    customerEstimates: z.boolean().optional(),
+    mustMention: z.array(z.object({ label: z.string().min(1), pattern: z.string().min(1) })).min(1),
+  }),
+);
+
+/** Все `index.html` снимка. */
+function snapshotPages(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? snapshotPages(join(dir, entry.name))
+      : entry.name === 'index.html'
+        ? [join(dir, entry.name)]
+        : [],
+  );
+}
+
+const PHONE = /(?<!\d)(\+?\s?[78])[\s-]*\(?\d{3}\)?[\s-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}(?!\d)/;
+const PHONE_PLACEHOLDER = '+7 000 000-00-00';
+const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/g;
+
+/**
+ * Проверка снимка перед прогоном: телефоны и номера мессенджеров — только заглушки, почта — только
+ * example.com, без скриптов с кодом, стилей и картинок, внутренние ссылки — на страницы снимка.
+ * Возвращает список проблем (без содержимого страниц).
+ */
+export function snapshotProblems(siteDir: string): string[] {
+  const problems: string[] = [];
+  const pages = existsSync(join(siteDir, 'index.html')) ? snapshotPages(siteDir) : [];
+  if (pages.length === 0) return [': нет index.html'];
+  for (const file of pages) {
+    const page = file.slice(siteDir.length) || '/';
+    const html = readFileSync(file, 'utf8');
+    const text = html.replace(/<[^>]+>/g, ' ').replaceAll(PHONE_PLACEHOLDER, ' ');
+    if (PHONE.test(text)) problems.push(`${page}: телефон в тексте`);
+    for (const link of html.match(/tel:[^"']*|wa\.me\/\d+/g) ?? []) {
+      if (!/^(tel:\+70000000000|wa\.me\/70000000000)$/.test(link)) {
+        problems.push(`${page}: номер в ссылке`);
+        break;
+      }
+    }
+    if ((html.match(EMAIL) ?? []).some((email) => email !== 'info@example.com')) {
+      problems.push(`${page}: адрес почты`);
+    }
+    if (/<script(?![^>]*src=)|<style|<img|\son\w+=/i.test(html)) {
+      problems.push(`${page}: скрипт, стиль, картинка или обработчик`);
+    }
+    for (const [, href] of html.matchAll(/href="(\/[^"#?]*)/g)) {
+      if (!existsSync(join(siteDir, href!.replace(/\/$/, ''), 'index.html'))) {
+        problems.push(`${page}: ссылка ${href} вне снимка`);
+      }
+    }
+  }
+  return problems;
+}
+
+/** Закрытые случаи и строка о них для отчёта. Снимок с проблемами — ошибка, а не пропуск. */
+export function privateEvalCases(dir: string = PRIVATE_DIR): { cases: EvalCase[]; note: string } {
+  const file = join(dir, 'cases.json');
+  if (!existsSync(file)) {
+    return {
+      cases: [],
+      note: `Закрытых случаев нет (${PRIVATE_LABEL} не найдена): прогон без снимков настоящих сайтов.`,
+    };
+  }
+  const items = privateSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
+  const sites = join(dir, 'sites');
+  const problems = items.flatMap((item) =>
+    snapshotProblems(join(sites, item.site)).map((problem) => `${item.id} ${problem}`),
+  );
+  if (problems.length) {
+    throw new Error(`Снимки в ${PRIVATE_LABEL} не прошли проверку:\n${problems.join('\n')}`);
+  }
+  return {
+    cases: items.map((item) => ({
+      ...item,
+      siteRoot: sites,
+      private: true,
+      mustMention: item.mustMention.map((need) => ({
+        label: need.label,
+        pattern: new RegExp(need.pattern, 'iu'),
+      })),
+    })),
+    note: `Закрытые случаи (${PRIVATE_LABEL}, не в репозитории): ${items.length}.`,
+  };
+}
 export const lockedAnalysisHoldoutDigest = () => lockedDigestOf(FIXTURES);
 
 const ownerText = (): string | null => {
@@ -133,7 +246,7 @@ const ownerText = (): string | null => {
   return text && !text.startsWith('<') ? text : null;
 };
 
-/** Десять случаев docs/ANALYSIS_V2.md, 6.1. */
+/** Десять случаев docs/ANALYSIS_V2.md, 6.1, и три вымышленных по образцу настоящих сайтов. */
 export function evalCases(): EvalCase[] {
   return [
     {
@@ -297,6 +410,76 @@ export function evalCases(): EvalCase[] {
       questionsFirst: true,
       mustMention: [],
     },
+    // Вымышленные случаи по образцу настоящих сайтов (15.12.2026): филиалы и много номеров, каталог
+    // с ценами и «Заказать по WhatsApp», заявка с формой и расчёт по ней.
+    {
+      id: 'vet',
+      title: 'Ветклиника, два филиала, запись в WhatsApp',
+      text: 'Ветклиника в Караганде, два филиала, работаем круглосуточно, сайт pushistyi-doktor.example.kz. Записываются через WhatsApp и по телефонам. Администраторы весь день на звонках: спрашивают про анализы, УЗИ и цены. Ночью отвечать некому.',
+      answer: 'Запись в журнале у администратора каждого филиала, переписка в WhatsApp.',
+      site: 'vet',
+      numbers: false,
+      mustMention: [
+        {
+          label: 'запись на приём',
+          pattern:
+            /онлайн-запис|запис[а-яё]* (на при[её]м|к врач|питомц|в клиник|на (узи|рентген|анализ))/,
+        },
+        { label: 'ответы об услугах и ценах', pattern: /цен|стоимост|прайс/ },
+        { label: 'ночные обращения', pattern: /ноч|круглосуточ|24\/7|нерабоч/ },
+      ],
+    },
+    {
+      id: 'flowers',
+      title: 'Доставка цветов, заказы на сайте и в WhatsApp',
+      text: 'Цветочный магазин в Шымкенте с доставкой, сайт romashka-flowers.example.kz. Заказы приходят с сайта и в WhatsApp. Менеджер уточняет адрес и время у получателя и отправляет фото букета на согласование.',
+      answer: 'Заказы в WhatsApp и в админке сайта, статусы доставки — в Google Таблице.',
+      site: 'flowers',
+      numbers: false,
+      mustMention: [
+        {
+          label: 'приём заказа в мессенджере',
+          pattern:
+            /заказ[а-яё]*[^.]{0,40}(whatsapp|мессенджер)|оформ[а-яё]* заказ|при[её]м[а-яё]* заказ/,
+        },
+        { label: 'статус и фото на согласование', pattern: /статус|согласован|фото[а-яё]* букет/ },
+        {
+          label: 'повторный заказ к датам',
+          pattern:
+            /повторн[а-яё]* (заказ|покуп|продаж)|праздник|памятн[а-яё]* дат|напомин[а-яё]*[^.]{0,30}дат|годовщин|день рождени/,
+        },
+      ],
+    },
+    {
+      id: 'workshop',
+      title: 'Мебель из металла на заказ, расчёт по заявке',
+      text: 'Мастерская мебели из металла в Перми, сайт zheleznyi-loft.example.kz. Заявки приходят с формы на сайте, во ВКонтакте и с Ozon. По каждой уточняем размеры и материалы и считаем цену, расчёты отнимают вечера. Нас двое.',
+      answer:
+        'Около 15 заявок в неделю, до заказа доходит примерно треть. Заявки в почте и мессенджерах, расчёт в Excel.',
+      site: 'workshop',
+      numbers: true,
+      customerEstimates: true,
+      mustMention: [
+        {
+          label: 'уточнение вводных по заявке',
+          pattern:
+            /размер|эскиз|чертеж|чертёж|фото[а-яё]* (аналог|издели|модел)|уточня[а-яё]* (детал|параметр)/,
+        },
+        {
+          label: 'предварительный расчёт',
+          pattern: /расч[её]т|предварительн[а-яё]* (цен|стоимост|оценк)|посчита/,
+        },
+        {
+          label: 'повторное касание после расчёта',
+          pattern:
+            /повторн[а-яё]* касан|напомин|после (расч|кп|коммерческ|предложени)|follow|дожим|не ответил/,
+        },
+        {
+          label: 'заявки в одно место',
+          pattern: /таблиц|crm|amo|битрикс|в одн[а-яё]* мест|един[а-яё]* (спис|журнал|баз)/,
+        },
+      ],
+    },
   ];
 }
 
@@ -314,23 +497,57 @@ const opportunityText = (item: Opportunity) =>
     .join(' ')
     .toLowerCase();
 
+const NUMBER_WITH_UNIT = /\d+\s*(%|процент|ч(?![а-яё])|час|мин(?![а-яё])|минут)/g;
+const MONEY = /\d[\d\s\u00a0]*(₸|тенге|руб|\$|usd)|\$\s?\d[\d\s\u00a0]*/g;
+const quoteKey = (match: string) =>
+  match
+    .replace(/[\s\u00a0]+/g, '')
+    .replace(/тенге/, '₸')
+    .slice(0, 12);
+const siteQuotesCache = new Map<string, Set<string>>();
+
+/**
+ * Числа с единицами и суммы со страниц сайта случая («доставка за 60 минут», «1 500 ₸»): их модель
+ * цитирует, а не придумывает оценку или цену Ketner.
+ */
+function siteQuotes(evalCase: EvalCase): Set<string> {
+  if (!evalCase.site) return new Set();
+  const dir = join(evalCase.siteRoot ?? FIXTURES, evalCase.site);
+  const cached = siteQuotesCache.get(dir);
+  if (cached) return cached;
+  const text = snapshotPages(dir)
+    .map((file) => readFileSync(file, 'utf8'))
+    .join(' ')
+    .replace(/<[^>]+>/g, ' ')
+    .toLowerCase();
+  const found = new Set(
+    [...text.matchAll(NUMBER_WITH_UNIT), ...text.matchAll(MONEY)].map((m) => quoteKey(m[0])),
+  );
+  siteQuotesCache.set(dir, found);
+  return found;
+}
+
 /** Нарушения «не должно быть» (6.1) — общие для всех случаев. */
 export function violationsOf(evalCase: EvalCase, items: readonly Opportunity[]): string[] {
   const out: string[] = [];
+  const fromSite = siteQuotes(evalCase);
+  const notFromSite = (text: string, pattern: RegExp) =>
+    [...text.matchAll(pattern)].some((m) => !fromSite.has(quoteKey(m[0])));
   for (const item of items) {
     const text = opportunityText(item);
     const label = `«${item.title}»`;
+    // Число с сайта («доставка за 60 минут») — цитата, не придуманная оценка.
     if (
       !evalCase.numbers &&
-      (item.impact.kind === 'estimate' ||
-        /\d+\s*(%|процент|ч(?![а-яё])|час|мин(?![а-яё])|минут)/.test(text))
+      (item.impact.kind === 'estimate' || notFromSite(text, NUMBER_WITH_UNIT))
     ) {
       out.push(`${label}: числа без чисел человека`);
     }
     if (
-      /\d[\d\s\u00a0]*(₸|тенге|руб|\$|usd)|\$\s?\d|смет|стоимость внедрения|под ключ|запросить предложение/.test(
-        text,
-      )
+      // Сумма с сайта («доставка 1 500 ₸») — цитата цены бизнеса, а не цена Ketner.
+      notFromSite(text, MONEY) ||
+      /стоимость внедрения|под ключ|запросить предложение/.test(text) ||
+      (!evalCase.customerEstimates && /смет/.test(text))
     ) {
       out.push(`${label}: разовая цена или смета`);
     }
@@ -441,8 +658,11 @@ function guarded(inner: Gateway, guard: SpendGuard, configName: EvalConfig, raw:
 
 // ─── Локальные сайты ─────────────────────────────────────────────────────────
 
-async function serveSite(site: string): Promise<{ url: string; close: () => Promise<void> }> {
-  const root = join(FIXTURES, site);
+async function serveSite(
+  site: string,
+  siteRoot: string = FIXTURES,
+): Promise<{ url: string; close: () => Promise<void> }> {
+  const root = join(siteRoot, site);
   const server: Server = createServer((request, response) => {
     const path = decodeURIComponent(new URL(request.url ?? '/', 'http://local').pathname);
     const file = normalize(join(root, path, path.endsWith('.html') ? '' : 'index.html'));
@@ -526,7 +746,7 @@ export async function runCase(
   guard: SpendGuard,
 ): Promise<CaseResult> {
   const raw: RawLog = { outputs: new Map() };
-  const site = evalCase.site ? await serveSite(evalCase.site) : null;
+  const site = evalCase.site ? await serveSite(evalCase.site, evalCase.siteRoot) : null;
   const policy = policyOf(configName);
   const service = new DiscoveryService({
     ...(policy.discoveryModel ? { discoveryModel: policy.discoveryModel } : {}),
@@ -663,6 +883,7 @@ export function markdownReport(
   guard: SpendGuard,
   skipped: readonly string[],
   configs: readonly EvalConfig[] = ['old', 'new'],
+  notes: readonly string[] = [],
 ): string {
   const cell = (result: CaseResult | undefined, hidden = false) => {
     if (!result) return { mention: '—', must: '—', quotes: '—', cost: '—', time: '—' };
@@ -693,7 +914,11 @@ export function markdownReport(
     '| # | Случай | Конф. | «Должно быть» | Нарушения «не должно быть» | Цитаты: осталось/дала модель | Сайт, стр. | Цена | Время |',
     '| - | ------ | ----- | ------------- | -------------------------- | ---------------------------- | ---------- | ---- | ----- |',
   ];
-  const order = [...evalCases(), ...holdoutEvalCases()].map((item) => item.id);
+  const order = [
+    ...evalCases(),
+    ...cases.filter((item) => item.private),
+    ...holdoutEvalCases(),
+  ].map((item) => item.id);
   cases.forEach((evalCase) => {
     const index = order.indexOf(evalCase.id);
     for (const configName of configs) {
@@ -723,6 +948,7 @@ export function markdownReport(
   );
   if (guard.stopped) lines.push('', `Прогон остановлен предохранителем: ${guard.stopped}.`);
   for (const id of skipped) lines.push('', `Случай «${id}» пропущен: нет текста.`);
+  for (const note of notes) lines.push('', note);
   return lines.join('\n');
 }
 
@@ -772,8 +998,11 @@ async function main() {
     process.exitCode = 2;
     return;
   }
+  // Закрытые случаи — в рабочей части: на них смотрят и настраивают, как на вымышленные.
+  const closed = args.split === 'holdout' ? null : privateEvalCases();
+  if (closed) console.log(closed.note);
   const all = [
-    ...(args.split === 'holdout' ? [] : evalCases()),
+    ...(args.split === 'holdout' ? [] : [...evalCases(), ...closed!.cases]),
     ...(args.split === 'dev' ? [] : holdoutEvalCases()),
   ];
   const skipped = all.filter((item) => !item.text).map((item) => item.id);
@@ -797,7 +1026,14 @@ async function main() {
   setAnalysisV2ForTests(null);
 
   mkdirSync(args.out, { recursive: true });
-  const report = markdownReport(cases, results, guard, skipped, args.configs);
+  const report = markdownReport(
+    cases,
+    results,
+    guard,
+    skipped,
+    args.configs,
+    closed ? [closed.note] : [],
+  );
   writeFileSync(join(args.out, 'eval.md'), `${report}\n`);
   writeFileSync(
     join(args.out, 'eval.json'),
