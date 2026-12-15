@@ -36,6 +36,7 @@ import { googleTemplatesOAuthSettings } from '../n8n/google-oauth.js';
 import { createGoogleTemplatesStateStore } from '../n8n/google-state-store.js';
 import { amocrmOAuthSettings } from '../n8n/amocrm-oauth.js';
 import { DocStore } from '../store/doc-store.js';
+import { WIDGET_INSTALLS_NAMESPACE, type WidgetInstall } from '../store/widget-install-store.js';
 import type { N8nErasureDeps } from '../n8n/erasure.js';
 import { n8nAdapter } from '../n8n/runtime.js';
 import { n8nSchemaInMigrations } from '../n8n/switch.js';
@@ -152,6 +153,10 @@ export async function runEraseAccount(
     };
   }
 
+  // Решения: одним запросом, остальное — каскад базы; отметки виджета — по адресам ботов.
+  const widgetInstalls = new DocStore<WidgetInstall>(WIDGET_INSTALLS_NAMESPACE);
+  await attachDocStoreSql(deps.sql, widgetInstalls);
+
   const registry = new AccountErasure();
   registerAccountErasure(registry, {
     google: { store: connections, verifiers, prefs, fetchImpl: deps.fetchImpl, log: deps.log },
@@ -159,6 +164,7 @@ export async function runEraseAccount(
     telegramChannels,
     whatsappChannels,
     n8n,
+    solutions: { sql: () => deps.sql, widgetInstalls },
   });
 
   const report = args.confirm

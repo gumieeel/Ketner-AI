@@ -71,9 +71,12 @@ export class WidgetInstalls {
   }
 }
 
+/** Пространство `ketner_docs`: его же читает скрипт удаления аккаунта (scripts/erase-account.ts). */
+export const WIDGET_INSTALLS_NAMESPACE = 'widget_installs';
+
 /** Рабочее хранилище: файл на диске плюс зеркало в Postgres (`ketner_docs`, см. db/sync.ts). */
 export const widgetInstallStore = new DocStore<WidgetInstall>(
-  'widget_installs',
+  WIDGET_INSTALLS_NAMESPACE,
   process.env.WIDGET_INSTALL_STORE_FILE ??
     fileURLToPath(new URL('../../data/widget-installs.json', import.meta.url)),
 );

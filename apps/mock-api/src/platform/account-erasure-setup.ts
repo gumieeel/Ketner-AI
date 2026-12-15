@@ -14,6 +14,7 @@ import { registerTelegramChannelErasure } from '../telegram-channel/erasure.js';
 import type { WhatsAppChannelStore } from '../whatsapp-channel/channel-store.js';
 import { registerWhatsAppChannelErasure } from '../whatsapp-channel/erasure.js';
 import { registerN8nErasure, type N8nErasureDeps } from '../n8n/erasure.js';
+import { registerSolutionErasure, type SolutionErasureDeps } from '../builder/erasure.js';
 import type { AccountErasure } from './account-erasure.js';
 
 export interface AccountErasureDeps {
@@ -34,6 +35,13 @@ export interface AccountErasureDeps {
   whatsappChannels: WhatsAppChannelStore | null;
   /** Подключения шаблонов n8n (docs/N8N_TEMPLATES.md, 3.4); `null` — до миграции 0018. */
   n8n: N8nErasureDeps | null;
+  /**
+   * Решения и всё, что каскадом базы уходит с ними: диалоги, сообщения, заявки, записи клиентов
+   * (builder/erasure.ts; docs/AGENT_WORKER_V1.md, 13, п. 8). Регистрируется последним: шаги каналов
+   * и n8n сначала снимают внешнее (вебхуки, процессы в n8n), потом строки удаляет каскад. `null` —
+   * только в тестах других шагов: сервер и скрипт передают зависимости всегда.
+   */
+  solutions: SolutionErasureDeps | null;
 }
 
 export function registerAccountErasure(registry: AccountErasure, deps: AccountErasureDeps): void {
@@ -42,10 +50,11 @@ export function registerAccountErasure(registry: AccountErasure, deps: AccountEr
   if (deps.telegramChannels) registerTelegramChannelErasure(registry, deps.telegramChannels);
   if (deps.whatsappChannels) registerWhatsAppChannelErasure(registry, deps.whatsappChannels);
   if (deps.n8n) registerN8nErasure(registry, deps.n8n);
+  if (deps.solutions) registerSolutionErasure(registry, deps.solutions);
 }
 
 /**
- * Данные аккаунта, у которых очистки в реестре ещё нет (на 21.11.2026). Скрипт поддержки печатает
+ * Данные аккаунта, у которых очистки в реестре ещё нет (на 15.12.2026). Скрипт поддержки печатает
  * этот список: пока строка здесь, эти данные удаляются вручную.
  */
 export const UNREGISTERED_ACCOUNT_DATA: ReadonlyArray<{ area: string; where: string }> = [
@@ -55,22 +64,14 @@ export const UNREGISTERED_ACCOUNT_DATA: ReadonlyArray<{ area: string; where: str
       'ketner_users; Better Auth: user, session, account, verification; revoked_tokens; api_keys',
   },
   {
-    area: 'Анализ задачи',
-    where: 'discovery_analyses, discovery_opportunities, discovery_plans',
-  },
-  {
-    area: 'Решения',
+    area: 'Анализ задачи и заявки на внедрение',
     where:
-      'solutions (solution_versions удаляются каскадом), solution_version_specs, solution_test_cases, solution_test_runs, solution_threads, solution_messages, solution_materials, solution_runs, solution_attempts, implementation_requests; ketner_docs: widget_installs',
-  },
-  {
-    area: 'Боты: диалоги, заявки и записи клиентов',
-    where:
-      'bot_conversations, bot_messages, bot_leads, agent_bookings (записи агента-работника; удаляются и каскадом с solutions)',
+      'discovery_analyses, discovery_opportunities, discovery_plans (implementation_estimates — каскадом с анализом); implementation_requests (заявки на внедрение; хранить ли их — решение владельца)',
   },
   {
     area: 'Журнал исполнений',
-    where: 'agent_deployments, executions, execution_events, execution_effects',
+    where:
+      'executions, execution_events, execution_effects (agent_deployments удаляются с решениями, у executions обнуляется solution_id)',
   },
   {
     area: 'Счётчики и тариф',

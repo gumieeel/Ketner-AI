@@ -15,7 +15,8 @@ import { createNotionStateStore } from '../n8n/notion-state-store.js';
 import { createNotionConnections } from '../n8n/notion-connections.js';
 import { createAutomationDeploymentStore } from '../n8n/deployment-store.js';
 import { createDeployments } from '../n8n/deployments.js';
-import { getDiscoveryStores } from '../discovery/runtime.js';
+import { getDiscoverySql, getDiscoveryStores } from '../discovery/runtime.js';
+import { widgetInstallStore } from './widget-install-store.js';
 import { notionOAuthSettings } from '../n8n/notion-oauth.js';
 import { createGoogleTemplatesStateStore } from '../n8n/google-state-store.js';
 import { createGoogleConnections } from '../n8n/google-connections.js';
@@ -150,6 +151,7 @@ registerAccountErasure(accountErasure, {
     amocrm: amocrmConnections,
     amocrmStates: amocrmStateStore,
   },
+  solutions: { sql: getDiscoverySql, widgetInstalls: widgetInstallStore },
 });
 
 /** Хранилище подписок по умолчанию: файл из `config.subscriptionStoreFile`. */
