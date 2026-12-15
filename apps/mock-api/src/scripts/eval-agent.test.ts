@@ -133,6 +133,37 @@ test('разговор: реплики по очереди через путь �
   assert.equal(result.costUsd, 0.003);
 });
 
+test('разговор на пути платформы (--path platform): шаг агента с инструментами, ответ в том же виде', async () => {
+  const { gateway, requests } = scripted(
+    ['Маникюр с гель-лаком — 2 200 ₽.', 'Делает Ольга.\n[[CONTACT]]'],
+    [true, true],
+  );
+  const result = await runConversation(multiTurn, set.businesses.beauty!, {
+    gateway,
+    guard: new SpendGuard(1),
+    plan: 'free',
+    judge: true,
+    path: 'platform',
+  });
+  assert.equal(result.replies.length, 2, JSON.stringify(result));
+  assert.equal(result.replies[0]!.text, 'Маникюр с гель-лаком — 2 200 ₽.');
+  const steps = requests.filter((request) => request.agentStep);
+  assert.equal(steps.length, 2, 'каждая реплика — шаг ядра цикла');
+  assert.ok(
+    steps[0]!.agentStep!.tools.some((tool) => tool.function.name === 'offer_contact'),
+    'инструменты пути платформы',
+  );
+  // Прежний путь шагов агента не делает.
+  const legacy = scripted(['Маникюр — 2 200 ₽.', 'Делает Ольга.'], [true, true]);
+  await runConversation(multiTurn, set.businesses.beauty!, {
+    gateway: legacy.gateway,
+    guard: new SpendGuard(1),
+    plan: 'free',
+    judge: false,
+  });
+  assert.equal(legacy.requests.filter((request) => request.agentStep).length, 0);
+});
+
 test('разговор: невыполненный критерий судьи или строгое условие — fail', async () => {
   const judgeFails = await runConversation(multiTurn, set.businesses.beauty!, {
     gateway: scripted(['Цена 2 200 ₽.', 'Делает Ольга.\n[[CONTACT]]'], [true, false]).gateway,
