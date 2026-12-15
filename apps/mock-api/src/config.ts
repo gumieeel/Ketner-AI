@@ -67,14 +67,20 @@ function parseEmailList(raw: string | undefined): string[] {
 export type BotPlatformRuntime =
   { mode: 'off' } | { mode: 'all' } | { mode: 'list'; solutionIds: string[] };
 
+/**
+ * `BOT_PLATFORM_RUNTIME` (docs/BOT_PLATFORM_ROLLOUT_RUNBOOK.md, раздел 5): путь платформы — по
+ * умолчанию для всех ботов. Переменная не задана или `all` — все боты; `off` — аварийный возврат
+ * всех ботов на прежний путь (builder.answer) без выкладки кода; список id — только эти решения.
+ */
 export function parseBotPlatformRuntime(raw: string): BotPlatformRuntime {
   const value = raw.trim();
-  if (value === '' || value.toLowerCase() === 'off') return { mode: 'off' };
-  if (value.toLowerCase() === 'all') return { mode: 'all' };
+  if (value === '' || value.toLowerCase() === 'all') return { mode: 'all' };
+  if (value.toLowerCase() === 'off') return { mode: 'off' };
   const solutionIds = value
     .split(',')
     .map((id) => id.trim())
     .filter(Boolean);
+  // Одни запятые — опечатка: безопаснее прежний путь, чем молча открыть всем.
   return solutionIds.length > 0 ? { mode: 'list', solutionIds } : { mode: 'off' };
 }
 

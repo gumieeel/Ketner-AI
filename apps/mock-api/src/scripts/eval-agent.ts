@@ -17,6 +17,8 @@
  *   OPENROUTER_API_KEY=... npm run eval:agent -- --out <папка>
  *   npm run eval:agent -- --dry                 # шаблонные ответы без моделей и без судьи
  *   флаги: --split dev|holdout|all  --cases id1,id2  --plan free  --limit-usd 1  --concurrency 2
+ *          --path legacy|platform  — путь ответа бота: прежний (builder.answer, по умолчанию) или
+ *                                    путь платформы (builder/bot-agent.ts, журнал — в памяти)
  *          --baseline <прошлый eval-agent.json>  — что изменилось относительно прошлого прогона
  *          --show-holdout                        — подробности отложенной части (только для разбора
  *                                                  после решения, не для настройки)
@@ -42,6 +44,8 @@ import { callCost } from '../discovery/model-policy.js';
 import { runStructuredTask } from '../discovery/run-task.js';
 import { realModelName } from '../discovery/service.js';
 import { MemoryDiscoveryStore } from '../discovery/store.js';
+import { BotAgentRuntime } from '../builder/bot-agent.js';
+import { MemoryExecutionJournal } from '../platform/journal.js';
 import { UsageStore } from '../store/usage-store.js';
 import type { PlanId } from '../types.js';
 import { SpendGuard } from './eval-discovery.js';
@@ -161,6 +165,9 @@ export function expectationFailures(
 
 type Gateway = Pick<AIGateway, 'stream'>;
 
+/** Путь ответа бота: прежний (builder.answer) или путь платформы (builder/bot-agent.ts). */
+export type BotPath = 'legacy' | 'platform';
+
 /** Ответ без модели: проверка самого прогона (`--dry`) и тесты. */
 export const dryAgentGateway: Gateway = {
   async stream(request: GatewayRequest, callbacks: GatewayStreamCallbacks) {
@@ -276,7 +283,13 @@ function transcript(
 export async function runConversation(
   item: AgentConversation,
   business: AgentBusiness,
-  options: { gateway: Gateway; guard: SpendGuard; plan: PlanId; judge: boolean },
+  options: {
+    gateway: Gateway;
+    guard: SpendGuard;
+    plan: PlanId;
+    judge: boolean;
+    path?: BotPath;
+  },
 ): Promise<AgentResult> {
   const started = performance.now();
   const before = options.guard.spent;
@@ -291,12 +304,20 @@ export async function runConversation(
   });
   // Свой владелец у каждого разговора: шлюз ограничивает одновременные запросы одного пользователя.
   const owner: BotOwner = { userId: `eval-owner-${item.id}`, plan: options.plan, isVip: false };
+  // Путь платформы — как на сервере с BOT_PLATFORM_RUNTIME (routes/solutions.ts), журнал в памяти.
+  const platform =
+    options.path === 'platform'
+      ? new BotAgentRuntime({ gateway, journal: new MemoryExecutionJournal() })
+      : null;
   const service = new BotService({
     store,
     builder,
     balanceUsd: () => 50,
     owner: (id) => (id === owner.userId ? owner : null),
     now,
+    ...(platform
+      ? { platform: { enabled: () => true, answer: (input) => platform.answer(input) } }
+      : {}),
   });
   const config: AssistantConfig = { ...business, language: business.language };
   const iso = new Date(START).toISOString();
@@ -309,7 +330,7 @@ export async function runConversation(
       slug: `eval-${item.id}`.slice(0, 40).replace(/-+$/, ''),
       greeting: business.language === 'en' ? 'Hello!' : 'Здравствуйте!',
       quickReplies: [],
-      dailyCapCredits: 100_000,
+      dailyCapCredits: 50_000,
       corrections: [],
     },
     status: 'active',
@@ -453,12 +474,18 @@ const cell = (text: string, max = 160) =>
 export function agentReport(
   results: readonly AgentResult[],
   guard: SpendGuard,
-  options: { dry: boolean; plan: PlanId; showHoldout: boolean; baseline?: AgentResult[] | null },
+  options: {
+    dry: boolean;
+    plan: PlanId;
+    showHoldout: boolean;
+    baseline?: AgentResult[] | null;
+    path?: BotPath;
+  },
 ): string {
   const lines = [
     `# Внутренние проверки агента${options.dry ? ' (dry: шаблоны без моделей и без судьи)' : ''}`,
     '',
-    `Тариф владельца для Auto: ${options.plan}. Судья: ${realModelName(JUDGE_MODEL_ID)}.`,
+    `Путь ответа бота: ${options.path === 'platform' ? 'платформа (bot-agent)' : 'прежний (builder.answer)'}. Тариф владельца для Auto: ${options.plan}. Судья: ${realModelName(JUDGE_MODEL_ID)}.`,
     '',
   ];
   for (const split of ['dev', 'holdout'] as const) {
@@ -532,6 +559,8 @@ function parseArgs(argv: string[]) {
   };
   const split = value('split') ?? 'all';
   if (!['dev', 'holdout', 'all'].includes(split)) throw new Error(`Неизвестная часть: ${split}`);
+  const path = value('path') ?? 'legacy';
+  if (path !== 'legacy' && path !== 'platform') throw new Error(`Неизвестный путь: ${path}`);
   return {
     dry: argv.includes('--dry'),
     showHoldout: argv.includes('--show-holdout'),
@@ -542,6 +571,7 @@ function parseArgs(argv: string[]) {
     baseline: value('baseline') ?? null,
     limitUsd: Number(value('limit-usd') ?? 1),
     concurrency: Math.max(1, Number(value('concurrency') ?? 2)),
+    path: path as BotPath,
   };
 }
 
@@ -585,6 +615,7 @@ async function main() {
         guard,
         plan: args.plan,
         judge: !args.dry,
+        path: args.path,
       });
       results.push(result);
       const shown = item.split === 'holdout' && !args.showHoldout ? 'holdout' : item.id;
@@ -613,7 +644,13 @@ async function main() {
   writeFileSync(
     join(args.out, 'eval-agent.json'),
     JSON.stringify(
-      { dry: args.dry, plan: args.plan, date: new Date().toISOString(), results: stored },
+      {
+        dry: args.dry,
+        plan: args.plan,
+        path: args.path,
+        date: new Date().toISOString(),
+        results: stored,
+      },
       null,
       2,
     ),

@@ -152,7 +152,9 @@ npm run eval:discovery -- --configs new --limit-usd 2 --out <папка>
   `--concurrency`;
 - агент: `--plan` — тариф владельца, от него зависит, какую модель выберет Auto (`free` →
   бесплатные модели, платные тарифы → `ketner-mini` / `ketner-pro`); `--baseline <json>` —
-  сравнение с прошлым прогоном; `--show-holdout`;
+  сравнение с прошлым прогоном; `--show-holdout`; `--path legacy|platform` — путь ответа бота:
+  прежний (`builder.answer`, по умолчанию) или путь платформы (`builder/bot-agent.ts`, журнал в
+  памяти) — для сравнения путей перед переключением (BOT_PLATFORM_ROLLOUT_RUNBOOK, раздел 5);
 - анализ: `--configs old,new,luna-low,luna-medium`.
 
 **Предохранитель расходов.** Перед каждым вызовом модели складываются потраченное, потолки вызовов
