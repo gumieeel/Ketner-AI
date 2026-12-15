@@ -48,3 +48,6 @@ Desktop.ini
 
 # design-taste-frontend skill: рабочие файлы (выбранное направление, скриншоты проверки)
 .taste-skill/
+
+# Снимки настоящих сайтов для набора оценки — не в репозитории (он публичный), docs/INTERNAL_EVALS.md
+.eval-private/
