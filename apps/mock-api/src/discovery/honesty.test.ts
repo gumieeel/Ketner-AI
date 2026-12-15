@@ -87,6 +87,32 @@ test('простая автоматизация: отписки вместо о�
     simplerOption(' Хватит формы заявки на сайте с уведомлением на почту. '),
     'Хватит формы заявки на сайте с уведомлением на почту.',
   );
+  // Частичная замена — null (реальные ответы модели из прогона 14.12.2026).
+  for (const partial of [
+    'Пока можно настроить в WhatsApp Business автоответ с часами работы и ссылкой на страницу агента.',
+    'Цены в меню и номер телефона можно просто добавить на сайт, это снимет часть звонков без ИИ.',
+    'Минимум можно сделать без ИИ: автоответ на сайте, но он не соберёт данные для квалификации.',
+    'Минимальный вариант без ИИ: автоответ после отправки формы.',
+    'Частично поможет кнопка со ссылкой на WhatsApp.',
+    'An auto-reply works for now.',
+    'A form helps, but it will not qualify the lead.',
+    // Ручная работа (прогон 15.12.2026).
+    'Мастер может ставить напоминания в телефоне и писать клиентам накануне вручную, но так это остаётся ручной работой.',
+    'Напоминание о брони можно отправлять звонком накануне по списку из таблицы.',
+    'The manager can manually send reminders the day before.',
+  ]) {
+    assert.equal(simplerOption(partial), null, partial);
+  }
+  // Тот же результат без ИИ — остаётся; слова-соседи («показ», «участник», «часто») не мешают.
+  for (const whole of [
+    'Для учёта заявок хватит общей Google Таблицы и уведомления администратору без ИИ.',
+    'Напоминание о показе за день — по расписанию в календаре, участникам приходит уведомление.',
+    'Клиенты часто спрашивают часы работы: хватит автоответа с ними.',
+    'Форма заявки пишет строки в таблицу без ручного переноса.',
+    'A shared spreadsheet with a status column is enough; no AI needed.',
+  ]) {
+    assert.equal(simplerOption(whole), whole, whole);
+  }
   const base = {
     title: 'Часы работы',
     problem: 'Спрашивают часы работы',
@@ -108,6 +134,12 @@ test('промпты: правила «что нужно от вас» и «хв
       const prompt = discoverySystemPrompt(language, 'catalog', variant);
       assert.match(prompt, /- "dataNeeded": /, `${language} ${variant}`);
       assert.match(prompt, /- "simplerOption": /, `${language} ${variant}`);
+      assert.match(prompt, /null(: |\. )|— null/, `${language} ${variant}`);
+      assert.match(
+        prompt,
+        language === 'ru' ? /Частичная замена — null/ : /A partial substitute is null/,
+        `${language} ${variant}`,
+      );
       assert.ok(prompt.includes('"simplerOption": null'), 'в образце формата');
     }
     assert.match(planSystemPrompt(language, 'full'), /"simplerOption"/);
