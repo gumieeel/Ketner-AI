@@ -7,3 +7,5 @@ apps/mock-api/public
 .claude
 .taste-skill
 videos
+# Снимки настоящих сайтов для набора оценки — как есть, с их кривой разметкой
+apps/mock-api/src/discovery/fixtures/eval/real-*

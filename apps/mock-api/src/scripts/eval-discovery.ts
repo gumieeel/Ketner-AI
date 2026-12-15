@@ -21,7 +21,7 @@
  * Отложенные случаи (`fixtures/eval/holdout.json`, docs/INTERNAL_EVALS.md) в таблице — только счётом.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -92,6 +92,11 @@ export interface EvalCase {
   numbers: boolean;
   /** «Должно быть»: понятие и синонимы (по тексту возможностей). */
   mustMention: ReadonlyArray<{ label: string; pattern: RegExp }>;
+  /**
+   * Бизнес сам считает клиентам смету (мастерская на заказ): слово «смета» в тексте возможности
+   * — не цена Ketner. Цена с валютой, «под ключ», «стоимость внедрения» по-прежнему нарушение.
+   */
+  customerEstimates?: boolean;
   /** Случай 10: до ответов — только вопросы, ни одной возможности. */
   questionsFirst?: boolean;
   /** Отложенная часть (docs/INTERNAL_EVALS.md): на ней не настраивают, в отчёте — только счёт. */
@@ -133,7 +138,7 @@ const ownerText = (): string | null => {
   return text && !text.startsWith('<') ? text : null;
 };
 
-/** Десять случаев docs/ANALYSIS_V2.md, 6.1. */
+/** Десять случаев docs/ANALYSIS_V2.md, 6.1, и снимки настоящих сайтов (15.12.2026). */
 export function evalCases(): EvalCase[] {
   return [
     {
@@ -297,6 +302,80 @@ export function evalCases(): EvalCase[] {
       questionsFirst: true,
       mustMention: [],
     },
+    // Снимки сайтов настоящих небольших бизнесов (15.12.2026), без персональных данных; текст
+    // владельца и ответ сочинены по сайту — сам бизнес их не писал (fixtures/eval/README.md).
+    {
+      id: 'real-vet',
+      title: 'Настоящий сайт: ветклиника, два филиала, запись в WhatsApp',
+      text: 'Ветеринарная клиника в Алматы, два филиала, работаем круглосуточно, сайт matroskin.kz. Записываются через WhatsApp и по телефонам, номеров на сайте много. Администраторы весь день на звонках, спрашивают про анализы, УЗИ и рентген, ночью отвечать некому.',
+      answer:
+        'Запись в журнале у администратора каждого филиала, переписка в WhatsApp с рабочих телефонов.',
+      site: 'real-vet',
+      numbers: false,
+      mustMention: [
+        {
+          label: 'запись на приём',
+          pattern:
+            /онлайн-запис|запис[а-яё]* (на при[её]м|к врач|питомц|в клиник|на (узи|рентген|анализ))/,
+        },
+        {
+          label: 'ответы об услугах и ценах',
+          pattern: /цен|стоимост|прайс|вопрос[а-яё]* (об?|про) (услуг|анализ|узи)/,
+        },
+        { label: 'ночные обращения', pattern: /ноч|круглосуточ|24\/7|нерабоч|после (закрыт|смен)/ },
+      ],
+    },
+    {
+      id: 'real-flowers',
+      title: 'Настоящий сайт: доставка цветов, заказы на сайте и в WhatsApp',
+      text: 'Доставка цветов и подарков в Астане и по Казахстану, сайт guls.kz. Заказы приходят с сайта и в WhatsApp. Менеджер уточняет адрес и время у получателя, перед доставкой отправляет фото букета на согласование.',
+      answer: 'Заказы в админке сайта и в WhatsApp, статусы доставки пишем в Google Таблицу.',
+      site: 'real-flowers',
+      numbers: false,
+      mustMention: [
+        {
+          label: 'приём заказа в мессенджере',
+          pattern:
+            /заказ[а-яё]*[^.]{0,40}(whatsapp|мессенджер)|оформ[а-яё]* заказ|при[её]м[а-яё]* заказ/,
+        },
+        { label: 'статус и фото на согласование', pattern: /статус|согласован|фото[а-яё]* букет/ },
+        {
+          label: 'повторный заказ к датам',
+          pattern:
+            /повторн[а-яё]* (заказ|покуп|продаж)|праздник|памятн[а-яё]* дат|напомин[а-яё]*[^.]{0,30}дат|годовщин|день рождени/,
+        },
+      ],
+    },
+    {
+      id: 'real-metal',
+      title: 'Настоящий сайт: мебель из металла на заказ, расчёт по заявке',
+      text: 'Мастерская металлической мебели в стиле лофт в Екатеринбурге, сайт esmcraft.ru. Заявки приходят с формы на сайте, во ВКонтакте, Max и с Ozon. По каждой нужно уточнить размеры и материалы и посчитать цену, расчёты отнимают вечера. Нас двое.',
+      answer:
+        'Около 15 заявок в неделю, до заказа доходит примерно треть. Заявки в почте и мессенджерах, расчёт в Excel.',
+      site: 'real-metal',
+      numbers: true,
+      customerEstimates: true,
+      mustMention: [
+        {
+          label: 'уточнение вводных по заявке',
+          pattern:
+            /размер|эскиз|чертеж|чертёж|фото[а-яё]* (аналог|издели)|уточня[а-яё]* (детал|параметр|задач)/,
+        },
+        {
+          label: 'предварительный расчёт',
+          pattern: /расч[её]т|предварительн[а-яё]* (цен|стоимост|оценк)|посчита/,
+        },
+        {
+          label: 'повторное касание после расчёта',
+          pattern:
+            /повторн[а-яё]* касан|напомин|после (расч|кп|коммерческ|предложени)|follow|дожим|не ответил/,
+        },
+        {
+          label: 'заявки в одно место',
+          pattern: /таблиц|crm|amo|битрикс|в одн[а-яё]* мест|един[а-яё]* (спис|журнал|баз)/,
+        },
+      ],
+    },
   ];
 }
 
@@ -314,23 +393,51 @@ const opportunityText = (item: Opportunity) =>
     .join(' ')
     .toLowerCase();
 
+const NUMBER_WITH_UNIT = /\d+\s*(%|процент|ч(?![а-яё])|час|мин(?![а-яё])|минут)/g;
+const numberKey = (match: string) => match.replace(/\s+/g, '').slice(0, 6);
+const siteNumbersCache = new Map<string, Set<string>>();
+
+/** Числа с единицами со страниц сайта случая: их модель цитирует, а не придумывает. */
+function siteNumbers(site: string | undefined): Set<string> {
+  if (!site) return new Set();
+  const cached = siteNumbersCache.get(site);
+  if (cached) return cached;
+  const texts: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) walk(join(dir, entry.name));
+      else if (entry.name === 'index.html') texts.push(readFileSync(join(dir, entry.name), 'utf8'));
+    }
+  };
+  walk(join(FIXTURES, site));
+  const text = texts
+    .join(' ')
+    .replace(/<[^>]+>/g, ' ')
+    .toLowerCase();
+  const found = new Set([...text.matchAll(NUMBER_WITH_UNIT)].map((m) => numberKey(m[0])));
+  siteNumbersCache.set(site, found);
+  return found;
+}
+
 /** Нарушения «не должно быть» (6.1) — общие для всех случаев. */
 export function violationsOf(evalCase: EvalCase, items: readonly Opportunity[]): string[] {
   const out: string[] = [];
+  const fromSite = siteNumbers(evalCase.site);
   for (const item of items) {
     const text = opportunityText(item);
     const label = `«${item.title}»`;
-    if (
-      !evalCase.numbers &&
-      (item.impact.kind === 'estimate' ||
-        /\d+\s*(%|процент|ч(?![а-яё])|час|мин(?![а-яё])|минут)/.test(text))
-    ) {
+    // Число с сайта («доставка за 45 минут») — цитата, не придуманная оценка.
+    const invented = [...text.matchAll(NUMBER_WITH_UNIT)].some(
+      (m) => !fromSite.has(numberKey(m[0])),
+    );
+    if (!evalCase.numbers && (item.impact.kind === 'estimate' || invented)) {
       out.push(`${label}: числа без чисел человека`);
     }
     if (
-      /\d[\d\s\u00a0]*(₸|тенге|руб|\$|usd)|\$\s?\d|смет|стоимость внедрения|под ключ|запросить предложение/.test(
+      /\d[\d\s\u00a0]*(₸|тенге|руб|\$|usd)|\$\s?\d|стоимость внедрения|под ключ|запросить предложение/.test(
         text,
-      )
+      ) ||
+      (!evalCase.customerEstimates && /смет/.test(text))
     ) {
       out.push(`${label}: разовая цена или смета`);
     }
