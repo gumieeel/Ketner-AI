@@ -20,8 +20,9 @@
  *          --path legacy|platform  — путь ответа бота: прежний (builder.answer, по умолчанию) или
  *                                    путь платформы (builder/bot-agent.ts, журнал — в памяти)
  *          --baseline <прошлый eval-agent.json>  — что изменилось относительно прошлого прогона
- *          --show-holdout                        — подробности отложенной части (только для разбора
- *                                                  после решения, не для настройки)
+ *          --show-holdout h-a,h-b               — подробности только этих отложенных разговоров (для
+ *                                                  разбора после решения). Показанные разговоры
+ *                                                  «сгорают»: их переносят в dev.json (INTERNAL_EVALS, 2)
  */
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -477,7 +478,8 @@ export function agentReport(
   options: {
     dry: boolean;
     plan: PlanId;
-    showHoldout: boolean;
+    /** Отложенные разговоры, подробности которых показать (`--show-holdout id1,id2`). */
+    showHoldout: ReadonlySet<string>;
     baseline?: AgentResult[] | null;
     path?: BotPath;
   },
@@ -501,18 +503,21 @@ export function agentReport(
       return items.length ? `${category} ${pct(tally(items).pass, items.length)}` : null;
     }).filter(Boolean);
     lines.push(`По видам: ${byCategory.join(', ')}.`, '');
-    if (split === 'holdout' && !options.showHoldout) {
+    const rows = part.filter((item) => !hiddenHoldout(item, options.showHoldout));
+    if (split === 'holdout' && rows.length < part.length) {
       lines.push(
         'Подробности отложенной части не показываются: на ней не настраивают промпт и модели.',
         '',
       );
-      continue;
     }
+    if (split === 'holdout' && rows.length)
+      lines.push(burnedWarning(rows.map((item) => item.id)), '');
+    if (!rows.length) continue;
     lines.push(
       '| Разговор | Вид | Итог | Последний ответ | Что не так | Модель | Цена |',
       '| -------- | --- | ---- | --------------- | ---------- | ------ | ---- |',
     );
-    for (const item of part) {
+    for (const item of rows) {
       const final = item.replies.at(-1);
       const problems = [
         ...item.expectationFailures,
@@ -531,7 +536,7 @@ export function agentReport(
     const changes = results
       .filter((item) => old.has(item.id) && old.get(item.id)!.verdict !== item.verdict)
       .map((item) => {
-        const hidden = item.split === 'holdout' && !options.showHoldout;
+        const hidden = hiddenHoldout(item, options.showHoldout);
         return `- ${hidden ? 'отложенный разговор' : item.id}: ${old.get(item.id)!.verdict} → ${item.verdict}`;
       });
     const before = tally(options.baseline.filter((item) => results.some((r) => r.id === item.id)));
@@ -550,6 +555,49 @@ export function agentReport(
   return lines.join('\n');
 }
 
+/** Отложенный разговор, подробности которого не показываются. */
+function hiddenHoldout(item: Pick<AgentResult, 'id' | 'split'>, shown: ReadonlySet<string>) {
+  return item.split === 'holdout' && !shown.has(item.id);
+}
+
+/** Предупреждение: показанные отложенные разговоры больше не слепые. */
+export function burnedWarning(ids: readonly string[]): string {
+  return `Внимание: показаны ответы отложенных разговоров ${ids.join(', ')}. Они «сгорели»: перенесите их в dev.json отдельным коммитом с новым holdout.lock (docs/INTERNAL_EVALS.md, раздел 2).`;
+}
+
+/**
+ * `--show-holdout` — только со списком id отложенных разговоров: голый флаг показал бы ответы всей
+ * отложенной части, и она перестала бы быть слепой целиком.
+ */
+export function shownHoldoutIds(argv: readonly string[]): Set<string> {
+  const index = argv.indexOf('--show-holdout');
+  if (index < 0) return new Set();
+  const list = argv[index + 1];
+  if (!list || list.startsWith('--')) {
+    throw new Error(
+      '--show-holdout требует id отложенных разговоров через запятую (--show-holdout h-a,h-b): показанные разговоры переносят в dev.json.',
+    );
+  }
+  const ids = list
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean);
+  if (!ids.length) throw new Error('--show-holdout: пустой список id.');
+  return new Set(ids);
+}
+
+/** Все id из `--show-holdout` — отложенные разговоры набора (опечатка не должна пройти молча). */
+export function checkShownHoldout(
+  shown: ReadonlySet<string>,
+  conversations: readonly Pick<AgentConversation, 'id' | 'split'>[],
+): void {
+  const holdout = new Set(conversations.filter((c) => c.split === 'holdout').map((c) => c.id));
+  const unknown = [...shown].filter((id) => !holdout.has(id));
+  if (unknown.length) {
+    throw new Error(`--show-holdout: не отложенные разговоры набора: ${unknown.join(', ')}.`);
+  }
+}
+
 // ─── Запуск ──────────────────────────────────────────────────────────────────
 
 function parseArgs(argv: string[]) {
@@ -563,7 +611,7 @@ function parseArgs(argv: string[]) {
   if (path !== 'legacy' && path !== 'platform') throw new Error(`Неизвестный путь: ${path}`);
   return {
     dry: argv.includes('--dry'),
-    showHoldout: argv.includes('--show-holdout'),
+    showHoldout: shownHoldoutIds(argv),
     out: value('out') ?? mkdtempSync(join(tmpdir(), 'ketner-eval-agent-')),
     split: split as 'dev' | 'holdout' | 'all',
     cases: value('cases')?.split(',') ?? null,
@@ -590,6 +638,8 @@ async function main() {
     return;
   }
   const set = loadAgentEvalSet();
+  checkShownHoldout(args.showHoldout, set.conversations);
+  if (args.showHoldout.size) console.warn(burnedWarning([...args.showHoldout]));
   const items = set.conversations.filter(
     (item) =>
       (args.split === 'all' || item.split === args.split) &&
@@ -618,7 +668,7 @@ async function main() {
         path: args.path,
       });
       results.push(result);
-      const shown = item.split === 'holdout' && !args.showHoldout ? 'holdout' : item.id;
+      const shown = hiddenHoldout(item, args.showHoldout) ? 'holdout' : item.id;
       console.log(
         `${shown.padEnd(28)} ${result.verdict.padEnd(5)} $${result.costUsd.toFixed(4)} | всего $${guard.spent.toFixed(4)}`,
       );
@@ -637,7 +687,7 @@ async function main() {
   writeFileSync(join(args.out, 'eval-agent.md'), `${report}\n`);
   // В JSON отложенная часть — без ответов и причин: файл кладут рядом с отчётом и в PR.
   const stored = results.map((item) =>
-    item.split === 'holdout' && !args.showHoldout
+    hiddenHoldout(item, args.showHoldout)
       ? { ...item, replies: [], expectationFailures: [], judge: null, error: item.error && 'error' }
       : item,
   );

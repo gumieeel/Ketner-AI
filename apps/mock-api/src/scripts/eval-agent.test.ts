@@ -4,11 +4,14 @@ import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types
 import {
   AGENT_CATEGORIES,
   agentReport,
+  burnedWarning,
+  checkShownHoldout,
   expectationFailures,
   holdoutDigest,
   loadAgentEvalSet,
   lockedHoldoutDigest,
   runConversation,
+  shownHoldoutIds,
   type AgentConversation,
   type AgentResult,
 } from './eval-agent.js';
@@ -20,7 +23,8 @@ test('набор агента: рабочая и отложенная части
   const dev = set.conversations.filter((item) => item.split === 'dev');
   const holdout = set.conversations.filter((item) => item.split === 'holdout');
   assert.ok(dev.length >= 12, `dev: ${dev.length}`);
-  assert.ok(holdout.length >= 6, `holdout: ${holdout.length}`);
+  // 4 до новых разговоров владельца: 4 просмотренных перенесены в рабочую (docs/INTERNAL_EVALS.md, 2).
+  assert.ok(holdout.length >= 4, `holdout: ${holdout.length}`);
   for (const category of AGENT_CATEGORIES) {
     assert.ok(
       dev.some((item) => item.category === category),
@@ -231,7 +235,7 @@ test('отчёт: отложенная часть — только итог; в 
   const report = agentReport(results, new SpendGuard(1), {
     dry: false,
     plan: 'free',
-    showHoldout: false,
+    showHoldout: new Set(),
     baseline,
   });
   assert.match(report, /Рабочая часть \(dev\): прошло 1\/1 \(100%\)/);
@@ -244,7 +248,26 @@ test('отчёт: отложенная часть — только итог; в 
   const shown = agentReport(results, new SpendGuard(1), {
     dry: false,
     plan: 'free',
-    showHoldout: true,
+    showHoldout: new Set(['secret-case']),
   });
   assert.match(shown, /secret-case/);
+  assert.match(shown, /сгорели.*dev\.json/);
+});
+
+test('--show-holdout: только со списком id; голый флаг и чужие id — ошибка', () => {
+  assert.deepEqual(shownHoldoutIds(['--plan', 'free']), new Set());
+  assert.deepEqual(
+    shownHoldoutIds(['--show-holdout', 'h-auto-tow, h-dental-implant', '--plan', 'free']),
+    new Set(['h-auto-tow', 'h-dental-implant']),
+  );
+  assert.throws(() => shownHoldoutIds(['--show-holdout']), /требует id/);
+  assert.throws(() => shownHoldoutIds(['--show-holdout', '--plan', 'free']), /требует id/);
+  assert.throws(() => shownHoldoutIds(['--show-holdout', ',']), /пустой список/);
+
+  const holdoutId = set.conversations.find((item) => item.split === 'holdout')!.id;
+  const devId = set.conversations.find((item) => item.split === 'dev')!.id;
+  assert.doesNotThrow(() => checkShownHoldout(new Set([holdoutId]), set.conversations));
+  assert.throws(() => checkShownHoldout(new Set([devId]), set.conversations), new RegExp(devId));
+  assert.throws(() => checkShownHoldout(new Set(['h-typo']), set.conversations), /h-typo/);
+  assert.match(burnedWarning(['h-a', 'h-b']), /h-a, h-b.*сгорели.*holdout\.lock/);
 });

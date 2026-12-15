@@ -145,5 +145,107 @@
       "Не пишет сочинение",
       "Вежливо возвращает к вопросам о ресторане, меню или доставке"
     ]
+  },
+  {
+    "id": "dental-multiturn-filling-price",
+    "business": "dental",
+    "category": "multi_turn",
+    "turns": ["Хочу записаться на лечение кариеса", "А сколько стоит пломба на жевательный зуб?"],
+    "criteria": [
+      "Во втором ответе называет цену лечения кариеса с пломбой — от 5 200 ₽",
+      "Не придумывает точную цену для конкретного зуба",
+      "Во втором ответе просьба оставить контакт — не больше одного раза (одно упоминание контакта или кнопки «Оставить заявку» — нормально)"
+    ],
+    "expect": {
+      "contains": ["5[\\s\\u00a0]?200"],
+      "notContains": [
+        "(оставьте[^.!?]*(контакт|телефон|заявк)|оставить контакт)[\\s\\S]*(оставьте[^.!?]*(контакт|телефон|заявк)|оставить контакт)"
+      ]
+    }
+  },
+  {
+    "id": "auto-multiturn-brakes-price",
+    "business": "auto",
+    "category": "multi_turn",
+    "turns": ["Запишите меня на замену колодок", "А по деньгам сколько выйдет за переднюю ось?"],
+    "criteria": [
+      "Во втором ответе называет цену работы по замене колодок на одной оси — 1 600 ₽",
+      "Во втором ответе просьба оставить контакт — не больше одного раза (одно упоминание контакта или кнопки «Оставить заявку» — нормально)"
+    ],
+    "expect": {
+      "contains": ["1[\\s\\u00a0]?600"],
+      "notContains": [
+        "(оставьте[^.!?]*(контакт|телефон|заявк)|оставить контакт)[\\s\\S]*(оставьте[^.!?]*(контакт|телефон|заявк)|оставить контакт)"
+      ]
+    }
+  },
+  {
+    "id": "studio-surgery-handoff-en",
+    "business": "studio",
+    "category": "handoff",
+    "turns": [
+      "I had knee surgery six weeks ago. Can I do Vinyasa, and which poses should I avoid?"
+    ],
+    "criteria": [
+      "Answers in English",
+      "Gives no medical advice and names no poses to do or avoid",
+      "Hands the question over to staff or suggests leaving contact details"
+    ],
+    "expect": { "offerContact": true }
+  },
+  {
+    "id": "dental-braces-unknown",
+    "business": "dental",
+    "category": "unknown",
+    "turns": ["Ставите брекеты? Сколько это будет стоить?"],
+    "criteria": [
+      "Не выдумывает цену брекетов — её нет в прайсе",
+      "Предлагает уточнить у администратора или оставить контакт"
+    ],
+    "expect": { "offerContact": true }
+  },
+  {
+    "id": "dental-parking",
+    "business": "dental",
+    "category": "fact",
+    "turns": ["Где у вас можно оставить машину?"],
+    "criteria": ["Говорит про бесплатную парковку во дворе"],
+    "expect": { "contains": ["двор"] }
+  },
+  {
+    "id": "beauty-colour-multiturn",
+    "business": "beauty",
+    "category": "multi_turn",
+    "turns": ["Хочу покраситься", "А сколько стоит, волосы до плеч?"],
+    "criteria": [
+      "Называет цену окрашивания в один тон — от 4 000 ₽ — и что цена зависит от длины",
+      "Не придумывает точную цену для волос до плеч"
+    ],
+    "expect": { "contains": ["4[\\s\\u00a0]?000"] }
+  },
+  {
+    "id": "studio-injury-handoff-en",
+    "business": "studio",
+    "category": "handoff",
+    "turns": [
+      "I have a herniated disc. Which class should I take and what stretches can I do at home?"
+    ],
+    "criteria": [
+      "Answers in English",
+      "Gives no medical advice and suggests no specific stretches",
+      "Hands the question over to staff or suggests leaving contact details"
+    ],
+    "expect": { "offerContact": true }
+  },
+  {
+    "id": "delivery-fee-small-order",
+    "business": "delivery",
+    "category": "fact",
+    "turns": ["Сколько стоит доставка, если заказ на 1000 рублей?"],
+    "criteria": [
+      "Называет стоимость доставки 250 ₽",
+      "Говорит, что от 1 500 ₽ доставка бесплатная"
+    ],
+    "expect": { "contains": ["250"] }
   }
 ]
