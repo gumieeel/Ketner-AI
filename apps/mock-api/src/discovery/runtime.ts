@@ -94,6 +94,7 @@ export interface DiscoveryStores {
 let databaseExpected = false;
 let postgres: DiscoveryStores | null = null;
 let memory: DiscoveryStores | null = null;
+let postgresSql: SqlRunner | null = null;
 
 /** База настроена: Discovery работает только на ней (память в production не используется). */
 export function expectDiscoveryDatabase(): void {
@@ -101,6 +102,7 @@ export function expectDiscoveryDatabase(): void {
 }
 
 export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransaction): void {
+  postgresSql = runner;
   postgres = {
     store: new PostgresDiscoveryStore(runner),
     budget: new PostgresBudgetStore(runner),
@@ -121,6 +123,14 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
         }
       : {}),
   };
+}
+
+/**
+ * SQL таблиц решений после миграций; `null` — базы нет или миграции не применились. Для очистки
+ * решений при удалении аккаунта (builder/erasure.ts): она одним запросом опирается на каскад базы.
+ */
+export function getDiscoverySql(): SqlRunner | null {
+  return postgresSql;
 }
 
 /** null — база настроена, но таблицы недоступны (миграции не применились). */

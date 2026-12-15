@@ -76,7 +76,7 @@ test('процесс сервера: очистка Google зарегистри�
   assert.ok(accountErasure.registered().includes('google'));
   // Список того, что ещё не зарегистрировано, назван для поддержки и следующих PR.
   const areas = UNREGISTERED_ACCOUNT_DATA.map((item) => item.area).join('\n');
-  for (const area of ['Решения', 'Боты', 'Журнал', 'Счётчики', 'GitHub']) {
+  for (const area of ['Анализ', 'Журнал', 'Счётчики', 'GitHub']) {
     assert.ok(areas.includes(area), area);
   }
 });

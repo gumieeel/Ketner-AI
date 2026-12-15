@@ -128,8 +128,8 @@ WHERE id = $1 AND user_id = $2 AND status = 'pending' AND decide_until > now()` 
   - вопрос «Исправить» в Telegram;
   - черновики решения для кабинета.
 - RLS и `REVOKE` для ролей Supabase — как у `agent_bookings` (0022).
-- Стирание аккаунта (`eraseAccount` и скрипт) — каскадом от `solutions`. Тест на это — в PR с
-  кодом.
+- Стирание аккаунта (`eraseAccount` и скрипт) — каскадом от `solutions`: шаг `solutions`
+  (`builder/erasure.ts`), тест — `builder/erasure.test.ts`.
 - Сверено на локальном Postgres 16 во временной схеме (не база проекта), после настоящих миграций
   0000–0022:
   - предложение применяется;

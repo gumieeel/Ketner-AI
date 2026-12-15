@@ -295,6 +295,7 @@ test('удаление аккаунта стирает его отметки, ч
     telegramChannels: null,
     whatsappChannels: null,
     n8n: null,
+    solutions: null,
   });
   assert.ok(registry.registered().includes('waitlist'));
   const preview = await registry.preview('user-1');
