@@ -30,7 +30,12 @@ import {
   SLUG_PATTERN,
   withoutReasoning,
 } from './bot-prompt.js';
-import { applyContactNote, decideContact, type ContactState } from './contact-policy.js';
+import {
+  applyContactNote,
+  decideContact,
+  handsOverInText,
+  type ContactState,
+} from './contact-policy.js';
 import type { BuilderCaller, BuilderService } from './service.js';
 import type { BuilderStore } from './store.js';
 import type {
@@ -838,7 +843,12 @@ export class BotService {
       };
     }
     const parsed = parseBotReply(answer.text);
-    const offer = contact(parsed.offerContact || answer.offerContact === true);
+    // Модель передала вопрос человеку текстом («уточнит администратор», «leave your contact»), но
+    // без метки [[CONTACT]] или offer_contact: клиенту обещан сотрудник — форма всё равно нужна.
+    // Показать ли её, решает decideContact (не больше раза за разговор).
+    const offer = contact(
+      parsed.offerContact || answer.offerContact === true || handsOverInText(parsed.text),
+    );
     // «Ответа нет в данных владельца» — для сводки владельцу, форму не показывает.
     const noAnswer = parsed.noAnswer || answer.noAnswer === true;
     // «Черновик» (docs/DRAFT_MODE.md): ответ модели не сохраняется и не уходит, а ждёт владельца.

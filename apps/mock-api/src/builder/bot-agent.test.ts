@@ -687,6 +687,13 @@ test('форма: найденное не про то — повторный off
   assert.equal(human.calls.length, 1, 'просьба о человеке — без проверки данных');
 });
 
+test('промпт: в reply offer_contact — сначала то, что есть в данных, потом фраза про сотрудника', async () => {
+  const env = setup([answer('Ок.')]);
+  await env.runtime.answer(input());
+  const system = env.calls[0]!.messages[0]!;
+  assert.ok(system.role === 'system' && system.content.includes('сначала то, что по вопросу есть'));
+});
+
 test('промпт: состояние разговора — форма уже была или заявка уже оставлена', async () => {
   const env = setup([answer('Ок.')]);
   await env.runtime.answer(

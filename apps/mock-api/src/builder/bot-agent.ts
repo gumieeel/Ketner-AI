@@ -109,8 +109,8 @@ const text = (language: Language, ru: string, en: string) => (language === 'en' 
 /** Дописка к промпту бота: только на пути платформы, где у модели есть инструменты. */
 function toolInstructions(language: Language): string {
   return language === 'en'
-    ? `\nTools:\n- knowledge_search: search the owner's knowledge and corrected answers when the answer is not obvious from the data above.\n- offer_contact: only when a person is really needed — the answer is not in the data even after knowledge_search, or the customer wants to order, book, talk to a person or complains. Call it instead of the ${'[[CONTACT]]'} line; for an unknown answer, search first. Always pass reply: ONE sentence to the customer that names their topic in their words and says a staff member will help, e.g. "Delivery to Astana will be confirmed by a manager — leave your contact and you will get a reply." Never reuse the same sentence for different questions.`
-    : `\nИнструменты:\n- knowledge_search — поиск в знаниях владельца и исправленных ответах, если ответ не очевиден из данных выше.\n- offer_contact — только когда действительно нужен человек: ответа нет в данных даже после knowledge_search, или клиент хочет заказать, записаться, поговорить с человеком или жалуется. Вызывай его вместо строки ${'[[CONTACT]]'}; если ответ неизвестен — сначала поиск. Всегда передавай reply — ОДНО предложение клиенту, в котором его тема названа его словами и сказано, что поможет сотрудник, например: «Доставку в Астану уточнит менеджер — оставьте контакт, и вам ответят.» Не повторяй одну и ту же фразу для разных вопросов.`;
+    ? `\nTools:\n- knowledge_search: search the owner's knowledge and corrected answers when the answer is not obvious from the data above.\n- offer_contact: only when a person is really needed — the answer is not in the data even after knowledge_search, or the customer wants to order, book, talk to a person or complains. Call it instead of the ${'[[CONTACT]]'} line; for an unknown answer, search first. Always pass reply: first what the owner's data does say on the question (a price "from", terms, who does it), then ONE sentence that names their topic in their words and says a staff member will help, e.g. "Colouring starts from 4,000 and depends on length; the exact price will be confirmed by a stylist — leave your contact and you will get a reply." If the data says nothing on it, only that sentence. Never reuse the same sentence for different questions.`
+    : `\nИнструменты:\n- knowledge_search — поиск в знаниях владельца и исправленных ответах, если ответ не очевиден из данных выше.\n- offer_contact — только когда действительно нужен человек: ответа нет в данных даже после knowledge_search, или клиент хочет заказать, записаться, поговорить с человеком или жалуется. Вызывай его вместо строки ${'[[CONTACT]]'}; если ответ неизвестен — сначала поиск. Всегда передавай reply: сначала то, что по вопросу есть в данных владельца (цена «от», условия, кто делает), затем ОДНО предложение, в котором тема клиента названа его словами и сказано, что поможет сотрудник, например: «Окрашивание — от 4 000 ₽, цена зависит от длины; точную стоимость уточнит мастер — оставьте контакт, и вам ответят.» Если в данных об этом ничего нет — только это предложение. Не повторяй одну и ту же фразу для разных вопросов.`;
 }
 
 /** Фрагменты знаний и исправленных ответов, где встречаются слова запроса. */
@@ -184,9 +184,9 @@ export function botTools(
           reason: { type: 'string', enum: ['unknown_answer', 'customer_asks_human'] },
           reply: {
             type: 'string',
-            maxLength: 300,
+            maxLength: 500,
             description:
-              'One sentence to the customer in the conversation language that names their topic and says a staff member will help.',
+              'To the customer in the conversation language: what the owner data says on the question, if anything, then one sentence that names their topic and says a staff member will help.',
           },
         },
         required: ['reason', 'reply'],
@@ -198,7 +198,7 @@ export function botTools(
           return { ok: false, error: 'reason must be unknown_answer or customer_asks_human' };
         }
         // Без reply вызов не отклоняется (это стоило бы ещё одного шага модели): тогда — запасная фраза.
-        const reply = typeof args.reply === 'string' ? args.reply.trim().slice(0, 300) : '';
+        const reply = typeof args.reply === 'string' ? args.reply.trim().slice(0, 500) : '';
         return { ok: true, value: { reason: args.reason, reply } };
       },
       async execute(value) {
@@ -541,6 +541,7 @@ export class BotAgentRuntime {
         costUsd: result.costUsd,
         creditsUsd: result.creditsUsd,
         // После лимита ответ собран из того, что успели найти: форма контакта — на случай, если его мало.
+        // «Уточнит сотрудник» в тексте без offer_contact — форму добавляет bot-service (оба пути).
         offerContact: escalated || result.finalStep,
         ...(escalated && result.escalation?.reason === 'unknown_answer' ? { noAnswer: true } : {}),
       };
