@@ -151,6 +151,7 @@ registerAccountErasure(accountErasure, {
     amocrm: amocrmConnections,
     amocrmStates: amocrmStateStore,
   },
+  implementationRequests: { sql: getDiscoverySql },
   solutions: { sql: getDiscoverySql, widgetInstalls: widgetInstallStore },
 });
 

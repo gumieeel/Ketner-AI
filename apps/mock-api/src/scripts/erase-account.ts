@@ -164,6 +164,7 @@ export async function runEraseAccount(
     telegramChannels,
     whatsappChannels,
     n8n,
+    implementationRequests: { sql: () => deps.sql },
     solutions: { sql: () => deps.sql, widgetInstalls },
   });
 

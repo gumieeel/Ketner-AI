@@ -15,6 +15,10 @@ import type { WhatsAppChannelStore } from '../whatsapp-channel/channel-store.js'
 import { registerWhatsAppChannelErasure } from '../whatsapp-channel/erasure.js';
 import { registerN8nErasure, type N8nErasureDeps } from '../n8n/erasure.js';
 import { registerSolutionErasure, type SolutionErasureDeps } from '../builder/erasure.js';
+import {
+  registerImplementationRequestErasure,
+  type ImplementationRequestErasureDeps,
+} from '../pricing/erasure.js';
 import type { AccountErasure } from './account-erasure.js';
 
 export interface AccountErasureDeps {
@@ -42,6 +46,11 @@ export interface AccountErasureDeps {
    * только в тестах других шагов: сервер и скрипт передают зависимости всегда.
    */
   solutions: SolutionErasureDeps | null;
+  /**
+   * Заявки на внедрение и их журнал (pricing/erasure.ts; решение владельца 15.12.2026 — удалять с
+   * аккаунтом). `null` — только в тестах других шагов.
+   */
+  implementationRequests: ImplementationRequestErasureDeps | null;
 }
 
 export function registerAccountErasure(registry: AccountErasure, deps: AccountErasureDeps): void {
@@ -50,6 +59,10 @@ export function registerAccountErasure(registry: AccountErasure, deps: AccountEr
   if (deps.telegramChannels) registerTelegramChannelErasure(registry, deps.telegramChannels);
   if (deps.whatsappChannels) registerWhatsAppChannelErasure(registry, deps.whatsappChannels);
   if (deps.n8n) registerN8nErasure(registry, deps.n8n);
+  if (deps.implementationRequests) {
+    registerImplementationRequestErasure(registry, deps.implementationRequests);
+  }
+  // Последним: шаги выше сначала снимают внешнее, потом каскад от solutions удаляет строки.
   if (deps.solutions) registerSolutionErasure(registry, deps.solutions);
 }
 
@@ -64,9 +77,9 @@ export const UNREGISTERED_ACCOUNT_DATA: ReadonlyArray<{ area: string; where: str
       'ketner_users; Better Auth: user, session, account, verification; revoked_tokens; api_keys',
   },
   {
-    area: 'Анализ задачи и заявки на внедрение',
+    area: 'Анализ задачи',
     where:
-      'discovery_analyses, discovery_opportunities, discovery_plans (implementation_estimates — каскадом с анализом); implementation_requests (заявки на внедрение; хранить ли их — решение владельца)',
+      'discovery_analyses, discovery_opportunities, discovery_plans (implementation_estimates — каскадом с анализом)',
   },
   {
     area: 'Журнал исполнений',
