@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Opportunity } from '../discovery/types.js';
-import { evalCases, mentionsOf, SpendGuard, violationsOf } from './eval-discovery.js';
+import {
+  analysisHoldoutDigest,
+  evalCases,
+  holdoutEvalCases,
+  lockedAnalysisHoldoutDigest,
+  markdownReport,
+  mentionsOf,
+  SpendGuard,
+  violationsOf,
+  type CaseResult,
+  type EvalCase,
+} from './eval-discovery.js';
 
 const item = (patch: Partial<Opportunity>): Opportunity =>
   ({
@@ -74,4 +85,47 @@ test('предохранитель: вызов, после которого су
   assert.equal(guard.reserve(0.1), false);
   assert.equal(Math.round(guard.spent * 100) / 100, 0.21);
   assert.equal(guard.byConfig.new, 0.2);
+});
+
+test('отложенная часть анализа: заперта отпечатком, в таблице — только счёт без понятий и нарушений', () => {
+  assert.equal(
+    analysisHoldoutDigest(),
+    lockedAnalysisHoldoutDigest(),
+    'fixtures/eval/holdout.json изменён без holdout.lock: смена отложенной части — отдельным PR',
+  );
+  const holdout = holdoutEvalCases();
+  assert.ok(holdout.length >= 3);
+  assert.ok(holdout.every((c) => c.holdout && c.id.startsWith('h-') && c.mustMention.length));
+  const ids = new Set([...evalCases(), ...holdout].map((c) => c.id));
+  assert.equal(ids.size, evalCases().length + holdout.length, 'id не повторяются');
+
+  const result = (evalCase: EvalCase): CaseResult => ({
+    caseId: evalCase.id,
+    config: 'new',
+    status: 'ready',
+    questionsAsked: 0,
+    questionsFirstOk: null,
+    mentions: evalCase.mustMention.map((need, index) => ({ label: need.label, hit: index === 0 })),
+    violations: ['«Тайная возможность»: разовая цена'],
+    lostNow: { given: 0, kept: 0 },
+    siteFindings: { given: 0, kept: 0 },
+    opportunities: [],
+    costUsd: 0,
+    durationMs: 0,
+    discoveryModel: null,
+    sitePages: 0,
+    error: null,
+  });
+  const report = markdownReport(
+    [dental, holdout[0]!],
+    [result(dental), result(holdout[0]!)],
+    new SpendGuard(1),
+    [],
+    ['new'],
+  );
+  const [devRow, holdoutRow] = report.split('\n').filter((line) => /^\| \d+ \|/.test(line));
+  assert.match(devRow!, /1\/3 \(нет: напоминание о приёме; ответы о ценах\)/);
+  assert.match(devRow!, /Тайная возможность/);
+  assert.match(holdoutRow!, /\| 1\/3 \| 1 \|/);
+  assert.doesNotMatch(holdoutRow!, /нет:|Тайная|продлен|пробн/);
 });
