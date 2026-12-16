@@ -63,9 +63,8 @@ export const OPS_THRESHOLDS = {
   deliveryFailures: 3,
   /** Подряд неудачных проверок n8n (раз в 5 минут) до оповещения. */
   n8nDownProbes: 2,
-  /** Остаток ключа сервиса и ключа проверок, $. */
+  /** Остаток ключа сервиса, $. Ключ проверок «ketner-evals» на сервере не держим: его смотрят скрипты eval. */
   serviceKeyMinUsd: 5,
-  evalKeyMinUsd: 1,
 } as const;
 
 export const MAX_ALERTS_PER_HOUR = 12;
@@ -103,7 +102,6 @@ export class OpsMonitor {
   private readonly lastAlert = new Map<OpsSignalKind, number>();
   private http5xx: number[] = [];
   private replies: { at: number; ok: boolean; code: string | null }[] = [];
-  private readonly balances = new Map<'service' | 'evals', number | null>();
   private n8nDown = 0;
   private n8nAlerted = false;
   private sentAt: number[] = [];
@@ -296,32 +294,38 @@ export class OpsMonitor {
     }
   }
 
-  /** Остаток ключа OpenRouter, $: `null` — не узнать (нет ключа или OpenRouter не ответил). */
-  async balance(key: 'service' | 'evals', remainingUsd: number | null): Promise<void> {
-    this.balances.set(key, remainingUsd);
-    const min = (name: 'service' | 'evals') =>
-      name === 'service' ? OPS_THRESHOLDS.serviceKeyMinUsd : OPS_THRESHOLDS.evalKeyMinUsd;
-    const known = [...this.balances].filter(
-      (entry): entry is ['service' | 'evals', number] => entry[1] !== null,
-    );
-    const summary = [...this.balances]
-      .map(
-        ([name, value]) =>
-          `${name === 'service' ? 'ключ сервиса' : 'ключ проверок'}: ${
-            value === null ? 'остаток неизвестен' : `$${value.toFixed(2)}`
-          }`,
-      )
-      .join('; ');
-    const anyLow = known.some(([name, value]) => value < min(name));
-    this.record('openrouter', anyLow ? 'alert' : known.length > 0 ? 'ok' : 'unknown', summary);
-    if (remainingUsd === null || remainingUsd >= min(key)) return;
-    const which = key === 'service' ? 'ключе сервиса' : 'ключе проверок «ketner-evals»';
+  /** Остаток ключа сервиса OpenRouter, $: `null` — не узнать (нет ключа или OpenRouter не ответил). */
+  async balance(remainingUsd: number | null): Promise<void> {
+    const min = OPS_THRESHOLDS.serviceKeyMinUsd;
+    if (remainingUsd === null) {
+      this.record('openrouter', 'unknown', 'ключ сервиса: остаток неизвестен');
+      return;
+    }
+    const low = remainingUsd < min;
+    this.record('openrouter', low ? 'alert' : 'ok', `ключ сервиса: $${remainingUsd.toFixed(2)}`);
+    if (!low) return;
     await this.alert(
       'openrouter',
-      key,
+      'service',
       DAY,
-      `OpenRouter: на ${which} осталось $${remainingUsd.toFixed(2)} (порог $${min(key)}). Пополните баланс или поднимите лимит ключа.`,
+      `OpenRouter: на ключе сервиса осталось $${remainingUsd.toFixed(2)} (порог $${min}). Пополните баланс или поднимите лимит ключа.`,
     );
+  }
+
+  /**
+   * Пробное оповещение со страницы «Состояние» (A2): доходят ли сообщения. Не чаще раза в минуту
+   * и не в счёт предела 12 в час.
+   */
+  async testAlert(): Promise<'sent' | 'disabled' | 'too_soon' | 'failed'> {
+    if (!this.enabled) return 'disabled';
+    const key = `ops-alert:test::${Math.floor(this.now() / 60_000)}`;
+    if (!(await this.claimKey(key))) return 'too_soon';
+    (this.deps.log ?? ((message: string) => console.warn(message)))('[ops] пробное оповещение');
+    const ok = await this.deliver(
+      'Пробное оповещение со страницы «Состояние». Если вы это видите — оповещения доходят.',
+    );
+    if (!ok) await this.releaseKey(key);
+    return ok ? 'sent' : 'failed';
   }
 
   // --- отправка ------------------------------------------------------------------------------

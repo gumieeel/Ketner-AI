@@ -45,6 +45,7 @@ import { launchOf } from '../routes/analyses.js';
 import { UsageStore } from '../store/usage-store.js';
 import { z } from 'zod';
 import { dryGateway } from './benchmark-discovery.js';
+import { warnLowEvalBalance } from './eval-balance.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '../discovery/fixtures/eval');
@@ -983,6 +984,7 @@ async function main() {
     process.exitCode = 2;
     return;
   }
+  if (!args.dry) await warnLowEvalBalance(config.openRouterBaseUrl, config.openRouterApiKey);
   const gateway: Gateway = args.dry
     ? dryGateway
     : new AIGateway({

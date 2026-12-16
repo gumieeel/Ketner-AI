@@ -7,7 +7,10 @@ import { MIGRATIONS } from '../db/migration-list.js';
 import { openTestSql } from '../testing/sql.js';
 import { MAX_ALERTS_PER_HOUR, OpsMonitor, redactSecrets } from './monitor.js';
 import {
+  checkOpsNow,
   deliveryFailuresSince,
+  startOpsSweep,
+  stopOpsSweepForTests,
   openRouterRemaining,
   opsHttpMiddleware,
   runOpsSweep,
@@ -180,22 +183,18 @@ test('журнал доставок: с трёх окончательных сб
   assert.equal(h.sent.length, 1, 'в тот же час — без повтора');
 });
 
-test('остаток OpenRouter: ключ сервиса < $5, ключ проверок < $1, раз в сутки на ключ', async () => {
+test('остаток OpenRouter: только ключ сервиса, < $5 — оповещение раз в сутки', async () => {
   const h = harness();
-  await h.monitor.balance('service', 12);
-  await h.monitor.balance('evals', null);
+  await h.monitor.balance(null);
+  assert.equal(statusOf(h.monitor, 'openrouter').state, 'unknown');
+  await h.monitor.balance(12);
   assert.equal(h.sent.length, 0);
   assert.equal(statusOf(h.monitor, 'openrouter').state, 'ok');
-  assert.equal(
-    statusOf(h.monitor, 'openrouter').summary,
-    'ключ сервиса: $12.00; ключ проверок: остаток неизвестен',
-  );
-  await h.monitor.balance('evals', 0.4);
-  await h.monitor.balance('service', 4.5);
-  await h.monitor.balance('service', 4);
-  assert.equal(h.sent.length, 2);
-  assert.match(h.sent[0]!, /ключе проверок «ketner-evals» осталось \$0\.40 \(порог \$1\)/);
-  assert.match(h.sent[1]!, /ключе сервиса осталось \$4\.50 \(порог \$5\)/);
+  assert.equal(statusOf(h.monitor, 'openrouter').summary, 'ключ сервиса: $12.00');
+  await h.monitor.balance(4.5);
+  await h.monitor.balance(4);
+  assert.equal(h.sent.length, 1);
+  assert.match(h.sent[0]!, /ключе сервиса осталось \$4\.50 \(порог \$5\)/);
   assert.equal(statusOf(h.monitor, 'openrouter').state, 'alert');
 });
 
@@ -316,16 +315,15 @@ test('фоновая проверка: n8n и доставки каждый ра
     },
     serviceKeyRemaining: async () => {
       balanceCalls += 1;
-      return 20;
+      return 3;
     },
-    evalKeyRemaining: async () => 0.5,
     log: (message: string) => logs.push(message),
   };
   for (let tick = 0; tick < 7; tick += 1) await runOpsSweep(deps, tick);
   assert.equal(balanceCalls, 2, 'проходы 0 и 6');
   assert.equal(logs.filter((line) => line.includes('«n8n»')).length, 7);
   assert.equal(statusOf(h.monitor, 'deliveries').state, 'unknown');
-  assert.equal(h.sent.length, 1, 'ключ проверок ниже порога — раз в сутки');
+  assert.equal(h.sent.length, 1, 'ключ сервиса ниже порога — раз в сутки');
 });
 
 test('deliveryFailuresSince: окончательные сбои доставок за час по видам (Postgres)', async (t) => {
@@ -366,4 +364,31 @@ test('deliveryFailuresSince: окончательные сбои доставо�
   await row('agent:a1', 'agent', 'failed', '1 minute');
   const result = await deliveryFailuresSince(sql.runner, new Date(Date.now() - HOUR));
   assert.deepEqual(result, { delivery: 2, n8n: 1, booking: 1 });
+});
+
+test('«Проверить сейчас»: без фоновой проверки — not_started; потом не чаще раза в минуту', async (t) => {
+  stopOpsSweepForTests();
+  t.after(() => stopOpsSweepForTests());
+  let now = 1_000_000;
+  assert.equal(await checkOpsNow(() => now), 'not_started');
+  const h = harness();
+  let probes = 0;
+  // Монитор без отправки: фоновый таймер ничего не делает, проверка по кнопке — делает.
+  startOpsSweep({
+    monitor: new OpsMonitor(),
+    sql: () => null,
+    n8nHealthy: async () => {
+      probes += 1;
+      return true;
+    },
+    serviceKeyRemaining: async () => null,
+  });
+  assert.equal(probes, 0);
+  assert.equal(await checkOpsNow(() => now), 'checked');
+  assert.equal(probes, 1);
+  now += 30_000;
+  assert.equal(await checkOpsNow(() => now), 'too_soon');
+  now += 31_000;
+  assert.equal(await checkOpsNow(() => now), 'checked');
+  assert.equal(h.sent.length, 0);
 });

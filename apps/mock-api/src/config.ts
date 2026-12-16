@@ -368,11 +368,6 @@ export const config = {
    */
   openRouterApiKey: optionalEnv('OPENROUTER_API_KEY'),
   openRouterBaseUrl: process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1',
-  /**
-   * Ключ проверок качества «ketner-evals» (docs/INTERNAL_EVALS.md). Сервер им не отвечает
-   * клиентам: только смотрит остаток для оповещения (docs/OPS_ALERTS.md). Не задан — не смотрит.
-   */
-  openRouterEvalKey: optionalEnv('OPENROUTER_EVAL_KEY'),
 
   /**
    * Прямые API вендоров — дополнительный путь, по умолчанию выключен (пустой ключ). С ключом модели
