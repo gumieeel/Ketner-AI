@@ -49,6 +49,7 @@ import { BotAgentRuntime } from '../builder/bot-agent.js';
 import { MemoryExecutionJournal } from '../platform/journal.js';
 import { UsageStore } from '../store/usage-store.js';
 import type { PlanId } from '../types.js';
+import { warnLowEvalBalance } from './eval-balance.js';
 import { SpendGuard } from './eval-discovery.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
 
@@ -630,6 +631,7 @@ async function main() {
     process.exitCode = 2;
     return;
   }
+  if (!args.dry) await warnLowEvalBalance(config.openRouterBaseUrl, config.openRouterApiKey);
   if (holdoutDigest() !== lockedHoldoutDigest()) {
     console.error(
       'Отложенная часть изменена, а holdout.lock — нет. Смена набора — отдельным PR с новым отпечатком.',

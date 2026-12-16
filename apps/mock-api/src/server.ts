@@ -90,12 +90,10 @@ async function startOpsAlerts(): Promise<void> {
     status: migrations.status,
     ...(migrations.status === 'failed' ? { error: migrations.error } : {}),
   });
-  const evalKey = config.openRouterEvalKey;
   startOpsSweep({
     sql: getDiscoverySql,
     n8nHealthy: async () => (await n8nAdapter()?.healthy()) ?? null,
     serviceKeyRemaining: () =>
       openRouterRemaining(config.openRouterBaseUrl, config.openRouterApiKey),
-    evalKeyRemaining: evalKey ? () => openRouterRemaining(config.openRouterBaseUrl, evalKey) : null,
   });
 }
