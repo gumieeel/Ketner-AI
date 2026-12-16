@@ -143,8 +143,14 @@ test('0020 в Postgres (из списка миграций): каналы и ч�
 
   // Откат и повторное применение.
   await q(rollback);
+  // Только своя схема: параллельные файлы тестов держат свои таблицы WhatsApp в той же базе.
   assert.equal(
-    (await q(`SELECT 1 FROM information_schema.tables WHERE table_name LIKE 'whatsapp_%'`)).length,
+    (
+      await q(
+        `SELECT 1 FROM information_schema.tables
+          WHERE table_schema = current_schema() AND table_name LIKE 'whatsapp_%'`,
+      )
+    ).length,
     0,
   );
   await q(proposal);

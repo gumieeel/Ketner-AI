@@ -634,14 +634,20 @@ async function suite(name: string, open: (t: test.TestContext) => Promise<Harnes
       rules({ reminders: { ...on, enabled: false } }),
     );
     assert.ok(off.ok && off.booking.reminderStatus === 'none' && off.booking.remindAt === null);
+    // «Поздно» — по сроку самой этой записи: start + 4 ч может уйти на следующие сутки (запуск
+    // теста в 19–23 UTC), и тогда её срок — на день позже, чем plan.at.
+    const lateStart = start + 4 * HOUR;
+    const latePlan = reminderPlan(lateStart, on, now);
+    assert.equal(latePlan.status, 'scheduled');
+    if (latePlan.status !== 'scheduled') return;
     const late = await h.store.create(
       input({
         visitorId: 'tg:3',
         conversationId: 'conv-3',
-        startsAt: start + 4 * HOUR,
-        endsAt: start + 5 * HOUR,
+        startsAt: lateStart,
+        endsAt: lateStart + HOUR,
       }),
-      rules({ reminders: on, now: plan.at + HOUR }),
+      rules({ reminders: on, now: latePlan.at + HOUR }),
     );
     assert.ok(late.ok && late.booking.reminderStatus === 'skipped_late');
 
