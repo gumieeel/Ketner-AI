@@ -373,6 +373,11 @@ export const config = {
    * клиентам: только смотрит остаток для оповещения (docs/OPS_ALERTS.md). Не задан — не смотрит.
    */
   openRouterEvalKey: optionalEnv('OPENROUTER_EVAL_KEY'),
+  /**
+   * Адрес скрытого бота-канарейки Ketner (docs/OPS_CANARY.md): раз в 30 минут ему задаются два
+   * вопроса. Не задан — канарейки нет.
+   */
+  canaryBotSlug: optionalEnv('CANARY_BOT_SLUG'),
 
   /**
    * Прямые API вендоров — дополнительный путь, по умолчанию выключен (пустой ключ). С ключом модели

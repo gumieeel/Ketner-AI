@@ -8,7 +8,7 @@ import { hasPostgresConfig, initDatabaseSync } from './db/sync.js';
 import { getMigrationState } from './db/migrate.js';
 import { getDiscoverySql, getDiscoveryStores } from './discovery/runtime.js';
 import { n8nAdapter } from './n8n/runtime.js';
-import { openRouterRemaining, opsMonitor, startOpsSweep } from './ops/runtime.js';
+import { openRouterRemaining, opsMonitor, startCanary, startOpsSweep } from './ops/runtime.js';
 import { userStore } from './store/index.js';
 import { mailer } from './services/mailer.js';
 import { notificationChannelsLine } from './services/notification-channels.js';
@@ -98,4 +98,6 @@ async function startOpsAlerts(): Promise<void> {
       openRouterRemaining(config.openRouterBaseUrl, config.openRouterApiKey),
     evalKeyRemaining: evalKey ? () => openRouterRemaining(config.openRouterBaseUrl, evalKey) : null,
   });
+  // Канарейка: скрытый бот Ketner, вопросы — себе же по публичному адресу бота (docs/OPS_CANARY.md).
+  startCanary({ slug: config.canaryBotSlug, baseUrl: `http://127.0.0.1:${config.port}` });
 }

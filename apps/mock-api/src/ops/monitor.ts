@@ -18,6 +18,7 @@
  */
 
 import { escapeHtml } from '../builder/lead-notify.js';
+import { CANARY_PROBLEM_TEXT, type CanaryResult } from './canary.js';
 
 export type OpsSignalKind =
   | 'http_5xx'
@@ -26,7 +27,8 @@ export type OpsSignalKind =
   | 'deliveries'
   | 'google_revoked'
   | 'bot_replies'
-  | 'openrouter';
+  | 'openrouter'
+  | 'canary';
 
 export const OPS_SIGNALS: readonly OpsSignalKind[] = [
   'migrations',
@@ -36,6 +38,7 @@ export const OPS_SIGNALS: readonly OpsSignalKind[] = [
   'deliveries',
   'google_revoked',
   'openrouter',
+  'canary',
 ];
 
 /** Состояние сигнала для страницы «Состояние» (A2). */
@@ -106,6 +109,8 @@ export class OpsMonitor {
   private readonly balances = new Map<'service' | 'evals', number | null>();
   private n8nDown = 0;
   private n8nAlerted = false;
+  private canaryFailures = 0;
+  private canaryAlerted = false;
   private sentAt: number[] = [];
   private overflowNoticeHour: number | null = null;
 
@@ -266,6 +271,46 @@ export class OpsMonitor {
       ))
     ) {
       this.n8nAlerted = true;
+    }
+  }
+
+  /**
+   * Прогон канарейки (ops/canary.ts): `null` — бот-канарейка не задан. Служебные метки в ответе —
+   * оповещение сразу (это ошибка кода, а не случайность модели); остальное — со второго неудачного
+   * прогона подряд (около 30 минут), чтобы единичный сбой бесплатной модели не будил.
+   */
+  async canary(result: CanaryResult | null): Promise<void> {
+    if (!result) {
+      this.record('canary', 'unknown', 'бот-канарейка не задан (CANARY_BOT_SLUG)');
+      return;
+    }
+    if (result.ok) {
+      this.canaryFailures = 0;
+      this.record('canary', 'ok', `ответы верные, ${Math.round(result.ms / 1000)} с`);
+      if (this.canaryAlerted) {
+        this.canaryAlerted = false;
+        await this.send('canary', 'Канарейка снова отвечает верно.');
+      }
+      return;
+    }
+    this.canaryFailures += 1;
+    const what = `${CANARY_PROBLEM_TEXT[result.problem]} (вопрос: ${result.question}; ${result.detail})`;
+    const over = result.problem === 'markers' || this.canaryFailures >= 2;
+    this.record(
+      'canary',
+      over ? 'alert' : 'ok',
+      `неудачных прогонов подряд: ${this.canaryFailures} — ${what}`,
+    );
+    if (
+      over &&
+      (await this.alert(
+        'canary',
+        '',
+        6 * HOUR,
+        `Канарейка: ${what}. Неудачных прогонов подряд: ${this.canaryFailures}.`,
+      ))
+    ) {
+      this.canaryAlerted = true;
     }
   }
 
