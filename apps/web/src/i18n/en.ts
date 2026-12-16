@@ -2976,6 +2976,29 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.conversations.title': 'Conversations',
   'builder.bot.conversations.lead':
     'What customers ask and what the agent answers. A poor reply can be corrected — the agent will remember the right one.',
+  'builder.list.empty.title': 'No agents yet',
+  'builder.list.empty.step1': 'Choose your field — a ready agent appears at once, free.',
+  'builder.list.empty.step2': 'Add your prices, address and opening hours.',
+  'builder.list.empty.step3':
+    'Test the agent on the test questions and launch it: customers can write to it by link or on your site.',
+  'builder.list.empty.starter': 'Choose a field',
+  'builder.list.empty.analysis': 'Start with an analysis',
+  'builder.bot.empty.tryAsCustomer': 'Write to the agent as a customer',
+  'builder.bot.empty.toLaunch': 'Go to launch',
+  'builder.bot.conversations.emptyShare':
+    "Share the agent's link — the QR code and the site code are above. Or write to it yourself as a customer: the conversation will appear here.",
+  'builder.bot.conversations.emptyDraft':
+    'The agent is not launched yet — customers cannot write to it. Launch it and conversations will appear here.',
+  'builder.bot.conversations.emptyPaused':
+    'The agent is paused — customers cannot write to it. Turn it on and conversations will appear here.',
+  'builder.bot.leads.emptyTry':
+    'Check it yourself: write to the agent as a customer, ask to book and leave a contact.',
+  'builder.bot.leads.emptyNotRunning':
+    'Leads will appear once the agent is running: when a customer leaves a contact, the lead comes here and to your notifications.',
+  'builder.bot.booking.emptyOn':
+    'A customer books right in the conversation with the agent — the booking appears here and in Google Calendar.',
+  'builder.bot.booking.emptyOff':
+    'Booking is off. Turn it on below — customers will be able to book right in the chat with the agent.',
   'builder.bot.conversations.empty': 'No customer has written to the agent yet.',
   'builder.bot.conversations.item': 'Messages: {count} · {date}',
   'builder.bot.conversations.open': 'Show',
@@ -3221,8 +3244,6 @@ export const en: Record<TranslationKey, string> = {
   'builder.list.createBlank': 'Create from scratch',
   'builder.list.fromAnalysis':
     'From an analysis report, the assistant is created with draft settings and test cases.',
-  'builder.list.empty':
-    'No automations yet. Describe a task on the home page — the analysis will suggest where to start.',
   'builder.list.fromOpportunity': 'From the opportunity “{title}”',
   'builder.list.blank': 'Created from scratch',
   'builder.report.create': 'Create an assistant',

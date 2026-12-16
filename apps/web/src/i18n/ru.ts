@@ -2958,6 +2958,29 @@ export const ru = {
   'builder.bot.conversations.title': 'Диалоги',
   'builder.bot.conversations.lead':
     'Что спрашивают клиенты и что отвечает агент. Неудачный ответ можно исправить — агент запомнит правильный.',
+  'builder.list.empty.title': 'Агентов пока нет',
+  'builder.list.empty.step1': 'Выберите свою сферу — готовый агент появится сразу и бесплатно.',
+  'builder.list.empty.step2': 'Впишите свои цены, адрес и часы работы.',
+  'builder.list.empty.step3':
+    'Проверьте агента на тест-вопросах и запустите: клиенты смогут писать ему по ссылке или на сайте.',
+  'builder.list.empty.starter': 'Выбрать сферу',
+  'builder.list.empty.analysis': 'Начать с анализа',
+  'builder.bot.empty.tryAsCustomer': 'Написать агенту как клиент',
+  'builder.bot.empty.toLaunch': 'Перейти к запуску',
+  'builder.bot.conversations.emptyShare':
+    'Поделитесь ссылкой на агента — выше есть QR-код и код для сайта. Или напишите ему сами, как клиент: разговор появится здесь.',
+  'builder.bot.conversations.emptyDraft':
+    'Агент ещё не запущен — клиенты пока не могут ему писать. Запустите его, и разговоры появятся здесь.',
+  'builder.bot.conversations.emptyPaused':
+    'Агент на паузе — клиенты пока не могут ему писать. Включите его, и разговоры появятся здесь.',
+  'builder.bot.leads.emptyTry':
+    'Проверьте сами: напишите агенту как клиент, попросите записаться и оставьте контакт.',
+  'builder.bot.leads.emptyNotRunning':
+    'Заявки появятся, когда агент заработает: клиент оставит контакт — заявка придёт сюда и вам в уведомления.',
+  'builder.bot.booking.emptyOn':
+    'Клиент запишется прямо в разговоре с агентом — запись появится здесь и в Google Календаре.',
+  'builder.bot.booking.emptyOff':
+    'Запись выключена. Включите её ниже — клиенты смогут записываться прямо в чате с агентом.',
   'builder.bot.conversations.empty': 'Клиенты ещё не писали агенту.',
   'builder.bot.conversations.item': 'Сообщений: {count} · {date}',
   'builder.bot.conversations.open': 'Показать',
@@ -3194,8 +3217,6 @@ export const ru = {
   'builder.list.createBlank': 'Создать с нуля',
   'builder.list.fromAnalysis':
     'Из отчёта анализа помощник создаётся с готовым черновиком настроек и тест-кейсами.',
-  'builder.list.empty':
-    'Автоматизаций пока нет. Опишите задачу на главной — анализ подскажет, с чего начать.',
   'builder.list.fromOpportunity': 'Из возможности «{title}»',
   'builder.list.blank': 'Создан с нуля',
   'builder.report.create': 'Создать помощника',

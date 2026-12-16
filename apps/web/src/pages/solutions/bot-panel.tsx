@@ -30,7 +30,9 @@ import {
   type ConversationChannel,
   type ConversationTakeover,
   type SolutionDetails,
+  type SolutionStatus,
 } from '@/features/builder/api';
+import { wizardLaunchPath } from '@/features/builder/wizard';
 import { TIERS } from '@/features/billing/tiers';
 import { correctionCaseInput, correctionCriteria } from '@/features/builder/correction-case';
 import { useTranslation, type TranslationKey } from '@/i18n';
@@ -42,6 +44,7 @@ import { BotPreviewChat } from './bot-preview-chat';
 import { BookingSection } from './booking-section';
 import { ConversationTakeoverPanel } from './conversation-takeover';
 import { DraftCard, DraftModeSection } from './draft-review';
+import { EmptyState } from './empty-state';
 import { GoogleSheetCard } from './google-sheet-card';
 import { NotionTemplateCard } from './notion-card';
 import { GoogleTemplatesCard } from './google-templates-card';
@@ -113,10 +116,17 @@ export function BotPanel({
       <ShareSection details={details} overview={overview} onRefresh={refresh} />
       <PreviewSection id={id} />
       <DiagramSection id={id} overview={overview} />
-      <LeadsSection key={leadsVersion} id={id} overview={overview} onSave={save} />
+      <LeadsSection
+        key={leadsVersion}
+        id={id}
+        status={details.solution.status}
+        overview={overview}
+        onSave={save}
+      />
       <BookingSection id={id} onConversations={setBookingConversations} />
       <ConversationsSection
         id={id}
+        status={details.solution.status}
         overview={overview}
         bookingConversations={bookingConversations}
         casesLeft={LIMITS.cases - details.cases.length}
@@ -335,10 +345,12 @@ function PreviewSection({ id }: { id: string }) {
 
 function LeadsSection({
   id,
+  status,
   overview,
   onSave,
 }: {
   id: string;
+  status: SolutionStatus;
   overview: BotOverview;
   onSave: (patch: Partial<BotSettings>) => Promise<void>;
 }) {
@@ -480,7 +492,15 @@ function LeadsSection({
         </p>
       ) : null}
       {leads && leads.length === 0 ? (
-        <p className="mt-3 text-[14px] leading-6 text-muted">{t('builder.bot.leads.empty')}</p>
+        status === 'active' ? (
+          <EmptyState actions={<TryAsCustomer overview={overview} />}>
+            {t('builder.bot.leads.empty')} {t('builder.bot.leads.emptyTry')}
+          </EmptyState>
+        ) : (
+          <EmptyState actions={<LaunchLink id={id} status={status} />}>
+            {t('builder.bot.leads.emptyNotRunning')}
+          </EmptyState>
+        )
       ) : null}
       {leads && leads.length > 0 ? (
         <ul className="mt-4 flex flex-col gap-3">
@@ -765,6 +785,7 @@ function GmailDeliveryMark({
 
 function ConversationsSection({
   id,
+  status,
   overview,
   bookingConversations,
   casesLeft,
@@ -773,6 +794,7 @@ function ConversationsSection({
   onDeleted,
 }: {
   id: string;
+  status: SolutionStatus;
   overview: BotOverview;
   bookingConversations: ReadonlySet<string>;
   /** Сколько ещё вопросов можно добавить в «Проверку агента». */
@@ -879,7 +901,23 @@ function ConversationsSection({
           : null}
       </p>
       {items && items.length === 0 ? (
-        <p className="mt-3 text-[14px] text-muted">{t('builder.bot.conversations.empty')}</p>
+        status === 'active' ? (
+          <EmptyState
+            title={t('builder.bot.conversations.empty')}
+            actions={<TryAsCustomer overview={overview} />}
+          >
+            {t('builder.bot.conversations.emptyShare')}
+          </EmptyState>
+        ) : (
+          <EmptyState
+            title={t('builder.bot.conversations.empty')}
+            actions={<LaunchLink id={id} status={status} />}
+          >
+            {status === 'paused'
+              ? t('builder.bot.conversations.emptyPaused')
+              : t('builder.bot.conversations.emptyDraft')}
+          </EmptyState>
+        )
       ) : null}
       {items && items.length > 0 ? (
         <ul className="mt-4 flex flex-col gap-2">
@@ -1601,4 +1639,30 @@ function DeliveryNote({ delivery }: { delivery: string | undefined }) {
         ? 'builder.bot.takeover.notDelivered.noChannel'
         : 'builder.bot.takeover.notDelivered.other';
   return <p className="text-[12px] text-danger">{t(key)}</p>;
+}
+
+/** Открыть страницу агента как клиент — проверить, что разговоры и заявки доходят. */
+function TryAsCustomer({ overview }: { overview: BotOverview }) {
+  const { t } = useTranslation();
+  return (
+    <a
+      href={overview.publicUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={buttonClasses({ variant: 'outline', size: 'sm' })}
+    >
+      {t('builder.bot.empty.tryAsCustomer')}
+    </a>
+  );
+}
+
+/** Агент не работает: черновик — к шагу «Запуск» мастера, пауза — к странице агента сверху. */
+function LaunchLink({ id, status }: { id: string; status: SolutionStatus }) {
+  const { t } = useTranslation();
+  if (status !== 'draft') return null;
+  return (
+    <Link to={wizardLaunchPath(id)} className={buttonClasses({ variant: 'outline', size: 'sm' })}>
+      {t('builder.bot.empty.toLaunch')}
+    </Link>
+  );
 }

@@ -13,6 +13,7 @@ import { useTranslation, type TranslationKey } from '@/i18n';
 import { formatDateTime } from '@/lib/format-date';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { AllowanceLine } from './allowance-line';
+import { EmptyState } from './empty-state';
 import { TemplateGallery } from './template-gallery';
 import { BuilderGate, Page, StatusBadge } from './shared';
 
@@ -94,7 +95,28 @@ function SolutionsList() {
         </p>
       ) : null}
       {items && items.length === 0 ? (
-        <p className="mt-8 text-[15px] leading-6 text-muted">{t('builder.list.empty')}</p>
+        <EmptyState
+          className="mt-8"
+          title={t('builder.list.empty.title')}
+          steps={[
+            t('builder.list.empty.step1'),
+            t('builder.list.empty.step2'),
+            t('builder.list.empty.step3'),
+          ]}
+          actions={
+            <>
+              <Link
+                to="/solutions/new"
+                className={buttonClasses({ variant: 'primary', size: 'sm' })}
+              >
+                {t('builder.list.empty.starter')}
+              </Link>
+              <Link to="/" className={buttonClasses({ variant: 'outline', size: 'sm' })}>
+                {t('builder.list.empty.analysis')}
+              </Link>
+            </>
+          }
+        />
       ) : null}
       {items && items.length > 0 ? (
         <ul className="mt-8 flex flex-col gap-3">

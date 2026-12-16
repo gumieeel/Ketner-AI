@@ -27,6 +27,7 @@ import { useTranslation, type TranslationKey } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { CatalogBlock } from './catalog-block';
+import { EmptyState } from './empty-state';
 
 /**
  * Агент-работник в кабинете бота (docs/AGENT_WORKER_V1.md): настройки записи и раздел «Записи».
@@ -102,6 +103,7 @@ export function BookingSection({
       <BookingList
         id={id}
         timeZone={view.settings.timeZone}
+        enabled={view.settings.enabled}
         bookings={bookings}
         error={listError}
         onChanged={reload}
@@ -181,12 +183,15 @@ type Pending = { bookingId: string; action: 'cancel' | 'delete' } | null;
 function BookingList({
   id,
   timeZone,
+  enabled,
   bookings,
   error,
   onChanged,
 }: {
   id: string;
   timeZone: string;
+  /** Запись включена: пустой список — «записей пока нет», иначе — как её включить. */
+  enabled: boolean;
   bookings: BookingView[] | null;
   error: unknown;
   onChanged: () => Promise<void>;
@@ -261,7 +266,9 @@ function BookingList({
       </p>
       {bookings === null && !error ? <Spinner /> : null}
       {bookings && bookings.length === 0 ? (
-        <p className="mt-2 text-[14px] text-muted">{t('builder.bot.booking.empty')}</p>
+        <EmptyState className="mt-2" title={t('builder.bot.booking.empty')}>
+          {enabled ? t('builder.bot.booking.emptyOn') : t('builder.bot.booking.emptyOff')}
+        </EmptyState>
       ) : null}
       {bookings && bookings.length > 0 ? (
         <ul className="mt-3 flex flex-col gap-2">
