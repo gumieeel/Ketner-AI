@@ -37,6 +37,8 @@ import { PLATFORM_LIMITS } from '../services/discovery-limits.js';
 import { tierById, type TierId } from '../services/tiers.js';
 import { checkSolutionLaunch, type SolutionLaunchCheck } from '../billing/active-solutions.js';
 import { toCredits } from '../services/entitlement.js';
+import { config as appConfig } from '../config.js';
+import { isCanaryBot } from '../ops/canary.js';
 import type { Language } from '../types.js';
 import {
   buildAssistantInstructions,
@@ -112,6 +114,8 @@ export interface BuilderServiceDeps {
    * последнего изменения. Нет — автопроверки нет (тесты, которые её не проверяют).
    */
   autoCheck?: { delayMs: number };
+  /** Адрес бота-канарейки (ops/canary.ts): у него нет автопроверки. По умолчанию — CANARY_BOT_SLUG. */
+  canaryBotSlug?: string;
   /** Решение удалено: снять то, что на нём держится вне базы (шаблоны n8n). Сбой — только в лог. */
   onSolutionDeleted?: (userId: string, solutionId: string) => Promise<void>;
 }
@@ -1086,8 +1090,12 @@ export class BuilderService {
     return true;
   }
 
-  /** Автопроверка агента включена: выбор владельца или умолчание по его тарифу (auto-check.ts). */
+  /**
+   * Автопроверка агента включена: выбор владельца или умолчание по его тарифу (auto-check.ts). У
+   * бота-канарейки (ops/canary.ts) — никогда: его ответы проверяет сама канарейка.
+   */
   autoCheckOn(ownerId: string, bot: BotSettings | null): boolean {
+    if (isCanaryBot(bot, this.deps.canaryBotSlug ?? appConfig.canaryBotSlug)) return false;
     return autoCheckEnabled(bot, this.allowance.tierOf(ownerId) !== null);
   }
 

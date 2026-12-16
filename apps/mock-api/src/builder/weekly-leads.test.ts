@@ -389,3 +389,20 @@ test('вопросы без ответа: одинаковые — вместе,
     { question: 'Вопрос 6', times: 1 },
   ]);
 });
+
+test('сводка: служебный бот-канарейка (skipSolutions) — не в письме, даже с заявками и вопросами', async () => {
+  const { lead, unanswered, deps, mails } = await world();
+  await lead('s1', 'alice');
+  await lead('s2', 'alice');
+  await unanswered('s2', 'alice', 'Сколько стоит проверка канарейки?');
+  await unanswered('s5', 'dave', 'Сколько стоит проверка канарейки?');
+  deps.skipSolutions = async () => new Set(['s2', 's5']);
+
+  const result = await sendWeeklyLeadSummaries(deps);
+  // У Дейва остался только бот-канарейка — письма нет совсем.
+  assert.deepEqual(result, { week: '2026-12-07', sent: 1, skipped: 0, failed: 0 });
+  assert.equal(mails.length, 1);
+  assert.equal(mails[0]!.to, 'alice@example.com');
+  assert.equal(mails[0]!.subject, 'Заявки за неделю: 1');
+  assert.doesNotMatch(mails[0]!.text, /Доставка|канарейк/);
+});

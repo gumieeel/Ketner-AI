@@ -73,6 +73,7 @@ async function setup(
     tier?: TierId;
     /** Перед каждым вызовом модели: номер вызова с единицы. */
     beforeCall?: (call: number, counters: MemoryCounterStore) => Promise<void>;
+    canaryBotSlug?: string;
   } = {},
 ) {
   let calls = 0;
@@ -129,6 +130,7 @@ async function setup(
     }),
     now: () => NOW,
     autoCheck: { delayMs: DELAY },
+    ...(options.canaryBotSlug ? { canaryBotSlug: options.canaryBotSlug } : {}),
   });
   const bots = new BotService({
     store,
@@ -267,6 +269,22 @@ test('автопроверка: выключена, нет вопросов, н�
   assert.equal(autoCheckEnabled(settings({ autoCheck: { models: 'm' } }), false), false);
   assert.equal(autoCheckEnabled(settings({ autoCheck: { enabled: true } }), false), true);
   assert.equal(autoCheckEnabled(settings({ autoCheck: { enabled: false } }), true), false);
+});
+
+test('автопроверка: у бота-канарейки (CANARY_BOT_SLUG) её нет даже с тарифом и включённой', async () => {
+  const { builder, runs, flush } = await setup({
+    tier: 'start',
+    bot: { autoCheck: { enabled: true } },
+    canaryBotSlug: 'lisa-shop',
+  });
+  assert.equal(
+    builder.autoCheckOn(OWNER.userId, settings({ autoCheck: { enabled: true } })),
+    false,
+  );
+  await builder.updateConfig(CALLER, 'bot-1', config({ knowledge: 'Другое' }));
+  await flush();
+  assert.equal(runs.length, 0);
+  assert.equal(builder.autoCheckOn(OWNER.userId, settings({ slug: 'other-shop' })), true);
 });
 
 test('автопроверка: исправления владельца запускают её, прочие настройки — нет', async () => {

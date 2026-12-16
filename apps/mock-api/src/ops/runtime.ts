@@ -6,7 +6,7 @@
 
 import type { NextFunction, Request, Response } from 'express';
 import type { SqlRunner } from '../code/postgres-driver.js';
-import { runCanary } from './canary.js';
+import { canaryRunner } from './canary.js';
 import { OpsMonitor } from './monitor.js';
 
 export const opsMonitor = new OpsMonitor();
@@ -179,9 +179,10 @@ export function startCanary(
     return;
   }
   if (canaryTimer) return;
+  const next = canaryRunner({ baseUrl: deps.baseUrl, slug });
   const run = () => {
     if (!monitor.enabled) return;
-    void runCanary({ baseUrl: deps.baseUrl, slug })
+    void next()
       .then((result) => monitor.canary(result))
       .catch((error: unknown) => console.warn('[ops] канарейка не прошла', error));
   };
