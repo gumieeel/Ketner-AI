@@ -6,6 +6,7 @@
 
 import type { NextFunction, Request, Response } from 'express';
 import type { SqlRunner } from '../code/postgres-driver.js';
+import { runCanary } from './canary.js';
 import { OpsMonitor } from './monitor.js';
 
 export const opsMonitor = new OpsMonitor();
@@ -159,7 +160,39 @@ export function startOpsSweep(deps: OpsSweepDeps, intervalMs = OPS_SWEEP_MS): vo
   sweepTimer.unref();
 }
 
+let canaryTimer: NodeJS.Timeout | null = null;
+export const CANARY_EVERY_MS = 30 * 60_000;
+
+/**
+ * Канарейка раз в 30 минут (docs/OPS_CANARY.md); первая — через минуту после старта. Без
+ * `slug` — сигнал «не задан»; без отправки оповещений канарейка не ходит (модель не тратится).
+ */
+export function startCanary(
+  deps: { slug: string | undefined; baseUrl: string; monitor?: OpsMonitor },
+  intervalMs = CANARY_EVERY_MS,
+  firstAfterMs = 60_000,
+): void {
+  const monitor = deps.monitor ?? opsMonitor;
+  const slug = deps.slug?.trim().toLowerCase();
+  if (!slug) {
+    void monitor.canary(null);
+    return;
+  }
+  if (canaryTimer) return;
+  const run = () => {
+    if (!monitor.enabled) return;
+    void runCanary({ baseUrl: deps.baseUrl, slug })
+      .then((result) => monitor.canary(result))
+      .catch((error: unknown) => console.warn('[ops] канарейка не прошла', error));
+  };
+  setTimeout(run, firstAfterMs).unref();
+  canaryTimer = setInterval(run, intervalMs);
+  canaryTimer.unref();
+}
+
 export function stopOpsSweepForTests(): void {
+  if (canaryTimer) clearInterval(canaryTimer);
+  canaryTimer = null;
   if (sweepTimer) clearInterval(sweepTimer);
   sweepTimer = null;
   sweepDeps = null;

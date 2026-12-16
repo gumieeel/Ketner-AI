@@ -45,7 +45,16 @@ test('«Состояние» в приложении: администратор
   assert.equal(health.alertsEnabled, false);
   assert.deepEqual(
     health.signals.map((signal) => signal.kind),
-    ['migrations', 'http_5xx', 'bot_replies', 'n8n', 'deliveries', 'google_revoked', 'openrouter'],
+    [
+      'migrations',
+      'http_5xx',
+      'bot_replies',
+      'n8n',
+      'deliveries',
+      'google_revoked',
+      'openrouter',
+      'canary',
+    ],
   );
   const alert = await fetch(`${url}/test-alert`, { method: 'POST', headers: admin });
   assert.equal(alert.status, 409);

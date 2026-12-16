@@ -97,6 +97,7 @@
 | `TELEGRAM_SUPPORT_BOT_TOKEN`, `TELEGRAM_SUPPORT_BOT_USERNAME` | Бот поддержки                                                                                                                                                                              | `ketner_support_bot` |
 | `SUPPORT_ADMIN_CHAT_ID`                                       | Chat id оператора поддержки. Задавайте обязательно: иначе права даёт username                                                                                                              | —                    |
 | `SUPPORT_ADMIN_USERNAME`                                      | Username оператора (запасной вариант)                                                                                                                                                      | `gumieeel`           |
+| `CANARY_BOT_SLUG`                                             | Адрес скрытого бота-канарейки Ketner (часть ссылки после `/b/`): раз в 30 минут ему задаются два вопроса, сбой — оповещение ([OPS_CANARY.md](OPS_CANARY.md)). Не задан — канарейки нет     | —                    |
 
 ## Почта
 

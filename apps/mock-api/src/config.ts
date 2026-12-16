@@ -368,6 +368,11 @@ export const config = {
    */
   openRouterApiKey: optionalEnv('OPENROUTER_API_KEY'),
   openRouterBaseUrl: process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1',
+  /**
+   * Адрес скрытого бота-канарейки Ketner (docs/OPS_CANARY.md): раз в 30 минут ему задаются два
+   * вопроса. Не задан — канарейки нет.
+   */
+  canaryBotSlug: optionalEnv('CANARY_BOT_SLUG'),
 
   /**
    * Прямые API вендоров — дополнительный путь, по умолчанию выключен (пустой ключ). С ключом модели
