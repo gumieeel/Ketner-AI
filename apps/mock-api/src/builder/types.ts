@@ -85,6 +85,11 @@ export interface BotSettings {
    */
   automationsFromAnalysis?: AutomationTemplateId[];
   /**
+   * Агент создан из заготовки сферы (builder/starters.ts, очередь D1): id заготовки. Только для
+   * анонимной воронки в /admin (services/funnel-stats.ts); на работу агента не влияет.
+   */
+  starter?: string;
+  /**
    * «Проверка агента»: прогон тест-кейсов сам после изменений настроек, исправлений или моделей Auto.
    * Нет поля или нет `enabled` — умолчание по тарифу (builder/auto-check.ts: с тарифом включена, без
    * тарифа выключена).

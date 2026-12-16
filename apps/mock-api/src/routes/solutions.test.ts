@@ -812,6 +812,8 @@ test('заготовка ниши по HTTP: каталог, создание б
     assert.equal(solution.template, 'customer_bot');
     assert.equal(solution.status, 'draft');
     assert.equal(solution.name, 'Салон «Лиза»');
+    // Метка заготовки — для анонимной воронки /admin (services/funnel-stats.ts).
+    assert.equal((solution as unknown as { bot: { starter?: string } }).bot.starter, 'beauty');
 
     // Бот с приветствием; запись — выключена, с услугами ниши и поясом из браузера.
     const bot = (

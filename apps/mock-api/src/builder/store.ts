@@ -170,6 +170,14 @@ export interface BuilderStore {
    */
   unansweredCountsBetween(from: string, to: string): Promise<LeadCount[]>;
   /**
+   * Вехи воронки (/admin) по аккаунтам `ownerIds`; решения `skipSolutionIds` (канарейка) не
+   * считаются. Аккаунт без решений в ответ не входит. Удалённые решения не учитываются.
+   */
+  funnelFacts(
+    ownerIds: readonly string[],
+    skipSolutionIds: readonly string[],
+  ): Promise<FunnelFact[]>;
+  /**
    * Вопросы клиентов, на которые у решения не нашлось ответа за `[from, to)`: последнее сообщение
    * клиента перед таким ответом, новые первыми, не больше `limit`.
    */
@@ -233,6 +241,28 @@ export interface BuilderStore {
 }
 
 /** Вопрос клиента без ответа в данных владельца (builder/weekly-leads.ts). */
+/**
+ * Вехи одного аккаунта для анонимной воронки (services/funnel-stats.ts): только время первых шагов
+ * и флаги — без имён, текстов и контактов. Наружу (в /admin) уходят лишь суммы по когорте.
+ */
+export interface FunnelFact {
+  ownerId: string;
+  /** Первое созданное решение (любого вида). */
+  firstSolutionAt: string;
+  /** Есть агент из заготовки сферы (`bot.starter`). */
+  fromStarter: boolean;
+  /** Есть агент, созданный по анализу (`source`). */
+  fromAnalysis: boolean;
+  /** Первая «Проверка агента» (прогон тест-кейсов). */
+  firstCheckAt: string | null;
+  /** Хоть одно решение включалось (`active_version`). */
+  launched: boolean;
+  /** Первый разговор клиента с агентом. */
+  firstConversationAt: string | null;
+  /** Первая заявка. */
+  firstLeadAt: string | null;
+}
+
 export interface UnansweredQuestion {
   question: string;
   createdAt: string;
@@ -632,6 +662,45 @@ export class MemoryBuilderStore implements BuilderStore {
       counts.set(solution.id, { ...current, count: current.count + 1 });
     }
     return [...counts.values()];
+  }
+
+  async funnelFacts(ownerIds: readonly string[], skipSolutionIds: readonly string[]) {
+    const owners = new Set(ownerIds);
+    const skip = new Set(skipSolutionIds);
+    const facts = new Map<string, FunnelFact>();
+    const earliest = (a: string | null, b: string) => (a === null || b < a ? b : a);
+    for (const item of this.solutions.values()) {
+      if (!owners.has(item.ownerId) || skip.has(item.id)) continue;
+      const current = facts.get(item.ownerId);
+      facts.set(item.ownerId, {
+        ownerId: item.ownerId,
+        firstSolutionAt: earliest(current?.firstSolutionAt ?? null, item.createdAt),
+        fromStarter: (current?.fromStarter ?? false) || typeof item.bot?.starter === 'string',
+        fromAnalysis: (current?.fromAnalysis ?? false) || item.source !== null,
+        firstCheckAt: current?.firstCheckAt ?? null,
+        launched: (current?.launched ?? false) || item.activeVersion !== null,
+        firstConversationAt: current?.firstConversationAt ?? null,
+        firstLeadAt: current?.firstLeadAt ?? null,
+      });
+    }
+    const counted = (solutionId: string) => {
+      const solution = this.solutions.get(solutionId);
+      return solution && !skip.has(solutionId) ? facts.get(solution.ownerId) : undefined;
+    };
+    for (const run of this.runs.values()) {
+      const fact = counted(run.solutionId);
+      if (fact) fact.firstCheckAt = earliest(fact.firstCheckAt, run.createdAt);
+    }
+    for (const conversation of this.conversations.values()) {
+      const fact = counted(conversation.solutionId);
+      if (fact)
+        fact.firstConversationAt = earliest(fact.firstConversationAt, conversation.createdAt);
+    }
+    for (const lead of this.leads.values()) {
+      const fact = counted(lead.solutionId);
+      if (fact) fact.firstLeadAt = earliest(fact.firstLeadAt, lead.createdAt);
+    }
+    return [...facts.values()].map(clone);
   }
 
   async listLeadsBetween(solutionId: string, from: string, to: string, limit: number) {
@@ -1748,6 +1817,50 @@ export class PostgresBuilderStore implements BuilderStore {
       solutionId: row.solution_id,
       solutionName: row.name,
       count: Number(row.count),
+    }));
+  }
+
+  async funnelFacts(ownerIds: readonly string[], skipSolutionIds: readonly string[]) {
+    if (ownerIds.length === 0) return [];
+    const rows = await this.db.query<{
+      user_id: string;
+      first_solution_at: Date | string;
+      from_starter: boolean;
+      from_analysis: boolean;
+      first_check_at: Date | string | null;
+      launched: boolean;
+      first_conversation_at: Date | string | null;
+      first_lead_at: Date | string | null;
+    }>(
+      `WITH owned AS (
+         SELECT id, user_id, created_at, bot, source, active_version FROM solutions
+         WHERE user_id = ANY($1::text[]) AND NOT (id = ANY($2::text[]))
+       )
+       SELECT o.user_id,
+         min(o.created_at) AS first_solution_at,
+         bool_or(o.bot ->> 'starter' IS NOT NULL) AS from_starter,
+         bool_or(jsonb_typeof(o.source) = 'object') AS from_analysis,
+         bool_or(o.active_version IS NOT NULL) AS launched,
+         (SELECT min(r.created_at) FROM solution_test_runs r
+            WHERE r.solution_id IN (SELECT id FROM owned WHERE owned.user_id = o.user_id)) AS first_check_at,
+         (SELECT min(c.created_at) FROM bot_conversations c
+            WHERE c.solution_id IN (SELECT id FROM owned WHERE owned.user_id = o.user_id)) AS first_conversation_at,
+         (SELECT min(l.created_at) FROM bot_leads l
+            WHERE l.solution_id IN (SELECT id FROM owned WHERE owned.user_id = o.user_id)) AS first_lead_at
+       FROM owned o GROUP BY o.user_id`,
+      [ownerIds, skipSolutionIds],
+    );
+    const iso = (value: Date | string | null) =>
+      value === null ? null : new Date(value).toISOString();
+    return rows.map((row) => ({
+      ownerId: row.user_id,
+      firstSolutionAt: new Date(row.first_solution_at).toISOString(),
+      fromStarter: row.from_starter,
+      fromAnalysis: row.from_analysis,
+      firstCheckAt: iso(row.first_check_at),
+      launched: row.launched,
+      firstConversationAt: iso(row.first_conversation_at),
+      firstLeadAt: iso(row.first_lead_at),
     }));
   }
 

@@ -485,6 +485,7 @@ export class BuilderService {
       corrections: [],
       automations: newBotAutomations([]),
       ...(draft.worker ? { worker: draft.worker } : {}),
+      starter: input.starter,
     };
     const solution: Solution = {
       id,
