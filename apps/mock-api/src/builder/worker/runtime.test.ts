@@ -16,6 +16,13 @@ import { MemoryBookingStore } from './store.js';
 import { BOOKING_REMIND } from './reminders.js';
 import { BOOKING_SYNC } from './sync.js';
 import { WorkerRuntime, type CustomerDelivery, type WorkerNotice } from './runtime.js';
+import { setTierEnforcedForTests } from '../../billing/tier-usage.js';
+import type { TierId } from '../../services/tiers.js';
+import {
+  setAgentWorkerKilledForTests,
+  setAgentWorkerPilotForTests,
+  setAgentWorkerSchemaForTests,
+} from './worker-switch.js';
 
 const HOUR = 3_600_000;
 const MSK = 'Europe/Moscow';
@@ -40,6 +47,8 @@ interface Options {
   google?: 'connected' | 'none' | 'no_scope';
   platform?: boolean;
   pilot?: boolean;
+  /** Доступ по тарифу (worker-switch.ts) вместо подмены `enabledFor`: тариф аккаунта сейчас. */
+  tier?: { current: TierId | null };
   tokens?: 'refreshed' | 'reconnect_required';
   /** Что отвечает мессенджер клиента (Telegram, WhatsApp). */
   delivery?: CustomerDelivery;
@@ -135,7 +144,9 @@ async function harness(options: Options = {}) {
       refresh: async () => tokens,
     }),
     platformEnabled: () => options.platform ?? true,
-    enabledFor: () => options.pilot ?? true,
+    ...(options.tier
+      ? { tierOf: () => options.tier!.current }
+      : { enabledFor: () => options.pilot ?? true }),
     notify: async (_user, notice) => {
       notices.push(notice);
     },
@@ -1837,4 +1848,62 @@ test('напоминание: смена часа и повторное вклю
   await save({ enabled: true, hour: 12 });
   assert.equal(remindAt(), new Date(at('2026-12-15T12:00')).toISOString());
   assert.equal(h.bookings.rows.get(id)?.reminderStatus, 'scheduled');
+});
+
+test('тариф кончился: инструментов записи нет, а напоминание по созданной записи уходит', async (t) => {
+  setAgentWorkerSchemaForTests(true);
+  setAgentWorkerKilledForTests(false);
+  setAgentWorkerPilotForTests([]);
+  setTierEnforcedForTests(true);
+  t.after(() => {
+    setAgentWorkerSchemaForTests(null);
+    setAgentWorkerKilledForTests(null);
+    setAgentWorkerPilotForTests(null);
+    setTierEnforcedForTests(null);
+  });
+  const tier: { current: TierId | null } = { current: 'start' };
+  const h = await harness({ settings: REMINDING, tier });
+  const booked = await call(h.chat('tg:1')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-15T10:00',
+    name: 'Анна',
+  });
+  const id = String(booked.meta?.bookingId);
+  await h.runtime.drain();
+
+  tier.current = null;
+  assert.equal(h.chat('tg:2'), null, 'новых записей без тарифа нет');
+  h.advance(at('2026-12-14T18:00') - h.now());
+  await h.runtime.sweep();
+  assert.equal(h.sent.length, 1, 'напоминание по созданной записи');
+  assert.equal(h.bookings.rows.get(id)?.reminderStatus, 'sent');
+
+  // Business — запись в тариф не входит: тоже без инструментов.
+  tier.current = 'business';
+  assert.equal(h.chat('tg:3'), null);
+});
+
+test('AGENT_WORKER=off: инструментов нет и напоминания не уходят', async (t) => {
+  setAgentWorkerSchemaForTests(true);
+  setAgentWorkerKilledForTests(false);
+  setAgentWorkerPilotForTests([]);
+  setTierEnforcedForTests(true);
+  t.after(() => {
+    setAgentWorkerSchemaForTests(null);
+    setAgentWorkerKilledForTests(null);
+    setAgentWorkerPilotForTests(null);
+    setTierEnforcedForTests(null);
+  });
+  const h = await harness({ settings: REMINDING, tier: { current: 'growth' } });
+  await call(h.chat('tg:1')!.tools, 'book', {
+    service: 'cut',
+    start: '2026-12-15T10:00',
+    name: 'Анна',
+  });
+  await h.runtime.drain();
+  setAgentWorkerKilledForTests(true);
+  assert.equal(h.chat('tg:2'), null);
+  h.advance(at('2026-12-14T18:00') - h.now());
+  await h.runtime.sweep();
+  assert.equal(h.sent.length, 0);
 });

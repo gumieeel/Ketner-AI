@@ -30,6 +30,11 @@ export interface Tier {
    * 5.5). Платит тариф, а не общий бюджет бесплатных анализов.
    */
   analysesPerDay: number;
+  /**
+   * Запись клиентов (агент-работник, docs/AGENT_WORKER_V1.md): решение владельца 16.12.2026 — только
+   * в Start и Growth. Место внешнего сервиса не занимает (billing/external-services.ts).
+   */
+  bookingWorker: boolean;
 }
 
 export const TIERS: readonly Tier[] = [
@@ -43,6 +48,7 @@ export const TIERS: readonly Tier[] = [
     integrationHelp: { kind: 'widget_install' },
     buildAllowanceCredits: 2_000,
     analysesPerDay: 3,
+    bookingWorker: true,
   },
   {
     id: 'growth',
@@ -54,6 +60,7 @@ export const TIERS: readonly Tier[] = [
     integrationHelp: { kind: 'hours', hoursPerMonth: 2 },
     buildAllowanceCredits: 4_000,
     analysesPerDay: 5,
+    bookingWorker: true,
   },
   {
     id: 'business',
@@ -65,6 +72,7 @@ export const TIERS: readonly Tier[] = [
     integrationHelp: { kind: 'hours', hoursPerMonth: 4 },
     buildAllowanceCredits: 8_000,
     analysesPerDay: 10,
+    bookingWorker: false,
   },
   {
     id: 'scale',
@@ -76,6 +84,7 @@ export const TIERS: readonly Tier[] = [
     integrationHelp: { kind: 'hours', hoursPerMonth: 4 },
     buildAllowanceCredits: 15_000,
     analysesPerDay: 20,
+    bookingWorker: false,
   },
 ];
 

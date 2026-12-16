@@ -3,13 +3,14 @@
  * и записи для владельца, копия в Google Календаре и обход раз в минуту.
  *
  * Инструменты появляются в разговоре, только когда всё сразу: агент-работник включён владельцем;
- * аккаунт в пилоте (worker-switch.ts) и 0022 в списке миграций; бот на пути платформы
+ * доступ аккаунта (worker-switch.ts: пилот или тариф с записью) и 0022 в списке миграций; бот на пути платформы
  * (`BOT_PLATFORM_RUNTIME`); подключён Google шаблонов с разрешением Календаря; есть «Записи Ketner».
  * Иначе бот отвечает как раньше: записи остаются, новые не создаются.
  */
 
 import { randomUUID } from 'node:crypto';
 import type { LoopTool } from '../../agent-core/types.js';
+import type { TierId } from '../../services/tiers.js';
 import type { DeliveryJournal } from '../../google/delivery-journal.js';
 import { RateLimiter } from '../../middleware/rate-limit.js';
 import type { IntegrationConnectionStore } from '../../n8n/connection-store.js';
@@ -44,7 +45,11 @@ import type { Booking, BookingChannel, BookingStore, Decided } from './store.js'
 import { BookingSync, type BookingNotice, type CalendarState, type ResyncResult } from './sync.js';
 import { businessDayStart, formatDay, wallTime } from './time.js';
 import { workerInstructions, workerTools } from './tools.js';
-import { agentWorkerEnabledFor } from './worker-switch.js';
+import {
+  agentWorkerAccess,
+  agentWorkerServiceOn,
+  type AgentWorkerAccess,
+} from './worker-switch.js';
 
 const HOUR = 3_600_000;
 /** Кэш занятости из Google на решение (5.1): 60 секунд. */
@@ -92,8 +97,10 @@ export interface WorkerRuntimeDeps {
   google: () => GoogleTokenSource | null;
   /** Бот решения на пути платформы (BOT_PLATFORM_RUNTIME). */
   platformEnabled: (solutionId: string) => boolean;
-  /** Пилот; по умолчанию — worker-switch.ts. */
+  /** Подмена доступа в тестах (новые записи и уже созданные); по умолчанию — worker-switch.ts. */
   enabledFor?: (userId: string) => boolean;
+  /** Тариф аккаунта (billing/account-tiers.ts): в какие тарифы входит запись — services/tiers.ts. */
+  tierOf?: (userId: string) => TierId | null;
   /** Часовой пояс владельца по умолчанию для новых настроек. */
   timeZoneOf?: (userId: string) => string | null;
   /** Уведомление владельцу (письмо и Telegram). */
@@ -133,6 +140,8 @@ export interface WorkerTurnInput {
 
 export type EnableProblem =
   | 'not_available'
+  /** Запись клиентов входит в тарифы Start и Growth, а у аккаунта такого тарифа нет. */
+  | 'tier_required'
   | 'not_platform'
   | 'google_not_connected'
   | 'google_reconnect'
@@ -142,7 +151,10 @@ export type EnableProblem =
 export type GoogleState = 'connected' | 'not_connected' | 'reconnect_required' | 'scope_missing';
 
 export interface WorkerView {
+  /** Можно включить новые записи (`access === 'open'`). */
   available: boolean;
+  /** `tier_required` — карточка показывает «входит в тарифы Start и Growth» и уже созданные записи. */
+  access: AgentWorkerAccess;
   platform: boolean;
   google: GoogleState;
   settings: WorkerSettings;
@@ -239,7 +251,8 @@ export class WorkerRuntime {
           ? { settings, language: await this.languageOf(solution) }
           : null;
       },
-      enabledFor: (userId) => this.enabledFor(userId),
+      // Напоминание по уже созданной записи — и без тарифа (тариф кончился): клиент на неё рассчитывает.
+      enabledFor: (userId) => this.serviceOn(userId),
       send: (booking, message) => this.remindCustomer(booking, message),
       now: this.now,
       log: this.log,
@@ -255,8 +268,19 @@ export class WorkerRuntime {
     return reminderRuleOf(readWorkerSettings(solution?.bot?.worker));
   }
 
+  private access(userId: string): AgentWorkerAccess {
+    if (this.deps.enabledFor) return this.deps.enabledFor(userId) ? 'open' : 'off';
+    return agentWorkerAccess(userId, this.deps.tierOf ?? (() => null));
+  }
+
+  /** Новые записи: инструменты записи в разговоре, включение, таблица цен. */
   private enabledFor(userId: string): boolean {
-    return (this.deps.enabledFor ?? agentWorkerEnabledFor)(userId);
+    return this.access(userId) === 'open';
+  }
+
+  /** Уже созданные записи (напоминания): без проверки тарифа, но с `AGENT_WORKER=off`. */
+  private serviceOn(userId: string): boolean {
+    return this.deps.enabledFor ? this.deps.enabledFor(userId) : agentWorkerServiceOn();
   }
 
   private googleState(userId: string): { state: GoogleState; connectionId: string | null } {
@@ -583,7 +607,9 @@ export class WorkerRuntime {
     google: GoogleState,
   ): EnableProblem[] {
     const problems: EnableProblem[] = [];
-    if (!this.enabledFor(userId) || !this.deps.bookings()) problems.push('not_available');
+    const access = this.access(userId);
+    if (access === 'tier_required') problems.push('tier_required');
+    else if (access !== 'open' || !this.deps.bookings()) problems.push('not_available');
     if (!this.deps.platformEnabled(solutionId)) problems.push('not_platform');
     if (google === 'not_connected') problems.push('google_not_connected');
     if (google === 'reconnect_required' || google === 'scope_missing')
@@ -602,6 +628,7 @@ export class WorkerRuntime {
     const google = this.googleState(userId).state;
     return {
       available: this.enabledFor(userId),
+      access: this.access(userId),
       platform: this.deps.platformEnabled(solutionId),
       google,
       settings,

@@ -135,6 +135,11 @@ function TiersSection() {
                       )
                     : t('pricing.tier.servicesLater', { count: number(tier.externalServices) })}
               </li>
+              <li data-testid={`tier-${tier.id}-booking`}>
+                {tier.bookingWorker
+                  ? t('pricing.tier.bookingWorker')
+                  : t('pricing.tier.noBookingWorker')}
+              </li>
               <li>
                 {tier.integrationHelp.kind === 'widget_install'
                   ? t('pricing.tier.helpWidget')

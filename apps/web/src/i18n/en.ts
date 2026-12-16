@@ -112,6 +112,8 @@ export const en: Record<TranslationKey, string> = {
   'pricing.tier.services.one': '{count} external service',
   'pricing.tier.services.few': '{count} external services',
   'pricing.tier.services.many': '{count} external services',
+  'pricing.tier.bookingWorker': 'Customer bookings by the agent (Google Calendar)',
+  'pricing.tier.noBookingWorker': 'Customer bookings by the agent not included',
   'pricing.tier.helpWidget': 'The Ketner team installs the site button',
   'pricing.tier.helpHours': '{hours} h of connection help a month',
   'pricing.tierHow':
@@ -3038,6 +3040,12 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.booking.decline': 'Decline',
   'builder.bot.booking.problem.not_available':
     'customer bookings are not available to every account yet — coming soon;',
+  'builder.bot.booking.problem.tier_required':
+    'customer bookings are included in the Start and Growth plans — choose a plan on the Pricing page;',
+  'builder.bot.booking.tierRequired': 'Customer bookings are included in the {tiers} plans.',
+  'builder.bot.booking.tierLink': 'Pricing',
+  'builder.bot.booking.tierKeeps':
+    'Without such a plan no new bookings are made. Existing ones keep working: confirmations, reminders and the Google Calendar copy.',
   'builder.bot.booking.problem.not_platform':
     'the agent does not run on the new engine yet — coming soon;',
   'builder.bot.booking.problem.google_not_connected':

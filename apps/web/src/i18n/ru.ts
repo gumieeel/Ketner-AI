@@ -110,6 +110,8 @@ export const ru = {
   'pricing.tier.services.one': '{count} внешний сервис',
   'pricing.tier.services.few': '{count} внешних сервиса',
   'pricing.tier.services.many': '{count} внешних сервисов',
+  'pricing.tier.bookingWorker': 'Запись клиентов агентом (Google Календарь)',
+  'pricing.tier.noBookingWorker': 'Запись клиентов агентом не входит',
   'pricing.tier.helpWidget': 'Установка кнопки на сайт командой Ketner',
   'pricing.tier.helpHours': '{hours} ч помощи с подключением в месяц',
   'pricing.tierHow':
@@ -3018,6 +3020,12 @@ export const ru = {
   'builder.bot.booking.decline': 'Отклонить',
   'builder.bot.booking.problem.not_available':
     'запись клиентов пока доступна не всем аккаунтам — она появится чуть позже;',
+  'builder.bot.booking.problem.tier_required':
+    'запись клиентов входит в тарифы Start и Growth — подключите тариф на странице «Тарифы»;',
+  'builder.bot.booking.tierRequired': 'Запись клиентов входит в тарифы {tiers}.',
+  'builder.bot.booking.tierLink': 'Тарифы',
+  'builder.bot.booking.tierKeeps':
+    'Новые записи без тарифа не создаются. Уже созданные работают: подтверждения, напоминания и копия в Google Календаре.',
   'builder.bot.booking.problem.not_platform':
     'агент ещё не работает на новом движке — он появится чуть позже;',
   'builder.bot.booking.problem.google_not_connected':

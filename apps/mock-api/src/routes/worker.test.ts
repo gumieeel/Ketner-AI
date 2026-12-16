@@ -15,7 +15,13 @@ import { MemoryBuilderStore } from '../builder/store.js';
 import { defaultWorkerSettings } from '../builder/worker/settings.js';
 import { MemoryBookingStore } from '../builder/worker/store.js';
 import { BOOKING_SYNC } from '../builder/worker/sync.js';
-import { setAgentWorkerPilotForTests } from '../builder/worker/worker-switch.js';
+import {
+  setAgentWorkerKilledForTests,
+  setAgentWorkerPilotForTests,
+} from '../builder/worker/worker-switch.js';
+import { AccountTiers, type AccountTier } from '../billing/account-tiers.js';
+import { setTierEnforcedForTests } from '../billing/tier-usage.js';
+import { DocStore } from '../store/doc-store.js';
 import { MemoryBudgetStore } from '../discovery/budget.js';
 import { MemoryDiscoveryStore } from '../discovery/store.js';
 import { MemoryDeliveryJournal } from '../google/delivery-journal.js';
@@ -34,7 +40,7 @@ const noGateway = {
   },
 };
 
-async function start() {
+async function start(options: { accountTiers?: AccountTiers } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ketner-worker-'));
   const mails: MailMessage[] = [];
   const builderStore = new MemoryBuilderStore();
@@ -61,6 +67,7 @@ async function start() {
     usageStore: new UsageStore(join(dir, 'usage.json')),
     discoveryEnabled: true,
     discovery: { stores },
+    ...(options.accountTiers ? { accountTiers: options.accountTiers } : {}),
     builder: new BuilderService({
       store: builderStore,
       discovery: discoveryStore,
@@ -310,22 +317,77 @@ test('агент-работник по HTTP: настройки, «Записи�
   assert.match(twiceBody.error.message, /Решение уже принято: запись подтверждена/);
 });
 
-test('агент-работник по HTTP: аккаунт не в пилоте — настройки видны, включить нельзя', async (t) => {
-  const app = await start();
+type View = { worker: { available: boolean; access: string; problems: string[] } };
+
+test('агент-работник по HTTP: доступ по тарифу — Start и Growth да, без тарифа и Business нет', async (t) => {
+  setTierEnforcedForTests(true);
+  const tiers = new AccountTiers(
+    new DocStore<AccountTier>(`account_tiers_worker_${Math.random()}`),
+  );
+  const app = await start({ accountTiers: tiers });
   t.after(() => {
     setAgentWorkerPilotForTests(null);
+    setTierEnforcedForTests(null);
     app.close();
   });
   const owner = await signup(app.base, 'worker-nonpilot@example.com');
   setAgentWorkerPilotForTests([]);
   await createBot(app.builderStore, owner.userId, 'sol-salon');
-  const response = await fetch(`${app.base}/api/solutions/sol-salon/worker`, {
-    headers: { Authorization: `Bearer ${owner.token}`, 'X-Guest-Id': 'guest_workertest' },
+  const view = async () =>
+    (
+      (await (
+        await fetch(`${app.base}/api/solutions/sol-salon/worker`, {
+          headers: { Authorization: `Bearer ${owner.token}`, 'X-Guest-Id': 'guest_workertest' },
+        })
+      ).json()) as View
+    ).worker;
+
+  // Без тарифа: карточка «входит в тарифы Start и Growth», включить нельзя.
+  let worker = await view();
+  assert.equal(worker.available, false);
+  assert.equal(worker.access, 'tier_required');
+  assert.ok(worker.problems.includes('tier_required'));
+  assert.ok(!worker.problems.includes('not_available'));
+
+  for (const tier of ['start', 'growth'] as const) {
+    await tiers.set(owner.userId, tier, 'admin');
+    worker = await view();
+    assert.equal(worker.access, 'open', tier);
+    assert.equal(worker.available, true, tier);
+    assert.ok(!worker.problems.includes('tier_required'), tier);
+  }
+  for (const tier of ['business', 'scale'] as const) {
+    await tiers.set(owner.userId, tier, 'admin');
+    worker = await view();
+    assert.equal(worker.access, 'tier_required', tier);
+  }
+
+  // Тарифы выключены — открыто всем.
+  setTierEnforcedForTests(false);
+  await tiers.remove(owner.userId);
+  assert.equal((await view()).access, 'open');
+});
+
+test('агент-работник по HTTP: AGENT_WORKER=off — раздела нет даже у пилота, «Записи» видны', async (t) => {
+  const app = await start();
+  t.after(() => {
+    setAgentWorkerPilotForTests(null);
+    setAgentWorkerKilledForTests(null);
+    app.close();
   });
-  const worker = ((await response.json()) as { worker: { available: boolean; problems: string[] } })
-    .worker;
+  const owner = await signup(app.base, 'worker-killed@example.com');
+  setAgentWorkerPilotForTests([owner.userId]);
+  setAgentWorkerKilledForTests(true);
+  await createBot(app.builderStore, owner.userId, 'sol-salon');
+  const headers = { Authorization: `Bearer ${owner.token}`, 'X-Guest-Id': 'guest_workertest' };
+  const worker = (
+    (await (await fetch(`${app.base}/api/solutions/sol-salon/worker`, { headers })).json()) as View
+  ).worker;
+  assert.equal(worker.access, 'off');
   assert.equal(worker.available, false);
   assert.ok(worker.problems.includes('not_available'));
+  const list = await fetch(`${app.base}/api/solutions/sol-salon/bookings`, { headers });
+  assert.equal(list.status, 200);
 });
 
 test('таблица цен по HTTP: Google Таблица не подключена — понятный отказ; чужое — 404', async (t) => {

@@ -11,7 +11,7 @@ import {
   type GoogleGrant,
   type GoogleOAuthSettings,
 } from '../google/oauth.js';
-import { checkServiceConnect } from '../billing/external-services.js';
+import { checkServiceConnect, type ServiceConnectCheck } from '../billing/external-services.js';
 import { tierById, type TierId } from '../services/tiers.js';
 import type { IntegrationConnection, IntegrationConnectionStore } from '../n8n/connection-store.js';
 import { GoogleConnectionError, type GoogleConnections } from '../n8n/google-connections.js';
@@ -51,15 +51,18 @@ export interface GoogleTemplatesRouterDeps {
   fetchImpl?: typeof fetch;
   log?: (message: string) => void;
   /**
-   * Тариф: один аккаунт Google — одно место (N8N_GOOGLE_TEMPLATES, 1.3). `servicesUsed` — занятые
-   * места аккаунта (Notion и аккаунты Google), `googleAccounts` — `sub` уже подключённых аккаунтов
-   * Google (Таблица и шаблоны): тот же аккаунт места не занимает.
+   * Тариф: один аккаунт Google — одно место (N8N_GOOGLE_TEMPLATES, 1.3). Аккаунт Google шаблонов
+   * занимает место, только когда на нём включён шаблон Google или это аккаунт Google Таблицы;
+   * иначе он «только для записей» агента-работника и места не занимает (решение владельца
+   * 16.12.2026). Подключение поэтому требует только тарифа, а место проверяется при включении
+   * первого шаблона Google. `servicesUsed` — занятые места аккаунта (Notion, amoCRM и аккаунты
+   * Google по этому правилу), `templatesAccountCounted` — аккаунт шаблонов уже занимает место.
    */
   tiers?: {
     enforced: () => boolean;
     tierOf: (userId: string) => TierId | null;
     servicesUsed: (userId: string) => number;
-    googleAccounts: (userId: string) => string[];
+    templatesAccountCounted: (userId: string) => boolean;
   };
   templates?: {
     store: AutomationDeploymentStore;
@@ -183,19 +186,10 @@ export function createGoogleTemplatesRouter({
     };
   };
 
-  /**
-   * Место в тарифе. `sub` неизвестен до обмена кода: тогда подключённый аккаунт Google (Таблица или
-   * шаблоны) считается тем же — точная проверка после обмена.
-   */
-  const refusedByTier = (userId: string, response: Response, sub?: string) => {
-    if (!tiers?.enforced()) return false;
-    const accounts = tiers.googleAccounts(userId);
-    const check = checkServiceConnect({
-      tier: tiers.tierOf(userId),
-      used: tiers.servicesUsed(userId),
-      alreadyConnected: sub === undefined ? accounts.length > 0 : accounts.includes(sub),
-    });
-    if (check.ok) return false;
+  const sendTierRefusal = (
+    response: Response,
+    check: Exclude<ServiceConnectCheck, { ok: true }>,
+  ) => {
     response.status(403).json({
       error: {
         code: check.code,
@@ -212,6 +206,34 @@ export function createGoogleTemplatesRouter({
             : { pricingUrl: '/pricing' },
       },
     });
+  };
+
+  /**
+   * Подключение Google шаблонов: нужен активный тариф, место — нет (аккаунт может быть «только для
+   * записей»). Место проверяет включение первого шаблона Google (`refusedSlot`).
+   */
+  const refusedByTier = (userId: string, response: Response) => {
+    if (!tiers?.enforced()) return false;
+    const check = checkServiceConnect({
+      tier: tiers.tierOf(userId),
+      used: 0,
+      alreadyConnected: true,
+    });
+    if (check.ok) return false;
+    sendTierRefusal(response, check);
+    return true;
+  };
+
+  /** Первый шаблон Google на аккаунте «только для записей» занимает место внешнего сервиса. */
+  const refusedSlot = (userId: string, response: Response) => {
+    if (!tiers?.enforced() || tiers.templatesAccountCounted(userId)) return false;
+    const check = checkServiceConnect({
+      tier: tiers.tierOf(userId),
+      used: tiers.servicesUsed(userId),
+      alreadyConnected: false,
+    });
+    if (check.ok) return false;
+    sendTierRefusal(response, check);
     return true;
   };
 
@@ -401,9 +423,8 @@ export function createGoogleTemplatesRouter({
       );
       return;
     }
-    // Точная проверка места: другой аккаунт Google — новое место. Шаг Gmail — тот же аккаунт
-    // (другой отклонит connect, отозвав только новый доступ): место уже занято им.
-    if (!gmailStep && refusedByTier(userId, response, grant.identity.sub)) {
+    // Тариф мог кончиться, пока владелец был в Google. Место здесь не нужно (см. refusedByTier).
+    if (!gmailStep && refusedByTier(userId, response)) {
       await revokeGoogleToken(grant.refreshToken, fetchImpl);
       return;
     }
@@ -487,6 +508,7 @@ export function createGoogleTemplatesRouter({
         sendTemplateError(response, new DeploymentError('template_unknown'));
         return;
       }
+      if (refusedSlot(userId, response)) return;
       const body = (request.body ?? {}) as {
         fields?: unknown;
         language?: unknown;

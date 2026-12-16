@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -19,6 +20,7 @@ import {
   type WorkerView,
   type WorkerWeekday,
 } from '@/features/builder/api';
+import { TIERS } from '@/features/billing/tiers';
 import { DiscoveryApiError } from '@/features/discovery/api';
 import type { Language } from '@/features/preferences/preferences-store';
 import { useTranslation, type TranslationKey } from '@/i18n';
@@ -28,7 +30,8 @@ import { CatalogBlock } from './catalog-block';
 
 /**
  * Агент-работник в кабинете бота (docs/AGENT_WORKER_V1.md): настройки записи и раздел «Записи».
- * Виден только аккаунту пилота: иначе (и если сервер раздела не знает) ничего не показывается.
+ * Без тарифа, в который входит запись (Start, Growth), — строка об этом со ссылкой на «Тарифы» и уже
+ * созданные записи (они продолжают работать). Раздел выключен или сервер его не знает — ничего.
  * `onConversations` — разговоры, у которых есть записи: окно удаления разговора о них говорит.
  * Передавайте стабильную функцию (сеттер состояния): от неё зависит загрузка списка.
  */
@@ -63,8 +66,8 @@ export function BookingSection({
     fetchWorker(id).then(
       (loaded) => {
         if (!alive) return;
-        if (!loaded.available) setHidden(true);
-        else setView(loaded);
+        if (loaded.available || loaded.access === 'tier_required') setView(loaded);
+        else setHidden(true);
       },
       () => alive && setHidden(true),
     );
@@ -95,6 +98,7 @@ export function BookingSection({
         {t('builder.bot.booking.title')}
       </h2>
       <p className="mt-2 text-[14px] leading-6 text-muted">{t('builder.bot.booking.lead')}</p>
+      {view.access === 'tier_required' ? <TierRequired /> : null}
       <BookingList
         id={id}
         timeZone={view.settings.timeZone}
@@ -102,9 +106,38 @@ export function BookingSection({
         error={listError}
         onChanged={reload}
       />
-      <WorkerForm id={id} view={view} onSaved={(next) => setView(next)} />
-      {view.prices ? <CatalogBlock id={id} view={view} onSaved={(next) => setView(next)} /> : null}
+      {view.available ? (
+        <>
+          <WorkerForm id={id} view={view} onSaved={(next) => setView(next)} />
+          {view.prices ? (
+            <CatalogBlock id={id} view={view} onSaved={(next) => setView(next)} />
+          ) : null}
+        </>
+      ) : null}
     </section>
+  );
+}
+
+/** Тарифы, в которые входит запись клиентов (services/tiers.ts → plan-facts.json). */
+const BOOKING_TIERS = TIERS.filter((tier) => tier.bookingWorker).map((tier) => tier.name);
+
+/** Без нужного тарифа: новых записей нет, уже созданные работают. */
+function TierRequired() {
+  const { t, language } = useTranslation();
+  const names = BOOKING_TIERS.join(language === 'en' ? ' and ' : ' и ');
+  return (
+    <div
+      data-testid="booking-tier-required"
+      className="mt-4 rounded-lg bg-surface-2 px-4 py-3 text-[14px] leading-6 text-text"
+    >
+      <p>
+        {t('builder.bot.booking.tierRequired', { tiers: names })}{' '}
+        <Link to="/pricing" className="text-accent underline-offset-4 hover:underline">
+          {t('builder.bot.booking.tierLink')}
+        </Link>
+      </p>
+      <p className="mt-1 text-muted">{t('builder.bot.booking.tierKeeps')}</p>
+    </div>
   );
 }
 
@@ -411,6 +444,7 @@ const smallInput = cn(inputClass, 'sm:max-w-[9rem]');
 
 const PROBLEM_KEY: Record<WorkerProblem, TranslationKey> = {
   not_available: 'builder.bot.booking.problem.not_available',
+  tier_required: 'builder.bot.booking.problem.tier_required',
   not_platform: 'builder.bot.booking.problem.not_platform',
   google_not_connected: 'builder.bot.booking.problem.google_not_connected',
   google_reconnect: 'builder.bot.booking.problem.google_reconnect',

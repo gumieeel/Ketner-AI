@@ -216,6 +216,7 @@ test('тарифы на сайте совпадают с services/tiers.ts', (t)
       externalServices: tier.externalServices,
       integrationHelp: tier.integrationHelp,
       analysesPerDay: tier.analysesPerDay,
+      bookingWorker: tier.bookingWorker,
     })),
   );
 });
