@@ -1,17 +1,29 @@
 /**
- * Агент-работник (docs/AGENT_WORKER_V1.md): пилот — только аккаунт владельца, на его собственном
- * решении (раздел 14, пункт 8). Открыть всем — отдельное решение после пилота, решения о тарифе и о
- * пути платформы для всех ботов (раздел 13, пункт 8).
+ * Агент-работник (docs/AGENT_WORKER_V1.md): запись клиентов.
  *
- * Работает только при всех условиях сразу: переключатель или пилот (здесь); таблица 0022 в списке
- * миграций; бот на пути платформы (`BOT_PLATFORM_RUNTIME` — инструменты есть только там); подключён
- * Google шаблонов с разрешением Календаря. Срочно выключить без выкладки кода — убрать id решения из
- * `BOT_PLATFORM_RUNTIME` в окружении: инструменты записи пропадут из разговора, записи останутся.
+ * Доступ (решение владельца 16.12.2026, AGENT_WORKER_V1, раздел 13, пункт 8):
+ * - аккаунт пилота — всегда;
+ * - остальные — если тарифы включены (`tierEnforced()`), то с активным тарифом, в который входит
+ *   запись (`bookingWorker` в services/tiers.ts: Start и Growth); тарифы выключены — всем.
+ * - Тариф кончился: новых записей нет (инструментов записи у бота нет), а уже созданные работают —
+ *   решения владельца, напоминания, копия в Календаре (`agentWorkerServiceOn`).
+ *
+ * Аварийный выключатель без выкладки кода: `AGENT_WORKER=off` в окружении — инструменты записи
+ * пропадают из разговора, напоминания и обход копий в Календаре останавливаются, записи остаются в
+ * базе; «Записи» в кабинете владельца видны. Путь платформы для ботов при этом не меняется
+ * (`BOT_PLATFORM_RUNTIME`).
+ *
+ * Работает только при всех условиях сразу: доступ (здесь); таблица 0022 в списке миграций; бот на
+ * пути платформы (`BOT_PLATFORM_RUNTIME` — инструменты есть только там); подключён Google шаблонов
+ * с разрешением Календаря.
  */
 
+import { tierEnforced } from '../../billing/tier-usage.js';
 import { MIGRATIONS } from '../../db/migration-list.js';
+import { tierById, type TierId } from '../../services/tiers.js';
 
-export const AGENT_WORKER_ENABLED = false;
+/** Открыт не только пилоту: дальше решает тариф (`agentWorkerAccess`). */
+export const AGENT_WORKER_ENABLED = true;
 
 /** Пилот: аккаунт владельца (тот же, что в пилотах Google, Telegram и Notion). */
 export const AGENT_WORKER_PILOT_ACCOUNTS: readonly string[] = [
@@ -23,6 +35,7 @@ export const AGENT_WORKER_MIGRATION_ID = '0022_agent_worker';
 let override: boolean | null = null;
 let pilotOverride: readonly string[] | null = null;
 let schemaOverride: boolean | null = null;
+let killOverride: boolean | null = null;
 
 function guard(what: string): void {
   if (process.env.NODE_ENV === 'production') {
@@ -55,18 +68,61 @@ export function agentWorkerSchemaReady(): boolean {
   );
 }
 
-/** Агент-работник для аккаунта: схема и переключатель или пилот. Остальное проверяет вызывающий. */
-export function agentWorkerEnabledFor(userId: string | null | undefined): boolean {
-  if (!agentWorkerSchemaReady()) return false;
-  if (override ?? AGENT_WORKER_ENABLED) return true;
-  return Boolean(userId) && (pilotOverride ?? AGENT_WORKER_PILOT_ACCOUNTS).includes(userId!);
+/** Только для тестов: `AGENT_WORKER=off` или нет; `null` — по окружению. */
+export function setAgentWorkerKilledForTests(killed: boolean | null): void {
+  guard('Agent worker kill switch');
+  killOverride = killed;
+}
+
+/** `AGENT_WORKER=off` (без учёта регистра и пробелов). Любое другое значение — как без переменной. */
+export function parseAgentWorkerKill(value: string | undefined): boolean {
+  return value?.trim().toLowerCase() === 'off';
+}
+
+/** Аварийный выключатель агента-работника. */
+export function agentWorkerKilled(): boolean {
+  return killOverride ?? parseAgentWorkerKill(process.env.AGENT_WORKER);
+}
+
+const pilot = () => pilotOverride ?? AGENT_WORKER_PILOT_ACCOUNTS;
+
+/**
+ * Доступ аккаунта к новым записям: `open` — можно; `tier_required` — нужен тариф, в который входит
+ * запись (карточка показывает «входит в тарифы Start и Growth»); `off` — раздела нет.
+ */
+export type AgentWorkerAccess = 'open' | 'tier_required' | 'off';
+
+export function agentWorkerAccess(
+  userId: string | null | undefined,
+  tierOf: (userId: string) => TierId | null,
+): AgentWorkerAccess {
+  if (!agentWorkerSchemaReady() || agentWorkerKilled()) return 'off';
+  if (userId && pilot().includes(userId)) return 'open';
+  if (!(override ?? AGENT_WORKER_ENABLED)) return 'off';
+  if (!tierEnforced()) return 'open';
+  const tier = userId ? tierOf(userId) : null;
+  return tier && tierById(tier).bookingWorker ? 'open' : 'tier_required';
+}
+
+/** Новые записи для аккаунта. Без `tierOf` тариф неизвестен: открыто только пилоту (или без тарифов). */
+export function agentWorkerEnabledFor(
+  userId: string | null | undefined,
+  tierOf: (userId: string) => TierId | null = () => null,
+): boolean {
+  return agentWorkerAccess(userId, tierOf) === 'open';
+}
+
+/**
+ * Уже созданные записи работают (напоминания, копия в Календаре, обход): есть схема, нет
+ * `AGENT_WORKER=off`, открыто хоть кому-то. Тариф здесь не проверяется: клиент на запись рассчитывает.
+ */
+export function agentWorkerServiceOn(): boolean {
+  return (
+    agentWorkerSchemaReady() &&
+    !agentWorkerKilled() &&
+    ((override ?? AGENT_WORKER_ENABLED) || pilot().length > 0)
+  );
 }
 
 /** Открыто ли хоть кому-то (обход синхронизации). */
-export function agentWorkerEnabledForAnyone(): boolean {
-  return (
-    agentWorkerSchemaReady() &&
-    ((override ?? AGENT_WORKER_ENABLED) ||
-      (pilotOverride ?? AGENT_WORKER_PILOT_ACCOUNTS).length > 0)
-  );
-}
+export const agentWorkerEnabledForAnyone = agentWorkerServiceOn;

@@ -285,14 +285,25 @@ test('раздел выключили, а Google подключён: карто�
   assert.equal(h.n8n.credentials.size, 0);
 });
 
-test('тариф: один аккаунт Google — одно место вместе с Таблицей; другой аккаунт — второе', async (t) => {
+test('тариф: аккаунт Google только для записей места не занимает; первый шаблон Google — занимает', async (t) => {
   setTierEnforcedForTests(true);
   t.after(() => setTierEnforcedForTests(false));
   const tiers = new AccountTiers(new DocStore<AccountTier>(`account_tiers_gt_${Math.random()}`));
   const { server, h } = await setup(t, { tiers });
   const owner = await signup(server, 'seats');
+  h.solutions.set('sol-seats', {
+    id: 'sol-seats',
+    ownerId: owner.user.id,
+    name: 'Агент',
+  } as unknown as Solution);
+
+  // Без тарифа подключить нельзя даже «только для записей».
+  const noTier = await call(server, owner, 'POST', '/start', {});
+  assert.equal(noTier.status, 403);
+  assert.equal((await readJson<{ error: { code: string } }>(noTier)).error.code, 'tier_required');
+
   await tiers.set(owner.user.id, 'start', 'admin');
-  // Таблица уже на этом аккаунте Google: место занято, но тем же аккаунтом.
+  // Таблица на аккаунте 1 — единственное место Start занято.
   await server.googleConnectionStore.connect({
     userId: owner.user.id,
     googleSub: 'google-sub-1',
@@ -302,31 +313,72 @@ test('тариф: один аккаунт Google — одно место вме�
     spreadsheet: { id: 'sheet-1', url: 'https://docs.google.com/spreadsheets/d/sheet-1' },
   });
 
+  // Другой аккаунт Google для записей подключается: места он не занимает.
   h.google.grant = { ...h.google.grant, sub: 'google-sub-2', refreshToken: '1//refresh-2' };
-  const otherAccount = await call(
+  const bookingsOnly = await call(
     server,
     owner,
     'POST',
     '/confirm',
     await startAndCallback(server, owner),
   );
-  assert.equal(otherAccount.status, 403);
-  assert.equal(
-    (await readJson<{ error: { code: string } }>(otherAccount)).error.code,
-    'service_limit',
-  );
-  assert.ok(h.google.revoked.includes('1//refresh-2'), 'доступ другого аккаунта отозван');
+  assert.equal(bookingsOnly.status, 200);
+  assert.equal((await readJson<Card>(bookingsOnly)).tier?.servicesUsed, 1);
+  assert.ok(!h.google.revoked.includes('1//refresh-2'));
 
+  // Первый шаблон Google на нём — второе место: на Start его нет.
+  const template = () =>
+    call(server, owner, 'PUT', '/templates/sol-seats/lead_to_google_calendar', {
+      fields: { delayMinutes: 15, durationMinutes: 60 },
+    });
+  const refused = await template();
+  assert.equal(refused.status, 403);
+  const body = await readJson<{
+    error: { code: string; details: { used: number; limit: number } };
+  }>(refused);
+  assert.equal(body.error.code, 'service_limit');
+  assert.deepEqual([body.error.details.used, body.error.details.limit], [1, 1]);
+  assert.equal(h.deployments.listOf(owner.user.id).length, 0, 'шаблон не создан');
+
+  // На Growth (2 места) — включается, и аккаунт 2 теперь занимает место.
+  await tiers.set(owner.user.id, 'growth', 'admin');
+  assert.equal((await template()).status, 200);
+  const card = await readJson<Card>(await call(server, owner, 'GET', ''));
+  assert.equal(card.tier?.servicesUsed, 2);
+  // Тот же шаблон ещё раз (смена полей) — место уже занято им, отказа нет и на Start.
+  await tiers.set(owner.user.id, 'start', 'admin');
+  assert.equal((await template()).status, 200);
+});
+
+test('тариф: аккаунт шаблонов совпадает с аккаунтом Таблицы — шаблон Google не занимает второе место', async (t) => {
+  setTierEnforcedForTests(true);
+  t.after(() => setTierEnforcedForTests(false));
+  const tiers = new AccountTiers(new DocStore<AccountTier>(`account_tiers_gt_${Math.random()}`));
+  const { server, h } = await setup(t, { tiers });
+  const owner = await signup(server, 'same-seat');
+  h.solutions.set('sol-same', {
+    id: 'sol-same',
+    ownerId: owner.user.id,
+    name: 'Агент',
+  } as unknown as Solution);
+  await tiers.set(owner.user.id, 'start', 'admin');
+  await server.googleConnectionStore.connect({
+    userId: owner.user.id,
+    googleSub: 'google-sub-1',
+    googleEmail: 'owner@example.com',
+    scopes: ['openid'],
+    refreshToken: '1//sheets',
+    spreadsheet: { id: 'sheet-1', url: 'https://docs.google.com/spreadsheets/d/sheet-1' },
+  });
   h.google.grant = { ...h.google.grant, sub: 'google-sub-1', refreshToken: '1//refresh-1' };
-  const sameAccount = await call(
-    server,
-    owner,
-    'POST',
-    '/confirm',
-    await startAndCallback(server, owner),
-  );
-  assert.equal(sameAccount.status, 200);
-  assert.equal((await readJson<Card>(sameAccount)).tier?.servicesUsed, 1);
+  const same = await call(server, owner, 'POST', '/confirm', await startAndCallback(server, owner));
+  assert.equal(same.status, 200);
+  const enabled = await call(server, owner, 'PUT', '/templates/sol-same/lead_to_google_calendar', {
+    fields: { delayMinutes: 15, durationMinutes: 60 },
+  });
+  assert.equal(enabled.status, 200);
+  const card = await readJson<Card>(await call(server, owner, 'GET', ''));
+  assert.equal(card.tier?.servicesUsed, 1);
 });
 
 test('подключение просит только Календарь; «Разрешить Gmail» — только пилоту Gmail', async (t) => {

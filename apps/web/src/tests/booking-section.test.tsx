@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookingView, WorkerSettings, WorkerView } from '@/features/builder/api';
 import { BookingSection } from '@/pages/solutions/booking-section';
@@ -97,6 +98,44 @@ describe('«Запись клиентов» в кабинете бота', () =>
       expect(calls.some((call) => call.path.endsWith('/bookings'))).toBe(false);
       unmount();
     }
+  });
+
+  it('нет тарифа с записью: строка «входит в тарифы Start и Growth», ссылка на «Тарифы», записи видны, настроек нет', async () => {
+    const calls = stubFetch((call) =>
+      call.path.endsWith('/bookings')
+        ? json(200, { bookings: [booking()] })
+        : json(200, {
+            worker: view({
+              available: false,
+              access: 'tier_required',
+              problems: ['tier_required'],
+            }),
+          }),
+    );
+    render(
+      <MemoryRouter>
+        <BookingSection id="b1" onConversations={() => {}} />
+      </MemoryRouter>,
+    );
+    const notice = await screen.findByTestId('booking-tier-required');
+    expect(notice).toHaveTextContent('Запись клиентов входит в тарифы Start и Growth.');
+    expect(notice).toHaveTextContent(/Уже созданные работают/);
+    expect(within(notice).getByRole('link', { name: 'Тарифы' })).toHaveAttribute(
+      'href',
+      '/pricing',
+    );
+    await waitFor(() => expect(calls.some((call) => call.path.endsWith('/bookings'))).toBe(true));
+    expect(await screen.findByText(/Анна/)).toBeInTheDocument();
+    expect(screen.queryByText('Настройки записи')).toBeNull();
+  });
+
+  it('раздел выключен (AGENT_WORKER=off) — ничего не показывается', async () => {
+    const calls = stubFetch(() =>
+      json(200, { worker: view({ available: false, access: 'off', problems: ['not_available'] }) }),
+    );
+    const { container } = render(<BookingSection id="b1" onConversations={() => {}} />);
+    await waitFor(() => expect(calls.length).toBe(1));
+    await waitFor(() => expect(container.innerHTML).toBe(''));
   });
 
   it('включение: сервер отказал — список того, что мешает; календарь в запросе не уходит', async () => {

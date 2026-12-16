@@ -41,6 +41,11 @@ describe('страница «Тарифы»', () => {
     expect(growth).toHaveTextContent('2 ч помощи с подключением в месяц');
     expect(screen.getByTestId('tier-business')).toHaveTextContent('5 внешних сервисов');
     expect(screen.getByTestId('tier-scale')).toHaveTextContent('15 внешних сервисов');
+    // Запись клиентов — только Start и Growth (решение владельца 16.12.2026).
+    expect(screen.getByTestId('tier-start-booking')).toHaveTextContent('Запись клиентов агентом');
+    expect(screen.getByTestId('tier-growth-booking')).not.toHaveTextContent('не входит');
+    expect(screen.getByTestId('tier-business-booking')).toHaveTextContent('не входит');
+    expect(screen.getByTestId('tier-scale-booking')).toHaveTextContent('не входит');
     expect(document.body.textContent).not.toMatch(/появятся позже/);
     // Каналы — не внешние сервисы.
     expect(document.body.textContent).toMatch(

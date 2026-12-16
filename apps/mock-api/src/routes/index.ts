@@ -58,7 +58,7 @@ import { startDraftSweep } from '../builder/draft-mode.js';
 import { startWorkerSweep } from '../builder/worker/runtime.js';
 import { PostgresBookingStore } from '../builder/worker/store.js';
 import { agentWorkerEnabledForAnyone } from '../builder/worker/worker-switch.js';
-import type { N8nDelivery } from '../n8n/delivery.js';
+import { providerOf, type N8nDelivery } from '../n8n/delivery.js';
 import type { AutomationDeploymentStore } from '../n8n/deployment-store.js';
 import type { Deployments } from '../n8n/deployments.js';
 import { n8nAdapter } from '../n8n/runtime.js';
@@ -767,19 +767,36 @@ export function createApiRouter(deps: ApiDeps): Router {
     const connection = activeGoogleStore.get(userId);
     return connection && connection.status !== 'disconnected' ? connection.googleSub : null;
   };
+  // Аккаунт Google шаблонов занимает место, только когда на нём включён шаблон Google: без шаблонов
+  // он «только для записей» агента-работника (решение владельца 16.12.2026, AGENT_WORKER_V1, 13).
+  // Место проверяется при включении первого шаблона Google (routes/google-templates-integration.ts).
+  const googleTemplatesInUse = (userId: string) =>
+    n8nDeps.templates?.store
+      .listOf(userId)
+      .some((item) => item.status !== 'removed' && providerOf(item) === 'google') ?? false;
+  const templatesAccountOf = (userId: string) => {
+    const templates = n8nDeps.store.activeOf(userId, 'google');
+    return templates && googleTemplatesInUse(userId) ? templates.accountRef : null;
+  };
   const googleAccountsOf = (userId: string) => {
     const subs = new Set<string>();
     const sheets = sheetsSubOf(userId);
     if (sheets) subs.add(sheets);
-    const templates = n8nDeps.store.activeOf(userId, 'google');
-    if (templates) subs.add(templates.accountRef);
+    const templates = templatesAccountOf(userId);
+    if (templates) subs.add(templates);
     return [...subs];
   };
   /** Для Таблицы: всё, кроме её собственного места (шаблоны на том же аккаунте — не в счёт). */
   const besidesSheetsOf = (userId: string) => {
     const sheets = sheetsSubOf(userId);
+    const templates = templatesAccountOf(userId);
+    return notionServicesOf(userId) + (templates && templates !== sheets ? 1 : 0);
+  };
+  /** Аккаунт шаблонов уже занимает место: на нём есть шаблон Google или это аккаунт Таблицы. */
+  const templatesAccountCounted = (userId: string) => {
     const templates = n8nDeps.store.activeOf(userId, 'google');
-    return notionServicesOf(userId) + (templates && templates.accountRef !== sheets ? 1 : 0);
+    if (!templates) return false;
+    return googleTemplatesInUse(userId) || templates.accountRef === sheetsSubOf(userId);
   };
   // Google Таблицы (этап F): выключено переключателем googleSheets — все адреса отвечают 503,
   // заявки в таблицу не пишутся, обход не идёт.
@@ -853,7 +870,7 @@ export function createApiRouter(deps: ApiDeps): Router {
           notionServicesOf(userId) +
           googleAccountsOf(userId).length +
           (deps.otherExternalServices?.(userId) ?? 0),
-        googleAccounts: googleAccountsOf,
+        templatesAccountCounted,
       },
     }),
   );
@@ -963,6 +980,8 @@ export function createApiRouter(deps: ApiDeps): Router {
       connections: n8nDeps.store,
       google: () => deps.googleTemplates?.connections ?? defaultGoogleTemplateConnections,
       timeZoneOf: (userId) => activeGooglePrefs.timeZoneOf(userId),
+      // Доступ к новым записям: тариф, в который входит запись (Start, Growth) — worker-switch.ts.
+      tierOf: (userId) => activeAccountTiers.tierOf(userId),
       notify: async (userId, notice) => {
         await sendOwnerNotice(
           ownerNoticeDeps(),

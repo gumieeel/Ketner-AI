@@ -900,6 +900,7 @@ export interface WorkerCatalog {
 
 export type WorkerProblem =
   | 'not_available'
+  | 'tier_required'
   | 'not_platform'
   | 'google_not_connected'
   | 'google_reconnect'
@@ -908,6 +909,11 @@ export type WorkerProblem =
 
 export interface WorkerView {
   available: boolean;
+  /**
+   * `tier_required` — запись входит в тарифы Start и Growth, а у аккаунта такого нет: карточка
+   * показывает это и уже созданные записи. Нет поля (старый сервер) — как `available`.
+   */
+  access?: 'open' | 'tier_required' | 'off';
   platform: boolean;
   google: 'connected' | 'not_connected' | 'reconnect_required' | 'scope_missing';
   settings: WorkerSettings;

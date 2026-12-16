@@ -325,7 +325,8 @@
         "integrationHelp": {
           "kind": "widget_install"
         },
-        "analysesPerDay": 3
+        "analysesPerDay": 3,
+        "bookingWorker": true
       },
       {
         "id": "growth",
@@ -338,7 +339,8 @@
           "kind": "hours",
           "hoursPerMonth": 2
         },
-        "analysesPerDay": 5
+        "analysesPerDay": 5,
+        "bookingWorker": true
       },
       {
         "id": "business",
@@ -351,7 +353,8 @@
           "kind": "hours",
           "hoursPerMonth": 4
         },
-        "analysesPerDay": 10
+        "analysesPerDay": 10,
+        "bookingWorker": false
       },
       {
         "id": "scale",
@@ -364,7 +367,8 @@
           "kind": "hours",
           "hoursPerMonth": 4
         },
-        "analysesPerDay": 20
+        "analysesPerDay": 20,
+        "bookingWorker": false
       }
     ]
   }
