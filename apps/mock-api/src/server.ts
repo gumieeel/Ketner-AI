@@ -90,13 +90,11 @@ async function startOpsAlerts(): Promise<void> {
     status: migrations.status,
     ...(migrations.status === 'failed' ? { error: migrations.error } : {}),
   });
-  const evalKey = config.openRouterEvalKey;
   startOpsSweep({
     sql: getDiscoverySql,
     n8nHealthy: async () => (await n8nAdapter()?.healthy()) ?? null,
     serviceKeyRemaining: () =>
       openRouterRemaining(config.openRouterBaseUrl, config.openRouterApiKey),
-    evalKeyRemaining: evalKey ? () => openRouterRemaining(config.openRouterBaseUrl, evalKey) : null,
   });
   // Канарейка: скрытый бот Ketner, вопросы — себе же по публичному адресу бота (docs/OPS_CANARY.md).
   startCanary({ slug: config.canaryBotSlug, baseUrl: `http://127.0.0.1:${config.port}` });

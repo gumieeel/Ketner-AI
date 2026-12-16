@@ -96,9 +96,8 @@ export interface OpsSweepDeps {
   sql: () => SqlRunner | null;
   /** Проверка n8n: `null` — не настроен. */
   n8nHealthy: () => Promise<boolean | null>;
-  /** Остатки ключей: сервиса и проверок (`null` — не узнать). */
+  /** Остаток ключа сервиса (`null` — не узнать). */
   serviceKeyRemaining: () => Promise<number | null>;
-  evalKeyRemaining: (() => Promise<number | null>) | null;
   now?: () => number;
   log?: (message: string, error?: unknown) => void;
 }
@@ -123,10 +122,7 @@ export async function runOpsSweep(deps: OpsSweepDeps, tick: number): Promise<voi
     );
   });
   if (tick % BALANCE_EVERY === 0) {
-    await step('OpenRouter', async () => {
-      await monitor.balance('service', await deps.serviceKeyRemaining());
-      if (deps.evalKeyRemaining) await monitor.balance('evals', await deps.evalKeyRemaining());
-    });
+    await step('OpenRouter', async () => monitor.balance(await deps.serviceKeyRemaining()));
   }
 }
 

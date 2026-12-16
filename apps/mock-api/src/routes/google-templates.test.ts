@@ -48,7 +48,12 @@ interface Card {
   status: string | null;
   email: string | null;
   grants: { calendar: boolean; gmail: boolean };
-  tier: null | { active: boolean; servicesUsed: number; servicesLimit: number };
+  tier: null | {
+    active: boolean;
+    servicesUsed: number;
+    servicesLimit: number;
+    templatesCounted: boolean;
+  };
 }
 
 async function setup(
@@ -323,7 +328,9 @@ test('тариф: аккаунт Google только для записей ме�
     await startAndCallback(server, owner),
   );
   assert.equal(bookingsOnly.status, 200);
-  assert.equal((await readJson<Card>(bookingsOnly)).tier?.servicesUsed, 1);
+  const bookingsCard = (await readJson<Card>(bookingsOnly)).tier;
+  assert.equal(bookingsCard?.servicesUsed, 1);
+  assert.equal(bookingsCard?.templatesCounted, false, 'кабинет знает: шаблону нужно место');
   assert.ok(!h.google.revoked.includes('1//refresh-2'));
 
   // Первый шаблон Google на нём — второе место: на Start его нет.
@@ -345,6 +352,7 @@ test('тариф: аккаунт Google только для записей ме�
   assert.equal((await template()).status, 200);
   const card = await readJson<Card>(await call(server, owner, 'GET', ''));
   assert.equal(card.tier?.servicesUsed, 2);
+  assert.equal(card.tier?.templatesCounted, true);
   // Тот же шаблон ещё раз (смена полей) — место уже занято им, отказа нет и на Start.
   await tiers.set(owner.user.id, 'start', 'admin');
   assert.equal((await template()).status, 200);

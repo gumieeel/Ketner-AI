@@ -29,6 +29,11 @@ export interface GoogleTemplatesStatus {
     name: string | null;
     servicesUsed: number;
     servicesLimit: number;
+    /**
+     * Аккаунт шаблонов уже занимает место тарифа (включён шаблон Google или это аккаунт Таблицы).
+     * Иначе он «только для записей»: подключение места не требует, первый шаблон Google — требует.
+     */
+    templatesCounted?: boolean;
   } | null;
 }
 
