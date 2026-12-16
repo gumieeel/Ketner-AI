@@ -27,7 +27,7 @@ export interface CanaryQuestion {
 export const CANARY_QUESTIONS: readonly CanaryQuestion[] = [
   {
     question: 'Сколько стоит проверка канарейки?',
-    expect: /4[\s ,.]?321/,
+    expect: /4[\s\u00a0,.]?321/,
     label: 'цена',
   },
   {

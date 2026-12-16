@@ -12,7 +12,8 @@ export type OpsSignalKind =
   | 'n8n'
   | 'deliveries'
   | 'google_revoked'
-  | 'openrouter';
+  | 'openrouter'
+  | 'canary';
 
 export interface OpsSignal {
   kind: OpsSignalKind;

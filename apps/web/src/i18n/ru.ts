@@ -992,6 +992,7 @@ export const ru = {
   'admin.health.signal.deliveries': 'Журнал доставок',
   'admin.health.signal.google_revoked': 'Доступ Google',
   'admin.health.signal.openrouter': 'Остаток OpenRouter',
+  'admin.health.signal.canary': 'Канарейка (тестовый бот)',
   'admin.freeBudget.title': 'Бесплатное создание сегодня (UTC)',
   'admin.freeBudget.value': '{spent} $ из {limit} $ ({percent}%)',
   'admin.freeBudget.hint':
