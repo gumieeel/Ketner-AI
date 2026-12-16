@@ -206,6 +206,7 @@ function LaunchStep({ details, overview, launch, diagram, google }: Loaded) {
                 <>
                   {t(`builder.ready.${readiness.reason}` as TranslationKey, {
                     failed: String(readiness.failed ?? 0),
+                    placeholders: String(readiness.placeholders ?? 0),
                   })}{' '}
                   <Link
                     to={`/solutions/${solution.id}`}

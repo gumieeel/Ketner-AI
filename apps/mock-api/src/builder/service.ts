@@ -12,6 +12,7 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { newBotAutomations, templatesFromFlow } from './automations.js';
+import { placeholdersLeft, starterDraft, type StarterId } from './starters.js';
 import {
   AUTO_CHECKS_PER_DAY,
   AUTO_CHECK_MIN_SERVICE_POOL_LEFT,
@@ -196,16 +197,24 @@ export type Readiness =
   | { ready: true }
   | {
       ready: false;
-      reason: 'no_cases' | 'not_tested' | 'outdated' | 'running' | 'failed_cases';
+      reason: 'placeholders' | 'no_cases' | 'not_tested' | 'outdated' | 'running' | 'failed_cases';
       failed?: number;
+      /** Сколько меток `[ЗАПОЛНИТЕ: …]` осталось (причина `placeholders`). */
+      placeholders?: number;
     };
 
-/** Можно ли включить текущую версию: все кейсы прошли на ней, кейсы с тех пор не менялись. */
+/**
+ * Можно ли включить текущую версию: в настройках не осталось меток заготовки `[ЗАПОЛНИТЕ: …]`
+ * (builder/starters.ts), все кейсы прошли на ней, кейсы с тех пор не менялись.
+ */
 export function readiness(
   solution: Solution,
   cases: readonly TestCase[],
   run: TestRun | null,
+  config?: AssistantConfig,
 ): Readiness {
+  const left = config ? placeholdersLeft(config, solution.bot) : 0;
+  if (left > 0) return { ready: false, reason: 'placeholders', placeholders: left };
   if (cases.length === 0) return { ready: false, reason: 'no_cases' };
   if (!run) return { ready: false, reason: 'not_tested' };
   if (run.status === 'running') return { ready: false, reason: 'running' };
@@ -444,6 +453,65 @@ export class BuilderService {
       [],
     );
     return { ok: true, solution, created: true };
+  }
+
+  /**
+   * Агент для клиентов из заготовки ниши (builder/starters.ts): без модели и бесплатно. Данные
+   * бизнеса — метки `[ЗАПОЛНИТЕ: …]`; пока они есть, включить агента нельзя (`readiness`). Запись
+   * (агент-работник) — с умолчаниями ниши, но выключена: её включает владелец.
+   */
+  async createFromStarter(
+    caller: BuilderCaller,
+    input: { starter: StarterId; name?: string; timeZone?: string },
+  ): Promise<Ok<{ solution: Solution }> | BuilderError> {
+    const limit = await this.overLimit(caller);
+    if (limit) return limit;
+    const id = randomUUID();
+    const iso = this.now().toISOString();
+    const draft = starterDraft(input.starter, caller.language, {
+      ...(input.name ? { name: input.name } : {}),
+      ...(input.timeZone ? { timeZone: input.timeZone } : {}),
+    });
+    const template = TEMPLATES.customer_bot;
+    const bot: BotSettings = {
+      slug: await this.freeSlug(draft.config.name),
+      greeting: draft.greeting,
+      quickReplies: draft.quickReplies,
+      dailyCapCredits: DEFAULT_BOT_DAILY_CAP,
+      corrections: [],
+      automations: newBotAutomations([]),
+      ...(draft.worker ? { worker: draft.worker } : {}),
+    };
+    const solution: Solution = {
+      id,
+      ownerId: caller.userId,
+      type: template.storageType,
+      template: template.id,
+      bot,
+      status: 'draft',
+      name: draft.config.name,
+      currentVersion: 1,
+      activeVersion: null,
+      source: null,
+      createdAt: iso,
+      updatedAt: iso,
+      version: 1,
+    };
+    const cases: TestCase[] = draft.cases.map((item, position) => ({
+      id: randomUUID(),
+      solutionId: id,
+      position,
+      input: item.input,
+      criteria: item.criteria,
+      createdAt: iso,
+      updatedAt: iso,
+    }));
+    await this.deps.store.createSolution(
+      solution,
+      { solutionId: id, number: 1, config: draft.config, createdAt: iso },
+      cases,
+    );
+    return { ok: true, solution };
   }
 
   /**
@@ -713,7 +781,7 @@ export class BuilderService {
         cases,
         run,
         versions: versionList,
-        readiness: readiness(solution, cases, run),
+        readiness: readiness(solution, cases, run, current.config),
       };
     }
     if (kind !== 'assistant' && isToolConfig(current.config)) {
@@ -1334,6 +1402,10 @@ export class BuilderService {
           en: 'The settings or test cases changed after the check — test again.',
         },
         running: { ru: 'Дождитесь окончания тестов.', en: 'Wait until the tests finish.' },
+        placeholders: {
+          ru: 'В настройках остались места «[ЗАПОЛНИТЕ: …]» — впишите свои данные.',
+          en: 'The settings still have "[FILL IN: …]" spots — add your own details.',
+        },
         failed_cases: {
           ru: 'Не все тест-кейсы пройдены. Исправьте настройки или отметьте кейс пройденным вручную.',
           en: 'Not all test cases passed. Fix the settings or mark the case as passed manually.',
@@ -1345,7 +1417,10 @@ export class BuilderService {
         status: 409,
         code: 'not_ready',
         message: text(caller.language, message.ru, message.en),
-        details: { reason: view.readiness.reason },
+        details: {
+          reason: view.readiness.reason,
+          ...(view.readiness.placeholders ? { placeholders: view.readiness.placeholders } : {}),
+        },
       };
     }
     const launch = await this.launchTierCheck(caller, view.solution);

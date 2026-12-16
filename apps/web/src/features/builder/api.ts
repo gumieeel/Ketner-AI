@@ -166,8 +166,10 @@ export type Readiness =
   | { ready: true }
   | {
       ready: false;
-      reason: 'no_cases' | 'not_tested' | 'outdated' | 'running' | 'failed_cases';
+      reason: 'placeholders' | 'no_cases' | 'not_tested' | 'outdated' | 'running' | 'failed_cases';
       failed?: number;
+      /** Сколько мест «[ЗАПОЛНИТЕ: …]» заготовки осталось (причина `placeholders`). */
+      placeholders?: number;
     };
 
 /** Настройки учебного помощника (инструмент); поле `tool` отличает их от настроек помощника. */
@@ -325,6 +327,39 @@ export async function createFromTemplate(template: string, language: Language, n
     await call<{ solution: SolutionView }>('', {
       method: 'POST',
       ...json({ template, language, ...(name ? { name } : {}) }),
+    })
+  ).solution;
+}
+
+/** Заготовка агента для клиентов по нише (сервер: builder/starters.ts). */
+export interface StarterCard {
+  id: string;
+  label: string;
+  summary: string;
+  /** В заготовке есть умолчания записи (агент-работник выключен до решения владельца). */
+  booking: boolean;
+}
+
+export async function listStarters(): Promise<StarterCard[]> {
+  return (await call<{ starters: StarterCard[] }>('/starters')).starters;
+}
+
+/** Часовой пояс браузера — для умолчаний записи; сервер проверит его сам. */
+function browserTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Агент из заготовки: без модели и бесплатно, черновик с местами «[ЗАПОЛНИТЕ: …]». */
+export async function createFromStarter(starter: string, language: Language) {
+  const timeZone = browserTimeZone();
+  return (
+    await call<{ solution: SolutionView }>('/from-starter', {
+      method: 'POST',
+      ...json({ starter, language, ...(timeZone ? { timeZone } : {}) }),
     })
   ).solution;
 }

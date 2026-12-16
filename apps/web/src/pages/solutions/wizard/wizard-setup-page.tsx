@@ -21,6 +21,7 @@ import {
   type BotOverview,
   type SolutionDetails,
 } from '@/features/builder/api';
+import { configPlaceholders } from '@/features/builder/placeholders';
 import { wizardConnectionsPath, wizardStartPath } from '@/features/builder/wizard';
 import { DiscoveryApiError } from '@/features/discovery/api';
 import { useTranslation, type TranslationKey } from '@/i18n';
@@ -237,6 +238,7 @@ function SettingsPanel({
       aria-label={t('wizard.setup.label')}
       className="rounded-2xl border border-stroke bg-surface p-4 sm:p-5"
     >
+      <PlaceholdersNotice config={config} onOpenKnowledge={() => setTab('knowledge')} />
       <Tabs value={tab} onValueChange={setTab}>
         <TabList aria-label={t('wizard.setup.label')}>
           <Tab value="behavior">{t('wizard.setup.tab.behavior')}</Tab>
@@ -636,6 +638,39 @@ function AutomationsList({
         })}
       </ul>
       {error ? <ErrorNotice error={error} redirect={`/solutions/${solutionId}/setup`} /> : null}
+    </div>
+  );
+}
+
+/**
+ * Агент из заготовки ниши: пока в настройках есть «[ЗАПОЛНИТЕ: …]», его нельзя запустить (сервер,
+ * причина `placeholders`). Подсказка — по тому, что владелец видит в форме сейчас.
+ */
+function PlaceholdersNotice({
+  config,
+  onOpenKnowledge,
+}: {
+  config: AssistantConfig;
+  onOpenKnowledge: () => void;
+}) {
+  const { t } = useTranslation();
+  const left = configPlaceholders(config);
+  const total = left.knowledge + left.other;
+  if (total === 0) return null;
+  return (
+    <div
+      role="status"
+      className="mb-4 rounded-xl border border-stroke bg-surface-2 p-4 text-[14px] leading-6 text-text"
+    >
+      <p className="font-medium">
+        {t('wizard.setup.placeholders.title', { count: String(total) })}
+      </p>
+      <p className="mt-1 text-muted">{t('wizard.setup.placeholders.body')}</p>
+      {left.knowledge > 0 ? (
+        <Button variant="outline" size="sm" className="mt-3" onClick={onOpenKnowledge}>
+          {t('wizard.setup.placeholders.open')}
+        </Button>
+      ) : null}
     </div>
   );
 }
