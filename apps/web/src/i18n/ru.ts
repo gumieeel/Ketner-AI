@@ -2756,7 +2756,8 @@ export const ru = {
   'googleTemplates.denied': 'Вы не дали доступ в Google. Подключите снова, если передумаете.',
   'googleTemplates.error': 'Не получилось. Попробуйте ещё раз через минуту.',
   'googleTemplates.tierRequired': 'Подключение внешних сервисов — на платном тарифе.',
-  'googleTemplates.tierFull': 'На тарифе {tier} подключено внешних сервисов: {used} из {limit}.',
+  'googleTemplates.slotFull':
+    'Шаблон займёт место внешнего сервиса, а на тарифе {tier} занято {used} из {limit}. Google для записи клиентов места не занимает.',
   'googleTemplates.tierLink': 'Тарифы',
   'googleTemplates.pending': 'Не отправлено в Google: {count}.',
   'googleTemplates.backfill': 'Дописать пропущенные',

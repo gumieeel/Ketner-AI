@@ -155,6 +155,84 @@ describe('Google Календарь и Gmail в кабинете агента (�
     expect(start?.body).toEqual({ returnTo: 'http://localhost/solutions/b1' });
   });
 
+  it('тариф: без тарифа подключить нельзя; места заняты — подключить можно, шаблон ждёт места', async () => {
+    let status: Record<string, unknown> = {
+      ...NOT_CONNECTED,
+      tier: {
+        active: false,
+        name: null,
+        servicesUsed: 0,
+        servicesLimit: 0,
+        templatesCounted: false,
+      },
+    };
+    cabinet((call) => {
+      if (base(call) === '') return json(200, status);
+      if (base(call) === '/templates') return json(200, { templates: [] });
+      if (base(call) === '/deliveries') return json(200, { deliveries: {}, pending: 0 });
+      return null;
+    });
+    const view = renderRoute('/solutions/b1');
+    let card = await screen.findByTestId('gt-card');
+    expect(within(card).getByTestId('gt-tier')).toHaveTextContent('на платном тарифе');
+    expect(within(card).getByRole('button', { name: 'Подключить Google' })).toBeDisabled();
+    view.unmount();
+
+    // Start, место занято Таблицей: Google для записей места не занимает (AGENT_WORKER_V1, 13.6).
+    status = {
+      ...NOT_CONNECTED,
+      tier: {
+        active: true,
+        name: 'Start',
+        servicesUsed: 1,
+        servicesLimit: 1,
+        templatesCounted: false,
+      },
+    };
+    const second = renderRoute('/solutions/b1');
+    card = await screen.findByTestId('gt-card');
+    expect(within(card).queryByTestId('gt-tier')).toBeNull();
+    expect(within(card).getByRole('button', { name: 'Подключить Google' })).toBeEnabled();
+    second.unmount();
+
+    // Подключено «для записей»: первый шаблон Google ждёт места.
+    status = {
+      ...CONNECTED,
+      grants: { calendar: true, gmail: false },
+      tier: {
+        active: true,
+        name: 'Start',
+        servicesUsed: 1,
+        servicesLimit: 1,
+        templatesCounted: false,
+      },
+    };
+    const third = renderRoute('/solutions/b1');
+    card = await screen.findByTestId('gt-card');
+    const slot = await within(card).findByTestId('gt-slot');
+    expect(slot).toHaveTextContent('на тарифе Start занято 1 из 1');
+    expect(within(slot).getByRole('link', { name: 'Тарифы' })).toHaveAttribute('href', '/pricing');
+    expect(within(card).getByRole('button', { name: 'Создавать события' })).toBeDisabled();
+    third.unmount();
+
+    // Аккаунт уже учтён (например, это аккаунт Таблицы): шаблон включается.
+    status = {
+      ...CONNECTED,
+      grants: { calendar: true, gmail: false },
+      tier: {
+        active: true,
+        name: 'Start',
+        servicesUsed: 1,
+        servicesLimit: 1,
+        templatesCounted: true,
+      },
+    };
+    renderRoute('/solutions/b1');
+    card = await screen.findByTestId('gt-card');
+    expect(await within(card).findByRole('button', { name: 'Создавать события' })).toBeEnabled();
+    expect(within(card).queryByTestId('gt-slot')).toBeNull();
+  });
+
   it('подключено (только Календарь), не пилот Gmail: Gmail «появится позже»; включение Календаря — PUT', async () => {
     let template: typeof TEMPLATE | null = null;
     const calls = cabinet((call) => {

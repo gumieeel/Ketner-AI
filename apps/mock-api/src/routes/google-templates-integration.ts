@@ -183,6 +183,8 @@ export function createGoogleTemplatesRouter({
       name: tier ? tierById(tier).name : null,
       servicesUsed: tiers.servicesUsed(userId),
       servicesLimit: tier ? tierById(tier).externalServices : 0,
+      /** Аккаунт шаблонов уже занимает место: включение шаблона Google нового места не требует. */
+      templatesCounted: tiers.templatesAccountCounted(userId),
     };
   };
 
