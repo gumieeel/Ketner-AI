@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -85,12 +85,15 @@ function GmailBlock({
   busy,
   run,
   onError,
+  slotNotice,
 }: {
   solutionId: string;
   template: CalendarTemplate | null;
   busy: boolean;
   run: (action: () => Promise<unknown>, notice?: string) => Promise<void>;
   onError: (error: unknown) => void;
+  /** Нет места тарифа для первого шаблона Google: подсказка вместо «Включить». */
+  slotNotice: ReactNode;
 }) {
   const { t, language } = useTranslation();
   const lang = language === 'en' ? 'en' : 'ru';
@@ -198,7 +201,7 @@ function GmailBlock({
           <Button
             className="mt-3"
             size="sm"
-            disabled={busy}
+            disabled={busy || (!template && Boolean(slotNotice))}
             onClick={() =>
               void run(
                 () => googleTemplatesApi.enableGmail(solutionId, fields, lang, preview.text),
@@ -233,6 +236,7 @@ function GmailBlock({
           </Button>
         ) : null}
       </div>
+      {template ? null : slotNotice}
       {template?.lastOkAt ? (
         <p className="mt-2 text-[13px] text-subtle">
           {t('googleTemplates.gmail.lastOk', { at: formatDateTime(template.lastOkAt, language) })}
@@ -392,9 +396,25 @@ export function GoogleTemplatesCard({
   const switchedOff = status?.available === false;
   const state = switchedOff ? null : (status?.status ?? null);
   const tier = status?.tier ?? null;
-  const tierBlocksConnect = Boolean(
-    tier && (!tier.active || tier.servicesUsed >= tier.servicesLimit),
+  // Подключение требует только тарифа: Google для записей места не занимает (AGENT_WORKER_V1, 13.6).
+  // Место нужно первому шаблону Google, если аккаунт ещё не учтён.
+  const tierBlocksConnect = Boolean(tier && !tier.active);
+  const slotBlocksTemplate = Boolean(
+    tier && tier.active && !tier.templatesCounted && tier.servicesUsed >= tier.servicesLimit,
   );
+  const slotNotice =
+    slotBlocksTemplate && tier ? (
+      <p className="mt-2 text-[14px] leading-6 text-text" data-testid="gt-slot">
+        {t('googleTemplates.slotFull', {
+          used: String(tier.servicesUsed),
+          limit: String(tier.servicesLimit),
+          tier: tier.name ?? '',
+        })}{' '}
+        <Link to="/pricing" className="text-accent underline-offset-4 hover:underline">
+          {t('googleTemplates.tierLink')}
+        </Link>
+      </p>
+    ) : null;
   const calendarMissing =
     template?.status === 'needs_attention' && template.lastErrorCode === 'calendar_missing';
   const lang = language === 'en' ? 'en' : 'ru';
@@ -452,13 +472,7 @@ export function GoogleTemplatesCard({
           <p className="mt-1 text-[14px] leading-6 text-muted">{t('googleTemplates.offer')}</p>
           {tierBlocksConnect && tier ? (
             <p className="mt-2 text-[14px] leading-6 text-text" data-testid="gt-tier">
-              {!tier.active
-                ? t('googleTemplates.tierRequired')
-                : t('googleTemplates.tierFull', {
-                    used: String(tier.servicesUsed),
-                    limit: String(tier.servicesLimit),
-                    tier: tier.name ?? '',
-                  })}{' '}
+              {t('googleTemplates.tierRequired')}{' '}
               <Link to="/pricing" className="text-accent underline-offset-4 hover:underline">
                 {t('googleTemplates.tierLink')}
               </Link>
@@ -618,13 +632,14 @@ export function GoogleTemplatesCard({
                 ) : (
                   <Button
                     size="sm"
-                    disabled={busy}
+                    disabled={busy || slotBlocksTemplate}
                     onClick={() => void enable(t('googleTemplates.calendar.enabled'))}
                   >
                     {t('googleTemplates.calendar.enable')}
                   </Button>
                 )}
               </div>
+              {template ? null : slotNotice}
               {template?.lastOkAt ? (
                 <p className="mt-2 text-[13px] text-subtle">
                   {t('googleTemplates.calendar.lastOk', {
@@ -644,6 +659,7 @@ export function GoogleTemplatesCard({
               solutionId={solutionId}
               template={gmailTemplate}
               busy={busy}
+              slotNotice={slotNotice}
               run={(action, notice) => run(action, notice)}
               onError={fail}
             />

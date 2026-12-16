@@ -2749,7 +2749,8 @@ export const en: Record<TranslationKey, string> = {
     'You didn’t grant access in Google. Connect again if you change your mind.',
   'googleTemplates.error': 'Something went wrong. Try again in a minute.',
   'googleTemplates.tierRequired': 'Connecting external services is available on a paid plan.',
-  'googleTemplates.tierFull': 'External services connected on {tier}: {used} of {limit}.',
+  'googleTemplates.slotFull':
+    'This template takes an external-service slot, and {tier} has {used} of {limit} in use. Google for client bookings takes no slot.',
   'googleTemplates.tierLink': 'Plans',
   'googleTemplates.pending': 'Not sent to Google: {count}.',
   'googleTemplates.backfill': 'Send missed requests',
