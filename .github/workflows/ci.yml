@@ -62,6 +62,15 @@ jobs:
         # положил в dist, тесты не замечают (шаблон n8n — storage_failed на пилоте).
         run: npm run check:dist
 
+      - name: Сквозной смоук собранного сервера
+        # Анализ → мастер → запуск бота → посетитель → заявка → письмо владельцу на
+        # apps/mock-api/dist, со своей временной базой и поддельным OpenRouter по HTTP
+        # (docs/E2E_SMOKE.md). Ловит то, чего не видят тесты из src: файл не попал в dist (#135),
+        # сырой ответ провайдера дошёл до клиента (#182).
+        run: npm run e2e:smoke
+        env:
+          E2E_DATABASE_URL: postgresql://postgres:ci@localhost:5432/postgres
+
       - name: Закоммиченный apps/web/dist совпадает со сборкой
         # .prerender.json содержит даты изменения страниц, они зависят от времени сборки.
         run: |
