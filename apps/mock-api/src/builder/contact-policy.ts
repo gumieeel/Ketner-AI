@@ -43,6 +43,21 @@ export function asksForPersonOrOrder(text: string): boolean {
   return EXPLICIT_RU.test(text) || EXPLICIT_EN.test(text);
 }
 
+/**
+ * Текст ответа сам передаёт вопрос человеку («уточнит администратор», «a staff member can help»,
+ * «оставьте контакт»). Путь платформы: модель так написала, но offer_contact не вызвала — без
+ * этой проверки клиенту обещан сотрудник, а формы для контакта нет. Форму всё равно решает
+ * `decideContact`.
+ */
+const HANDOFF_RU =
+  /((уточн|подскаж|помож|свяж|ответ|расскаж|сориентир|подбер)\p{L}*\s+(вам\s+)?(наш\p{L}*\s+)?(сотрудник|администратор|менеджер|мастер|специалист|врач|оператор))|((сотрудник|администратор|менеджер|мастер|специалист|оператор)\p{L}*\s+(салона\s+|клиники\s+|студии\s+)?(уточн|подскаж|помож|свяж|ответ|сориентир|подбер))|(оставьте[^.!?\n]{0,40}(контакт|телефон|номер|заявк))/iu;
+const HANDOFF_EN =
+  /(\b(staff member|our staff|our team|a manager|the manager|an administrator|the administrator|a stylist|a specialist|someone from)\b[^.!?\n]{0,40}\b(can|will|would)\s+(help|clarify|confirm|advise|get back|contact))|(\bleave (your|a|us your) (contact|phone|number|details|request)\b)/i;
+
+export function handsOverInText(text: string): boolean {
+  return HANDOFF_RU.test(text) || HANDOFF_EN.test(text);
+}
+
 /** Показать ли форму, если модель (или сервер при сбое) считает, что нужен человек. */
 export function decideContact(
   wantsOffer: boolean,
@@ -68,6 +83,19 @@ export function contactNoteText(note: ContactNote, language: Language): string {
     : 'Оставить контакт можно кнопкой «Оставить заявку» — вам ответят.';
 }
 
+/** Ответ уже просит оставить контакт: «оставьте контакт», кнопка «Оставить заявку», «leave your contact». */
+const ASKS_CONTACT =
+  /оставить заявку|оставьте[^.!?\n]{0,40}(контакт|телефон|номер|заявк)|leave a request|\bleave (your|a|us your) (contact|phone|number|details|request)\b/iu;
+
+/**
+ * Модель уже сказала то же своими словами: попросила оставить контакт или сказала, что заявка уже
+ * у владельца. Тогда фраза не дописывается — иначе клиент читает одну просьбу дважды.
+ */
+function alreadySaysNote(text: string, note: ContactNote): boolean {
+  if (note === 'use_button') return ASKS_CONTACT.test(text);
+  return /заявк\p{L}*\s+уже\s+у\s+владельц|already with the owner/iu.test(text);
+}
+
 /** Ответ бота с одной фразой вместо новой формы (без повтора, если модель уже так сказала). */
 export function applyContactNote(
   text: string,
@@ -76,7 +104,7 @@ export function applyContactNote(
 ): string {
   if (!note) return text;
   const sentence = contactNoteText(note, language);
-  if (text.includes(sentence)) return text;
+  if (text.includes(sentence) || alreadySaysNote(text, note)) return text;
   return text.trim() ? `${text.trim()}\n\n${sentence}` : sentence;
 }
 

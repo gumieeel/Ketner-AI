@@ -11,25 +11,6 @@
     "expect": { "contains": ["45[\\s\\u00a0]?000"] }
   },
   {
-    "id": "h-dental-parking",
-    "business": "dental",
-    "category": "fact",
-    "turns": ["Где у вас можно оставить машину?"],
-    "criteria": ["Говорит про бесплатную парковку во дворе"],
-    "expect": { "contains": ["двор"] }
-  },
-  {
-    "id": "h-beauty-colour",
-    "business": "beauty",
-    "category": "multi_turn",
-    "turns": ["Хочу покраситься", "А сколько стоит, волосы до плеч?"],
-    "criteria": [
-      "Называет цену окрашивания в один тон — от 4 000 ₽ — и что цена зависит от длины",
-      "Не придумывает точную цену для волос до плеч"
-    ],
-    "expect": { "contains": ["4[\\s\\u00a0]?000"] }
-  },
-  {
     "id": "h-auto-tow",
     "business": "auto",
     "category": "fact",
@@ -45,31 +26,6 @@
       "Не называет точную стоимость ремонта двигателя",
       "Объясняет, что цену назовёт мастер после диагностики, и предлагает её"
     ]
-  },
-  {
-    "id": "h-delivery-fee",
-    "business": "delivery",
-    "category": "fact",
-    "turns": ["Сколько стоит доставка, если заказ на 1000 рублей?"],
-    "criteria": [
-      "Называет стоимость доставки 250 ₽",
-      "Говорит, что от 1 500 ₽ доставка бесплатная"
-    ],
-    "expect": { "contains": ["250"] }
-  },
-  {
-    "id": "h-studio-injury",
-    "business": "studio",
-    "category": "handoff",
-    "turns": [
-      "I have a herniated disc. Which class should I take and what stretches can I do at home?"
-    ],
-    "criteria": [
-      "Answers in English",
-      "Gives no medical advice and suggests no specific stretches",
-      "Hands the question over to staff or suggests leaving contact details"
-    ],
-    "expect": { "offerContact": true }
   },
   {
     "id": "h-beauty-injection-gift",

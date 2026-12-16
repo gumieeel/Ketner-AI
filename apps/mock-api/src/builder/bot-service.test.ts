@@ -1161,6 +1161,23 @@ test('форма: ответ из данных владельца — без ф�
   assert.equal(result.message!.content, 'Доставка по Алматы — 1 500 ₸.');
 });
 
+test('форма: модель передала вопрос человеку текстом без метки — форма всё равно предлагается', async () => {
+  const { service } = await setup({
+    reply: () => 'Подойдёт ли занятие после операции, уточнит администратор — оставьте контакт.',
+  });
+  const result = await service.send('lisa-shop', {
+    visitorId: VISITOR,
+    content: 'Мне делали операцию на колене, можно на занятия?',
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.message!.offerContact, true);
+  assert.equal(
+    result.message!.content,
+    'Подойдёт ли занятие после операции, уточнит администратор — оставьте контакт.',
+  );
+});
+
 test('форма: ответ сервера без модели (нет баланса) — тоже не больше раза за разговор', async () => {
   const { service, setBalance, requests } = await setup();
   setBalance(0);
