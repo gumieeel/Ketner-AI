@@ -265,6 +265,8 @@ export interface WeeklyLeadsDeps {
   siteUrl: () => string;
   now?: () => number;
   log?: (message: string) => void;
+  /** Решения, которых нет в сводке: служебный бот-канарейка (ops/canary.ts). */
+  skipSolutions?: () => Promise<ReadonlySet<string>>;
 }
 
 export interface WeeklyLeadsResult {
@@ -319,9 +321,11 @@ export async function sendWeeklyLeadSummaries(
   if (!week.due || !store || !claims || deps.mailer.kind === 'none') return null;
 
   const result: WeeklyLeadsResult = { week: week.key, sent: 0, skipped: 0, failed: 0 };
+  const skip = (await deps.skipSolutions?.()) ?? new Set<string>();
+  const kept = (counts: LeadCount[]) => counts.filter((count) => !skip.has(count.solutionId));
   const owners = byOwner(
-    await store.leadCountsBetween(week.from, week.to),
-    await store.unansweredCountsBetween(week.from, week.to),
+    kept(await store.leadCountsBetween(week.from, week.to)),
+    kept(await store.unansweredCountsBetween(week.from, week.to)),
   );
   for (const [ownerId, counts] of owners) {
     const user = deps.users.findById(ownerId);

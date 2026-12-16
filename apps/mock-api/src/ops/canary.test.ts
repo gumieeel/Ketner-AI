@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { startTestServer } from '../testing/server.js';
-import { CANARY_KNOWLEDGE, CANARY_QUESTIONS, runCanary } from './canary.js';
+import {
+  CANARY_KNOWLEDGE,
+  CANARY_QUESTIONS,
+  canaryRunner,
+  canaryVisitorId,
+  isCanaryBot,
+  runCanary,
+} from './canary.js';
 import { OpsMonitor } from './monitor.js';
 
 // Канарейка (docs/OPS_CANARY.md): проверка ответов и сигнал монитора. Модели не вызываются.
@@ -136,4 +143,53 @@ test('монитор: метки — сразу; остальное — со в�
   });
   assert.equal(sent.length, 3, 'метки — с первого раза');
   assert.ok(sent[2]!.includes('&#60;think&#62;'), 'экранировано для HTML Telegram');
+});
+
+test('по расписанию: один посетитель и один разговор за сутки; после сбоя и в новые сутки — новый', async () => {
+  const day = Date.UTC(2026, 11, 16, 10, 0);
+  let clock = day;
+  const replies: Reply[] = [];
+  const bot = fakeBot(replies);
+  const next = canaryRunner({
+    baseUrl: 'http://127.0.0.1:4000',
+    slug: 'ketner-canary',
+    fetchImpl: bot.fetchImpl,
+    now: () => clock,
+  });
+  const good = () => replies.push(answer('4 321 тенге'), answer('с 08:15'));
+
+  good();
+  assert.equal((await next()).ok, true);
+  assert.equal(bot.calls[0]!.body.visitorId, 'v_canary20261216');
+  assert.equal(bot.calls[0]!.body.conversationId, undefined);
+
+  // Тот же день — тот же разговор с первого вопроса.
+  clock += 30 * 60_000;
+  good();
+  assert.equal((await next()).ok, true);
+  assert.equal(bot.calls[2]!.body.visitorId, 'v_canary20261216');
+  assert.equal(bot.calls[2]!.body.conversationId, 'c1');
+
+  // Сбой — следующий прогон начинает новый разговор.
+  replies.push(answer('не знаю'));
+  assert.equal((await next()).ok, false);
+  good();
+  assert.equal((await next()).ok, true);
+  assert.equal(bot.calls[5]!.body.conversationId, undefined);
+
+  // Новые сутки — новый посетитель и новый разговор.
+  clock = Date.UTC(2026, 11, 17, 0, 5);
+  good();
+  assert.equal((await next()).ok, true);
+  assert.equal(bot.calls[7]!.body.visitorId, 'v_canary20261217');
+  assert.equal(bot.calls[7]!.body.conversationId, undefined);
+  assert.match(canaryVisitorId(clock), /^v_[a-z0-9]{12,40}$/);
+});
+
+test('бот-канарейка узнаётся по CANARY_BOT_SLUG; без него канарейки нет', () => {
+  assert.equal(isCanaryBot({ slug: 'ketner-canary' }, ' Ketner-Canary '), true);
+  assert.equal(isCanaryBot({ slug: 'salon' }, 'ketner-canary'), false);
+  assert.equal(isCanaryBot({ slug: 'ketner-canary' }, undefined), false);
+  assert.equal(isCanaryBot({ slug: 'ketner-canary' }, ''), false);
+  assert.equal(isCanaryBot(null, 'ketner-canary'), false);
 });

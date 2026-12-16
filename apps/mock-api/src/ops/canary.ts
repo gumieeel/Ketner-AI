@@ -9,6 +9,7 @@
  */
 
 import { VISITOR_ID } from '../builder/schemas.js';
+import { config } from '../config.js';
 
 /** Текст для раздела «Знания» бота-канарейки — владелец вставляет его один раз. */
 export const CANARY_KNOWLEDGE = [
@@ -47,7 +48,7 @@ export type CanaryProblem =
   | 'unreachable'; // запрос не дошёл
 
 export type CanaryResult =
-  | { ok: true; ms: number }
+  | { ok: true; ms: number; conversationId?: string }
   | { ok: false; problem: CanaryProblem; question: string; detail: string };
 
 /** Служебные метки, которые клиент видеть не должен: рассуждения модели и метки ответа. */
@@ -68,21 +69,36 @@ export interface CanaryDeps {
   fetchImpl?: typeof fetch;
   now?: () => number;
   timeoutMs?: number;
+  /** Разговор прошлого удачного прогона этого дня: продолжить его, а не начинать новый. */
+  conversationId?: string;
 }
 
-const visitorIdFor = (now: number) => {
-  const id = `v_canary${now.toString(36)}`;
+/**
+ * Посетитель канарейки — один на сутки (UTC): `v_canary20261216`. Вместе с разговором прошлого
+ * прогона это один разговор в «Диалогах» бота-канарейки за день, а не 48.
+ */
+export function canaryVisitorId(now: number): string {
+  const id = `v_canary${new Date(now).toISOString().slice(0, 10).replace(/-/g, '')}`;
   return VISITOR_ID.test(id) ? id : `v_canary${'0'.repeat(12)}`;
-};
+}
+
+/** Бот-канарейка (CANARY_BOT_SLUG): не попадает в недельную сводку и не проверяется сам. */
+export function isCanaryBot(
+  bot: { slug?: string | undefined } | null | undefined,
+  slug: string | undefined = config.canaryBotSlug,
+): boolean {
+  const canary = slug?.trim().toLowerCase();
+  return Boolean(canary) && bot?.slug === canary;
+}
 
 /** Один прогон: два вопроса в одном разговоре; первая же проблема — итог. */
 export async function runCanary(deps: CanaryDeps): Promise<CanaryResult> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const now = deps.now ?? Date.now;
   const started = now();
-  const visitorId = visitorIdFor(started);
+  const visitorId = canaryVisitorId(started);
   const url = `${deps.baseUrl.replace(/\/$/, '')}/api/b/${encodeURIComponent(deps.slug)}/messages`;
-  let conversationId: string | undefined;
+  let conversationId: string | undefined = deps.conversationId;
   for (const item of CANARY_QUESTIONS) {
     const fail = (problem: CanaryProblem, detail: string): CanaryResult => ({
       ok: false,
@@ -122,7 +138,27 @@ export async function runCanary(deps: CanaryDeps): Promise<CanaryResult> {
     if (MARKERS.test(text)) return fail('markers', 'служебные метки в ответе');
     if (!item.expect.test(text)) return fail('wrong', `нет ожидаемого (${item.label})`);
   }
-  return { ok: true, ms: now() - started };
+  return { ok: true, ms: now() - started, ...(conversationId ? { conversationId } : {}) };
+}
+
+/**
+ * Прогоны по расписанию: один разговор за сутки — тот же посетитель и разговор прошлого прогона.
+ * После сбоя — новый разговор, чтобы неверный ответ в истории не тянулся в следующие прогоны.
+ */
+export function canaryRunner(
+  deps: Omit<CanaryDeps, 'conversationId'>,
+): () => Promise<CanaryResult> {
+  const now = deps.now ?? Date.now;
+  let kept: { visitorId: string; conversationId: string } | null = null;
+  return async () => {
+    const visitorId = canaryVisitorId(now());
+    const conversationId = kept?.visitorId === visitorId ? kept.conversationId : undefined;
+    kept = null;
+    const result = await runCanary({ ...deps, ...(conversationId ? { conversationId } : {}) });
+    if (result.ok && result.conversationId)
+      kept = { visitorId, conversationId: result.conversationId };
+    return result;
+  };
 }
 
 export const CANARY_PROBLEM_TEXT: Record<CanaryProblem, string> = {

@@ -590,6 +590,12 @@ export function createApiRouter(deps: ApiDeps): Router {
         optedOut: (userId) => activeBilling.prefsOf(userId).weeklyLeads === false,
         mailer,
         siteUrl,
+        // Бот-канарейка (ops/canary.ts) — служебный: его вопросы без ответа владельцу не нужны.
+        skipSolutions: async () => {
+          const slug = config.canaryBotSlug?.trim().toLowerCase();
+          const canary = slug ? await platformStores()?.builder.getSolutionBySlug(slug) : null;
+          return new Set(canary ? [canary.id] : []);
+        },
       },
       () => platformStores()?.counters instanceof PostgresCounterStore,
     );
