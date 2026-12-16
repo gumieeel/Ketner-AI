@@ -130,10 +130,29 @@ export async function runOpsSweep(deps: OpsSweepDeps, tick: number): Promise<voi
 }
 
 let sweepTimer: NodeJS.Timeout | null = null;
+let sweepDeps: OpsSweepDeps | null = null;
+let lastCheckNowAt = 0;
+const CHECK_NOW_EVERY_MS = 60_000;
+
+/**
+ * «Проверить сейчас» со страницы «Состояние»: один проход фоновой проверки вместе с остатком
+ * OpenRouter. `not_started` — фоновой проверки нет (нет бота для оповещений); `too_soon` — чаще
+ * раза в минуту.
+ */
+export async function checkOpsNow(
+  now: () => number = Date.now,
+): Promise<'checked' | 'not_started' | 'too_soon'> {
+  if (!sweepDeps) return 'not_started';
+  if (now() - lastCheckNowAt < CHECK_NOW_EVERY_MS) return 'too_soon';
+  lastCheckNowAt = now();
+  await runOpsSweep(sweepDeps, 0);
+  return 'checked';
+}
 
 /** Фоновая проверка раз в 5 минут; первая — сразу. Только когда монитор шлёт оповещения. */
 export function startOpsSweep(deps: OpsSweepDeps, intervalMs = OPS_SWEEP_MS): void {
   if (sweepTimer) return;
+  sweepDeps = deps;
   let tick = 0;
   const run = () => {
     if (!(deps.monitor ?? opsMonitor).enabled) return;
@@ -147,4 +166,6 @@ export function startOpsSweep(deps: OpsSweepDeps, intervalMs = OPS_SWEEP_MS): vo
 export function stopOpsSweepForTests(): void {
   if (sweepTimer) clearInterval(sweepTimer);
   sweepTimer = null;
+  sweepDeps = null;
+  lastCheckNowAt = 0;
 }

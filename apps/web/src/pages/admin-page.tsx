@@ -29,6 +29,7 @@ import { RegistrationsPanel } from './admin/registrations-panel';
 import { Link } from 'react-router-dom';
 import { AdminTierCard, type AdminTierInfo } from './admin/tier-card';
 import { FreeBudgetPanel } from './admin/free-budget';
+import { HealthPanel } from './admin/health-panel';
 import { DemandPanel } from './admin/demand-panel';
 
 interface AdminCredits {
@@ -806,6 +807,9 @@ export function AdminPage() {
           </Button>
         </div>
       </header>
+
+      {/* Состояние сервиса: те же сигналы, что оповещения в Telegram (docs/OPS_ALERTS.md) */}
+      <HealthPanel getHeaders={getHeaders} />
 
       {/* Бюджет сервиса на бесплатное создание за сутки (P2): с 80% — предупреждение */}
       <FreeBudgetPanel headers={getHeaders} />

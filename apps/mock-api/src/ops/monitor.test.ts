@@ -7,7 +7,10 @@ import { MIGRATIONS } from '../db/migration-list.js';
 import { openTestSql } from '../testing/sql.js';
 import { MAX_ALERTS_PER_HOUR, OpsMonitor, redactSecrets } from './monitor.js';
 import {
+  checkOpsNow,
   deliveryFailuresSince,
+  startOpsSweep,
+  stopOpsSweepForTests,
   openRouterRemaining,
   opsHttpMiddleware,
   runOpsSweep,
@@ -366,4 +369,32 @@ test('deliveryFailuresSince: окончательные сбои доставо�
   await row('agent:a1', 'agent', 'failed', '1 minute');
   const result = await deliveryFailuresSince(sql.runner, new Date(Date.now() - HOUR));
   assert.deepEqual(result, { delivery: 2, n8n: 1, booking: 1 });
+});
+
+test('«Проверить сейчас»: без фоновой проверки — not_started; потом не чаще раза в минуту', async (t) => {
+  stopOpsSweepForTests();
+  t.after(() => stopOpsSweepForTests());
+  let now = 1_000_000;
+  assert.equal(await checkOpsNow(() => now), 'not_started');
+  const h = harness();
+  let probes = 0;
+  // Монитор без отправки: фоновый таймер ничего не делает, проверка по кнопке — делает.
+  startOpsSweep({
+    monitor: new OpsMonitor(),
+    sql: () => null,
+    n8nHealthy: async () => {
+      probes += 1;
+      return true;
+    },
+    serviceKeyRemaining: async () => null,
+    evalKeyRemaining: null,
+  });
+  assert.equal(probes, 0);
+  assert.equal(await checkOpsNow(() => now), 'checked');
+  assert.equal(probes, 1);
+  now += 30_000;
+  assert.equal(await checkOpsNow(() => now), 'too_soon');
+  now += 31_000;
+  assert.equal(await checkOpsNow(() => now), 'checked');
+  assert.equal(h.sent.length, 0);
 });

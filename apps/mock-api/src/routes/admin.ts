@@ -28,6 +28,8 @@ import { resolveBillingPlan } from '../services/plan-resolver.js';
 import { isAdminUser, isAdminEmail, isVipEmail } from '../services/vip.js';
 import { EntitlementService } from '../services/entitlement.js';
 import { creditService as defaultCreditService } from '../billing/index.js';
+import type { OpsMonitor } from '../ops/monitor.js';
+import { checkOpsNow, opsMonitor } from '../ops/runtime.js';
 import { toCredits, type CreditService } from '../services/credits.js';
 import type { PlanId } from '../types.js';
 import { defaultCircuitBreaker, CircuitBreaker } from '../ai/circuit-breaker.js';
@@ -72,6 +74,11 @@ export interface AdminRouterDeps {
   tierUsage?: TierUsage;
   /** Бесплатный лимит создания (P2): текущий расход суточного бюджета сервиса. */
   allowance?: BuildAllowance;
+  /** Оповещения из продакшена (docs/OPS_ALERTS.md): страница «Состояние». */
+  ops?: {
+    monitor: OpsMonitor;
+    checkNow: () => Promise<'checked' | 'not_started' | 'too_soon'>;
+  };
 }
 
 /**
@@ -106,6 +113,7 @@ export function createAdminRouter({
   credits = defaultCreditService,
   tierUsage,
   allowance,
+  ops = { monitor: opsMonitor, checkNow: () => checkOpsNow() },
 }: AdminRouterDeps = {}): Router {
   const router = Router();
 
@@ -205,6 +213,56 @@ export function createAdminRouter({
   // 3.1. Circuit Breakers: мониторинг и сброс (Phase 5)
   router.get('/circuit-breaker', (_req: Request, res: Response): void => {
     res.json({ circuitBreakers: circuitBreaker.getAllStatuses() });
+  });
+
+  /**
+   * «Состояние» (docs/OPS_ALERTS.md, A2): сигналы монитора оповещений — без данных клиентов.
+   * `alertsEnabled: false` — бота для оповещений нет, монитор только считает.
+   */
+  const healthView = () => ({ alertsEnabled: ops.monitor.enabled, signals: ops.monitor.status() });
+
+  router.get('/health', (_req: Request, res: Response): void => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(healthView());
+  });
+
+  /** «Проверить сейчас»: n8n, журнал доставок и остаток OpenRouter — не чаще раза в минуту. */
+  router.post('/health/check', async (_req: Request, res: Response): Promise<void> => {
+    const result = await ops.checkNow();
+    if (result === 'too_soon') {
+      sendError(res, 429, 'too_soon', 'Проверка уже была меньше минуты назад.');
+      return;
+    }
+    if (result === 'not_started') {
+      sendError(
+        res,
+        409,
+        'alerts_disabled',
+        'Фоновая проверка не запущена: нет бота для оповещений.',
+      );
+      return;
+    }
+    res.json(healthView());
+  });
+
+  /** Пробное оповещение: доходят ли сообщения. Не чаще раза в минуту. */
+  router.post('/health/test-alert', async (_req: Request, res: Response): Promise<void> => {
+    const result = await ops.monitor.testAlert();
+    if (result === 'sent') {
+      res.json({ sent: true });
+      return;
+    }
+    const [status, code, message] =
+      result === 'disabled'
+        ? [
+            409,
+            'alerts_disabled',
+            'Оповещения выключены: не настроен ни бот Ketner, ни бот поддержки.',
+          ]
+        : result === 'too_soon'
+          ? [429, 'too_soon', 'Пробное оповещение уже отправлено меньше минуты назад.']
+          : [502, 'alert_failed', 'Telegram не принял сообщение: проверьте чат администратора.'];
+    sendError(res, status, code, message);
   });
 
   router.post('/circuit-breaker/reset', (req: Request, res: Response): void => {

@@ -324,6 +324,22 @@ export class OpsMonitor {
     );
   }
 
+  /**
+   * Пробное оповещение со страницы «Состояние» (A2): доходят ли сообщения. Не чаще раза в минуту
+   * и не в счёт предела 12 в час.
+   */
+  async testAlert(): Promise<'sent' | 'disabled' | 'too_soon' | 'failed'> {
+    if (!this.enabled) return 'disabled';
+    const key = `ops-alert:test::${Math.floor(this.now() / 60_000)}`;
+    if (!(await this.claimKey(key))) return 'too_soon';
+    (this.deps.log ?? ((message: string) => console.warn(message)))('[ops] пробное оповещение');
+    const ok = await this.deliver(
+      'Пробное оповещение со страницы «Состояние». Если вы это видите — оповещения доходят.',
+    );
+    if (!ok) await this.releaseKey(key);
+    return ok ? 'sent' : 'failed';
+  }
+
   // --- отправка ------------------------------------------------------------------------------
 
   /**
