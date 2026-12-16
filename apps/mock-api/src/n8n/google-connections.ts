@@ -15,6 +15,7 @@
  *   отзывается у Google, токены стираются.
  */
 
+import { opsMonitor } from '../ops/runtime.js';
 import { N8nApiError, type N8nAdapter } from './adapter.js';
 import {
   newConnectionId,
@@ -107,6 +108,12 @@ export function createGoogleConnections(deps: GoogleConnectionsDeps): GoogleConn
   /** Отзыв refresh-токена снимает и выданный доступ. Best effort. */
   const revoke = (token: string) => revokeGoogleToken(token, fetchImpl);
 
+  /** Переход в `reconnect_required` — оповещение Ketner (docs/OPS_ALERTS.md), только при переходе. */
+  const revokedSignal = (connection: { status: string; userId: string }, code: string) => {
+    if (connection.status === 'connected')
+      void opsMonitor.googleRevoked(connection.userId, 'templates', code);
+  };
+
   const doRefresh = async (connectionId: string): Promise<RefreshResult> => {
     const connection = deps.store.get(connectionId);
     const settings = deps.settings();
@@ -116,10 +123,9 @@ export function createGoogleConnections(deps: GoogleConnectionsDeps): GoogleConn
     }
     const tokens = deps.store.tokensOf(connectionId);
     if (!tokens?.refreshToken) {
-      await deps.store.update(connectionId, {
-        status: 'reconnect_required',
-        lastErrorCode: tokens ? 'no_refresh_token' : 'token_unreadable',
-      });
+      const lastErrorCode = tokens ? 'no_refresh_token' : 'token_unreadable';
+      await deps.store.update(connectionId, { status: 'reconnect_required', lastErrorCode });
+      revokedSignal(connection, lastErrorCode);
       return 'reconnect_required';
     }
     let fresh: { accessToken: string; expiresInSec: number };
@@ -133,6 +139,7 @@ export function createGoogleConnections(deps: GoogleConnectionsDeps): GoogleConn
           status: 'reconnect_required',
           lastErrorCode: 'revoked',
         });
+        revokedSignal(connection, 'revoked');
         log(`[n8n] Google: доступ подключения ${connectionId} отозван — нужно подключить снова`);
         return 'reconnect_required';
       }

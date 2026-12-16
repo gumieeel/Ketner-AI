@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { opsMonitor } from '../ops/runtime.js';
 import { describe, it } from 'node:test';
 import type { Solution } from '../builder/types.js';
 import { OWNER, SOLUTION, createN8nTemplatesHarness } from '../testing/n8n-templates.js';
@@ -296,6 +297,10 @@ describe('подключение Google для шаблонов', () => {
     const after = h.connections.get(connection.id)!;
     assert.equal(after.status, 'reconnect_required');
     assert.equal(after.lastErrorCode, 'revoked');
+    // Оповещение Ketner (docs/OPS_ALERTS.md) — при переходе, с аккаунтом и кодом.
+    const signal = opsMonitor.status().find((item) => item.kind === 'google_revoked')!;
+    assert.equal(signal.state, 'alert');
+    assert.equal(signal.summary, `Google шаблоны: аккаунт ${connection.userId}, revoked`);
   });
 
   it('другой аккаунт Google — отказ, новый доступ отозван; тот же — обновляет разрешения', async () => {
