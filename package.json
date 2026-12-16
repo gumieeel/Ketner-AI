@@ -26,6 +26,7 @@
     "test": "npm run test --workspaces --if-present && npm run test:scripts",
     "test:scripts": "node --test \"scripts/**/*.test.mjs\"",
     "check:dist": "node scripts/check-mock-api-dist.mjs",
+    "e2e:smoke": "node scripts/e2e-smoke.mjs",
     "audit:gate": "node scripts/audit-gate.mjs"
   },
   "devDependencies": {
