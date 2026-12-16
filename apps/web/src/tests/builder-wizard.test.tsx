@@ -236,6 +236,27 @@ function server(
     if (path === '' && call.method === 'GET') {
       return json(200, { solutions: options.solutions ?? [] });
     }
+    if (path === '/starters' && call.method === 'GET') {
+      return json(200, {
+        starters: [
+          {
+            id: 'beauty',
+            label: 'Салон красоты или барбершоп',
+            summary: 'Цены, мастера, запись',
+            booking: true,
+          },
+          {
+            id: 'shop',
+            label: 'Доставка или магазин',
+            summary: 'Товары, доставка',
+            booking: false,
+          },
+        ],
+      });
+    }
+    if (path === '/from-starter' && call.method === 'POST') {
+      return json(201, { solution: { ...current.solution, source: null } });
+    }
     if (path === '/from-opportunity' && call.method === 'POST') {
       return json(201, { solution: current.solution });
     }
@@ -351,6 +372,49 @@ describe('мастер решения: шаги 1–2', () => {
     renderRoute('/solutions/new');
     expect(await screen.findByRole('heading', { name: 'С чего начать' })).toBeVisible();
     expect(screen.getByRole('link', { name: 'Начать анализ' })).toHaveAttribute('href', '/');
+  });
+
+  it('без анализа — заготовки ниш: агент создаётся сразу и открывается на шаге 2', async () => {
+    const calls = server();
+    renderRoute('/solutions/new');
+    const section = await screen.findByRole('region', { name: 'Готовый агент для вашей сферы' });
+    const salon = within(section).getByRole('article', { name: 'Салон красоты или барбершоп' });
+    expect(within(salon).getByText('С записью')).toBeVisible();
+    const shop = within(section).getByRole('article', { name: 'Доставка или магазин' });
+    expect(within(shop).queryByText('С записью')).toBeNull();
+    // Анализ остаётся вторым путём.
+    expect(screen.getByRole('heading', { name: 'Или начните с анализа' })).toBeVisible();
+
+    fireEvent.click(within(salon).getByRole('button', { name: 'Создать агента' }));
+    expect(await screen.findByRole('tab', { name: 'Поведение' })).toBeVisible();
+    const post = calls.find((call) => call.path === '/api/solutions/from-starter')!;
+    expect(post.method).toBe('POST');
+    expect(post.body).toMatchObject({ starter: 'beauty', language: 'ru' });
+  });
+
+  it('шаг 2: места «[ЗАПОЛНИТЕ: …]» — подсказка с числом и переходом в «Знания»; заполнил — подсказки нет', async () => {
+    const base = details({ source: null });
+    server({
+      solution: {
+        ...base,
+        config: {
+          ...base.config,
+          knowledge: 'Стрижка — [ЗАПОЛНИТЕ: цена] ₸\nАдрес: [ЗАПОЛНИТЕ: улица]',
+          restrictions: ['Не обещать [ЗАПОЛНИТЕ]'],
+        },
+        readiness: { ready: false, reason: 'placeholders', placeholders: 3 },
+      },
+    });
+    renderRoute('/solutions/b1/setup');
+    expect(await screen.findByText('Осталось заполнить мест: 3')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть «Знания»' }));
+    expect(screen.getByRole('tab', { name: 'Знания' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Знания' }), {
+      target: { value: 'Стрижка — 6 000 ₸' },
+    });
+    // Осталось одно место — в «Границах», кнопки «Знаний» больше нет.
+    expect(screen.getByText('Осталось заполнить мест: 1')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Открыть «Знания»' })).toBeNull();
   });
 
   it('шаг 2: стиль общения и знания сохраняются версией; правки не теряются при смене вкладки', async () => {

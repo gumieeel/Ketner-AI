@@ -778,3 +778,89 @@ test('тест и проверка по HTTP: ключи скрыты до сд�
     app.close();
   }
 });
+
+test('заготовка ниши по HTTP: каталог, создание без модели, запуск закрыт, пока есть метки', async () => {
+  const app = await start();
+  try {
+    const token = await signup(app.base, 'starter-owner@example.com');
+    const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const call = (path: string, init: RequestInit = {}) =>
+      fetch(`${app.base}/api/solutions${path}`, { ...init, headers: auth });
+
+    const anonymous = await fetch(`${app.base}/api/solutions/starters`);
+    assert.equal(anonymous.status, 401);
+    const catalog = (await (await call('/starters')).json()) as {
+      starters: Array<{ id: string; label: string; booking: boolean }>;
+    };
+    assert.equal(catalog.starters.length, 6);
+    assert.equal(catalog.starters[0]?.label, 'Салон красоты или барбершоп');
+
+    for (const body of [{}, { starter: 'casino' }, { starter: 'beauty', admin: true }]) {
+      const bad = await call('/from-starter', { method: 'POST', body: JSON.stringify(body) });
+      assert.equal(bad.status, 400, JSON.stringify(body));
+    }
+
+    const created = await call('/from-starter', {
+      method: 'POST',
+      body: JSON.stringify({ starter: 'beauty', name: 'Салон «Лиза»', timeZone: 'Asia/Tashkent' }),
+    });
+    assert.equal(created.status, 201);
+    const { solution } = (await created.json()) as {
+      solution: { id: string; kind: string; template: string; status: string; name: string };
+    };
+    assert.equal(solution.kind, 'assistant');
+    assert.equal(solution.template, 'customer_bot');
+    assert.equal(solution.status, 'draft');
+    assert.equal(solution.name, 'Салон «Лиза»');
+
+    // Бот с приветствием; запись — выключена, с услугами ниши и поясом из браузера.
+    const bot = (
+      solution as unknown as {
+        bot: {
+          greeting: string;
+          quickReplies: string[];
+          worker: { enabled: boolean; timeZone: string; services: Array<{ key: string }> };
+        };
+      }
+    ).bot;
+    assert.match(bot.greeting, /^Здравствуйте!/);
+    assert.ok(bot.quickReplies.length > 0);
+    assert.equal(bot.worker.enabled, false);
+    assert.equal(bot.worker.timeZone, 'Asia/Tashkent');
+    assert.ok(bot.worker.services.some((item) => item.key === 'manicure'));
+    const view = (await (await call(`/${solution.id}`)).json()) as {
+      config: { knowledge: string; boundaries: { handoff: string[]; critical: string[] } };
+      cases: unknown[];
+      readiness: { ready: boolean; reason: string; placeholders: number };
+    };
+    assert.match(view.config.knowledge, /\[ЗАПОЛНИТЕ: цена\]/);
+    assert.ok(view.config.boundaries.critical.length > 0);
+    assert.equal(view.cases.length, 3);
+    assert.equal(view.readiness.reason, 'placeholders');
+    assert.ok(view.readiness.placeholders >= 3);
+
+    const blocked = await call(`/${solution.id}/activate`, { method: 'POST' });
+    assert.equal(blocked.status, 409);
+    const refusal = (await blocked.json()) as {
+      error: { code: string; details: { reason: string } };
+    };
+    assert.equal(refusal.error.code, 'not_ready');
+    assert.equal(refusal.error.details.reason, 'placeholders');
+
+    // Владелец вписал свои данные — дальше обычные правила (проверка на тест-кейсах).
+    const full = (await (await call(`/${solution.id}`)).json()) as {
+      config: Record<string, unknown>;
+    };
+    const saved = await call(`/${solution.id}/config`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        config: { ...full.config, knowledge: 'Женская стрижка — 6 000 ₸. Ежедневно 10:00–20:00.' },
+      }),
+    });
+    assert.equal(saved.status, 200);
+    const after = (await saved.json()) as { readiness: { reason: string } };
+    assert.equal(after.readiness.reason, 'not_tested');
+  } finally {
+    app.close();
+  }
+});

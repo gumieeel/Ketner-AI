@@ -80,6 +80,7 @@ import type {
   Solution,
   TestRun,
 } from '../builder/types.js';
+import { starterBodySchema, starterCatalog, starterTimeZone } from '../builder/starters.js';
 import { galleryTemplates, KIND_BY_TYPE } from '../builder/templates.js';
 import {
   answersBodySchema,
@@ -656,6 +657,37 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
           description: template.description[caller.language],
         })),
       });
+    }),
+  );
+
+  // Заготовки агента для клиентов по нишам (builder/starters.ts): создание без модели и бесплатно.
+  router.get(
+    '/starters',
+    handle(async (_builder, caller, _request, response) => {
+      response.json({ starters: starterCatalog(caller.language) });
+    }),
+  );
+
+  router.post(
+    '/from-starter',
+    handle(async (builder, caller, request, response) => {
+      const parsed = starterBodySchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        sendError(response, 400, 'validation_failed', 'Выберите заготовку из списка.');
+        return;
+      }
+      if (limited(actionLimiter, response, caller.userId)) return;
+      const timeZone = starterTimeZone(parsed.data.timeZone);
+      const result = await builder.createFromStarter(
+        { ...caller, language: parsed.data.language ?? caller.language },
+        {
+          starter: parsed.data.starter,
+          ...(parsed.data.name ? { name: parsed.data.name } : {}),
+          ...(timeZone ? { timeZone } : {}),
+        },
+      );
+      if (!result.ok) return fail(response, result);
+      response.status(201).json({ solution: publicSolution(result.solution) });
     }),
   );
 

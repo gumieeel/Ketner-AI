@@ -2212,6 +2212,8 @@ export const en: Record<TranslationKey, string> = {
   'builder.ready.outdated':
     'The settings or test cases changed after the check — test again to turn this version on.',
   'builder.ready.running': 'Testing…',
+  'builder.ready.placeholders':
+    'The settings still have "[FILL IN: …]" spots: {placeholders}. Add your own details — then the agent can be tested and launched.',
   'builder.ready.failed_cases':
     'Cases not passed: {failed}. Fix the settings and test again, or mark the case as passed manually.',
   'builder.status.draft': 'Draft',
@@ -2517,7 +2519,10 @@ export const en: Record<TranslationKey, string> = {
     'The agent will answer customers in your own Telegram bot. Coming later.',
   'wizard.gallery.title': 'Where to start',
   'wizard.gallery.lead':
-    'An AI agent for customers is created from an analysis of your business: Ketner finds the task and prepares a draft. Ready-made tools are below.',
+    'The quickest start is a ready agent for your field: add your prices and hours, test it and launch.',
+  'wizard.gallery.analysisTitle': 'Or start with an analysis',
+  'wizard.gallery.analysisLead':
+    'Ketner looks at your business, finds a task and drafts an agent for it. Ready-made tools are below.',
   'wizard.gallery.analysis': 'Start an analysis',
   'wizard.start.fromAnalysis': 'Opportunity from the analysis',
   'wizard.start.type': 'Solution type',
@@ -2533,6 +2538,15 @@ export const en: Record<TranslationKey, string> = {
   'wizard.start.exists': 'A solution for this opportunity already exists.',
   'wizard.start.continue': 'Continue setup',
   'wizard.start.notFound': 'Opportunity not found. Open the analysis and choose it again.',
+  'wizard.setup.placeholders.title': 'Spots left to fill in: {count}',
+  'wizard.setup.placeholders.body':
+    'Replace "[FILL IN: …]" with your own details — prices, address, hours. While such spots remain, the agent cannot be launched: a customer would see them instead of an answer.',
+  'wizard.setup.placeholders.open': 'Open Knowledge',
+  'starters.title': 'A ready agent for your field',
+  'starters.lead':
+    'No analysis and free: the agent already knows how to answer in your field, what to hand over to you and what not to do. You only add your details.',
+  'starters.booking': 'With booking',
+  'starters.create': 'Create the agent',
   'wizard.setup.label': 'Agent setup',
   'wizard.setup.tab.behavior': 'Behaviour',
   'wizard.setup.tab.knowledge': 'Knowledge',

@@ -10,6 +10,7 @@ import { fetchAnalysis, type AnalysisView, type OpportunityView } from '@/featur
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BuilderGate } from '../shared';
+import { StarterGallery } from '../starter-gallery';
 import { TemplateGallery } from '../template-gallery';
 import { WizardFrame } from './wizard-frame';
 
@@ -55,6 +56,13 @@ function WizardStart() {
             {t('wizard.gallery.title')}
           </h2>
           <p className="mt-2 text-[14px] leading-6 text-muted">{t('wizard.gallery.lead')}</p>
+          <StarterGallery />
+          <h2 className="mt-10 text-[20px] font-medium tracking-[-0.01em] text-text">
+            {t('wizard.gallery.analysisTitle')}
+          </h2>
+          <p className="mt-2 text-[14px] leading-6 text-muted">
+            {t('wizard.gallery.analysisLead')}
+          </p>
           <Link
             to="/"
             className={buttonClasses({ variant: 'primary', size: 'md', className: 'mt-4' })}

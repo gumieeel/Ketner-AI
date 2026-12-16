@@ -291,7 +291,10 @@ function ReadinessPanel({ details, onAct }: { details: SolutionDetails; onAct: A
     ? solution.status === 'active' && solution.activeVersion === solution.currentVersion
       ? t('builder.ready.activeCurrent')
       : t('builder.ready.ok')
-    : t(`builder.ready.${readiness.reason}` as TranslationKey, { failed: readiness.failed ?? 0 });
+    : t(`builder.ready.${readiness.reason}` as TranslationKey, {
+        failed: readiness.failed ?? 0,
+        placeholders: readiness.placeholders ?? 0,
+      });
 
   return (
     <div
