@@ -4,7 +4,11 @@ import { createApp } from './app.js';
 import { config } from './config.js';
 import { telegramBotService } from './telegram/bot.js';
 import { telegramSupportBotService } from './telegram/support-bot.js';
-import { initDatabaseSync } from './db/sync.js';
+import { hasPostgresConfig, initDatabaseSync } from './db/sync.js';
+import { getMigrationState } from './db/migrate.js';
+import { getDiscoverySql, getDiscoveryStores } from './discovery/runtime.js';
+import { n8nAdapter } from './n8n/runtime.js';
+import { openRouterRemaining, opsMonitor, startOpsSweep } from './ops/runtime.js';
 import { userStore } from './store/index.js';
 import { mailer } from './services/mailer.js';
 import { notificationChannelsLine } from './services/notification-channels.js';
@@ -20,7 +24,7 @@ installProcessSafetyNet();
 removeLegacySemanticCacheFile();
 
 // 1. Синхронизируем базу данных Supabase / PostgreSQL и таблицы
-await initDatabaseSync();
+const databaseReady = await initDatabaseSync();
 
 // 1.1. Первичный администратор из SEED_ADMIN_* (после загрузки пользователей из БД)
 userStore.ensureSeedAdmin?.();
@@ -61,4 +65,37 @@ async function startRuntime(): Promise<void> {
       console.error('[mock-api] Ошибка инициализации Telegram Support бота:', error);
     }
   }
+
+  await startOpsAlerts();
+}
+
+/**
+ * Оповещения из продакшена (docs/OPS_ALERTS.md): в бот поддержки или администраторам в Telegram,
+ * отметки «уже отправлено» — в общем хранилище счётчиков. Без бота Ketner монитор только считает.
+ */
+async function startOpsAlerts(): Promise<void> {
+  if (!telegramBotService.isConfigured && !telegramSupportBotService.isConfigured) return;
+  opsMonitor.configure({
+    send: (text) => telegramBotService.notifyAdminsText(text),
+    claim: async (key) => {
+      const counters = getDiscoveryStores()?.counters;
+      if (!counters) throw new Error('нет хранилища счётчиков'); // монитор поставит отметку в памяти
+      return counters.claim(key);
+    },
+    release: async (key) => getDiscoveryStores()?.counters?.release(key),
+  });
+  const migrations = getMigrationState();
+  await opsMonitor.migrationsAtBoot({
+    database: !hasPostgresConfig() || databaseReady,
+    status: migrations.status,
+    ...(migrations.status === 'failed' ? { error: migrations.error } : {}),
+  });
+  const evalKey = config.openRouterEvalKey;
+  startOpsSweep({
+    sql: getDiscoverySql,
+    n8nHealthy: async () => (await n8nAdapter()?.healthy()) ?? null,
+    serviceKeyRemaining: () =>
+      openRouterRemaining(config.openRouterBaseUrl, config.openRouterApiKey),
+    evalKeyRemaining: evalKey ? () => openRouterRemaining(config.openRouterBaseUrl, evalKey) : null,
+  });
 }

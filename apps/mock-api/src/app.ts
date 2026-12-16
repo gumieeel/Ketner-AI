@@ -75,6 +75,7 @@ import type { SupportStore } from './store/support-store.js';
 import type { UsageStore } from './store/usage-store.js';
 import { usageStore as defaultUsageStore } from './store/index.js';
 import { compressedAssets } from './web/compressed-assets.js';
+import { opsHttpMiddleware } from './ops/runtime.js';
 
 /**
  * Зависимости приложения.
@@ -267,6 +268,8 @@ export function createApp(overrides: Partial<AppDeps> = {}): Express {
   // Старый адрес ketner-ai.onrender.com → ketner.org (кроме API, вебхуков, виджета; web/old-host-redirect.ts).
   app.use(oldHostRedirect(siteUrl));
   app.use(securityHeaders(() => csp));
+  // Ответы 5xx — в монитор оповещений (docs/OPS_ALERTS.md); без отправки он только считает.
+  app.use(opsHttpMiddleware());
 
   // CORS для /v1 открыт любому сайту: авторизация там только API-ключом в заголовке, cookie не
   // читаются и не разрешаются, так что чужая страница может лишь то, что даёт ей сам ключ.

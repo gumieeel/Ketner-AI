@@ -17,6 +17,7 @@ process.env.VIP_EMAILS = 'test-vip@example.com';
  */
 for (const name of [
   'OPENROUTER_API_KEY',
+  'OPENROUTER_EVAL_KEY',
   'ANTHROPIC_API_KEY',
   'OPENAI_API_KEY',
   'GOOGLE_API_KEY',

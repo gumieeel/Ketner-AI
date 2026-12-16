@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { opsMonitor } from '../ops/runtime.js';
 import test from 'node:test';
 import { setProductSwitchForTests } from '../product-switches.js';
 import type { MailMessage, Mailer } from '../services/mailer.js';
@@ -158,6 +159,9 @@ test('доступ отозван (invalid_grant): уведомление reconn
   assert.equal(telegram.sent.length, 1);
   assert.equal(noticeLines(logs).length, 2);
   assert.ok(noticeLines(logs).every((line) => line.includes('(reconnect_required)')));
+  // Оповещение Ketner (docs/OPS_ALERTS.md).
+  const signal = opsMonitor.status().find((item) => item.kind === 'google_revoked')!;
+  assert.match(signal.summary, /^Google Таблица: аккаунт .+, reconnect_required$/);
 });
 
 test('почта не настроена и Telegram не привязан — причина каждого пропуска в логе', async (t) => {

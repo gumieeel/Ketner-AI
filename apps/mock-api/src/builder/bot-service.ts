@@ -11,6 +11,7 @@
  * Поведение бота — в версиях настроек и проверяется тест-кейсами, как у помощника.
  */
 
+import { opsMonitor } from '../ops/runtime.js';
 import { randomUUID } from 'node:crypto';
 import { leadNotifyOf } from './lead-notify.js';
 import { modelsChanged } from './auto-check.js';
@@ -307,6 +308,15 @@ function dayStart(now: Date): string {
   ).toISOString();
 }
 
+/**
+ * Ответ клиенту — в монитор оповещений (docs/OPS_ALERTS.md): ошибка или пустой ответ модели —
+ * сбой; ответ без модели (разговор у владельца) не считается.
+ */
+function noteReplyOutcome(reply: { errorCode: string | null; modelCalled: boolean }): void {
+  if (reply.errorCode) void opsMonitor.replyOutcome(false, reply.errorCode);
+  else if (reply.modelCalled) void opsMonitor.replyOutcome(true);
+}
+
 export class BotService {
   private readonly now: () => Date;
   /** Последнее уведомление владельцу «клиент написал» по разговору (мс). */
@@ -463,6 +473,7 @@ export class BotService {
       false,
       visitorIp,
     );
+    noteReplyOutcome(reply);
     return {
       ok: true,
       conversationId: conversation.id,
@@ -607,6 +618,7 @@ export class BotService {
       input.executionId,
       input.strictTopic === true,
     );
+    noteReplyOutcome(reply);
     // «Черновик»: ответ ждёт владельца; клиенту — «Ответ проверяет сотрудник» раз в час.
     if (reply.draft) {
       return {

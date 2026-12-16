@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { opsMonitor } from '../ops/runtime.js';
 import test from 'node:test';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import { MemoryDiscoveryStore } from '../discovery/store.js';
@@ -1071,6 +1072,7 @@ test('рассуждения модели клиенту не уходят: бл
         ? `<think>\nВ данных: букет 5 000 ₸.\n</think>\n\nБукет — 5 000 ₸.`
         : '<think>\nНе знаю, что ответить, думаю дальше',
   });
+  const before = replyCounts();
   const price = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Цена букета?' });
   assert.ok(price.ok);
   if (!price.ok) return;
@@ -1087,7 +1089,17 @@ test('рассуждения модели клиенту не уходят: бл
   assert.equal(cut.message!.offerContact, true);
   const saved = await store.botHistory('bot-1', price.conversationId, 10);
   assert.ok(saved.every((item) => !/think|Не знаю, что ответить|В данных:/.test(item.content)));
+  // Монитор оповещений (docs/OPS_ALERTS.md): удачный ответ и пустой — оба посчитаны.
+  const after = replyCounts();
+  assert.deepEqual([after.errors - before.errors, after.total - before.total], [1, 2]);
 });
+
+/** Ответы ботов в общем мониторе оповещений: ошибок и всего за 30 минут. */
+function replyCounts(): { errors: number; total: number } {
+  const summary = opsMonitor.status().find((item) => item.kind === 'bot_replies')!.summary;
+  const match = /(\d+) из (\d+)/.exec(summary);
+  return { errors: Number(match?.[1] ?? 0), total: Number(match?.[2] ?? 0) };
+}
 
 // ── Форма заявки: не больше раза за разговор, на сервере (builder/contact-policy.ts) ──────────
 

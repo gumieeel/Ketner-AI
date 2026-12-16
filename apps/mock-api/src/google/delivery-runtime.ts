@@ -3,6 +3,7 @@
  * подключения, письмо и Telegram владельцу о поломке, обход раз в минуту.
  */
 
+import { opsMonitor } from '../ops/runtime.js';
 import type { DiscoveryStores } from '../discovery/runtime.js';
 import { googleSheetsEnabledFor, googleSheetsEnabledForAnyone } from '../product-switches.js';
 import type { Mailer } from '../services/mailer.js';
@@ -160,6 +161,8 @@ export async function notifyBrokenConnection(
   userId: string,
   status: 'reconnect_required' | 'sheet_missing',
 ): Promise<{ email: NoticeResult; telegram: NoticeResult }> {
+  // Доступ отозван — и оповещение Ketner (docs/OPS_ALERTS.md); пропавшая таблица — дело владельца.
+  if (status === 'reconnect_required') void opsMonitor.googleRevoked(userId, 'sheets', status);
   return sendOwnerNotice(
     deps,
     userId,
