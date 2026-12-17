@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { classifyPath } from '../seo/pages.js';
+import seoPages from '../seo/seo-pages.json' with { type: 'json' };
+import { nicheFactsData, NICHE_FACTS_PATH } from './niche-facts.js';
 import { assistantConfigBodySchema, botSettingsBodySchema, LIMITS } from './schemas.js';
 import { readiness } from './service.js';
 import {
@@ -9,6 +13,7 @@ import {
   starterBodySchema,
   starterCatalog,
   starterDraft,
+  starterPageFacts,
   starterTimeZone,
 } from './starters.js';
 import type { Solution } from './types.js';
@@ -140,4 +145,27 @@ test('готовность: метки заготовки — первая пр�
   // Без настроек (старые вызовы) — как раньше.
   const legacy = readiness(solution, [], null);
   assert.equal(!legacy.ready && legacy.reason, 'no_cases');
+});
+
+test('страницы ниш (очередь K): копия фактов на сайте совпадает с заготовками, у каждой ниши — /for/<id>', () => {
+  assert.deepEqual(
+    JSON.parse(readFileSync(NICHE_FACTS_PATH, 'utf8')),
+    nicheFactsData(),
+    'заготовки изменились — обновите сайт: npm run niche-facts -w apps/mock-api',
+  );
+  const nichePaths = seoPages.pages
+    .map((page) => page.path)
+    .filter((path) => path.startsWith('/for/'));
+  assert.deepEqual(
+    nichePaths,
+    STARTER_IDS.map((id) => `/for/${id}`),
+  );
+  // Открытые страницы для поисковиков; чужая ниша — 404, а не копия страницы.
+  assert.equal(classifyPath('/for/beauty'), 'public');
+  assert.equal(classifyPath('/for/casino'), 'missing');
+  for (const facts of starterPageFacts('ru')) {
+    // Страница не обещает того, чего нет в заготовке: запись — только где она есть.
+    assert.equal(facts.bookingServices.length > 0, facts.id !== 'shop', facts.id);
+    assert.ok(facts.handoff.length > 0 && facts.critical.length > 0, facts.id);
+  }
 });

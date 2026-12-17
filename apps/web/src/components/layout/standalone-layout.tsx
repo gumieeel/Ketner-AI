@@ -4,6 +4,7 @@ import { ChevronRightIcon, CloseIcon, MenuIcon } from '@/components/icons';
 import { buttonClasses } from '@/components/ui/button-classes';
 import { IconButton } from '@/components/ui/icon-button';
 import { useAuth } from '@/features/auth/auth-store';
+import { nicheList, nichePath } from '@/features/content/niches';
 import { useTranslation } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { useFocusTrap } from '@/lib/use-focus-trap';
@@ -416,7 +417,14 @@ export function StandaloneLayout() {
             isLanding ? stageContainerClass : containerClass,
           )}
         >
-          <div className="grid grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-[1.5fr_1fr_1fr_1fr]">
+          <div
+            className={cn(
+              'grid grid-cols-2 gap-x-6 gap-y-10',
+              discovery
+                ? 'md:grid-cols-[1.5fr_1fr_1fr_1fr_1fr]'
+                : 'md:grid-cols-[1.5fr_1fr_1fr_1fr]',
+            )}
+          >
             <div className="col-span-2 flex flex-col gap-4 md:col-span-1">
               <Brand />
               <p className="max-w-[28ch] text-[14px] leading-relaxed text-muted">
@@ -476,6 +484,21 @@ export function StandaloneLayout() {
                 </li>
               </ul>
             </nav>
+
+            {discovery ? (
+              <nav aria-label={t('footer.niches')} className="flex flex-col gap-3">
+                <span className={footerHeadClass}>{t('footer.niches')}</span>
+                <ul className="flex flex-col gap-1.5 max-md:gap-0">
+                  {nicheList(language).map((niche) => (
+                    <li key={niche.id}>
+                      <Link to={nichePath(niche.id)} className={footerLinkClass}>
+                        {niche.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            ) : null}
 
             <nav aria-label={t('home.footerResources')} className="flex flex-col gap-3">
               <span className={footerHeadClass}>{t('home.footerResources')}</span>

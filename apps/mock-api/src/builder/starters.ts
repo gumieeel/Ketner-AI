@@ -868,3 +868,29 @@ export const starterBodySchema = z.strictObject({
 export function starterTimeZone(value: string | undefined): string | undefined {
   return value && isTimeZone(value) ? value : undefined;
 }
+
+/**
+ * Факты заготовки для страницы ниши `/for/<id>` (очередь K, docs/NICHE_PAGES.md): что агент делает,
+ * что передаёт владельцу и чего не делает — те же строки, что получит созданный агент. Сайт держит
+ * копию в apps/web/src/features/content/niche-facts.json; её сверяет builder/starters.test.ts.
+ */
+export function starterPageFacts(language: Language) {
+  return STARTER_IDS.map((id) => {
+    const starter = STARTERS[id];
+    const copy = starter[language];
+    return {
+      id,
+      label: copy.label,
+      summary: copy.summary,
+      purpose: copy.purpose,
+      greeting: copy.greeting,
+      quickReplies: [...copy.quickReplies],
+      handoff: [...copy.handoff],
+      restrictions: [...copy.restrictions],
+      critical: [...copy.critical],
+      bookingServices: starter.booking
+        ? starter.booking.services.map((item) => copy.services[item.key] ?? item.key)
+        : [],
+    };
+  });
+}
