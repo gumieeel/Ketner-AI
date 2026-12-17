@@ -373,6 +373,12 @@ export const config = {
    * вопроса. Не задан — канарейки нет.
    */
   canaryBotSlug: optionalEnv('CANARY_BOT_SLUG'),
+  /**
+   * Демо-агенты на лендинге (docs/DEMO_AGENTS.md): по умолчанию включены, `DEMO_AGENTS_ENABLED=false`
+   * выключает (адреса отвечают 503). Потолок сообщений всех демо за сутки UTC — `DEMO_DAILY_LIMIT`.
+   */
+  demoAgentsEnabled: optionalEnv('DEMO_AGENTS_ENABLED') !== 'false',
+  demoDailyLimit: readNumber('DEMO_DAILY_LIMIT', 2000),
 
   /**
    * Прямые API вендоров — дополнительный путь, по умолчанию выключен (пустой ключ). С ключом модели
