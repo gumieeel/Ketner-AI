@@ -181,6 +181,7 @@ const appRoutes: RouteObject[] = [
       { path: 'privacy', lazy: lazyLegal('privacy') },
       { path: 'terms', lazy: lazyLegal('terms') },
       { path: 'payment-terms', lazy: lazyLegal('payment-terms') },
+      { path: 'data-deletion', lazy: lazyLegal('data-deletion') },
       { path: 'contacts', lazy: lazyPage(() => import('@/pages/contacts-page'), 'ContactsPage') },
       { path: 'about', lazy: lazyPage(() => import('@/pages/about-page'), 'AboutPage') },
       // Кто читает сайты по просьбе их владельцев (User-Agent KetnerBot, discovery/site-crawl.ts).

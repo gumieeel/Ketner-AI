@@ -13,6 +13,7 @@ const LINKS: { id: LegalPageId; label: TranslationKey }[] = [
   { id: 'terms', label: 'legal.terms' },
   { id: 'privacy', label: 'legal.privacy' },
   { id: 'payment-terms', label: 'legal.paymentTerms' },
+  { id: 'data-deletion', label: 'legal.dataDeletion' },
 ];
 
 /** Правовые страницы: один шаблон, тексты на двух языках — в features/content/legal.ts. */

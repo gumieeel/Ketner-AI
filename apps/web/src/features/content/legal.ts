@@ -17,10 +17,14 @@ export const LEGAL_UPDATED: Record<LegalPageId, string> = {
   // канал Telegram бота владельца и «Удалить разговор» в кабинете — 03.12.2026; Notion и n8n — 06.12.2026;
   // Google Календарь открыт всем, «появится позже» — только у Gmail — 09.12.2026.
   // Соглашение: подключённые сервисы работают по своим условиям (раздел 7) — 06.12.2026.
-  privacy: '2026-12-09',
-  terms: '2026-12-06',
+  // WhatsApp, amoCRM, записи клиентов, демо-агенты и страница «Удаление данных» — 17.12.2026.
+  privacy: '2026-12-17',
+  // Агенты для ваших клиентов: кто отвечает за их данные, правила канала (раздел 7) — 17.12.2026.
+  terms: '2026-12-17',
   // Тарифы вместо пакетов кредитов (задача 0b).
   'payment-terms': '2026-11-20',
+  // Страница для проверки приложений Google и Meta (очередь F).
+  'data-deletion': '2026-12-17',
 };
 
 /** Срок полного возврата за непотраченный пакет и срок отказа от договора по закону (ЕС, Великобритания). */
@@ -48,12 +52,13 @@ function solutionsWord(count: number, language: Language): string {
   return 'активных решений';
 }
 
-export type LegalPageId = 'privacy' | 'terms' | 'payment-terms';
+export type LegalPageId = 'privacy' | 'terms' | 'payment-terms' | 'data-deletion';
 
 export const LEGAL_PATHS: Record<LegalPageId, string> = {
   privacy: '/privacy',
   terms: '/terms',
   'payment-terms': '/payment-terms',
+  'data-deletion': '/data-deletion',
 };
 
 export interface LegalSection {
@@ -98,7 +103,7 @@ function operatorParagraph(language: Language): string {
 const RU: Record<LegalPageId, LegalContent> = {
   privacy: {
     title: 'Политика конфиденциальности',
-    lead: 'Здесь описано, какие данные Ketner AI получает при работе сайта ketner.org и бота в Telegram, где они хранятся, кому передаются, когда удаляются и как мы их защищаем.',
+    lead: 'Здесь описано, какие данные Ketner AI получает при работе сайта ketner.org, бота Ketner в Telegram и агентов, которых наши пользователи подключают к своим каналам (сайт, Telegram, WhatsApp), где они хранятся, кому передаются, когда удаляются и как мы их защищаем.',
     sections: [
       {
         title: '1. Кто отвечает за ваши данные',
@@ -115,9 +120,12 @@ const RU: Record<LegalPageId, LegalContent> = {
           'Содержимое работы: ваши сообщения и ответы моделей, вложения, проекты в разделе «Код» и картинки в разделе «Изображения» (подробнее — в разделе 4).',
           'Данные решений: описание бизнеса и ответы в анализе, настройки и материалы помощников и ботов, переписка ботов с вашими клиентами и заявки, которые клиенты оставляют (имя, контакт, вопрос). Данные своих клиентов, которые получают ваши боты, мы обрабатываем по вашему поручению — чтобы бот работал и заявки доходили до вас.',
           'Канал Telegram вашего агента — если вы подключили к агенту своего бота Telegram: числовой идентификатор чата клиента, его сообщения и ответы агента, а если клиент оставляет заявку — имя, которое он напишет, и контакт: телефон (если он нажмёт «Поделиться номером» или напишет его) или @username. Другие данные профиля Telegram клиента мы не сохраняем. За эти данные отвечает владелец бизнеса, который подключил бота (в терминах GDPR — контролёр); Ketner обрабатывает их по его поручению. Токен вашего бота хранится в зашифрованном виде и стирается, когда вы отключаете бота.',
-          'Подключённые сервисы автоматизаций (сейчас — Notion), если вы их подключили: название рабочего пространства, ключи доступа (в зашифрованном виде), выбранная база и названия её свойств, ссылки на записи, созданные по заявкам. Ketner видит только базы и страницы, к которым вы сами дали доступ при подключении: список баз — чтобы вы выбрали одну, а в выбранной базе создаёт записи по заявкам и находит их по «ID заявки».',
-          'Google Календарь и Gmail — если вы подключите их к шаблонам «Заявка → событие в Google Календаре» и «Подтверждение клиенту из вашего Gmail»: адрес вашего аккаунта Google, ключи доступа (в зашифрованном виде), календарь «Заявки Ketner», который создаёт сам Ketner, и ссылки на события и письма, созданные по заявкам. Ketner не читает ваши письма, другие календари и события. Подтверждение клиенту из Gmail появится позже.',
+          'Канал WhatsApp вашего агента — если вы подключили к агенту номер WhatsApp Business (сейчас — в пилоте): номер клиента в WhatsApp или его идентификатор, текст его сообщений и ответы агента, а если клиент оставляет заявку — имя, которое он напишет, и контакт. Имя профиля WhatsApp мы не сохраняем. За эти данные отвечает владелец бизнеса (контролёр); Ketner обрабатывает их по его поручению.',
+          'Записи клиентов — если вы включили у агента запись: услуга, дата и время, имя и контакт, которые назвал клиент, статус записи и напоминания. Агент показывает клиенту только его собственные записи, а свободное время — без чужих имён. За эти данные тоже отвечает владелец бизнеса.',
+          'Подключённые сервисы автоматизаций (Notion и amoCRM), если вы их подключили. Для Notion — название рабочего пространства, ключи доступа (в зашифрованном виде), выбранная база и названия её свойств, ссылки на записи, созданные по заявкам. Ketner видит только базы и страницы, к которым вы сами дали доступ при подключении: список баз — чтобы вы выбрали одну, а в выбранной базе создаёт записи по заявкам и находит их по «ID заявки». Для amoCRM — адрес и название аккаунта, ключи доступа (в зашифрованном виде) и номера сделок, созданных по заявкам; из amoCRM Ketner читает только воронки, этапы и пользователей — чтобы вы выбрали, куда класть сделки, — и свои сделки, чтобы не создать дубль.',
+          'Google Календарь и Gmail — если вы подключите их к шаблонам «Заявка → событие в Google Календаре» и «Подтверждение клиенту из вашего Gmail»: адрес вашего аккаунта Google, ключи доступа (в зашифрованном виде), календари «Заявки Ketner» и «Записи Ketner» (для записей клиентов), которые создаёт сам Ketner, и ссылки на события и письма, созданные по заявкам и записям. Ketner не читает ваши письма, другие календари и события. Подтверждение клиенту из Gmail появится позже.',
           'Сведения об использовании: какие модели вы выбирали, число запросов и токенов, стоимость и время запросов — для лимитов, учёта расходов и защиты от злоупотреблений.',
+          'Демо-агенты на главной странице: вопросы, которые вы задаёте демо-агенту, и его ответы мы не сохраняем — они нужны только для одного ответа. IP-адрес используется только в памяти сервера, чтобы ограничить частоту сообщений, и не записывается.',
           'Платёжные данные: тариф (или пакет кредитов — для покупок до 20 ноября 2026 г.), сумма, способ и время оплаты, идентификатор счёта у платёжного провайдера (подробнее — в разделе 6).',
           'Технические данные: IP-адрес, тип браузера и устройства, журналы ошибок.',
           'Источник перехода: рекламные метки (utm) из ссылки, по которой вы впервые пришли на сайт, — чтобы понимать, какая реклама работает.',
@@ -127,8 +135,8 @@ const RU: Record<LegalPageId, LegalContent> = {
       {
         title: '3. Где хранятся данные и передача за границу',
         paragraphs: [
-          'Сервер Ketner AI работает на хостинге Render, данные хранятся в базе PostgreSQL у провайдера Supabase. Сервер и база находятся в Германии, во Франкфурте (регион EU Central). Трафик сайта проходит через сеть Cloudflare, а запросы к моделям — через OpenRouter и серверы разработчиков моделей, которые могут находиться в других странах, в том числе в США. Письма отправляются через почтовый сервис Resend, его серверы тоже могут находиться в США.',
-          'Шаблоны автоматизаций (например, отправку заявок в Notion) выполняет программа n8n. Ketner запускает её на своём сервере Render во Франкфурте, с отдельной базой данных там же: это часть Ketner, а не внешний сервис. Разработчик n8n (n8n GmbH) данных не получает, отправка диагностики n8n выключена. Если вы подключили Notion, заявки уходят в ваше рабочее пространство Notion; серверы Notion Labs могут находиться в США.',
+          'Сервер Ketner AI работает на хостинге Render, данные хранятся в базе PostgreSQL у провайдера Supabase. Сервер и база находятся в Германии, во Франкфурте (регион EU Central). Трафик сайта проходит через сеть Cloudflare, а запросы к моделям — через OpenRouter и серверы разработчиков моделей, которые могут находиться в других странах, в том числе в США. Письма отправляются через почтовый сервис Resend, его серверы тоже могут находиться в США. Сообщения канала WhatsApp проходят через серверы Meta Platforms.',
+          'Шаблоны автоматизаций (например, отправку заявок в Notion) выполняет программа n8n. Ketner запускает её на своём сервере Render во Франкфурте, с отдельной базой данных там же: это часть Ketner, а не внешний сервис. Разработчик n8n (n8n GmbH) данных не получает, отправка диагностики n8n выключена. Если вы подключили Notion, заявки уходят в ваше рабочее пространство Notion; серверы Notion Labs могут находиться в США. Если вы подключили amoCRM, заявки уходят в ваш аккаунт amoCRM, на серверы amoCRM.',
           'Законы о защите данных в этих странах могут отличаться от законов вашей страны. Мы передаём только то, что нужно для работы запроса, а при передаче данных из ЕС, ЕЭЗ и Великобритании за их пределы опираемся на механизмы, которые предлагают сами провайдеры (например, участие в Data Privacy Framework или стандартные договорные положения ЕС). Подробности по запросу.',
           'Диск сервера временный и очищается при каждом обновлении сайта, поэтому всё, что должно сохраниться (аккаунты, чаты, платежи, проекты, картинки), записывается в базу данных.',
         ],
@@ -151,6 +159,7 @@ const RU: Record<LegalPageId, LegalContent> = {
           'Описание картинки, которую вы просите нарисовать, проверяется лёгкой моделью через OpenRouter и передаётся сервису генерации (Cloudflare, Runware или OpenRouter). Изображения из вложений моделям пока не передаются.',
           'Мы не используем ваши запросы, ответы и файлы для обучения моделей и не продаём их. Как долго запрос хранится у OpenRouter и у разработчика модели и может ли он использоваться для обучения, определяют их собственные политики.',
           'Анализ, решения и боты работают на платных версиях моделей. Бесплатные версии отвечали в чате без купленных кредитов (сейчас чат закрыт); их поставщики могут сохранять запросы и использовать их для улучшения своих моделей.',
+          'Ответы агента в WhatsApp получают только те поставщики моделей, которые не хранят запросы и не обучаются на них (настройка OpenRouter «data collection: deny»). Демо-агенты на главной отвечают бесплатной версией модели: её поставщик может сохранять запросы и использовать их для улучшения модели, поэтому не пишите демо-агентам личные данные.',
         ],
       },
       {
@@ -185,12 +194,14 @@ const RU: Record<LegalPageId, LegalContent> = {
           'Платёжные провайдеры — по платежам, которые прошли через них: Trybit (криптовалюта) и Telegram (звёзды) — сведения о счёте и пакете по покупкам до 20 ноября 2026 г. и их возвратам.',
           'Хостинг и база данных: Render, Supabase, Cloudflare.',
           'Telegram — если вы привязали его к аккаунту: сообщения вам от бота Ketner о новых заявках ваших ботов (имя, контакт и вопрос клиента), об объёме тарифа и о работе подключённых сервисов. О заявках — если в настройках бота включено «В Telegram».',
-          'Telegram — канал вашего бота, если вы подключили его к агенту: сообщения ваших клиентов вашему боту и ответы агента идут через Telegram (Bot API).',
+          'Telegram — канал вашего бота, если вы подключили его к агенту: сообщения ваших клиентов вашему боту, ответы агента и напоминания клиентам о записи идут через Telegram (Bot API).',
+          'Meta Platforms (WhatsApp Business Platform) — канал WhatsApp вашего агента, если вы его подключили: сообщения ваших клиентов на ваш номер WhatsApp Business и ответы агента проходят через серверы Meta. Ketner видит номер или идентификатор клиента в WhatsApp, имя профиля и текст сообщений и не использует их для рекламы и обучения моделей.',
           'Почтовый сервис Resend — адрес получателя и текст письма: коды входа и регистрации, письма владельцам о заявках ботов (имя, контакт и вопрос клиента) и о работе подключённых сервисов.',
           'Google Ads: на сайте работает тег Google, который получает данные о посещении страниц, а после оплаты на сайте — сумму покупки (без имени и почты).',
           'Google Таблицы — только если вы сами подключите свою таблицу: заявки ваших ботов (дата, бот, имя, контакт, вопрос и ссылка на диалог) записываются в таблицу в вашем Google Диске. Ketner получает доступ только к файлам, которые сам создал или которые вы выбрали (разрешение drive.file), хранит ключ доступа в зашифрованном виде, а отключить таблицу можно в любой момент.',
           'Notion (Notion Labs, Inc.) — только если вы сами подключите Notion и включите у агента отправку заявок: в выбранную базу записываются имя, контакт и вопрос клиента, название агента и ссылка на заявку в кабинете — только в те свойства, которые вы выбрали, — а также «ID заявки», по которому Ketner проверяет, что запись создана. Переписка с клиентом и другие данные Ketner в Notion не передаются. Ketner получает доступ только к базам и страницам, которые вы отметили при подключении, хранит ключи доступа в зашифрованном виде, а отключить Notion можно в любой момент в кабинете.',
-          'Google Календарь — только если вы сами подключите его и включите у агента отправку заявок в календарь: Ketner создаёт в вашем аккаунте Google отдельный календарь «Заявки Ketner» и добавляет в него по событию на заявку — «связаться» с именем и контактом клиента, его вопросом и ссылкой на заявку в кабинете, на выбранное вами время. Участников у событий нет, клиенту ничего не отправляется. Ketner получает доступ только к календарям, которые создал сам (разрешение calendar.app.created), не видит других ваших календарей и событий и хранит ключ доступа в зашифрованном виде.',
+          'amoCRM — только если вы сами подключите amoCRM и включите у агента отправку заявок: Ketner создаёт в вашем аккаунте сделку с контактом (имя и контакт клиента) и примечанием (вопрос клиента, название агента и ссылка на заявку в кабинете). Переписка с клиентом в amoCRM не передаётся. Ключи доступа хранятся в зашифрованном виде, а отключить amoCRM можно в любой момент в кабинете.',
+          'Google Календарь — только если вы сами подключите его и включите у агента отправку заявок в календарь: Ketner создаёт в вашем аккаунте Google отдельный календарь «Заявки Ketner» и добавляет в него по событию на заявку — «связаться» с именем и контактом клиента, его вопросом и ссылкой на заявку в кабинете, на выбранное вами время. Участников у событий нет, клиенту ничего не отправляется. Ketner получает доступ только к календарям, которые создал сам (разрешение calendar.app.created), не видит других ваших календарей и событий и хранит ключ доступа в зашифрованном виде. Если у агента включена запись клиентов, Ketner так же ведёт календарь «Записи Ketner»: по событию на запись — услуга, имя и контакт клиента, без участников; по событиям этого календаря агент видит, какое время занято, а при отмене записи событие отменяется.',
           'Gmail — только если вы сами подключите его и включите у агента подтверждение клиенту: когда клиент оставляет заявку с адресом почты, Ketner отправляет на этот адрес одно письмо с вашего адреса Gmail — с текстом и подписью, которые вы видите и утверждаете при включении. Ketner может только отправлять письма (разрешение gmail.send): он не читает, не ищет, не помечает и не удаляет ваши письма. Эта возможность появится позже.',
           'Данные из API Google (Google Таблицы, Google Календарь, Gmail) Ketner использует только для этих функций и по правилам Google API Services User Data Policy, включая требования Limited Use: не передаёт их третьим лицам, кроме нужного для работы функции, по закону или с вашего согласия; не использует для рекламы и для обучения моделей ИИ; сотрудники Ketner их не читают, кроме как с вашего согласия, для безопасности или по требованию закона.',
           'Вход через Google и GitHub — если вы выбрали этот способ.',
@@ -205,7 +216,10 @@ const RU: Record<LegalPageId, LegalContent> = {
           'Разговоры агента с клиентами — на сайте и в Telegram — и заявки из них хранятся, пока вы не удалите разговор, агента или аккаунт. Разговор вы удаляете сами в кабинете агента: «Диалоги» → «Удалить разговор». Вместе с ним удаляются его сообщения, заявки, оставленные в нём, и, для Telegram, идентификатор чата клиента. Копии заявок, которые уже пришли вам на почту, в Telegram, в Google Таблицу или в Notion, остаются у вас — их вы удаляете сами. При отключении бота Telegram его токен стирается сразу, а разговоры и заявки остаются в кабинете.',
           'Notion: когда вы отключаете Notion в кабинете, отправка заявок выключается у всех агентов, копии процессов в n8n удаляются, ключи доступа стираются у нас и в n8n, а доступ отзывается у Notion. При удалении агента удаляются его шаблоны и их копии в n8n; подключение Notion остаётся у аккаунта, пока вы его не отключите. Удачные запуски шаблонов в n8n не сохраняются; данные запуска с ошибкой (то, что отправлялось в Notion) хранятся в n8n не дольше 7 дней — чтобы разобрать сбой. Записи, уже созданные в вашей базе Notion, остаются у вас — их вы удаляете сами.',
           'Google Календарь и Gmail: когда вы отключаете Google в кабинете, события и письма по заявкам больше не создаются ни у одного агента, ключ доступа стирается у нас и отзывается у Google. Данные запуска с ошибкой хранятся не дольше 7 дней, как у Notion. События в календаре «Заявки Ketner» и отправленные письма остаются в вашем аккаунте Google — их вы удаляете сами. Подтверждение клиенту из Gmail появится позже.',
-          'Полное удаление аккаунта — по запросу на почту поддержки (раздел 10): удаляем аккаунт и связанные с ним чаты, проекты, картинки, API-ключи и привязки, кроме платёжных записей. Подключённые сервисы отключаются: доступ отзывается у Google и Notion, копии процессов и ключи доступа в n8n удаляются. Кнопки удаления аккаунта в приложении пока нет.',
+          'amoCRM: когда вы отключаете amoCRM в кабинете, отправка заявок выключается у всех агентов, копии процессов и ключи доступа в n8n удаляются, ключи стираются у нас. Доступ в самой amoCRM закрывается в её настройках: «Настройки» → «Интеграции» → Ketner AI → «Отключить». Сделки, контакты и примечания остаются в вашем аккаунте amoCRM.',
+          'WhatsApp: разговор из WhatsApp удаляется так же — «Удалить разговор»; вместе с ним удаляется номер или идентификатор клиента. При отключении номера Ketner перестаёт в нём отвечать, а разговоры и заявки остаются в кабинете, пока вы не удалите их или агента.',
+          'Записи клиентов хранятся, пока вы не удалите запись, агента или аккаунт, и не дольше 180 дней после времени визита — потом удаляются сами. «Записи» → «Удалить» стирает имя и контакт клиента из Ketner сразу. События в календаре «Записи Ketner» остаются в вашем аккаунте Google — их вы удаляете сами.',
+          'Полное удаление аккаунта — по запросу на почту поддержки; как его отправить и что удаляется, описано на странице «Удаление данных» (ketner.org/data-deletion). Коротко: удаляем аккаунт и всё, что с ним связано, — агентов, разговоры, заявки, записи клиентов, анализы, чаты, проекты, картинки, API-ключи и подключения, кроме платёжных записей. Подключённые сервисы отключаются: доступ отзывается у Google и Notion, копии процессов и ключи доступа в n8n удаляются. Кнопки удаления аккаунта в приложении пока нет.',
           'Кэш ответов хранится 24 часа. Обращения в поддержку — пока они нужны для ответа и истории переписки с вами.',
           'Платёжные записи — столько, сколько требуют бухгалтерский и налоговый учёт, закон и возможные споры по платежу, даже после удаления аккаунта.',
           'Журналы ошибок и безопасности — только пока они нужны для расследования сбоев и злоупотреблений, затем удаляются.',
@@ -222,7 +236,7 @@ const RU: Record<LegalPageId, LegalContent> = {
       {
         title: '11. Защита данных',
         paragraphs: [
-          'Пароли хранятся в виде хешей, API-ключи — только в виде хеша, токены внешних сервисов (например, GitHub, Google, Notion) — в зашифрованном виде, соединение с сайтом защищено HTTPS. Ключи доступа к Notion зашифрованы и у Ketner, и в n8n — разными ключами шифрования; n8n работает внутри сети Ketner на Render и снаружи недоступен. Ни один способ передачи и хранения данных не бывает абсолютно надёжным, но мы принимаем разумные меры, чтобы снизить риски.',
+          'Пароли хранятся в виде хешей, API-ключи — только в виде хеша, токены внешних сервисов (например, GitHub, Google, Notion, amoCRM) и ботов Telegram — в зашифрованном виде, соединение с сайтом защищено HTTPS. Ключи доступа к Notion зашифрованы и у Ketner, и в n8n — разными ключами шифрования; n8n работает внутри сети Ketner на Render и снаружи недоступен. Ни один способ передачи и хранения данных не бывает абсолютно надёжным, но мы принимаем разумные меры, чтобы снизить риски.',
         ],
       },
       {
@@ -309,6 +323,7 @@ const RU: Record<LegalPageId, LegalContent> = {
         paragraphs: [
           'Мы стараемся обеспечить бесперебойную работу, но не гарантируем её абсолютную непрерывность: возможны технические работы и сбои у внешних провайдеров. Набор моделей и функций может меняться.',
           'Подключённые сервисы. К своим агентам вы можете подключить внешние сервисы — например, Google Таблицы, Notion или своего Telegram-бота. Подключаете их вы сами, своим аккаунтом у провайдера, и вы же решаете, к каким агентам их подключить и куда передавать заявки (какая таблица, база или бот); отключить сервис можно в кабинете в любой момент. Эти сервисы работают по своим условиям и политикам, которые вы принимаете у их провайдеров. Провайдер отвечает за работу своего сервиса и за то, что происходит с данными после того, как они туда переданы; что передаёт Ketner и что удаляет при отключении — в политике конфиденциальности.',
+          'Агенты для ваших клиентов. Когда ваш агент отвечает вашим клиентам — на сайте, в Telegram или WhatsApp, — за данные этих клиентов отвечаете вы как владелец бизнеса, а Ketner обрабатывает их по вашему поручению и только для работы агента (политика конфиденциальности, разделы 2 и 10). Вы сообщаете клиентам, что им отвечает ИИ-помощник, соблюдаете правила канала (для WhatsApp — WhatsApp Business Messaging Policy и Commerce Policy Meta) и не поручаете агенту собирать данные, на сбор которых у вас нет оснований.',
           'Об изменениях этих условий, которые ухудшают ваше положение, мы сообщим на сайте или по почте не менее чем за 14 дней до вступления в силу. Если вы не согласны, перестаньте пользоваться Сервисом и напишите нам: мы вернём стоимость неиспользованных кредитов из пакетов, купленных раньше; возврат за тариф — по правилам страницы «Оплата и возврат».',
         ],
       },
@@ -416,12 +431,59 @@ const RU: Record<LegalPageId, LegalContent> = {
       },
     ],
   },
+  'data-deletion': {
+    title: 'Удаление данных',
+    lead: 'Как удалить свои данные из Ketner AI: разговоры, записи и подключения вы удаляете сами в кабинете, аккаунт целиком — по запросу. Отдельно — что делать, если вы писали агенту какого-либо бизнеса.',
+    sections: [
+      {
+        title: '1. Что можно удалить самому',
+        items: [
+          'Разговор агента с клиентом: кабинет агента → «Диалоги» → «Удалить разговор». Удаляются сообщения, заявки из этого разговора и адрес клиента в Telegram или WhatsApp.',
+          'Запись клиента: кабинет агента → «Записи» → «Удалить». Имя и контакт клиента удаляются из Ketner.',
+          'Агента целиком: кабинет агента → «Удалить агента». Вместе с ним удаляются его версии, тест-кейсы, разговоры, заявки и записи клиентов, а также его шаблоны и их копии в n8n.',
+          'Подключения: «Отключить» у бота Telegram, номера WhatsApp, Google, Notion и amoCRM. Ключи доступа стираются; у Google и Notion Ketner сам отзывает доступ. В amoCRM доступ закрывается в её настройках: «Настройки» → «Интеграции» → Ketner AI → «Отключить». Доступ Ketner к Google можно отозвать и в своём аккаунте Google: myaccount.google.com/permissions.',
+          'Копии заявок, которые уже пришли вам на почту, в Telegram, в Google Таблицу, Google Календарь, Notion или amoCRM, остаются в этих сервисах — их вы удаляете там.',
+        ],
+      },
+      {
+        title: '2. Удалить аккаунт целиком',
+        paragraphs: [
+          `Напишите на ${SUPPORT_EMAIL} с адреса, привязанного к аккаунту, с темой «Удаление аккаунта». Если вы входите только через Telegram, напишите в поддержку @ketner_support_bot из того же аккаунта Telegram.`,
+          'Мы подтвердим запрос, удалим данные в течение 30 дней и сообщим, когда удаление завершено. Кнопки удаления аккаунта в приложении пока нет.',
+        ],
+        items: [
+          'Удаляется: аккаунт и данные входа; агенты, их разговоры, заявки и записи клиентов; анализы; чаты, проекты, картинки и API-ключи; заявки на внедрение; подключения Telegram, WhatsApp, Google, Notion, amoCRM и GitHub — доступ отзывается у Google, Notion и GitHub, копии процессов и ключи доступа в n8n удаляются.',
+          'Остаётся: платёжные записи — столько, сколько требуют бухгалтерский и налоговый учёт, закон и возможные споры по платежу; журналы ошибок и безопасности — до конца срока их хранения; копии заявок в ваших собственных сервисах.',
+        ],
+      },
+      {
+        title: '3. Если вы писали агенту бизнеса',
+        paragraphs: [
+          'Агенты Ketner отвечают клиентам от имени конкретных бизнесов — на их сайте, в их боте Telegram или по их номеру WhatsApp. За ваши данные из этой переписки отвечает этот бизнес: чтобы удалить разговор, заявку или запись, обратитесь к нему — владелец удаляет их в своём кабинете.',
+          `Если связаться с бизнесом не получается, напишите на ${SUPPORT_EMAIL}: укажите бизнес или адрес страницы агента, канал (сайт, Telegram или WhatsApp) и ваш @username или номер. Мы передадим запрос владельцу и поможем его выполнить.`,
+          'Telegram и WhatsApp хранят переписку и у себя, по своим правилам; удалить её там можно в самом мессенджере.',
+        ],
+      },
+      {
+        title: '4. Демо-агенты',
+        paragraphs: [
+          'Разговоры с демо-агентами на главной странице не сохраняются — удалять нечего.',
+        ],
+      },
+      {
+        title: '5. Facebook и Meta',
+        paragraphs: [
+          'Ketner не предлагает вход через Facebook и не получает данные вашего профиля Facebook. Приложение Ketner в Meta нужно только для канала WhatsApp Business; данные этого канала удаляются, как описано в разделах 1–3.',
+        ],
+      },
+    ],
+  },
 };
 
 const EN: Record<LegalPageId, LegalContent> = {
   privacy: {
     title: 'Privacy Policy',
-    lead: 'This page explains what data Ketner AI receives when you use the ketner.org website and the Telegram bot, where it is stored, who it is shared with, when it is deleted and how we protect it.',
+    lead: 'This page explains what data Ketner AI receives when you use the ketner.org website, the Ketner Telegram bot and the agents our users connect to their own channels (website, Telegram, WhatsApp), where it is stored, who it is shared with, when it is deleted and how we protect it.',
     sections: [
       {
         title: '1. Who is responsible for your data',
@@ -438,9 +500,12 @@ const EN: Record<LegalPageId, LegalContent> = {
           'Your content: your messages and the models’ replies, attachments, projects in the Code section and pictures in the Images section (more in section 4).',
           'Solution data: the business description and answers in an analysis, the settings and materials of assistants and bots, your bots’ conversations with your customers and the requests customers leave (name, contact, question). We process your customers’ data that your bots receive on your behalf — so the bot works and requests reach you.',
           'Your agent’s Telegram channel — if you connected your own Telegram bot to an agent: the customer’s numeric chat ID, their messages and the agent’s replies, and, if the customer leaves a request, the name they type and a contact: a phone number (if they tap “Share my number” or type it) or their @username. We do not keep any other data from the customer’s Telegram profile. The business owner who connected the bot is responsible for this data (under the GDPR, the controller); Ketner processes it on their behalf. Your bot’s token is stored encrypted and erased when you disconnect the bot.',
-          'Connected automation services (currently Notion), if you connected them: the workspace name, access keys (encrypted), the database you picked and the names of its properties, and links to the records created from requests. Ketner sees only the databases and pages you shared with it when connecting: the list of databases, so you can pick one, and in the picked database it creates records from requests and finds them by “Lead ID”.',
-          'Google Calendar and Gmail — if you connect them to the “Request → Google Calendar event” and “Confirmation to the customer from your Gmail” templates: your Google account address, access keys (encrypted), the “Ketner requests” calendar that Ketner creates itself, and links to the events and emails created from requests. Ketner does not read your emails, your other calendars or their events. The confirmation from Gmail is coming later.',
+          'Your agent’s WhatsApp channel — if you connected a WhatsApp Business number to an agent (currently in a pilot): the customer’s WhatsApp number or ID, the text of their messages and the agent’s replies, and, if the customer leaves a request, the name they type and a contact. We do not keep the WhatsApp profile name. The business owner is responsible for this data (the controller); Ketner processes it on their behalf.',
+          'Customer bookings — if you turned on bookings for an agent: the service, date and time, the name and contact the customer gave, the booking status and reminders. The agent shows a customer only their own bookings, and free times without other people’s names. The business owner is responsible for this data too.',
+          'Connected automation services (Notion and amoCRM), if you connected them. For Notion: the workspace name, access keys (encrypted), the database you picked and the names of its properties, and links to the records created from requests. Ketner sees only the databases and pages you shared with it when connecting: the list of databases, so you can pick one, and in the picked database it creates records from requests and finds them by “Lead ID”. For amoCRM: the account address and name, access keys (encrypted) and the IDs of deals created from requests; from amoCRM Ketner reads only pipelines, stages and users, so you can choose where deals go, and its own deals, to avoid duplicates.',
+          'Google Calendar and Gmail — if you connect them to the “Request → Google Calendar event” and “Confirmation to the customer from your Gmail” templates: your Google account address, access keys (encrypted), the “Ketner requests” and “Ketner bookings” (for customer bookings) calendars that Ketner creates itself, and links to the events and emails created from requests and bookings. Ketner does not read your emails, your other calendars or their events. The confirmation from Gmail is coming later.',
           'Usage data: which models you chose, the number of requests and tokens, request cost and time — for limits, cost accounting and abuse protection.',
+          'Demo agents on the home page: we do not keep the questions you ask a demo agent or its replies; they are used only for one reply. The IP address is used only in the server’s memory to limit how often messages are sent, and is not recorded.',
           'Payment data: the plan (or the credit pack, for purchases before November 20, 2026), amount, method and time of payment, the invoice ID at the payment provider (more in section 6).',
           'Technical data: IP address, browser and device type, error logs.',
           'Referral source: ad tags (utm) from the link you first came to the site through, so we can see which ads work.',
@@ -450,8 +515,8 @@ const EN: Record<LegalPageId, LegalContent> = {
       {
         title: '3. Where data is stored and transfers abroad',
         paragraphs: [
-          'The Ketner AI server runs on Render hosting, and data is kept in a PostgreSQL database at Supabase. Both the server and the database are in Germany, in Frankfurt (EU Central region). Site traffic passes through the Cloudflare network, and requests to models go through OpenRouter and the servers of model developers, which may be located in other countries, including the United States. Emails are sent through the Resend email service, whose servers may also be in the United States.',
-          'Automation templates (for example, sending requests to Notion) are run by the n8n software. Ketner runs it on its own Render server in Frankfurt, with a separate database there: it is part of Ketner, not an outside service. The developer of n8n (n8n GmbH) receives no data, and n8n diagnostics are turned off. If you connected Notion, requests go to your Notion workspace; Notion Labs’ servers may be in the United States.',
+          'The Ketner AI server runs on Render hosting, and data is kept in a PostgreSQL database at Supabase. Both the server and the database are in Germany, in Frankfurt (EU Central region). Site traffic passes through the Cloudflare network, and requests to models go through OpenRouter and the servers of model developers, which may be located in other countries, including the United States. Emails are sent through the Resend email service, whose servers may also be in the United States. Messages of the WhatsApp channel pass through the servers of Meta Platforms.',
+          'Automation templates (for example, sending requests to Notion) are run by the n8n software. Ketner runs it on its own Render server in Frankfurt, with a separate database there: it is part of Ketner, not an outside service. The developer of n8n (n8n GmbH) receives no data, and n8n diagnostics are turned off. If you connected Notion, requests go to your Notion workspace; Notion Labs’ servers may be in the United States. If you connected amoCRM, requests go to your amoCRM account, on amoCRM’s servers.',
           'Data protection laws in those countries may differ from the laws of your country. We send only what a request needs, and when data from the EU, EEA or UK is transferred outside them we rely on the mechanisms the providers themselves offer (for example, Data Privacy Framework participation or EU standard contractual clauses). Details on request.',
           'The server disk is temporary and is wiped on every site update, so everything that must persist (accounts, chats, payments, projects, pictures) is written to the database.',
         ],
@@ -474,6 +539,7 @@ const EN: Record<LegalPageId, LegalContent> = {
           'The description of a picture you ask for is checked by a light model through OpenRouter and passed to the generation service (Cloudflare, Runware or OpenRouter). Images from attachments are not yet passed to models.',
           'We do not use your requests, replies or files to train models and we do not sell them. How long a request is kept at OpenRouter and at the model developer, and whether it may be used for training, is set by their own policies.',
           'Analyses, solutions and bots run on paid versions of models. Free versions answered in the chat without purchased credits (the chat is closed for now); their providers may keep requests and use them to improve their models.',
+          'Agent replies in WhatsApp are sent only to model providers that do not keep requests or train on them (the OpenRouter “data collection: deny” setting). Demo agents on the home page answer with a free version of a model: its provider may keep requests and use them to improve the model, so do not share personal data with demo agents.',
         ],
       },
       {
@@ -508,12 +574,14 @@ const EN: Record<LegalPageId, LegalContent> = {
           'Payment providers, for payments made through them: Trybit (cryptocurrency) and Telegram (Stars) — invoice and pack details for purchases before November 20, 2026 and their refunds.',
           'Hosting and database: Render, Supabase, Cloudflare.',
           'Telegram — if you linked it to your account: messages to you from the Ketner bot about new requests to your bots (the customer’s name, contact and question), about your plan usage and about connected services. Requests are sent there only if “In Telegram” is on in the bot’s settings.',
-          'Telegram — your bot’s channel, if you connected it to an agent: your customers’ messages to your bot and the agent’s replies go through Telegram (the Bot API).',
+          'Telegram — your bot’s channel, if you connected it to an agent: your customers’ messages to your bot, the agent’s replies and booking reminders to customers go through Telegram (the Bot API).',
+          'Meta Platforms (WhatsApp Business Platform) — your agent’s WhatsApp channel, if you connected it: your customers’ messages to your WhatsApp Business number and the agent’s replies pass through Meta’s servers. Ketner sees the customer’s WhatsApp number or ID, profile name and message text, and does not use them for advertising or for training models.',
           'The Resend email service — the recipient address and the email text: sign-in and sign-up codes, emails to owners about bot requests (the customer’s name, contact and question) and about connected services.',
           'Google Ads: the site runs a Google tag that receives data about page visits and, after a payment on the site, the purchase amount (without name or email).',
           'Google Sheets — only if you connect your own sheet: your bots’ requests (date, bot, name, contact, question and a link to the conversation) are written to a sheet in your Google Drive. Ketner gets access only to files it created or that you picked (the drive.file permission), keeps the access key encrypted, and you can disconnect the sheet at any time.',
           'Notion (Notion Labs, Inc.) — only if you connect Notion yourself and turn on sending requests for an agent: the customer’s name, contact and question, the agent’s name and a link to the request in your dashboard are written to the database you picked — only to the properties you chose — together with a “Lead ID” that Ketner uses to check that the record was created. The conversation with the customer and other Ketner data are not sent to Notion. Ketner gets access only to the databases and pages you selected when connecting, keeps the access keys encrypted, and you can disconnect Notion at any time in your dashboard.',
-          'Google Calendar — only if you connect it yourself and turn on sending requests to the calendar for an agent: Ketner creates a separate “Ketner requests” calendar in your Google account and adds one event per request to it — “contact” with the customer’s name and contact, their question and a link to the request in your dashboard, at the time you chose. The events have no attendees, and nothing is sent to the customer. Ketner gets access only to calendars it created itself (the calendar.app.created permission), does not see your other calendars or events, and keeps the access key encrypted.',
+          'amoCRM — only if you connect amoCRM yourself and turn on sending requests for an agent: Ketner creates a deal in your account with a contact (the customer’s name and contact) and a note (the customer’s question, the agent’s name and a link to the request in your dashboard). The conversation with the customer is not sent to amoCRM. Access keys are stored encrypted, and you can disconnect amoCRM in your dashboard at any time.',
+          'Google Calendar — only if you connect it yourself and turn on sending requests to the calendar for an agent: Ketner creates a separate “Ketner requests” calendar in your Google account and adds one event per request to it — “contact” with the customer’s name and contact, their question and a link to the request in your dashboard, at the time you chose. The events have no attendees, and nothing is sent to the customer. Ketner gets access only to calendars it created itself (the calendar.app.created permission), does not see your other calendars or events, and keeps the access key encrypted. If customer bookings are turned on for an agent, Ketner also keeps the “Ketner bookings” calendar: one event per booking with the service and the customer’s name and contact, without attendees; the agent uses the events of this calendar to see which times are taken, and when a booking is cancelled its event is cancelled.',
           'Gmail — only if you connect it yourself and turn on the confirmation to the customer for an agent: when a customer leaves a request with an email address, Ketner sends one email to that address from your Gmail address, with the text and signature you see and approve when turning it on. Ketner can only send emails (the gmail.send permission): it does not read, search, label or delete your emails. This feature is coming later.',
           'Ketner uses data from Google APIs (Google Sheets, Google Calendar, Gmail) only for these features and under the Google API Services User Data Policy, including the Limited Use requirements: it does not transfer the data to third parties except as needed for the feature, by law or with your consent; does not use it for advertising or to train AI models; and Ketner staff do not read it except with your consent, for security or as required by law.',
           'Sign-in with Google and GitHub — if you chose that method.',
@@ -528,7 +596,10 @@ const EN: Record<LegalPageId, LegalContent> = {
           'Your agent’s conversations with customers — on the website and in Telegram — and the requests left in them are kept until you delete the conversation, the agent or your account. You delete a conversation yourself in the agent’s dashboard: Conversations → Delete conversation. Its messages, the requests left in it and, for Telegram, the customer’s chat ID are deleted with it. Copies of requests already sent to your email, Telegram, Google Sheet or Notion stay with you, and you delete those yourself. When you disconnect a Telegram bot, its token is erased at once, while the conversations and requests stay in your dashboard.',
           'Notion: when you disconnect Notion in your dashboard, sending requests is turned off for all agents, the process copies in n8n are deleted, the access keys are erased at Ketner and in n8n, and access is revoked at Notion. When you delete an agent, its templates and their copies in n8n are deleted; the Notion connection stays with your account until you disconnect it. Successful template runs are not saved in n8n; the data of a failed run (what was being sent to Notion) is kept in n8n for no more than 7 days, to investigate the failure. Records already created in your Notion database stay with you, and you delete those yourself.',
           'Google Calendar and Gmail: when you disconnect Google in your dashboard, no more events or emails are created from requests for any agent, and the access key is erased at Ketner and revoked at Google. The data of a failed run is kept for no more than 7 days, as for Notion. Events in the “Ketner requests” calendar and emails already sent stay in your Google account, and you delete those yourself. The confirmation from Gmail is coming later.',
-          'To delete your account entirely, write to the support email (section 10): we delete the account and the chats, projects, pictures, API keys and links tied to it, except payment records. Connected services are disconnected: access is revoked at Google and Notion, and the process copies and access keys in n8n are deleted. There is no delete-account button in the app yet.',
+          'amoCRM: when you disconnect amoCRM in your dashboard, sending requests is turned off for all agents, the process copies and access keys in n8n are deleted, and the keys are erased at Ketner. Access in amoCRM itself is closed in its settings: Settings → Integrations → Ketner AI → Disconnect. Deals, contacts and notes stay in your amoCRM account.',
+          'WhatsApp: a WhatsApp conversation is deleted the same way, with “Delete conversation”; the customer’s number or ID is deleted with it. When you disconnect the number, Ketner stops replying on it, and the conversations and requests stay in your dashboard until you delete them or the agent.',
+          'Customer bookings are kept until you delete the booking, the agent or the account, and for no more than 180 days after the visit time, after which they are deleted automatically. Bookings → Delete erases the customer’s name and contact from Ketner at once. Events in the “Ketner bookings” calendar stay in your Google account, and you delete those yourself.',
+          'To delete your account entirely, write to the support email; how to send the request and what is deleted is described on the “Data deletion” page (ketner.org/data-deletion). In short: we delete the account and everything tied to it — agents, conversations, requests, customer bookings, analyses, chats, projects, pictures, API keys and connections — except payment records. Connected services are disconnected: access is revoked at Google and Notion, and the process copies and access keys in n8n are deleted. There is no delete-account button in the app yet.',
           'The reply cache is kept for 24 hours. Support requests are kept while they are needed to answer you and keep the history of our correspondence.',
           'Payment records are kept as long as accounting and tax rules, the law and possible payment disputes require, even after the account is deleted.',
           'Error and security logs are kept only while they are needed to investigate failures and abuse, and are then deleted.',
@@ -545,7 +616,7 @@ const EN: Record<LegalPageId, LegalContent> = {
       {
         title: '11. Data security',
         paragraphs: [
-          'Passwords are stored as hashes, API keys only as a hash, tokens of external services (for example, GitHub, Google, Notion) in encrypted form, and the connection to the site is protected by HTTPS. Notion access keys are encrypted both at Ketner and in n8n, with different encryption keys; n8n runs inside Ketner’s network on Render and cannot be reached from outside. No method of transmission and storage is completely safe, but we take reasonable steps to reduce the risks.',
+          'Passwords are stored as hashes, API keys only as a hash, tokens of external services (for example, GitHub, Google, Notion, amoCRM) and Telegram bots in encrypted form, and the connection to the site is protected by HTTPS. Notion access keys are encrypted both at Ketner and in n8n, with different encryption keys; n8n runs inside Ketner’s network on Render and cannot be reached from outside. No method of transmission and storage is completely safe, but we take reasonable steps to reduce the risks.',
         ],
       },
       {
@@ -632,6 +703,7 @@ const EN: Record<LegalPageId, LegalContent> = {
         paragraphs: [
           'We try to keep the Service running without interruption but do not guarantee it is always available: maintenance and failures at external providers are possible. The set of models and features may change.',
           'Connected services. You can connect external services to your agents — for example, Google Sheets, Notion or your own Telegram bot. You connect them yourself, with your own account at the provider, and you decide which agents use them and where requests are sent (which sheet, database or bot); you can disconnect a service in your account at any time. These services work under their own terms and policies, which you accept with their providers. The provider is responsible for how its service works and for what happens to the data after it has been sent there; what Ketner sends and what it deletes when you disconnect is described in the Privacy Policy.',
+          'Agents for your customers. When your agent answers your customers — on the website, in Telegram or in WhatsApp — you, as the business owner, are responsible for those customers’ data, and Ketner processes it on your behalf and only to run the agent (Privacy Policy, sections 2 and 10). You tell customers that an AI assistant is answering them, follow the channel’s rules (for WhatsApp, Meta’s WhatsApp Business Messaging Policy and Commerce Policy) and do not have the agent collect data you have no grounds to collect.',
           'If we change these terms in a way that makes your position worse, we will tell you on the site or by email at least 14 days before the change takes effect. If you do not agree, stop using the Service and write to us: we will refund the value of your unused credits from packs bought earlier; refunds for a plan follow the Payments and Refunds page.',
         ],
       },
@@ -735,6 +807,53 @@ const EN: Record<LegalPageId, LegalContent> = {
         title: '9. Taxes and fees',
         paragraphs: [
           'The plan price on the Pricing page is the total you pay us: we do not add taxes on top of it. Fees charged by your bank, wallet, exchange or blockchain network when you send a payment are paid by you.',
+        ],
+      },
+    ],
+  },
+  'data-deletion': {
+    title: 'Data Deletion',
+    lead: 'How to delete your data from Ketner AI: you delete conversations, bookings and connections yourself in your dashboard, and the whole account on request. Separately: what to do if you wrote to the agent of a business.',
+    sections: [
+      {
+        title: '1. What you can delete yourself',
+        items: [
+          'An agent’s conversation with a customer: the agent’s dashboard → Conversations → Delete conversation. The messages, the requests from this conversation and the customer’s Telegram or WhatsApp address are deleted.',
+          'A customer booking: the agent’s dashboard → Bookings → Delete. The customer’s name and contact are deleted from Ketner.',
+          'A whole agent: the agent’s dashboard → Delete agent. Its versions, test cases, conversations, requests and customer bookings are deleted with it, as well as its templates and their copies in n8n.',
+          'Connections: Disconnect for the Telegram bot, the WhatsApp number, Google, Notion and amoCRM. Access keys are erased; Ketner revokes access at Google and Notion itself. In amoCRM, access is closed in its settings: Settings → Integrations → Ketner AI → Disconnect. You can also revoke Ketner’s access to Google in your Google account: myaccount.google.com/permissions.',
+          'Copies of requests that have already reached your email, Telegram, Google Sheet, Google Calendar, Notion or amoCRM stay in those services, and you delete them there.',
+        ],
+      },
+      {
+        title: '2. Delete your whole account',
+        paragraphs: [
+          `Write to ${SUPPORT_EMAIL} from the address linked to your account, with the subject “Account deletion”. If you sign in only with Telegram, write to support at @ketner_support_bot from the same Telegram account.`,
+          'We will confirm the request, delete the data within 30 days and let you know when the deletion is complete. There is no delete-account button in the app yet.',
+        ],
+        items: [
+          'Deleted: the account and sign-in data; agents, their conversations, requests and customer bookings; analyses; chats, projects, pictures and API keys; implementation requests; the Telegram, WhatsApp, Google, Notion, amoCRM and GitHub connections — access is revoked at Google, Notion and GitHub, and the process copies and access keys in n8n are deleted.',
+          'Kept: payment records, for as long as accounting and tax rules, the law and possible payment disputes require; error and security logs until the end of their retention period; copies of requests in your own services.',
+        ],
+      },
+      {
+        title: '3. If you wrote to a business’s agent',
+        paragraphs: [
+          'Ketner agents answer customers on behalf of specific businesses — on their website, in their Telegram bot or on their WhatsApp number. That business is responsible for your data from this conversation: to delete a conversation, a request or a booking, contact the business — the owner deletes them in their dashboard.',
+          `If you cannot reach the business, write to ${SUPPORT_EMAIL}: name the business or the agent’s page address, the channel (website, Telegram or WhatsApp) and your @username or number. We will pass the request to the owner and help them carry it out.`,
+          'Telegram and WhatsApp keep the conversation on their side too, under their own rules; you can delete it there in the messenger itself.',
+        ],
+      },
+      {
+        title: '4. Demo agents',
+        paragraphs: [
+          'Conversations with demo agents on the home page are not saved, so there is nothing to delete.',
+        ],
+      },
+      {
+        title: '5. Facebook and Meta',
+        paragraphs: [
+          'Ketner does not offer Facebook login and does not receive your Facebook profile data. The Ketner app at Meta is used only for the WhatsApp Business channel; the data of this channel is deleted as described in sections 1–3.',
         ],
       },
     ],
