@@ -2606,6 +2606,57 @@ export const en: Record<TranslationKey, string> = {
     'No analysis and free: the agent already knows how to answer in your field, what to hand over to you and what not to do. You only add your details.',
   'starters.booking': 'With booking',
   'starters.create': 'Create the agent',
+  'niche.beauty.title': 'An AI front desk for beauty salons and barbershops',
+  'niche.clinic.title': 'An AI front desk for clinics and medical centres',
+  'niche.fitness.title': 'An AI front desk for gyms and fitness studios',
+  'niche.repair.title': 'An AI agent for repair and service businesses',
+  'niche.education.title': 'An AI front desk for courses and tutoring',
+  'niche.shop.title': 'An AI sales assistant for shops and delivery',
+  'niche.lead':
+    'A ready agent from a Ketner starter: you fill in your prices, hours and address, check the answers and switch it on — on its own page, by link or QR code, as a button on your website or in your Telegram bot.',
+  'niche.cta': 'Create an agent from the starter',
+  'niche.tryDemo': 'Talk to the demo',
+  'niche.free': 'Creating and checking an agent is free, no business analysis needed.',
+  'niche.doesTitle': 'What the agent does',
+  'niche.answersTitle': 'Answers from your data',
+  'niche.answersText':
+    'It knows only what you put into Knowledge: prices, hours, address, terms. If something is not there, the agent does not make it up: it says a team member will confirm and offers to leave a contact.',
+  'niche.quickReplies': 'Customers can start with buttons: {replies}.',
+  'niche.bookingTitle': 'Books customers',
+  'niche.bookingText':
+    'The starter already has services for booking: {services}. The agent takes free time from your Google Calendar. You switch booking on once you connect the calendar and check your hours.',
+  'niche.bookingTiers': 'Customer booking is included in {tiers}.',
+  'niche.ordersTitle': 'Takes requests',
+  'niche.ordersText':
+    'When a customer is ready to order, the agent offers to leave a contact. Requests reach you by email and in Telegram, and also in Google Sheets, Google Calendar or Notion if you connect them.',
+  'niche.handoffTitle': 'When it hands over to a person',
+  'niche.handoffNote': 'You can add to this list in the Boundaries step.',
+  'niche.neverTitle': 'What the agent does not do',
+  'niche.criticalTitle': 'Serious mistakes the agent must not make:',
+  'niche.editable':
+    'These are the starter settings, not a promise: you change the texts, boundaries and services before launch. Before you switch it on, the agent is checked on test questions.',
+  'niche.demoTitle': 'Talk to the demo',
+  'niche.demoLead':
+    'This agent comes from the same starter, with a fictional business instead of your data. Ask about prices or try to book.',
+  'niche.stepsTitle': 'How to launch',
+  'niche.step1Title': 'Create an agent from the starter',
+  'niche.step1Text': 'One button and the agent is ready to set up. No analysis, no waiting, free.',
+  'niche.step2Title': 'Fill in your data',
+  'niche.step2Text':
+    'Replace the “[FILL IN: …]” spots with your prices, hours and address. While any are left, the agent cannot be switched on.',
+  'niche.step3Title': 'Check and switch on',
+  'niche.step3Text':
+    'See how the agent answers test questions, then switch it on: a page, a link, a QR code, a button on your website or your Telegram bot.',
+  'niche.pricingTitle': 'Pricing',
+  'niche.pricingText':
+    'Creating an agent and checking its answers is free. For the agent to answer your customers you need a plan for the account — from {price} a month.',
+  'niche.pricingLink': 'All plans',
+  'niche.finalTitle': 'Try it with your own data',
+  'niche.finalText':
+    'Create an agent from the starter, fill in your prices and see how it answers. It is free and takes about fifteen minutes.',
+  'niche.otherTitle': 'Agents for other businesses',
+  'footer.niches': 'Agents by business',
+  'starters.selected': 'You picked this starter',
   'wizard.setup.label': 'Agent setup',
   'wizard.setup.tab.behavior': 'Behaviour',
   'wizard.setup.tab.knowledge': 'Knowledge',

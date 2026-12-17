@@ -186,6 +186,8 @@ const appRoutes: RouteObject[] = [
       { path: 'about', lazy: lazyPage(() => import('@/pages/about-page'), 'AboutPage') },
       // Кто читает сайты по просьбе их владельцев (User-Agent KetnerBot, discovery/site-crawl.ts).
       { path: 'bot', lazy: lazyPage(() => import('@/pages/bot-page'), 'BotPage') },
+      // Страницы ниш из заготовок (очередь K, docs/NICHE_PAGES.md); чужой id — 404 на самой странице.
+      { path: 'for/:niche', lazy: lazyPage(() => import('@/pages/niche/niche-page'), 'NichePage') },
       // Отписка от писем о запуске агента по ссылке из письма (очередь J).
       {
         path: 'unsubscribe',
