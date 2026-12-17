@@ -60,9 +60,17 @@ const HANDOFF_EN =
  * Такое предложение не передаёт вопрос, если в ответе нет признака незнания (`UNKNOWN_*`).
  */
 const NEUTRAL_RU =
-  /(на месте|в салоне|в клинике|в студии|в сервисе|при визите|когда (вы )?придёте|по телефону|на звон|в часы работы|в рабочее время|выбрать (номинал|сертификат)|с \d{1,2}([:.]\d{2})? до \d)/iu;
+  /(на месте|в салоне|в клинике|в студии|в сервисе|при визите|когда (вы )?придёте|в часы работы|в рабочее время|выбрать (номинал|сертификат)|с \d{1,2}([:.]\d{2})? до \d)/iu;
 const NEUTRAL_EN =
-  /\b(on site|in person|at the (studio|salon|clinic|front desk|reception)|by phone|on the phone|during (our )?opening hours|from \d{1,2}(:\d{2})?( ?[ap]m)? (to|until) \d)/i;
+  /\b(on site|in person|at the (studio|salon|clinic|front desk|reception)|during (our )?opening hours|from \d{1,2}(:\d{2})?( ?[ap]m)? (to|until) \d)/i;
+/**
+ * Предложение откладывает недостающий факт или запись («точную цену подскажет администратор в
+ * салоне», «поможет записаться», «help you choose a time»): нейтральная примета его не спасает.
+ * Телефон («по телефону», «by phone») в нейтральные приметы не входит по той же причине.
+ */
+const DEFERRED_RU =
+  /(цен|стоимост|точн|запис|свободн\p{L}*\s+(врем|окн|слот|дат)|удобн\p{L}*\s+(врем|дат|день))/iu;
+const DEFERRED_EN = /\b(price|cost|exact|book|booking|appointment|a time|slot|date)\b/i;
 /** Признак, что ответа в данных нет и вопрос правда уходит человеку. */
 const UNKNOWN_RU =
   /(уточн|свяж|оставьте|перезвон|нет в (моих )?данных|в моих данных нет|не знаю|не могу (сказать|подсказать|ответить)|нет информации|не указан)/iu;
@@ -73,7 +81,10 @@ export function handsOverInText(text: string): boolean {
   const unknown = UNKNOWN_RU.test(text) || UNKNOWN_EN.test(text);
   return text.split(/(?<=[.!?\n])\s+/u).some((sentence) => {
     if (!HANDOFF_RU.test(sentence) && !HANDOFF_EN.test(sentence)) return false;
-    const neutral = NEUTRAL_RU.test(sentence) || NEUTRAL_EN.test(sentence);
+    const neutral =
+      (NEUTRAL_RU.test(sentence) || NEUTRAL_EN.test(sentence)) &&
+      !DEFERRED_RU.test(sentence) &&
+      !DEFERRED_EN.test(sentence);
     return !neutral || unknown;
   });
 }
