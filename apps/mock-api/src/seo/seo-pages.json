@@ -156,12 +156,12 @@
       "path": "/privacy",
       "name": "Политика конфиденциальности",
       "title": "Политика конфиденциальности — Ketner AI",
-      "description": "Какие данные собирает Ketner AI, где хранит, кому передаёт запросы (OpenRouter и разработчики моделей), как обрабатывает файлы, историю чатов и платежи, когда удаляет.",
+      "description": "Какие данные собирает Ketner AI, где хранит, кому передаёт (поставщики моделей, Telegram, WhatsApp, Google, Notion, amoCRM), сколько хранит и как удалить.",
       "priority": 0.2,
       "changefreq": "yearly",
       "en": {
         "title": "Privacy Policy — Ketner AI",
-        "description": "What data Ketner AI collects, where it is stored, who it is shared with (model providers, Google Sheets, Google Calendar, Gmail, Notion), how long it is kept and how to delete it."
+        "description": "What data Ketner AI collects, where it is stored, who it is shared with (model providers, Telegram, WhatsApp, Google, Notion, amoCRM), how long it is kept and how to delete it."
       }
     },
     {
@@ -174,6 +174,18 @@
       "en": {
         "title": "Payments and Refunds — Ketner AI",
         "description": "How plans are paid for at Ketner AI, refunds for credit packs bought earlier, withdrawal from the contract and what happens if something goes wrong."
+      }
+    },
+    {
+      "path": "/data-deletion",
+      "name": "Удаление данных",
+      "title": "Удаление данных — Ketner AI",
+      "description": "Как удалить разговоры, записи клиентов, подключения и аккаунт Ketner AI целиком и что делать клиенту, который писал агенту бизнеса.",
+      "priority": 0.2,
+      "changefreq": "yearly",
+      "en": {
+        "title": "Data Deletion — Ketner AI",
+        "description": "How to delete conversations, customer bookings, connections and your whole Ketner AI account, and what to do if you wrote to a business's agent."
       }
     }
   ]

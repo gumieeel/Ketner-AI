@@ -3355,6 +3355,7 @@ export const en: Record<TranslationKey, string> = {
   'legal.terms': 'Terms and Offer',
   'legal.privacy': 'Privacy',
   'legal.paymentTerms': 'Payments and Refunds',
+  'legal.dataDeletion': 'Data deletion',
   'legal.contacts': 'Contacts',
   'legal.updated': 'Last updated: {date}',
   'legal.questions': 'Questions:',
