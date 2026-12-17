@@ -38,6 +38,7 @@ describe('предварительная отрисовка для поиско�
   it('правовые страницы — ещё и на английском (`?lang=en`, проверка приложения Google)', async () => {
     const english = PRERENDER_VARIANTS.filter((variant) => variant.language === 'en');
     expect(english.map((variant) => variant.key).sort()).toEqual([
+      'en:/data-deletion',
       'en:/payment-terms',
       'en:/privacy',
       'en:/terms',
