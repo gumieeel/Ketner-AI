@@ -3328,6 +3328,7 @@ export const ru = {
   'legal.terms': 'Соглашение и оферта',
   'legal.privacy': 'Конфиденциальность',
   'legal.paymentTerms': 'Оплата и возврат',
+  'legal.dataDeletion': 'Удаление данных',
   'legal.contacts': 'Контакты',
   'legal.updated': 'Редакция от {date}',
   'legal.questions': 'Вопросы:',

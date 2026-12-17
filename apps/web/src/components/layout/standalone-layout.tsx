@@ -530,6 +530,11 @@ export function StandaloneLayout() {
                   </Link>
                 </li>
                 <li>
+                  <Link to="/data-deletion" className={footerLinkClass}>
+                    {t('legal.dataDeletion')}
+                  </Link>
+                </li>
+                <li>
                   <Link to="/contacts" className={footerLinkClass}>
                     {t('legal.contacts')}
                   </Link>

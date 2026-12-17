@@ -74,6 +74,7 @@ describe('правовые страницы и контакты', () => {
     ['/privacy', 'Политика конфиденциальности'],
     ['/terms', 'Пользовательское соглашение и оферта'],
     ['/payment-terms', 'Оплата и возврат'],
+    ['/data-deletion', 'Удаление данных'],
   ])('%s открывается, показывает заголовок и почту поддержки', (path, title) => {
     renderRoute(path);
     expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
@@ -83,9 +84,10 @@ describe('правовые страницы и контакты', () => {
   });
 
   it.each([
-    ['/privacy', 'Privacy Policy', 'December 9, 2026'],
-    ['/terms', 'Terms of Service and Public Offer', 'December 6, 2026'],
+    ['/privacy', 'Privacy Policy', 'December 17, 2026'],
+    ['/terms', 'Terms of Service and Public Offer', 'December 17, 2026'],
     ['/payment-terms', 'Payments and Refunds', 'November 20, 2026'],
+    ['/data-deletion', 'Data Deletion', 'December 17, 2026'],
   ])('%s на английском: заголовок, дата редакции и навигация переведены', (path, title, date) => {
     usePreferences.setState({ language: 'en' });
     renderRoute(path);
@@ -205,7 +207,7 @@ describe('правовые страницы и контакты', () => {
         'ru',
         [
           /Google Календарь и Gmail — если вы подключите их .* Ketner не читает ваши письма, другие календари и события\. Подтверждение клиенту из Gmail появится позже\./,
-          /Google Календарь — только если вы сами подключите его .*«Заявки Ketner».*Участников у событий нет.*calendar\.app\.created.*в зашифрованном виде\.$/,
+          /Google Календарь — только если вы сами подключите его .*«Заявки Ketner».*Участников у событий нет.*calendar\.app\.created.*в зашифрованном виде\. Если у агента включена запись клиентов.*«Записи Ketner».*событие отменяется\.$/,
           /Gmail — только если вы сами подключите его .*одно письмо с вашего адреса Gmail.*gmail\.send.*не читает, не ищет, не помечает и не удаляет ваши письма\. Эта возможность появится позже\./,
           /Данные из API Google \(Google Таблицы, Google Календарь, Gmail\).*Google API Services User Data Policy, включая требования Limited Use.*не использует для рекламы и для обучения моделей ИИ/,
           /Google Календарь и Gmail: когда вы отключаете Google в кабинете.*отзывается у Google.*не дольше 7 дней.*Подтверждение клиенту из Gmail появится позже\./,
@@ -215,7 +217,7 @@ describe('правовые страницы и контакты', () => {
         'en',
         [
           /Google Calendar and Gmail — if you connect them .* Ketner does not read your emails, your other calendars or their events\. The confirmation from Gmail is coming later\./,
-          /Google Calendar — only if you connect it yourself .*“Ketner requests”.*no attendees.*calendar\.app\.created.*keeps the access key encrypted\.$/,
+          /Google Calendar — only if you connect it yourself .*“Ketner requests”.*no attendees.*calendar\.app\.created.*keeps the access key encrypted\. If customer bookings are turned on.*“Ketner bookings”.*its event is cancelled\.$/,
           /Gmail — only if you connect it yourself .*one email to that address from your Gmail address.*gmail\.send.*does not read, search, label or delete your emails\. This feature is coming later\./,
           /data from Google APIs \(Google Sheets, Google Calendar, Gmail\).*Google API Services User Data Policy, including the Limited Use requirements.*does not use it for advertising or to train AI models/,
           /Google Calendar and Gmail: when you disconnect Google in your dashboard.*revoked at Google.*no more than 7 days.*The confirmation from Gmail is coming later\./,
@@ -293,7 +295,7 @@ describe('правовые страницы и контакты', () => {
         'ru',
         [
           // 2: что собираем
-          /Подключённые сервисы автоматизаций \(сейчас — Notion\).*ключи доступа \(в зашифрованном виде\)/,
+          /Подключённые сервисы автоматизаций \(Notion и amoCRM\).*ключи доступа \(в зашифрованном виде\)/,
           // 3: n8n — на своём сервере, разработчик n8n данных не получает
           /n8n\. Ketner запускает её на своём сервере Render во Франкфурте.*n8n GmbH\) данных не получает/,
           // 7: основание
@@ -312,7 +314,7 @@ describe('правовые страницы и контакты', () => {
       [
         'en',
         [
-          /Connected automation services \(currently Notion\).*access keys \(encrypted\)/,
+          /Connected automation services \(Notion and amoCRM\).*access keys \(encrypted\)/,
           /n8n software\. Ketner runs it on its own Render server in Frankfurt.*n8n GmbH\) receives no data/,
           /services you connected yourself \(Google Sheets, Google Calendar, Gmail, Notion\).*\(performance of our contract with you\)/,
           /Notion \(Notion Labs, Inc\.\) — only if you connect Notion yourself.*the customer’s name, contact and question, the agent’s name and a link to the request.*“Lead ID”/,
@@ -329,6 +331,90 @@ describe('правовые страницы и контакты', () => {
         .join(' ');
       for (const pattern of patterns) expect(text).toMatch(pattern);
     }
+  });
+
+  it('политика: WhatsApp, amoCRM, записи клиентов и демо-агенты — что получаем, кому передаём, сроки', () => {
+    for (const [language, patterns] of [
+      [
+        'ru',
+        [
+          /Канал WhatsApp вашего агента.*Имя профиля WhatsApp мы не сохраняем.*по его поручению/,
+          /Meta Platforms \(WhatsApp Business Platform\).*не использует их для рекламы и обучения моделей/,
+          /Ответы агента в WhatsApp получают только те поставщики моделей, которые не хранят запросы/,
+          /Записи клиентов — если вы включили у агента запись/,
+          /не дольше 180 дней после времени визита/,
+          /amoCRM — только если вы сами подключите amoCRM.*Переписка с клиентом в amoCRM не передаётся/,
+          /amoCRM: когда вы отключаете amoCRM.*«Настройки» → «Интеграции» → Ketner AI → «Отключить»/,
+          /Демо-агенты на главной странице: вопросы.*не сохраняем/,
+          /Демо-агенты на главной отвечают бесплатной версией модели.*не пишите демо-агентам личные данные/,
+          /ketner\.org\/data-deletion/,
+        ],
+      ],
+      [
+        'en',
+        [
+          /Your agent’s WhatsApp channel.*We do not keep the WhatsApp profile name.*on their behalf/,
+          /Meta Platforms \(WhatsApp Business Platform\).*does not use them for advertising or for training models/,
+          /Agent replies in WhatsApp are sent only to model providers that do not keep requests/,
+          /Customer bookings — if you turned on bookings for an agent/,
+          /no more than 180 days after the visit time/,
+          /amoCRM — only if you connect amoCRM yourself.*The conversation with the customer is not sent to amoCRM/,
+          /amoCRM: when you disconnect amoCRM.*Settings → Integrations → Ketner AI → Disconnect/,
+          /Demo agents on the home page: we do not keep/,
+          /Demo agents on the home page answer with a free version of a model.*do not share personal data with demo agents/,
+          /ketner\.org\/data-deletion/,
+        ],
+      ],
+    ] as const) {
+      const text = getLegalDocument('privacy', language)
+        .sections.flatMap((section) => [...(section.paragraphs ?? []), ...(section.items ?? [])])
+        .join(' ');
+      for (const pattern of patterns) expect(text).toMatch(pattern);
+    }
+  });
+
+  it('соглашение: за данные клиентов агента отвечает владелец, правила канала WhatsApp названы', () => {
+    for (const [language, pattern] of [
+      [
+        'ru',
+        /Агенты для ваших клиентов\..*по вашему поручению.*что им отвечает ИИ-помощник.*WhatsApp Business Messaging Policy/,
+      ],
+      [
+        'en',
+        /Agents for your customers\..*on your behalf.*an AI assistant is answering them.*WhatsApp Business Messaging Policy/,
+      ],
+    ] as const) {
+      const text = getLegalDocument('terms', language)
+        .sections.flatMap((section) => section.paragraphs ?? [])
+        .join(' ');
+      expect(text).toMatch(pattern);
+    }
+  });
+
+  it('удаление данных: самому в кабинете, аккаунт — по письму за 30 дней, клиент бизнеса, Facebook', () => {
+    renderRoute('/data-deletion');
+    expect(screen.getByRole('heading', { level: 1, name: 'Удаление данных' })).toBeInTheDocument();
+    for (const heading of [
+      '1. Что можно удалить самому',
+      '2. Удалить аккаунт целиком',
+      '3. Если вы писали агенту бизнеса',
+      '4. Демо-агенты',
+      '5. Facebook и Meta',
+    ]) {
+      expect(screen.getByRole('heading', { level: 2, name: heading })).toBeInTheDocument();
+    }
+    expect(screen.getByText(/«Диалоги» → «Удалить разговор»/)).toBeInTheDocument();
+    expect(screen.getByText(/с темой «Удаление аккаунта»/)).toHaveTextContent(
+      'ketner.support@gmail.com',
+    );
+    expect(screen.getByText(/удалим данные в течение 30 дней/)).toBeInTheDocument();
+    expect(screen.getByText(/^Остаётся: платёжные записи/)).toBeInTheDocument();
+    expect(screen.getByText(/Ketner не предлагает вход через Facebook/)).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Правовая информация' });
+    expect(within(nav).getByRole('link', { name: 'Удаление данных' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
   });
 
   it('политика: почтовый сервис Resend назван — кому передаём и что (адрес и текст письма)', () => {
@@ -410,6 +496,7 @@ describe('правовые страницы и контакты', () => {
       ['Соглашение и оферта', '/terms'],
       ['Конфиденциальность', '/privacy'],
       ['Оплата и возврат', '/payment-terms'],
+      ['Удаление данных', '/data-deletion'],
     ] as const) {
       expect(
         screen.getAllByRole('link', { name }).some((link) => link.getAttribute('href') === href),
@@ -424,6 +511,7 @@ describe('правовые страницы и контакты', () => {
       ['Terms and Offer', '/terms'],
       ['Privacy', '/privacy'],
       ['Payments and Refunds', '/payment-terms'],
+      ['Data deletion', '/data-deletion'],
     ] as const) {
       expect(
         screen.getAllByRole('link', { name }).some((link) => link.getAttribute('href') === href),
