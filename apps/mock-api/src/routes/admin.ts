@@ -46,6 +46,8 @@ import {
 import { tierEnforced, wouldLimit, type TierUsage } from '../billing/tier-usage.js';
 import { isTierId, TIER_IDS } from '../services/tiers.js';
 import type { BuildAllowance } from '../billing/build-allowance.js';
+import type { FunnelFact } from '../builder/store.js';
+import { computeFunnel, funnelCohort, funnelPeriod } from '../services/funnel-stats.js';
 
 const SIGNUP_CHANNELS: readonly SignupChannel[] = [
   'paid',
@@ -79,6 +81,11 @@ export interface AdminRouterDeps {
     monitor: OpsMonitor;
     checkNow: () => Promise<'checked' | 'not_started' | 'too_soon'>;
   };
+  /**
+   * Вехи воронки (очередь D3) по аккаунтам когорты; без хранилища решений (нет базы) — раздела нет.
+   * Канарейку отбрасывает сама функция.
+   */
+  funnel?: { facts: (ownerIds: readonly string[]) => Promise<FunnelFact[]> };
 }
 
 /**
@@ -114,6 +121,7 @@ export function createAdminRouter({
   tierUsage,
   allowance,
   ops = { monitor: opsMonitor, checkNow: () => checkOpsNow() },
+  funnel,
 }: AdminRouterDeps = {}): Router {
   const router = Router();
 
@@ -544,6 +552,26 @@ export function createAdminRouter({
     });
 
     res.json(stats);
+  });
+
+  // 8c. Воронка «время до первой пользы» (D3): только суммы по когорте, без данных людей
+  router.get('/funnel', async (req: Request, res: Response): Promise<void> => {
+    if (!funnel) {
+      sendError(res, 503, 'funnel_unavailable', 'Воронка недоступна: нет хранилища решений.');
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const period = funnelPeriod(queryString(req.query.period));
+    const stored = userStore.getAllStoredUsers?.() ?? [];
+    const people = stored.filter((user) => !(user.isAdmin ?? isAdminEmail(user.email)));
+    const { since, users } = funnelCohort(people, period, new Date());
+    try {
+      const facts = await funnel.facts(users.map((user) => user.id));
+      res.json(computeFunnel(users, facts, { period, since }));
+    } catch (error) {
+      console.error('[admin] funnel failed', (error as Error).name);
+      sendError(res, 500, 'funnel_failed', 'Не удалось посчитать воронку.');
+    }
   });
 
   // 9. Детальная карточка пользователя

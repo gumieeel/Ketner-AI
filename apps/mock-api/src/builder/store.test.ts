@@ -1204,3 +1204,120 @@ test('«Черновик» в Postgres: та же логика', async (t) => {
     await sql.close();
   }
 });
+
+/**
+ * Воронка /admin (services/funnel-stats.ts): первые вехи по аккаунтам — первое решение, заготовка
+ * или анализ, первая проверка, включение, первый разговор и заявка; канарейка и чужие аккаунты не
+ * считаются.
+ */
+async function funnelContract(store: BuilderStore): Promise<void> {
+  const at = (minute: number) => new Date(Date.parse(NOW) + minute * 60_000).toISOString();
+  const add = (item: Solution) =>
+    store.createSolution(
+      item,
+      { solutionId: item.id, number: 1, config: defaultConfig('Бот', 'ru'), createdAt: NOW },
+      [],
+    );
+  // alice: агент из заготовки (минута 2), включён; второй агент позже — по анализу.
+  const starter = botSolution('f1', 'alice', 'f-one');
+  await add({
+    ...starter,
+    source: null,
+    bot: { ...starter.bot!, starter: 'beauty' },
+    status: 'active',
+    activeVersion: 1,
+    createdAt: at(2),
+  });
+  await add({ ...botSolution('f2', 'alice', 'f-two'), createdAt: at(30) });
+  // bob: с нуля, не включался; carol: только канарейка; dave — не в списке.
+  await add({ ...botSolution('f3', 'bob', 'f-three'), source: null, createdAt: at(5) });
+  await add({ ...botSolution('canary', 'carol', 'canary'), activeVersion: 1, createdAt: at(1) });
+  await add({ ...botSolution('f4', 'dave', 'f-four'), createdAt: at(1) });
+
+  const run = (id: string, solutionId: string, ownerId: string, createdAt: string) =>
+    store.createRun({
+      id,
+      solutionId,
+      ownerId,
+      versionNumber: 1,
+      casesHash: 'h',
+      status: 'done',
+      results: [],
+      createdAt,
+      finishedAt: createdAt,
+      version: 1,
+    });
+  await run('r1', 'f2', 'alice', at(31));
+  await run('r2', 'f1', 'alice', at(6));
+  await run('rc', 'canary', 'carol', at(2));
+  const conversation = (id: string, solutionId: string, ownerId: string, createdAt: string) =>
+    store.createConversation({
+      id,
+      solutionId,
+      ownerId,
+      visitorId: `v_${id}`,
+      messageCount: 1,
+      createdAt,
+      updatedAt: createdAt,
+    });
+  await conversation('fc1', 'f1', 'alice', at(12));
+  await conversation('fc2', 'f1', 'alice', at(9));
+  await conversation('fcc', 'canary', 'carol', at(3));
+  await store.createLead({
+    id: 'fl1',
+    solutionId: 'f1',
+    ownerId: 'alice',
+    conversationId: 'fc2',
+    name: 'Клиент',
+    contact: '+7 700 000',
+    question: '',
+    status: 'new',
+    createdAt: at(10),
+    updatedAt: at(10),
+  });
+
+  const facts = (await store.funnelFacts(['alice', 'bob', 'carol', 'nobody'], ['canary'])).sort(
+    (a, b) => a.ownerId.localeCompare(b.ownerId),
+  );
+  assert.deepEqual(facts, [
+    {
+      ownerId: 'alice',
+      firstSolutionAt: at(2),
+      fromStarter: true,
+      fromAnalysis: true,
+      firstCheckAt: at(6),
+      launched: true,
+      firstConversationAt: at(9),
+      firstLeadAt: at(10),
+    },
+    {
+      ownerId: 'bob',
+      firstSolutionAt: at(5),
+      fromStarter: false,
+      fromAnalysis: false,
+      firstCheckAt: null,
+      launched: false,
+      firstConversationAt: null,
+      firstLeadAt: null,
+    },
+  ]);
+  assert.deepEqual(await store.funnelFacts([], []), []);
+}
+
+test('воронка /admin в памяти: первые вехи аккаунтов, без канарейки', async () => {
+  await funnelContract(new MemoryBuilderStore());
+});
+
+test('воронка /admin в Postgres: та же логика', async (t) => {
+  const sql = await openTestSql();
+  if (!sql) {
+    t.skip('нет PGlite и TEST_DATABASE_URL');
+    return;
+  }
+  try {
+    await runMigrations(sql.db, MIGRATIONS);
+    await funnelContract(new PostgresBuilderStore(sql.runner));
+  } finally {
+    await sql.close();
+  }
+});

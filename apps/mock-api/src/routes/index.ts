@@ -714,6 +714,16 @@ export function createApiRouter(deps: ApiDeps): Router {
       userStore: activeUserStore,
       tierUsage,
       allowance,
+      // Воронка D3: по хранилищу решений; канарейка (ops/canary.ts) — не путь нового человека.
+      funnel: {
+        facts: async (ownerIds) => {
+          const builder = platformStores()?.builder;
+          if (!builder) return [];
+          const slug = config.canaryBotSlug?.trim().toLowerCase();
+          const canary = slug ? await builder.getSolutionBySlug(slug) : null;
+          return builder.funnelFacts(ownerIds, canary ? [canary.id] : []);
+        },
+      },
     }),
   );
   // API для разработчиков закрыт (product-switches.ts): новые ключи не выпускаются; список и отзыв — да.

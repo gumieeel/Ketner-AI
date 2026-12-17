@@ -159,6 +159,8 @@ describe('«Запись клиентов» в кабинете бота', () =>
     });
     render(<BookingSection id="b1" onConversations={() => {}} />);
     expect(await screen.findByText('Записей пока нет.')).toBeVisible();
+    // Запись выключена — пустой список подсказывает, как её включить.
+    expect(screen.getByText(/Запись выключена\. Включите её ниже/)).toBeVisible();
     const save = screen.getByRole('button', { name: 'Сохранить настройки записи' });
     expect(save).toBeDisabled();
     fireEvent.click(screen.getByLabelText(/Агент записывает клиентов/));
@@ -287,6 +289,8 @@ describe('«Запись клиентов» в кабинете бота', () =>
     fireEvent.click(within(again).getByRole('button', { name: 'Удалить' }));
     expect(await screen.findByText('Запись удалена. Ожидавший её перенос отклонён.')).toBeVisible();
     expect(await screen.findByText('Записей пока нет.')).toBeVisible();
+    // Запись включена — подсказка, где появятся записи.
+    expect(screen.getByText(/Клиент запишется прямо в разговоре с агентом/)).toBeVisible();
   });
 
   it('«Записи»: ждёт решения — срок, «Подтвердить» и «Отклонить»; отмены и удаления у такой записи нет', async () => {
