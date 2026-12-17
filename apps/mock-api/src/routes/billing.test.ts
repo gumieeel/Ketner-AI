@@ -301,15 +301,16 @@ test('billing (C5): в production заглушки оплаты выключен
   assert.equal(report.granted, TRIAL_CREDITS);
 });
 
-test('настройки писем: сводка заявок за неделю включена по умолчанию, выключается и включается', async (t) => {
+test('настройки писем: сводка заявок за неделю и письма о запуске включены по умолчанию, выключаются и включаются', async (t) => {
   const server = await startTestServer();
   t.after(() => server.close());
   const url = `${server.baseUrl}/api/billing/notifications`;
   assert.equal((await fetch(url)).status, 401);
   const { token } = await signup(server.baseUrl, 'weekly-leads@example.com');
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-  const read = async () => readJson<{ weeklyLeads: boolean }>(await fetch(url, { headers }));
-  assert.deepEqual(await read(), { weeklyLeads: true });
+  const read = async () =>
+    readJson<{ weeklyLeads: boolean; activation: boolean }>(await fetch(url, { headers }));
+  assert.deepEqual(await read(), { weeklyLeads: true, activation: true });
 
   const off = await fetch(url, {
     method: 'PUT',
@@ -317,17 +318,17 @@ test('настройки писем: сводка заявок за неделю
     body: JSON.stringify({ weeklyLeads: false }),
   });
   assert.equal(off.status, 200);
-  assert.deepEqual(await readJson(off), { weeklyLeads: false });
-  assert.deepEqual(await read(), { weeklyLeads: false });
+  assert.deepEqual(await readJson(off), { weeklyLeads: false, activation: true });
+  assert.deepEqual(await read(), { weeklyLeads: false, activation: true });
 
-  const bad = await fetch(url, {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify({ weeklyLeads: 'no' }),
-  });
-  assert.equal(bad.status, 400);
-  assert.deepEqual(await read(), { weeklyLeads: false });
+  for (const body of [{ weeklyLeads: 'no' }, {}, { activation: 1 }]) {
+    const bad = await fetch(url, { method: 'PUT', headers, body: JSON.stringify(body) });
+    assert.equal(bad.status, 400, JSON.stringify(body));
+  }
+  assert.deepEqual(await read(), { weeklyLeads: false, activation: true });
 
+  await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ activation: false }) });
+  assert.deepEqual(await read(), { weeklyLeads: false, activation: false });
   await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ weeklyLeads: true }) });
-  assert.deepEqual(await read(), { weeklyLeads: true });
+  assert.deepEqual(await read(), { weeklyLeads: true, activation: false });
 });

@@ -344,6 +344,8 @@ export const config = {
    * заголовке X-Telegram-Bot-Api-Secret-Token. Выводится из корневого секрета (hex, 64 символа).
    */
   telegramWebhookSecret: deriveSecret(betterAuthSecret, 'ketner:telegram-webhook:payments:v1'),
+  /** Подпись ссылок отписки от писем активации (builder/activation-emails.ts). */
+  activationUnsubscribeSecret: deriveSecret(betterAuthSecret, 'ketner:activation-unsubscribe:v1'),
   telegramSupportWebhookSecret: deriveSecret(
     betterAuthSecret,
     'ketner:telegram-webhook:support:v1',

@@ -6,9 +6,13 @@ import { API_BASE } from '@/lib/api-config';
 export interface EmailPrefs {
   /** Сводка заявок за неделю — по понедельникам, если были заявки или вопросы без ответа. */
   weeklyLeads: boolean;
+  /** Письма о запуске агента — не больше трёх в первые дни, пока агент не включён (очередь J). */
+  activation: boolean;
 }
 
-async function request(init: { method?: string; body?: unknown } = {}): Promise<EmailPrefs> {
+async function request(
+  init: { method?: string; body?: Partial<EmailPrefs> } = {},
+): Promise<EmailPrefs> {
   const headers: Record<string, string> = {};
   const token = getAuthToken();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -34,10 +38,10 @@ async function request(init: { method?: string; body?: unknown } = {}): Promise<
       response.status,
     );
   }
-  return { weeklyLeads: body.weeklyLeads !== false };
+  return { weeklyLeads: body.weeklyLeads !== false, activation: body.activation !== false };
 }
 
 export const emailPrefsApi = {
   get: () => request(),
-  set: (prefs: EmailPrefs) => request({ method: 'PUT', body: prefs }),
+  set: (prefs: Partial<EmailPrefs>) => request({ method: 'PUT', body: prefs }),
 };

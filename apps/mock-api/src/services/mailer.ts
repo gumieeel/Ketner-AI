@@ -6,6 +6,8 @@ export interface MailMessage {
   subject: string;
   text: string;
   html: string;
+  /** Дополнительные заголовки (например, `List-Unsubscribe` у писем активации). */
+  headers?: Record<string, string>;
 }
 
 /**

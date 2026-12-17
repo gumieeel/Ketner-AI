@@ -104,6 +104,7 @@ const PRIVATE_PREFIXES = [
   '/analyses',
   '/solutions',
   '/b',
+  '/unsubscribe',
 ];
 
 const DISALLOW = [
@@ -121,6 +122,7 @@ const DISALLOW = [
   '/analyses',
   '/solutions',
   '/b/',
+  '/unsubscribe',
   '/login',
   '/signup/verify',
 ];
