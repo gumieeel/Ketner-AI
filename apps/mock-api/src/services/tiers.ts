@@ -31,8 +31,8 @@ export interface Tier {
    */
   analysesPerDay: number;
   /**
-   * Запись клиентов (агент-работник, docs/AGENT_WORKER_V1.md): решение владельца 16.12.2026 — только
-   * в Start и Growth. Место внешнего сервиса не занимает (billing/external-services.ts).
+   * Запись клиентов (агент-работник, docs/AGENT_WORKER_V1.md): решение владельца 16.12.2026,
+   * расширено 17.12.2026 — во всех тарифах, от Start и выше. Место внешнего сервиса не занимает (billing/external-services.ts).
    */
   bookingWorker: boolean;
 }
@@ -72,7 +72,7 @@ export const TIERS: readonly Tier[] = [
     integrationHelp: { kind: 'hours', hoursPerMonth: 4 },
     buildAllowanceCredits: 8_000,
     analysesPerDay: 10,
-    bookingWorker: false,
+    bookingWorker: true,
   },
   {
     id: 'scale',
@@ -84,7 +84,7 @@ export const TIERS: readonly Tier[] = [
     integrationHelp: { kind: 'hours', hoursPerMonth: 4 },
     buildAllowanceCredits: 15_000,
     analysesPerDay: 20,
-    bookingWorker: false,
+    bookingWorker: true,
   },
 ];
 

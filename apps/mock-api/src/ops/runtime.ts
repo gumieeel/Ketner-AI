@@ -7,7 +7,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { SqlRunner } from '../code/postgres-driver.js';
 import { canaryRunner } from './canary.js';
-import { OpsMonitor } from './monitor.js';
+import { OpsMonitor, type ModelSpend } from './monitor.js';
 
 export const opsMonitor = new OpsMonitor();
 
@@ -98,8 +98,11 @@ export interface OpsSweepDeps {
   n8nHealthy: () => Promise<boolean | null>;
   /** Остаток ключа сервиса (`null` — не узнать). */
   serviceKeyRemaining: () => Promise<number | null>;
-  /** Расход сервиса на модели за сутки UTC и общий предел (`null` — предел выключен). */
-  modelSpend?: () => { spentUsd: number; limitUsd: number } | null;
+  /**
+   * Расход сервиса на модели за сутки UTC и аварийный общий предел (`null` — предел выключен);
+   * `free` — пул аккаунтов без тарифа, если он включён.
+   */
+  modelSpend?: () => ModelSpend | null;
   now?: () => number;
   log?: (message: string, error?: unknown) => void;
 }

@@ -1878,9 +1878,9 @@ test('тариф кончился: инструментов записи нет,
   assert.equal(h.sent.length, 1, 'напоминание по созданной записи');
   assert.equal(h.bookings.rows.get(id)?.reminderStatus, 'sent');
 
-  // Business — запись в тариф не входит: тоже без инструментов.
+  // Business — запись входит во все тарифы от Start (17.12.2026): инструменты снова есть.
   tier.current = 'business';
-  assert.equal(h.chat('tg:3'), null);
+  assert.ok(h.chat('tg:3'));
 });
 
 test('AGENT_WORKER=off: инструментов нет и напоминания не уходят', async (t) => {
