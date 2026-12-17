@@ -153,6 +153,7 @@ const escapeHtml = (value: string) =>
 /** Имя из профиля — в одну строку, без управляющих символов, не длиннее 60. */
 function oneLine(value: string, max: number): string {
   const line = value
+    // eslint-disable-next-line no-control-regex -- управляющие символы и надо вычистить
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
