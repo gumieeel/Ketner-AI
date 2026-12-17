@@ -52,7 +52,7 @@ export function asksForPersonOrOrder(text: string): boolean {
 const HANDOFF_RU =
   /((уточн|подскаж|помож|свяж|ответ|расскаж|сориентир|подбер)\p{L}*\s+(вам\s+)?(наш\p{L}*\s+)?(сотрудник|администратор|менеджер|мастер|специалист|врач|оператор))|((сотрудник|администратор|менеджер|мастер|специалист|оператор)\p{L}*\s+(салона\s+|клиники\s+|студии\s+)?(уточн|подскаж|помож|свяж|ответ|сориентир|подбер))|(оставьте[^.!?\n]{0,40}(контакт|телефон|номер|заявк))/iu;
 const HANDOFF_EN =
-  /(\b(staff member|our staff|our team|a manager|the manager|an administrator|the administrator|a stylist|a specialist|someone from)\b[^.!?\n]{0,40}\b(can|will|would)\s+(help|clarify|confirm|advise|get back|contact))|(\bleave (your|a|us your) (contact|phone|number|details|request)\b)/i;
+  /(\b(staff member|our staff|our team|a manager|the manager|an administrator|the administrator|a stylist|a specialist|someone from)\b[^.!?\n]{0,40}\b(can|will|would)\s+(be\s+(happy|glad)\s+to\s+)?(help|clarify|confirm|advise|get back|contact|discuss))|(\bleave (your|a|us your) (contact|phone|number|details|request)\b)/i;
 
 /**
  * Роль упомянута в обычном ответе, а не как передача вопроса: «администратор поможет вам на месте»,
