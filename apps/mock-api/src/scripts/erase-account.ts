@@ -166,6 +166,7 @@ export async function runEraseAccount(
     n8n,
     implementationRequests: { sql: () => deps.sql },
     solutions: { sql: () => deps.sql, widgetInstalls },
+    payments: { sql: () => deps.sql },
   });
 
   const report = args.confirm

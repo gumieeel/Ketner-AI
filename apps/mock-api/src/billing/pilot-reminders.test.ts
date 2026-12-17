@@ -101,12 +101,25 @@ test('напоминание за 3 дня — один раз; в день по
   r.setNow('2026-12-21T01:00:00.000Z');
   assert.deepEqual(await sendPilotReminders(r.deps), ['pilot-ended:u1:2026-12-20']);
   assert.match(r.messages[1]!, /Пилот закончился/);
+  assert.match(r.messages[1]!, /Теперь аккаунт без тарифа/);
   assert.equal(r.messages.length, 2, 'пилот u9 закончился давно — без напоминаний задним числом');
 
   // Продлили — новая дата, новое напоминание.
   await h.tiers.set('u1', 'growth', 'admin', undefined, '2027-01-10');
   r.setNow(new Date(Date.parse('2027-01-11T00:00:00.000Z') - 2 * DAY).toISOString());
   assert.deepEqual(await sendPilotReminders(r.deps), ['pilot-reminder:u1:2027-01-10']);
+});
+
+test('пилот закончился при оплаченной подписке — в тексте тариф подписки', async () => {
+  const h = pilots('2026-12-01T00:00:00.000Z');
+  const withSubscription = new AccountTiers(h.tiers.store, () => at('2026-12-21T01:00:00.000Z'), {
+    tierOf: (userId) => (userId === 'u1' ? 'business' : null),
+  });
+  await withSubscription.set('u1', 'growth', 'admin', undefined, '2026-12-20');
+  const r = reminderDeps(withSubscription, '2026-12-21T01:00:00.000Z');
+  assert.deepEqual(await sendPilotReminders(r.deps), ['pilot-ended:u1:2026-12-20']);
+  assert.match(r.messages[0]!, /Теперь действует тариф Business по оплаченной подписке/);
+  assert.doesNotMatch(r.messages[0]!, /без тарифа/);
 });
 
 test('не ушло — отметка снята, следующий обход пробует снова', async () => {

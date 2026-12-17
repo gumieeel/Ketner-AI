@@ -6,11 +6,16 @@
  * Пилот (очередь L, docs/PILOTS.md) — тариф с датой окончания `endsAt` (`YYYY-MM-DD`): тариф действует
  * по этот день включительно (до 24:00 UTC), потом `tierOf` отвечает «без тарифа». Документ остаётся,
  * чтобы /admin показал, что пилот закончился; продлить — новая дата.
+ *
+ * Тариф аккаунта (`tierOf`) — тариф от администратора, а без него — тариф оплаченной подписки
+ * (payments/subscriptions.ts, docs/PAYMENTS_CORE.md, раздел 5). Все проверки тарифа на сервере идут
+ * через `tierOf`, поэтому подписка действует везде, где действует тариф от администратора.
  */
 
 import { fileURLToPath } from 'node:url';
 import { DocStore } from '../store/doc-store.js';
 import { isTierId, type TierId } from '../services/tiers.js';
+import { paymentSubscriptions } from '../payments/subscriptions.js';
 
 export interface AccountTier {
   /** id аккаунта. */
@@ -54,13 +59,37 @@ export function parsePilotEnd(
   return { ok: true, endsAt: value };
 }
 
+/** Тариф из оплаченной подписки (payments/subscriptions.ts). */
+export interface SubscriptionTierSource {
+  tierOf(userId: string): TierId | null;
+}
+
 export class AccountTiers {
   constructor(
     readonly store: DocStore<AccountTier>,
     private readonly now: () => Date = () => new Date(),
+    /** Без источника — только тарифы от администратора (как до платежей). */
+    private readonly subscriptions: SubscriptionTierSource | null = null,
   ) {}
 
+  /** Тариф аккаунта: от администратора (пилот, исключение) сильнее подписки. */
   tierOf(userId: string): TierId | null {
+    return this.adminTierOf(userId) ?? this.subscriptionTierOf(userId);
+  }
+
+  /** Откуда тариф: `admin` перекрывает подписку (/admin, «Тариф» — шаг 3 платежей). */
+  tierSource(userId: string): 'admin' | 'subscription' | null {
+    if (this.adminTierOf(userId)) return 'admin';
+    return this.subscriptionTierOf(userId) ? 'subscription' : null;
+  }
+
+  /** Только тариф оплаченной подписки (без тарифа от администратора). */
+  subscriptionTierOf(userId: string): TierId | null {
+    return this.subscriptions?.tierOf(userId) ?? null;
+  }
+
+  /** Только тариф от администратора; пилот после даты окончания — null. */
+  adminTierOf(userId: string): TierId | null {
     const doc = this.store.get(userId);
     if (!doc || !isTierId(doc.tier)) return null;
     return this.expired(doc) ? null : doc.tier;
@@ -118,4 +147,8 @@ export const accountTierStore = new DocStore<AccountTier>(
     fileURLToPath(new URL('../../data/account-tiers.json', import.meta.url)),
 );
 
-export const accountTiers = new AccountTiers(accountTierStore);
+export const accountTiers = new AccountTiers(
+  accountTierStore,
+  () => new Date(),
+  paymentSubscriptions,
+);

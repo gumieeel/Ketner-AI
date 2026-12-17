@@ -19,6 +19,7 @@ import {
   registerImplementationRequestErasure,
   type ImplementationRequestErasureDeps,
 } from '../pricing/erasure.js';
+import { registerPaymentErasure, type PaymentErasureDeps } from '../payments/erasure.js';
 import type { AccountErasure } from './account-erasure.js';
 
 export interface AccountErasureDeps {
@@ -51,6 +52,12 @@ export interface AccountErasureDeps {
    * аккаунтом). `null` — только в тестах других шагов.
    */
   implementationRequests: ImplementationRequestErasureDeps | null;
+  /**
+   * Подписки на тарифы (payments/erasure.ts; решение владельца 17.12.2026): подписки и ссылки на
+   * оплату удаляются, в журнале событий стирается привязка к аккаунту. `null` — только в тестах
+   * других шагов.
+   */
+  payments: PaymentErasureDeps | null;
 }
 
 export function registerAccountErasure(registry: AccountErasure, deps: AccountErasureDeps): void {
@@ -62,6 +69,7 @@ export function registerAccountErasure(registry: AccountErasure, deps: AccountEr
   if (deps.implementationRequests) {
     registerImplementationRequestErasure(registry, deps.implementationRequests);
   }
+  if (deps.payments) registerPaymentErasure(registry, deps.payments);
   // Последним: шаги выше сначала снимают внешнее, потом каскад от solutions удаляет строки.
   if (deps.solutions) registerSolutionErasure(registry, deps.solutions);
 }

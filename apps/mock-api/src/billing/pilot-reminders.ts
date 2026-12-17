@@ -30,7 +30,8 @@ const TIER_NAMES: Record<string, string> = {
 };
 
 export interface PilotReminderDeps {
-  tiers: Pick<AccountTiers, 'pilots'>;
+  /** `subscriptionTierOf` — тариф после пилота (оплаченная подписка); без него — «без тарифа». */
+  tiers: Pick<AccountTiers, 'pilots'> & Partial<Pick<AccountTiers, 'subscriptionTierOf'>>;
   users: { findById(id: string): { email: string; name?: string | null } | null | undefined };
   /** Сообщение администраторам (бот Ketner, HTML). */
   send: (html: string) => Promise<void>;
@@ -71,7 +72,11 @@ export async function sendPilotReminders(deps: PilotReminderDeps): Promise<strin
       text = `⏳ <b>Пилот заканчивается</b>\n${who(deps, pilot.id)} — тариф ${tier} до ${shortDate(pilot.endsAt!)} включительно (осталось ${days} дн.).\nПродлить или снять дату: /admin → «Пилоты».`;
     } else if (left <= 0 && -left < ENDED_NOTICE_DAYS * DAY_MS) {
       key = `pilot-ended:${pilot.id}:${pilot.endsAt}`;
-      text = `⌛ <b>Пилот закончился</b>\n${who(deps, pilot.id)} — тариф ${tier} действовал до ${shortDate(pilot.endsAt!)}. Теперь аккаунт без тарифа.\nПродлить: /admin → «Пилоты».`;
+      const after = deps.tiers.subscriptionTierOf?.(pilot.id) ?? null;
+      const rest = after
+        ? `Теперь действует тариф ${TIER_NAMES[after] ?? after} по оплаченной подписке.`
+        : 'Теперь аккаунт без тарифа.';
+      text = `⌛ <b>Пилот закончился</b>\n${who(deps, pilot.id)} — тариф ${tier} действовал до ${shortDate(pilot.endsAt!)}. ${rest}\nПродлить: /admin → «Пилоты».`;
     } else {
       continue;
     }

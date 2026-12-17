@@ -63,6 +63,9 @@ import { attachProjectDriver } from '../code/runtime.js';
 import { runMigrations, setMigrationState, type MigrationDb } from './migrate.js';
 import { MIGRATIONS } from './migration-list.js';
 import { attachDiscoveryDriver, expectDiscoveryDatabase } from '../discovery/runtime.js';
+import type { SqlTransaction } from '../google/delivery-journal.js';
+import { PostgresPaymentStore } from '../payments/store.js';
+import { paymentSubscriptions } from '../payments/subscriptions.js';
 
 /** postgres.js как база для раннера миграций: запросы и транзакция `sql.begin`. */
 function createMigrationDb(sql: postgres.Sql): MigrationDb {
@@ -1157,17 +1160,22 @@ export async function initDatabaseSync(): Promise<boolean> {
         console.log(message),
       );
       setMigrationState({ status: 'ok', result });
-      // Транзакция — для лимитов писем Gmail (проверка и отправка под одной блокировкой).
-      attachDiscoveryDriver(
-        codeRunner,
-        async (run) =>
-          (await sql.begin((tx) =>
-            run({
-              query: async <R>(text: string, params?: unknown[]) =>
-                (await tx.unsafe(text, (params ?? []) as never[])) as unknown as R[],
-            }),
-          )) as never,
-      );
+      // Транзакция — для лимитов писем Gmail (проверка и отправка под одной блокировкой) и для
+      // событий оплаты (журнал и подписка вместе).
+      const transaction: SqlTransaction = async (run) =>
+        (await sql.begin((tx) =>
+          run({
+            query: async <R>(text: string, params?: unknown[]) =>
+              (await tx.unsafe(text, (params ?? []) as never[])) as unknown as R[],
+          }),
+        )) as never;
+      attachDiscoveryDriver(codeRunner, transaction);
+      // Подписки на тарифы — таблицы из миграции 0025 (docs/PAYMENTS_CORE.md, раздел 5).
+      try {
+        await paymentSubscriptions.attach(new PostgresPaymentStore(codeRunner, transaction));
+      } catch (error) {
+        console.error('❌ [db] Подписки на тарифы не загружены из PostgreSQL:', error);
+      }
       // Подключения Google — таблица из миграции 0016, поэтому после миграций.
       try {
         await attachGoogleStores(codeRunner, {
