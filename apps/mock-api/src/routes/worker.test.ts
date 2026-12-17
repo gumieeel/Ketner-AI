@@ -319,7 +319,7 @@ test('агент-работник по HTTP: настройки, «Записи�
 
 type View = { worker: { available: boolean; access: string; problems: string[] } };
 
-test('агент-работник по HTTP: доступ по тарифу — Start и Growth да, без тарифа и Business нет', async (t) => {
+test('агент-работник по HTTP: доступ по тарифу — любой тариф да, без тарифа нет', async (t) => {
   setTierEnforcedForTests(true);
   const tiers = new AccountTiers(
     new DocStore<AccountTier>(`account_tiers_worker_${Math.random()}`),
@@ -342,24 +342,19 @@ test('агент-работник по HTTP: доступ по тарифу — 
       ).json()) as View
     ).worker;
 
-  // Без тарифа: карточка «входит в тарифы Start и Growth», включить нельзя.
+  // Без тарифа: карточка «входит в тарифы …», включить нельзя.
   let worker = await view();
   assert.equal(worker.available, false);
   assert.equal(worker.access, 'tier_required');
   assert.ok(worker.problems.includes('tier_required'));
   assert.ok(!worker.problems.includes('not_available'));
 
-  for (const tier of ['start', 'growth'] as const) {
+  for (const tier of ['start', 'growth', 'business', 'scale'] as const) {
     await tiers.set(owner.userId, tier, 'admin');
     worker = await view();
     assert.equal(worker.access, 'open', tier);
     assert.equal(worker.available, true, tier);
     assert.ok(!worker.problems.includes('tier_required'), tier);
-  }
-  for (const tier of ['business', 'scale'] as const) {
-    await tiers.set(owner.userId, tier, 'admin');
-    worker = await view();
-    assert.equal(worker.access, 'tier_required', tier);
   }
 
   // Тарифы выключены — открыто всем.

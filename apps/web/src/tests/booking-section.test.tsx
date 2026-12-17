@@ -100,7 +100,7 @@ describe('«Запись клиентов» в кабинете бота', () =>
     }
   });
 
-  it('нет тарифа с записью: строка «входит в тарифы Start и Growth», ссылка на «Тарифы», записи видны, настроек нет', async () => {
+  it('нет тарифа с записью: строка «входит в тарифы Start, Growth, Business и Scale», ссылка на «Тарифы», записи видны, настроек нет', async () => {
     const calls = stubFetch((call) =>
       call.path.endsWith('/bookings')
         ? json(200, { bookings: [booking()] })
@@ -118,7 +118,9 @@ describe('«Запись клиентов» в кабинете бота', () =>
       </MemoryRouter>,
     );
     const notice = await screen.findByTestId('booking-tier-required');
-    expect(notice).toHaveTextContent('Запись клиентов входит в тарифы Start и Growth.');
+    expect(notice).toHaveTextContent(
+      'Запись клиентов входит в тарифы Start, Growth, Business и Scale.',
+    );
     expect(notice).toHaveTextContent(/Уже созданные работают/);
     expect(within(notice).getByRole('link', { name: 'Тарифы' })).toHaveAttribute(
       'href',

@@ -3203,7 +3203,7 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.booking.problem.not_available':
     'customer bookings are not available to every account yet — coming soon;',
   'builder.bot.booking.problem.tier_required':
-    'customer bookings are included in the Start and Growth plans — choose a plan on the Pricing page;',
+    'customer bookings are included in every plan — choose a plan on the Pricing page;',
   'builder.bot.booking.tierRequired': 'Customer bookings are included in the {tiers} plans.',
   'builder.bot.booking.tierLink': 'Pricing',
   'builder.bot.booking.tierKeeps':

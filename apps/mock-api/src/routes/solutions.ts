@@ -311,8 +311,10 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
             }),
           }
         : {}),
-      // Сторож расходов (docs/COST_GUARD.md): тот же UsageStore, что у шлюза бота.
-      costCheck: (userId: string) => costGuard.check(usageStore, userId),
+      // Сторож расходов (docs/COST_GUARD.md): тот же UsageStore, что у шлюза бота; тариф — тот же,
+      // что у счётчика обращений.
+      costCheck: (userId: string) =>
+        costGuard.check(usageStore, userId, { paid: tiers.tierOf(userId) !== null }),
       ...(ready.counters && (deps.mailer || deps.ownerTelegram)
         ? {
             costAlerts: costAlertsFor(ready.counters, owner, {
