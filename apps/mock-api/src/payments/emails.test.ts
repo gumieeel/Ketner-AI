@@ -199,7 +199,9 @@ test('вебхуки → письма: подключён, не прошла, п
   const send = async (id: string, type: string, over: Record<string, unknown> = {}) => {
     clock += 60_000;
     const hook = fake.webhook(id, type, fakeSubscriptionData(over), { timestamp: new Date(clock) });
-    return service.handleWebhook(hook.rawBody, hook.headers);
+    const result = await service.handleWebhook(hook.rawBody, hook.headers);
+    await service.idle();
+    return result;
   };
   const subjects = () => h.sent.map((message) => message.subject);
 
@@ -235,7 +237,7 @@ test('вебхуки → письма: подключён, не прошла, п
   assert.equal(h.sent.length, 4);
 });
 
-test('сбой письма не мешает вебхуку: событие применено, ответ 200', async () => {
+test('сбой и медленная почта не мешают вебхуку: ответ 200 сразу, письмо — после', async () => {
   const fake = createFakeDodo();
   const setup = paymentsSetup({
     PAYMENTS: 'sandbox',
@@ -274,5 +276,36 @@ test('сбой письма не мешает вебхуку: событие п�
     outcome: 'applied',
   });
   assert.equal(subscriptions.tierOf('u-buyer'), 'growth');
+  await service.idle();
   assert.equal(h.sent.length, 0);
+
+  // Медленная почта: вебхук отвечает, не дожидаясь отправки; письмо уходит потом.
+  h.failNext(false);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const slow = h.deps.mailer.send;
+  h.deps.mailer = {
+    kind: 'smtp',
+    send: async (message) => {
+      await gate;
+      await slow(message);
+    },
+  };
+  const cancel = fake.webhook(
+    'evt_m2',
+    'subscription.cancelled',
+    fakeSubscriptionData({ status: 'cancelled' }),
+    { timestamp: new Date(Date.now() - DAY / 48) },
+  );
+  assert.deepEqual(await service.handleWebhook(cancel.rawBody, cancel.headers), {
+    status: 200,
+    outcome: 'applied',
+  });
+  assert.equal(h.sent.length, 0, 'ответ — до отправки письма');
+  release();
+  await service.idle();
+  assert.deepEqual(
+    h.sent.map((message) => message.subject),
+    ['Подписка отменена'],
+  );
 });
