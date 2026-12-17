@@ -14,11 +14,11 @@ const proposal = doc('0024_bot_reply_drafts.proposal.sql');
 const rollback = doc('0024_bot_reply_drafts.rollback.sql');
 const MARKER = 'CREATE TABLE bot_reply_drafts (';
 
-test('0024: после 0023 и последняя, текст дословно совпадает с одобренным', () => {
+test('0024: после 0023, перед 0025, текст дословно совпадает с одобренным', () => {
   const index = MIGRATIONS.findIndex((migration) => migration.id === '0024_bot_reply_drafts');
   const entry = MIGRATIONS[index]!;
   assert.equal(MIGRATIONS[index - 1]?.id, '0023_conversation_takeover');
-  assert.equal(index, MIGRATIONS.length - 1);
+  assert.equal(MIGRATIONS[index + 1]?.id, '0025_payments');
   const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
   assert.equal(entry.sql.slice(entry.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);
 });
