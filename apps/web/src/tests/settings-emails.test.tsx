@@ -63,6 +63,30 @@ describe('настройки → «Письма»: сводка заявок з�
     expect(screen.getByRole('link', { name: 'Письма' })).toHaveAttribute('href', '#emails');
   });
 
+  it('письма о запуске агента: включены по умолчанию, выключаются отдельно от сводки', async () => {
+    installFakeApi();
+    signIn(USER);
+    renderRoute('/settings');
+    const section = (await screen.findByRole('heading', { name: 'Письма' })).closest('section')!;
+    const toggle = await within(section).findByRole('checkbox', {
+      name: /Письма о запуске агента/,
+    });
+    expect(toggle).toBeChecked();
+    expect(within(section).getByText(/не больше трёх писем/)).toBeInTheDocument();
+    const put = vi.fn();
+    const base = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init: RequestInit = {}) => {
+      if (init.method === 'PUT') put(String(input), JSON.parse(String(init.body)));
+      return base(input, init);
+    });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(put).toHaveBeenCalledWith('/api/billing/notifications', { activation: false });
+    expect(
+      within(section).getByRole('checkbox', { name: /Сводка заявок за неделю/ }),
+    ).toBeChecked();
+  });
+
   it('аккаунт Telegram без почты: раздела нет', async () => {
     installFakeApi();
     signIn({ ...USER, email: 'tg-77@telegram.invalid', telegramChatId: 77 });

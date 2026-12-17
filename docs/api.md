@@ -147,4 +147,6 @@ event: review_done      data: {"item":{"id","kind":"review","runId","verdict":"a
 
 Пилоты (очередь L, [PILOTS.md](PILOTS.md)): `PUT /admin/users/:id/tier` принимает ещё `endsAt` (`YYYY-MM-DD` — последний день тарифа; пусто — без срока; `400 invalid_end_date`), карточка тарифа отдаёт `endsAt` и `expired`; `GET /admin/pilots` — тарифы с датой окончания (админ).
 
+Письма активации (очередь J, [ACTIVATION_EMAILS.md](ACTIVATION_EMAILS.md)): `POST /email/unsubscribe` — отписка по подписанной ссылке из письма (без входа, только POST, `u` и `t` в адресе или JSON; `400 invalid_link`); `GET|PUT /admin/activation-emails` `{enabled}` — выключатель (админ); `GET|PUT /billing/notifications` — ещё и `activation` (письма о запуске агента).
+
 Все пути выше — относительно `/api`. Формат событий агента Ketner Code — [code-workspace.md](code-workspace.md#как-идёт-запуск).

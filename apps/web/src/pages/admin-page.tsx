@@ -33,6 +33,7 @@ import { HealthPanel } from './admin/health-panel';
 import { DemandPanel } from './admin/demand-panel';
 import { FunnelPanel } from './admin/funnel-panel';
 import { PilotsPanel } from './admin/pilots-panel';
+import { ActivationPanel } from './admin/activation-panel';
 
 interface AdminCredits {
   /** Остаток, кредиты. */
@@ -902,6 +903,9 @@ export function AdminPage() {
         reloadToken={reloadToken}
         onOpen={(id) => void loadUserDetail(id)}
       />
+
+      {/* Письма активации: день 0, 1 и 3 тем, кто не запустил агента (очередь J) */}
+      <ActivationPanel getHeaders={getHeaders} />
 
       {/* Спрос: «Хочу это» у возможностей «скоро» (анализ v2, B4) */}
       <DemandPanel getHeaders={getHeaders} reloadToken={reloadToken} />

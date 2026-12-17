@@ -186,6 +186,11 @@ const appRoutes: RouteObject[] = [
       { path: 'about', lazy: lazyPage(() => import('@/pages/about-page'), 'AboutPage') },
       // Кто читает сайты по просьбе их владельцев (User-Agent KetnerBot, discovery/site-crawl.ts).
       { path: 'bot', lazy: lazyPage(() => import('@/pages/bot-page'), 'BotPage') },
+      // Отписка от писем о запуске агента по ссылке из письма (очередь J).
+      {
+        path: 'unsubscribe',
+        lazy: lazyPage(() => import('@/pages/unsubscribe-page'), 'UnsubscribePage'),
+      },
       // Каталог моделей и тарифы чата — о закрытом чате (lib/product-switches.ts).
       {
         path: 'models',
