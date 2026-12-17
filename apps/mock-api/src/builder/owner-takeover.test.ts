@@ -9,7 +9,12 @@ import test from 'node:test';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import { MemoryDiscoveryStore } from '../discovery/store.js';
 import { BotService, type BotOwner } from './bot-service.js';
-import { TAKEOVER_IDLE_MS, conversationLink, takeoverAlertText } from './owner-takeover.js';
+import {
+  TAKEOVER_IDLE_MS,
+  conversationLink,
+  deliveryNote,
+  takeoverAlertText,
+} from './owner-takeover.js';
 import { BuilderService, defaultConfig } from './service.js';
 import { MemoryBuilderStore } from './store.js';
 import type { Solution } from './types.js';
@@ -291,7 +296,7 @@ test('гонка: владелец взял разговор, пока моде�
   );
 });
 
-test('Telegram: уведомление и ответ уходят в чат, агент молчит; WhatsApp — позже; чужой — 404', async () => {
+test('Telegram: уведомление и ответ уходят в чат, агент молчит; чужой — 404', async () => {
   const { service, store, requests, sent } = await setup({ delivery: 'sent' });
   const solution = (await store.getSolution(OWNER.userId, 'bot-1'))!;
   const conversation = await service.newConversation(solution, 'tg:4242');
@@ -342,16 +347,7 @@ test('Telegram: уведомление и ответ уходят в чат, а�
   assert.equal(answered.skipped, undefined);
   assert.match(answered.text, /Агент: Цены\?/);
 
-  // WhatsApp — 409, чужой владелец и чужой разговор — 404.
-  const whatsapp = await service.newConversation(solution, 'wa:77010000000');
-  const refused = await service.takeOver(OWNER.userId, 'bot-1', whatsapp.id);
-  assert.equal(refused.ok, false);
-  assert.equal(!refused.ok && refused.code, 'channel_not_supported');
-  const refusedReply = await service.ownerReply(OWNER.userId, 'bot-1', whatsapp.id, {
-    content: 'Привет',
-    clientMessageId: ID(4),
-  });
-  assert.equal(!refusedReply.ok && refusedReply.status, 409);
+  // Чужой владелец и чужой разговор — 404.
   const stranger = await service.takeOver('someone-else', 'bot-1', conversation.id);
   assert.equal(!stranger.ok && stranger.status, 404);
   const missing = await service.release(OWNER.userId, 'bot-1', 'no-such');
@@ -379,6 +375,75 @@ test('Telegram: клиент заблокировал бота — ответ с
   );
   assert.equal(found?.channel, 'telegram');
   assert.ok(found?.takeover);
+});
+
+test('WhatsApp: взять разговор — агент молчит, уведомление и ответ уходят в WhatsApp', async () => {
+  const { service, store, sent, requests } = await setup();
+  const solution = (await store.getSolution(OWNER.userId, 'bot-1'))!;
+  const conversation = await service.newConversation(solution, 'wa:77010000000');
+  const taken = await service.takeOver(OWNER.userId, 'bot-1', conversation.id);
+  assert.ok(taken.ok);
+  assert.equal(taken.notice?.delivery, 'sent');
+  assert.deepEqual(sent.at(-1), {
+    channel: 'whatsapp',
+    visitorId: 'wa:77010000000',
+    text: taken.notice!.content,
+  });
+
+  // Клиент пишет, пока разговор у владельца: модель не вызывается.
+  const userMessage = await service.saveChannelMessage(solution, conversation, 'Есть кто?', 'w1');
+  const skipped = await service.channelReply({
+    solution,
+    conversation: (await service.getConversation(solution, conversation.id))!,
+    userMessage,
+    executionId: 'exec_wa',
+    triggerRef: `conversation:${conversation.id}`,
+  });
+  assert.equal(skipped.skipped, true);
+  assert.equal(requests.length, 0);
+
+  const reply = await service.ownerReply(OWNER.userId, 'bot-1', conversation.id, {
+    content: 'Да, слушаю вас',
+    clientMessageId: ID(4),
+  });
+  assert.ok(reply.ok);
+  assert.equal(reply.message.delivery, 'sent');
+  assert.deepEqual(sent.at(-1), {
+    channel: 'whatsapp',
+    visitorId: 'wa:77010000000',
+    text: 'Да, слушаю вас',
+  });
+  const found = await service.conversationMessages(OWNER.userId, 'bot-1', conversation.id);
+  assert.equal(found?.channel, 'whatsapp');
+  assert.ok(found?.takeover);
+});
+
+test('WhatsApp: окно 24 часа закрыто или «стоп» — ответ сохранён с кодом, в Telegram понятная причина', async () => {
+  for (const delivery of ['outside_window', 'stopped'] as const) {
+    const { service, store } = await setup({ delivery });
+    const solution = (await store.getSolution(OWNER.userId, 'bot-1'))!;
+    const conversation = await service.newConversation(solution, 'wa:77010000001');
+    const reply = await service.ownerReply(OWNER.userId, 'bot-1', conversation.id, {
+      content: 'Ответ позже окна',
+      clientMessageId: ID(6),
+    });
+    assert.ok(reply.ok);
+    assert.equal(reply.message.delivery, delivery);
+    assert.equal(reply.notice?.delivery, delivery);
+    const found = await service.conversationMessages(OWNER.userId, 'bot-1', conversation.id);
+    assert.deepEqual(
+      found?.messages.map((item) => [item.author, item.delivery]),
+      [
+        ['notice', delivery],
+        ['owner', delivery],
+      ],
+    );
+  }
+  assert.match(
+    deliveryNote('outside_window'),
+    /в течение 24 часов после последнего сообщения клиента/,
+  );
+  assert.match(deliveryNote('stopped'), /клиент отписался в WhatsApp/);
 });
 
 test('выключенный агент: владелец может ответить, сообщения клиента сохраняются', async () => {

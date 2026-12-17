@@ -42,7 +42,7 @@ import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BotLinkAndQr, BotSiteInstall } from './bot-install';
 import { BotPreviewChat } from './bot-preview-chat';
 import { BookingSection } from './booking-section';
-import { ConversationTakeoverPanel } from './conversation-takeover';
+import { ConversationTakeoverPanel, DeliveryNote } from './conversation-takeover';
 import { DraftCard, DraftModeSection } from './draft-review';
 import { EmptyState } from './empty-state';
 import { GoogleSheetCard } from './google-sheet-card';
@@ -1006,6 +1006,7 @@ function ConversationsSection({
                       conversationId={item.id}
                       channel={channel}
                       takeover={takeover}
+                      lastCustomerAt={lastCustomerMessageAt(messages)}
                       onTakeover={(next) => {
                         setTakeover(next);
                         setItems(
@@ -1629,16 +1630,12 @@ function AmocrmDeliveryMark({
 }
 
 /** Доставка вашего ответа или уведомления клиенту: показывается только сбой. */
-function DeliveryNote({ delivery }: { delivery: string | undefined }) {
-  const { t } = useTranslation();
-  if (!delivery || delivery === 'sent' || delivery === 'in_chat') return null;
-  const key: TranslationKey =
-    delivery === 'blocked'
-      ? 'builder.bot.takeover.notDelivered.blocked'
-      : delivery === 'no_channel'
-        ? 'builder.bot.takeover.notDelivered.noChannel'
-        : 'builder.bot.takeover.notDelivered.other';
-  return <p className="text-[12px] text-danger">{t(key)}</p>;
+/** Время последнего сообщения клиента в разговоре (окно 24 часа в WhatsApp). */
+function lastCustomerMessageAt(messages: BotMessageView[]): string | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]!.role === 'user') return messages[index]!.createdAt;
+  }
+  return null;
 }
 
 /** Открыть страницу агента как клиент — проверить, что разговоры и заявки доходят. */
