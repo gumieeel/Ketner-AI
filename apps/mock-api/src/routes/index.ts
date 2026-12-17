@@ -173,6 +173,8 @@ export interface ApiDeps {
   accountTiers?: AccountTiers;
   /** Оплата подписок (docs/PAYMENTS_CORE.md); в тестах — с поддельным Dodo. */
   payments?: PaymentService;
+  /** Служба оплаты этого сервера (server.ts ждёт её письма при остановке процесса). */
+  onPaymentService?: (service: PaymentService) => void;
   /** Где установлен виджет бота (P10); в тестах — своё хранилище без файла. */
   widgetInstalls?: WidgetInstalls;
   userStore?: UserStore;
@@ -665,20 +667,17 @@ export function createApiRouter(deps: ApiDeps): Router {
   if (!deps.payments) {
     startPaymentSweep({ subscriptions: paymentSubscriptions, mail: paymentMail });
   }
-  router.use(
-    createPaymentsRouter({
-      service:
-        deps.payments ??
-        createServerPaymentService({
-          ownerEmail: (userId) => activeUserStore.findById(userId)?.email ?? null,
-          userExists: (userId) => Boolean(activeUserStore.findById(userId)),
-          returnUrl: () => `${siteUrl()}/billing/return`,
-          alert: (alert) => opsMonitor.payments(alert),
-          mail: paymentMail,
-        }),
-      tiers: activeAccountTiers,
-    }),
-  );
+  const paymentService =
+    deps.payments ??
+    createServerPaymentService({
+      ownerEmail: (userId) => activeUserStore.findById(userId)?.email ?? null,
+      userExists: (userId) => Boolean(activeUserStore.findById(userId)),
+      returnUrl: () => `${siteUrl()}/billing/return`,
+      alert: (alert) => opsMonitor.payments(alert),
+      mail: paymentMail,
+    });
+  deps.onPaymentService?.(paymentService);
+  router.use(createPaymentsRouter({ service: paymentService, tiers: activeAccountTiers }));
   router.use(createStatusRouter());
   router.use(createMetaRouter());
   router.use(

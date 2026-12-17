@@ -19,6 +19,7 @@ import { costGuard, utcDayStart } from './billing/cost-guard.js';
 import { notificationChannelsLine } from './services/notification-channels.js';
 import { installProcessSafetyNet } from './process-safety.js';
 import { AUTO_CHECK_DELAY_MS } from './builder/auto-check.js';
+import { installGracefulShutdown, type ShutdownTask } from './graceful-shutdown.js';
 
 // Первым делом — страховка процесса: временный обрыв соединения с базой (Supabase закрыл его,
 // код 57P01) не роняет сервер; любая другая необработанная ошибка — выход с кодом 1, как раньше.
@@ -36,18 +37,29 @@ userStore.ensureSeedAdmin?.();
 
 // 2. Инициализируем Better Auth
 await initAuthDatabase(defaultBetterAuth);
+// Фоновая работа, начатая после ответа на запрос: её ждём при остановке процесса.
+const shutdownTasks: ShutdownTask[] = [];
 const app = createApp({
   // «Проверка агента»: тест-кейсы агента прогоняются сами после изменений (builder/auto-check.ts).
   autoCheckDelayMs: AUTO_CHECK_DELAY_MS,
   botService: telegramBotService,
   supportBotService: telegramSupportBotService,
+  onPaymentService: (service) =>
+    shutdownTasks.push({ name: 'payments', idle: () => service.idle() }),
+  onTelegramRuntime: (runtime) =>
+    shutdownTasks.push({ name: 'telegram-channel', idle: () => runtime.idle() }),
+  onWhatsAppRuntime: (runtime) =>
+    shutdownTasks.push({ name: 'whatsapp-channel', idle: () => runtime.idle() }),
 });
 
-app.listen(config.port, () => {
+const server = app.listen(config.port, () => {
   void startRuntime().catch((error: unknown) => {
     console.error('[mock-api] Ошибка запуска фоновых служб:', error);
   });
 });
+// SIGTERM от Render (выкладывание, перезапуск): дождаться писем об оплате и обработки сообщений
+// клиентов в каналах, не дольше 20 секунд (graceful-shutdown.ts).
+installGracefulShutdown({ tasks: () => shutdownTasks, stopAccepting: () => server.close() });
 
 async function startRuntime(): Promise<void> {
   console.log(`[mock-api] ${config.serviceName} слушает http://127.0.0.1:${config.port}`);
