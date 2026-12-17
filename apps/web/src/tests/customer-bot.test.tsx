@@ -1451,11 +1451,11 @@ describe('«Ответить самому» (docs/OWNER_TAKEOVER.md)', () => {
     });
     renderRoute('/solutions/b1');
 
-    // WhatsApp — позже: кнопка неактивна.
+    // WhatsApp: взять можно; клиент писал давно — подсказка, что окно 24 часа закрыто.
     const [telegram, whatsapp] = await screen.findAllByRole('button', { name: /Сообщений: 1/ });
     fireEvent.click(whatsapp!);
-    expect(await screen.findByText('Для WhatsApp — позже.')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Ответить самому' })).toBeDisabled();
+    expect(await screen.findByText(/WhatsApp: клиент писал больше 24 часов назад/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Ответить самому' })).toBeEnabled();
 
     fireEvent.click(telegram!);
     fireEvent.click(await screen.findByRole('button', { name: 'Ответить самому' }));

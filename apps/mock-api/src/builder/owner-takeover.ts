@@ -24,11 +24,6 @@ export function conversationChannel(conversation: Pick<BotConversation, 'visitor
   return 'web' as const;
 }
 
-/** WhatsApp — следующим шагом после пилота (раздел 8). */
-export function takeoverSupported(conversation: Pick<BotConversation, 'visitorId'>): boolean {
-  return conversationChannel(conversation) !== 'whatsapp';
-}
-
 /** Когда разговор сам вернётся агенту; `null` — разговор у агента. */
 export function takeoverUntil(conversation: Pick<BotConversation, 'takeover'>): string | null {
   const takeover = conversation.takeover;
@@ -163,6 +158,10 @@ export function deliveryNote(delivery: string | undefined): string {
       return 'Сохранено в разговоре, но не доставлено: клиент заблокировал бота.';
     case 'no_channel':
       return 'Сохранено в разговоре, но не доставлено: канал клиента отключён.';
+    case 'outside_window':
+      return 'Сохранено в разговоре, но не доставлено: в WhatsApp можно ответить только в течение 24 часов после последнего сообщения клиента. Ответите, когда клиент напишет снова.';
+    case 'stopped':
+      return 'Сохранено в разговоре, но не доставлено: клиент отписался в WhatsApp («стоп»).';
     default:
       return 'Сохранено в разговоре, но доставить клиенту не получилось. Проверьте канал в кабинете.';
   }
