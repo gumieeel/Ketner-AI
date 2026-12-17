@@ -27,11 +27,11 @@ import type { User } from '@/features/auth/types';
 import { ApiError } from '@/features/chat/api';
 import { isTelegramOnlyEmail, telegramSiteAuth } from '@/features/telegram/site-auth';
 import { useBilling } from '@/features/billing/billing-store';
-import { emailPrefsApi } from '@/features/notifications/api';
+import { emailPrefsApi, type EmailPrefs } from '@/features/notifications/api';
 import { planBadge } from '@/features/billing/plan-badge';
 import { productSwitch } from '@/lib/product-switches';
 import { useGithub } from '@/features/github/github-store';
-import { useTranslation } from '@/i18n';
+import { useTranslation, type TranslationKey } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { formatShortDate } from '@/lib/format-date';
 
@@ -168,20 +168,21 @@ function InfoTile({
 }
 
 /**
- * «Письма»: что Ketner присылает на почту. Пока одно — сводка заявок и вопросов без ответа за неделю
- * (сервер: builder/weekly-leads.ts). Не загрузилось — переключателя нет, только пояснение.
+ * «Письма»: что Ketner присылает на почту — сводка заявок и вопросов без ответа за неделю
+ * (builder/weekly-leads.ts) и письма о запуске агента (builder/activation-emails.ts). Не загрузилось —
+ * переключателей нет, только пояснение.
  */
 function EmailPrefsSection({ email }: { email: string }) {
   const { t } = useTranslation();
-  const [weeklyLeads, setWeeklyLeads] = useState<boolean | null>(null);
+  const [prefs, setPrefs] = useState<EmailPrefs | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     emailPrefsApi.get().then(
-      (prefs) => {
-        if (!cancelled) setWeeklyLeads(prefs.weeklyLeads);
+      (value) => {
+        if (!cancelled) setPrefs(value);
       },
       () => {
         if (!cancelled) setFailed(true);
@@ -192,17 +193,37 @@ function EmailPrefsSection({ email }: { email: string }) {
     };
   }, []);
 
-  const toggle = async (value: boolean) => {
+  const toggle = async (patch: Partial<EmailPrefs>) => {
     setBusy(true);
     setFailed(false);
     try {
-      setWeeklyLeads((await emailPrefsApi.set({ weeklyLeads: value })).weeklyLeads);
+      setPrefs(await emailPrefsApi.set(patch));
     } catch {
       setFailed(true);
     } finally {
       setBusy(false);
     }
   };
+
+  const options: Array<{
+    key: keyof EmailPrefs;
+    title: TranslationKey;
+    text: TranslationKey;
+    testId: string;
+  }> = [
+    {
+      key: 'weeklyLeads',
+      title: 'settings.weeklyLeads',
+      text: 'settings.weeklyLeadsText',
+      testId: 'weekly-leads-toggle',
+    },
+    {
+      key: 'activation',
+      title: 'settings.activationEmails',
+      text: 'settings.activationEmailsText',
+      testId: 'activation-emails-toggle',
+    },
+  ];
 
   return (
     <SettingsSection
@@ -211,25 +232,28 @@ function EmailPrefsSection({ email }: { email: string }) {
       title={t('settings.emailsTitle')}
       description={t('settings.emailsText', { email })}
     >
-      {weeklyLeads === null && !failed ? <Skeleton className="h-14 w-full" /> : null}
-      {weeklyLeads !== null ? (
-        <label className="flex items-start gap-3 rounded-xl border border-stroke bg-canvas px-3.5 py-3">
-          <input
-            type="checkbox"
-            className="mt-1 size-4 accent-[var(--accent)]"
-            checked={weeklyLeads}
-            disabled={busy}
-            data-testid="weekly-leads-toggle"
-            onChange={(event) => void toggle(event.target.checked)}
-          />
-          <span className="flex flex-col gap-0.5">
-            <span className="text-sm font-medium text-text">{t('settings.weeklyLeads')}</span>
-            <span className="text-[13px] leading-5 text-muted">
-              {t('settings.weeklyLeadsText')}
-            </span>
-          </span>
-        </label>
-      ) : null}
+      {prefs === null && !failed ? <Skeleton className="h-14 w-full" /> : null}
+      {prefs !== null
+        ? options.map((option) => (
+            <label
+              key={option.key}
+              className="flex items-start gap-3 rounded-xl border border-stroke bg-canvas px-3.5 py-3"
+            >
+              <input
+                type="checkbox"
+                className="mt-1 size-4 accent-[var(--accent)]"
+                checked={prefs[option.key]}
+                disabled={busy}
+                data-testid={option.testId}
+                onChange={(event) => void toggle({ [option.key]: event.target.checked })}
+              />
+              <span className="flex flex-col gap-0.5">
+                <span className="text-sm font-medium text-text">{t(option.title)}</span>
+                <span className="text-[13px] leading-5 text-muted">{t(option.text)}</span>
+              </span>
+            </label>
+          ))
+        : null}
       {failed ? (
         <p role="alert" className="text-[13px] leading-5 text-danger">
           {t('settings.emailsFailed')}

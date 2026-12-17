@@ -183,6 +183,7 @@ export function installFakeApi(options: FakeApiOptions = {}): FakeApi {
   const currentPlan = options.plan ?? 'free';
   // Письма из настроек (сервер: routes/billing.ts): сводка заявок за неделю, по умолчанию включена.
   let weeklyLeads = true;
+  let activation = true;
   let githubConnected = options.github?.connected ?? false;
   const githubStatus = () => ({
     available: true,
@@ -375,10 +376,14 @@ export function installFakeApi(options: FakeApiOptions = {}): FakeApi {
 
       if (url === '/api/billing/notifications') {
         if (method === 'PUT') {
-          const body = JSON.parse(String(init?.body ?? '{}')) as { weeklyLeads?: unknown };
+          const body = JSON.parse(String(init?.body ?? '{}')) as {
+            weeklyLeads?: unknown;
+            activation?: unknown;
+          };
           if (typeof body.weeklyLeads === 'boolean') weeklyLeads = body.weeklyLeads;
+          if (typeof body.activation === 'boolean') activation = body.activation;
         }
-        return json({ weeklyLeads });
+        return json({ weeklyLeads, activation });
       }
 
       if (url === '/api/billing/subscription' && method === 'GET') {

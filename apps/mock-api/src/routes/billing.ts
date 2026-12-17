@@ -354,19 +354,34 @@ export function createBillingRouter({
     response.json({ subscription });
   });
 
-  // Письма владельцу из настроек: пока одно — сводка заявок за неделю (builder/weekly-leads.ts).
+  // Письма владельцу из настроек: сводка заявок за неделю (builder/weekly-leads.ts) и письма о
+  // запуске агента (builder/activation-emails.ts). Нет поля — письмо включено.
+  const notificationsOf = (prefs: { weeklyLeads?: boolean; activation?: boolean }) => ({
+    weeklyLeads: prefs.weeklyLeads !== false,
+    activation: prefs.activation !== false,
+  });
   router.get('/billing/notifications', (request: Request, response: Response) => {
-    response.json({ weeklyLeads: billing.prefsOf(getUserId(request)).weeklyLeads !== false });
+    response.json(notificationsOf(billing.prefsOf(getUserId(request))));
   });
 
   router.put('/billing/notifications', (request: Request, response: Response) => {
-    const body = (request.body ?? {}) as { weeklyLeads?: unknown };
-    if (typeof body.weeklyLeads !== 'boolean') {
-      sendError(response, 400, 'invalid_request', 'Нужно weeklyLeads: true или false.');
+    const body = (request.body ?? {}) as { weeklyLeads?: unknown; activation?: unknown };
+    const patch: { weeklyLeads?: boolean; activation?: boolean } = {};
+    if (typeof body.weeklyLeads === 'boolean') patch.weeklyLeads = body.weeklyLeads;
+    if (typeof body.activation === 'boolean') patch.activation = body.activation;
+    const unknownValue =
+      (body.weeklyLeads !== undefined && typeof body.weeklyLeads !== 'boolean') ||
+      (body.activation !== undefined && typeof body.activation !== 'boolean');
+    if (unknownValue || Object.keys(patch).length === 0) {
+      sendError(
+        response,
+        400,
+        'invalid_request',
+        'Нужно weeklyLeads или activation: true или false.',
+      );
       return;
     }
-    const prefs = billing.setPrefs(getUserId(request), { weeklyLeads: body.weeklyLeads });
-    response.json({ weeklyLeads: prefs.weeklyLeads !== false });
+    response.json(notificationsOf(billing.setPrefs(getUserId(request), patch)));
   });
 
   router.post('/billing/cancel', (request: Request, response: Response) => {
