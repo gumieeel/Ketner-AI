@@ -13,6 +13,10 @@ test('передача человеку в тексте: «уточнит мас
     'A Northside Yoga staff member can help clarify whether any class is suitable for you.',
     'Our team will confirm the price.',
     'Please leave your contact and we will get back to you.',
+    // eval studio-surgery-handoff-en (#217): «will be happy to discuss» — тоже передача.
+    "I'm sorry, but we can't give medical advice. A staff member will be happy to discuss your situation and help you choose a class.",
+    'Our team would be glad to help with that.',
+    'A specialist can discuss the options with you.',
   ]) {
     assert.equal(handsOverInText(text), true, text);
   }
@@ -31,6 +35,7 @@ test('ответ по данным — не передача человеку, �
     'Если захотите сразу оформить — администратор поможет выбрать номинал и дизайн.',
     'Администратор ответит на звонок с 9 до 18.',
     'Our staff can help you at the front desk from 7:00 to 21:00.',
+    'Our team will be happy to help you at the studio from 7:00 to 21:00.',
   ]) {
     assert.equal(handsOverInText(text), false, text);
   }
