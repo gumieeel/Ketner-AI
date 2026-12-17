@@ -192,7 +192,8 @@ describe('главная — Business Discovery (DISCOVERY_ENABLED)', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Расскажите хотя бы парой предложений: чем занимаетесь и что отнимает больше всего времени.',
     );
-    expect(calls).toHaveLength(0);
+    // Анализ не запускается (каталог демо-агентов ниже на странице — не анализ).
+    expect(calls.filter((call) => call.path.startsWith('/api/analyses'))).toHaveLength(0);
   });
 
   it('слишком длинное описание не отправляется, лимит назван', () => {
@@ -203,7 +204,8 @@ describe('главная — Business Discovery (DISCOVERY_ENABLED)', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent(/на 12/);
     fireEvent.click(screen.getByRole('button', { name: SUBMIT }));
-    expect(calls).toHaveLength(0);
+    // Анализ не запускается (каталог демо-агентов ниже на странице — не анализ).
+    expect(calls.filter((call) => call.path.startsWith('/api/analyses'))).toHaveLength(0);
   });
 
   it('отправка сразу запускает анализ без регистрации и открывает его страницу', async () => {
