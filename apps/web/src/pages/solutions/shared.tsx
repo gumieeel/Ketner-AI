@@ -30,7 +30,7 @@ export function BuilderGate({ children }: { children: ReactNode }) {
         <p className="t-lead mt-4">{t('builder.loginLead')}</p>
         <div className="mt-8">
           <Link
-            to={`/login?redirect=${encodeURIComponent(location.pathname)}`}
+            to={`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`}
             className={buttonClasses({ variant: 'primary', size: 'md' })}
           >
             {t('analysis.error.login')}

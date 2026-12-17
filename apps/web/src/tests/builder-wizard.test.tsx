@@ -392,6 +392,17 @@ describe('мастер решения: шаги 1–2', () => {
     expect(post.body).toMatchObject({ starter: 'beauty', language: 'ru' });
   });
 
+  it('со страницы ниши (`?starter=shop`): эта заготовка первой и отмечена, агент — только по кнопке', async () => {
+    const calls = server();
+    renderRoute('/solutions/new?starter=shop');
+    const section = await screen.findByRole('region', { name: 'Готовый агент для вашей сферы' });
+    const cards = within(section).getAllByRole('article');
+    expect(cards[0]).toHaveAccessibleName('Доставка или магазин');
+    expect(within(cards[0]!).getByText('Вы выбрали эту заготовку')).toBeVisible();
+    expect(within(cards[1]!).queryByText('Вы выбрали эту заготовку')).toBeNull();
+    expect(calls.some((call) => call.path === '/api/solutions/from-starter')).toBe(false);
+  });
+
   it('шаг 2: места «[ЗАПОЛНИТЕ: …]» — подсказка с числом и переходом в «Знания»; заполнил — подсказки нет', async () => {
     const base = details({ source: null });
     server({

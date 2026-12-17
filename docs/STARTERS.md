@@ -4,6 +4,9 @@
 агенты для клиентов по нишам. Пользователь выбирает сферу на `/solutions/new`, агент создаётся
 сразу (без анализа, без модели, бесплатно) и открывается на шаге «Настройка» мастера.
 
+Для каждой ниши есть открытая страница `/for/<id>` из тех же текстов ([NICHE_PAGES.md](NICHE_PAGES.md)):
+поменяли заготовку — `npm run niche-facts -w apps/mock-api`.
+
 Код: `apps/mock-api/src/builder/starters.ts` (тексты, правила меток), `BuilderService.createFromStarter`,
 маршруты `GET /api/solutions/starters` и `POST /api/solutions/from-starter`; сайт —
 `apps/web/src/pages/solutions/starter-gallery.tsx`, подсказка на шаге «Настройка».

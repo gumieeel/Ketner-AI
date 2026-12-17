@@ -20,28 +20,17 @@ import {
   fetchDemoAgents,
   sendDemoMessage,
   type DemoAgent,
-  type DemoTurn,
 } from '@/features/demo/api';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { appHomePath } from '@/lib/product-switches';
 import { useInView } from '@/lib/use-in-view';
-
-interface DemoMessage extends DemoTurn {
-  id: number;
-  offerContact?: boolean;
-}
-
-/** Разговор с одним агентом. Хранится в разделе: вкладка закрывается — разговор остаётся. */
-interface ChatState {
-  messages: DemoMessage[];
-  draft: string;
-  sending: boolean;
-  error: TranslationKey | null;
-}
-
-const EMPTY_CHAT: ChatState = { messages: [], draft: '', sending: false, error: null };
-type UpdateChat = (change: (chat: ChatState) => ChatState) => void;
+import {
+  EMPTY_CHAT,
+  type ChatState,
+  type DemoMessage,
+  type UpdateChat,
+} from '@/features/demo/chat-state';
 
 let nextMessageId = 1;
 
@@ -147,14 +136,20 @@ const ERROR_KEYS: Record<string, TranslationKey> = {
   network_error: 'demoAgents.error.network',
 };
 
-function DemoChat({
+/**
+ * Чат с одним демо-агентом. `cta` — кнопка под чатом; без неё — «Создать своего агента» в приложение
+ * (страница ниши `/for/<id>` ведёт сразу к заготовке).
+ */
+export function DemoChat({
   agent,
   chat,
   update,
+  cta,
 }: {
   agent: DemoAgent;
   chat: ChatState;
   update: UpdateChat;
+  cta?: { to: string; label: string };
 }) {
   const { t, language } = useTranslation();
   const inputId = useId();
@@ -306,8 +301,11 @@ function DemoChat({
         )}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[13px] text-subtle">
           <span>{t('demoAgents.counter', { asked, max: DEMO_MAX_QUESTIONS })}</span>
-          <Link to={appHomePath()} className={buttonClasses({ variant: 'primary', size: 'sm' })}>
-            {t('demoAgents.cta')}
+          <Link
+            to={cta?.to ?? appHomePath()}
+            className={buttonClasses({ variant: 'primary', size: 'sm' })}
+          >
+            {cta?.label ?? t('demoAgents.cta')}
           </Link>
         </div>
       </div>
