@@ -14,7 +14,7 @@ export interface TierFacts {
   integrationHelp: { kind: 'widget_install' } | { kind: 'hours'; hoursPerMonth: number };
   /** Анализов бизнеса в сутки с полным планом (ANALYSIS_V2 5.5). */
   analysesPerDay: number;
-  /** Запись клиентов (агент-работник): только Start и Growth (решение владельца 16.12.2026). */
+  /** Запись клиентов (агент-работник): во всех тарифах от Start (решения владельца 16.12 и 17.12.2026). */
   bookingWorker: boolean;
 }
 

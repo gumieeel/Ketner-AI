@@ -32,7 +32,7 @@ test('AGENT_WORKER: только «off» выключает; пусто и др�
   }
 });
 
-test('доступ: пилот — всегда; тарифы Start и Growth — да; Business, Scale и без тарифа — нет', (t) => {
+test('доступ: пилот — всегда; любой тариф от Start — да; без тарифа — нет', (t) => {
   t.after(reset);
   setAgentWorkerSchemaForTests(true);
   setAgentWorkerKilledForTests(false);
@@ -42,8 +42,8 @@ test('доступ: пилот — всегда; тарифы Start и Growth �
   assert.equal(agentWorkerAccess('pilot', tiers), 'open');
   assert.equal(agentWorkerAccess('s', tiers), 'open');
   assert.equal(agentWorkerAccess('g', tiers), 'open');
-  assert.equal(agentWorkerAccess('b', tiers), 'tier_required');
-  assert.equal(agentWorkerAccess('x', tiers), 'tier_required');
+  assert.equal(agentWorkerAccess('b', tiers), 'open');
+  assert.equal(agentWorkerAccess('x', tiers), 'open');
   assert.equal(agentWorkerAccess('nobody', tiers), 'tier_required');
   assert.equal(agentWorkerAccess(null, tiers), 'tier_required');
   // Без сведений о тарифе — только пилот.

@@ -945,7 +945,7 @@ export type WorkerProblem =
 export interface WorkerView {
   available: boolean;
   /**
-   * `tier_required` — запись входит в тарифы Start и Growth, а у аккаунта такого нет: карточка
+   * `tier_required` — запись входит в тарифы (все от Start), а у аккаунта такого нет: карточка
    * показывает это и уже созданные записи. Нет поля (старый сервер) — как `available`.
    */
   access?: 'open' | 'tier_required' | 'off';
