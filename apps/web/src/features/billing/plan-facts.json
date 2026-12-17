@@ -354,7 +354,7 @@
           "hoursPerMonth": 4
         },
         "analysesPerDay": 10,
-        "bookingWorker": false
+        "bookingWorker": true
       },
       {
         "id": "scale",
@@ -368,7 +368,7 @@
           "hoursPerMonth": 4
         },
         "analysesPerDay": 20,
-        "bookingWorker": false
+        "bookingWorker": true
       }
     ]
   }

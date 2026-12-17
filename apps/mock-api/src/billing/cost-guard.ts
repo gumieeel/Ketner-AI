@@ -1,14 +1,20 @@
 /**
- * Сторож расходов на модели (docs/COST_GUARD.md, очередь H).
+ * Сторож расходов на модели (docs/COST_GUARD.md, очередь H; пределы — решения владельца 17.12.2026).
  *
- * Два суточных предела по деньгам, которые сервис платит провайдеру (UsageStore: фактическая цена
+ * Три суточных предела по деньгам, которые сервис платит провайдеру (UsageStore: фактическая цена
  * запроса, иначе оценка; ответы из кэша — 0), сутки — UTC:
  * - **аккаунт** — `COST_GUARD_ACCOUNT_DAILY_USD`: всё, что аккаунт тратит за сутки (чат, сборка и
- *   проверки агентов, анализы, ответы его агентов клиентам). Достигнут — новые вызовы модели для
- *   аккаунта не начинаются до конца суток UTC; агенты для клиентов вместо ответа предлагают оставить
- *   заявку; владельцу — одно уведомление за сутки (письмо и Telegram);
- * - **сервис** — `COST_GUARD_SERVICE_DAILY_USD`: сумма по всем аккаунтам. С 80% — оповещение
+ *   проверки агентов, анализы, ответы его агентов клиентам), с тарифом и без. Достигнут — новые
+ *   вызовы модели для аккаунта не начинаются до конца суток UTC; агенты для клиентов вместо ответа
+ *   предлагают оставить заявку; владельцу — одно уведомление за сутки (письмо и Telegram);
+ * - **без тарифа** — `COST_GUARD_FREE_DAILY_USD`: сумма по аккаунтам без тарифа и гостям. Достигнут —
+ *   останавливаются только они; аккаунты с тарифом этот пул не тратят и им не ограничиваются, так
+ *   что бесплатные пользователи не могут остановить ботов платящих клиентов;
+ * - **аварийный общий** — `COST_GUARD_SERVICE_DAILY_USD`: сумма по всем. С 80% — оповещение
  *   администратору (docs/OPS_ALERTS.md); достигнут — новые вызовы модели не начинаются ни у кого.
+ *
+ * С тарифом ли аккаунт — смотрится в момент проверки (назначенный тариф, billing/account-tiers.ts),
+ * поэтому смена тарифа действует сразу, в том числе на уже потраченное за сутки.
  *
  * `0` выключает предел. Проверка — до вызова модели: начатый ответ доводится, поэтому предел может
  * быть превышен на стоимость ответов, которые шли в тот момент.
@@ -16,16 +22,19 @@
 
 import { config } from '../config.js';
 import type { Language } from '../types.js';
+import { accountTiers } from './account-tiers.js';
 
 export const COST_CEILING_CODE = 'cost_ceiling';
 
-/** С какой доли общего предела администратору уходит предупреждение. */
+/** С какой доли общего предела (и пула без тарифа) администратору уходит предупреждение. */
 export const SERVICE_WARN_SHARE = 0.8;
 
 export interface CostLimits {
   /** Суточный предел аккаунта, $; 0 — выключен. */
   accountDailyUsd: number;
-  /** Суточный предел сервиса, $; 0 — выключен. */
+  /** Суточный пул аккаунтов без тарифа и гостей, $; 0 — выключен. */
+  freeDailyUsd: number;
+  /** Аварийный суточный предел сервиса для всех, $; 0 — выключен. */
   serviceDailyUsd: number;
 }
 
@@ -33,10 +42,15 @@ export interface CostLimits {
 export interface SpendSource {
   spendSince(userId: string, sinceMs: number): number;
   serviceSpendSince(dayStartMs: number): number;
+  /** Расход за сутки по аккаунтам (только с расходом). */
+  spendByUserSince(dayStartMs: number): ReadonlyMap<string, number>;
 }
 
+/** `free` — пул аккаунтов без тарифа, `service` — аварийный общий предел. */
+export type CostScope = 'account' | 'free' | 'service';
+
 export interface CostBlock {
-  scope: 'account' | 'service';
+  scope: CostScope;
   userId: string;
   spentUsd: number;
   limitUsd: number;
@@ -47,8 +61,8 @@ export interface CostBlock {
 export interface CostGuardEvents {
   /** Вызов модели не начат: предел достигнут. Уведомления сами решают, слать ли повторно. */
   blocked?(block: CostBlock): void;
-  /** Расход сервиса перешёл долю `SERVICE_WARN_SHARE` (ещё не предел). */
-  serviceWarning?(spentUsd: number, limitUsd: number): void;
+  /** Расход перешёл долю `SERVICE_WARN_SHARE` общего предела или пула без тарифа (ещё не предел). */
+  spendWarning?(warning: { pool: 'free' | 'service'; spentUsd: number; limitUsd: number }): void;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -56,6 +70,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function utcDayStart(ms: number): number {
   return Math.floor(ms / DAY_MS) * DAY_MS;
 }
+
+/** С тарифом ли аккаунт (по умолчанию — назначенный тариф). */
+export type PaidCheck = (userId: string) => boolean;
+
+const defaultPaid: PaidCheck = (userId) => accountTiers.tierOf(userId) !== null;
 
 export class CostGuard {
   private events: CostGuardEvents = {};
@@ -68,6 +87,7 @@ export class CostGuard {
   constructor(
     private limits: () => CostLimits,
     private now: () => number = Date.now,
+    private isPaid: PaidCheck = defaultPaid,
   ) {}
 
   /** Оповещения администратору (server.ts, после старта). */
@@ -76,50 +96,56 @@ export class CostGuard {
   }
 
   /**
-   * Можно ли начать вызов модели. `null` — можно. Гость (без аккаунта) проверяется только по
-   * пределу сервиса: у него бесплатная модель и свой ограничитель.
+   * Можно ли начать вызов модели. `null` — можно. Гость (без аккаунта) — без предела аккаунта (у
+   * него бесплатная модель и свой ограничитель), но в пуле без тарифа. `paid` — тариф уже известен
+   * вызывающему; иначе смотрится назначенный тариф.
    */
   check(
     source: SpendSource,
     userId: string,
-    options: { anonymous?: boolean } = {},
+    options: { anonymous?: boolean; paid?: boolean } = {},
   ): CostBlock | null {
-    const { accountDailyUsd, serviceDailyUsd } = this.limits();
+    const { accountDailyUsd, freeDailyUsd, serviceDailyUsd } = this.limits();
     const now = this.now();
     const dayStart = utcDayStart(now);
     const resetsAt = new Date(dayStart + DAY_MS).toISOString();
+    const over = (scope: CostScope, spentUsd: number, limitUsd: number) =>
+      this.block({ scope, userId, spentUsd, limitUsd, resetsAt });
     if (serviceDailyUsd > 0) {
       const spent = source.serviceSpendSince(dayStart);
-      if (spent >= serviceDailyUsd) {
-        return this.block({
-          scope: 'service',
-          userId,
-          spentUsd: spent,
-          limitUsd: serviceDailyUsd,
-          resetsAt,
-        });
-      }
-      if (spent >= serviceDailyUsd * SERVICE_WARN_SHARE && this.firstToday('warn', dayStart)) {
-        this.events.serviceWarning?.(spent, serviceDailyUsd);
-      }
+      if (spent >= serviceDailyUsd) return over('service', spent, serviceDailyUsd);
+      this.warnAt('service', spent, serviceDailyUsd, dayStart);
+    }
+    const paid = options.paid ?? (!options.anonymous && this.isPaid(userId));
+    if (freeDailyUsd > 0 && !paid) {
+      const spent = this.freeSpend(source, dayStart);
+      if (spent >= freeDailyUsd) return over('free', spent, freeDailyUsd);
+      this.warnAt('free', spent, freeDailyUsd, dayStart);
     }
     if (accountDailyUsd > 0 && !options.anonymous) {
       const spent = source.spendSince(userId, dayStart);
-      if (spent >= accountDailyUsd) {
-        return this.block({
-          scope: 'account',
-          userId,
-          spentUsd: spent,
-          limitUsd: accountDailyUsd,
-          resetsAt,
-        });
-      }
+      if (spent >= accountDailyUsd) return over('account', spent, accountDailyUsd);
     }
     return null;
   }
 
+  /** Расход за сутки (по умолчанию — текущие) аккаунтов без тарифа и гостей. */
+  freeSpend(source: SpendSource, dayStart = utcDayStart(this.now())): number {
+    let usd = 0;
+    for (const [userId, spent] of source.spendByUserSince(dayStart)) {
+      if (!this.isPaid(userId)) usd += spent;
+    }
+    return usd;
+  }
+
+  private warnAt(pool: 'free' | 'service', spentUsd: number, limitUsd: number, dayStart: number) {
+    if (spentUsd >= limitUsd * SERVICE_WARN_SHARE && this.firstToday(`warn:${pool}`, dayStart)) {
+      this.events.spendWarning?.({ pool, spentUsd, limitUsd });
+    }
+  }
+
   private block(block: CostBlock): CostBlock {
-    const key = block.scope === 'service' ? 'service' : `account:${block.userId}`;
+    const key = block.scope === 'account' ? `account:${block.userId}` : block.scope;
     if (this.firstToday(key, utcDayStart(this.now()))) this.events.blocked?.(block);
     return block;
   }
@@ -149,6 +175,11 @@ export function untilText(resetsAt: string, now: number, language: Language): st
 /** Текст владельцу в кабинете (ошибка вызова модели). Без данных клиентов. */
 export function costBlockMessage(block: CostBlock, language: Language, now = Date.now()): string {
   const until = untilText(block.resetsAt, now, language);
+  if (block.scope === 'free') {
+    return language === 'en'
+      ? `Free AI replies in Ketner are used up for today: the shared daily limit for accounts without a plan is reached. It resets at 00:00 UTC (in ${until}). Accounts with a plan are not affected by this limit — see the Pricing page.`
+      : `Бесплатные ответы ИИ в Ketner на сегодня закончились: достигнут общий дневной предел для аккаунтов без тарифа. Он обновится в 00:00 UTC (через ${until}). С тарифом этого предела нет — страница «Тарифы».`;
+  }
   if (block.scope === 'service') {
     return language === 'en'
       ? `AI replies are paused across Ketner for now: the service-wide daily spending limit is reached. We have been notified. It resets at 00:00 UTC (in ${until}).`

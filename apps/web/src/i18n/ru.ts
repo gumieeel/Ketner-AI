@@ -3150,7 +3150,7 @@ export const ru = {
   'builder.bot.booking.problem.not_available':
     'запись клиентов пока доступна не всем аккаунтам — она появится чуть позже;',
   'builder.bot.booking.problem.tier_required':
-    'запись клиентов входит в тарифы Start и Growth — подключите тариф на странице «Тарифы»;',
+    'запись клиентов входит в любой тариф — подключите тариф на странице «Тарифы»;',
   'builder.bot.booking.tierRequired': 'Запись клиентов входит в тарифы {tiers}.',
   'builder.bot.booking.tierLink': 'Тарифы',
   'builder.bot.booking.tierKeeps':

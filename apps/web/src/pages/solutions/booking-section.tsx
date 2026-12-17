@@ -123,10 +123,16 @@ export function BookingSection({
 /** Тарифы, в которые входит запись клиентов (services/tiers.ts → plan-facts.json). */
 const BOOKING_TIERS = TIERS.filter((tier) => tier.bookingWorker).map((tier) => tier.name);
 
+/** «Start, Growth, Business и Scale»: запятые, перед последним — «и». */
+function joinNames(names: readonly string[], last: string): string {
+  if (names.length < 2) return names.join('');
+  return `${names.slice(0, -1).join(', ')}${last}${names[names.length - 1]}`;
+}
+
 /** Без нужного тарифа: новых записей нет, уже созданные работают. */
 function TierRequired() {
   const { t, language } = useTranslation();
-  const names = BOOKING_TIERS.join(language === 'en' ? ' and ' : ' и ');
+  const names = joinNames(BOOKING_TIERS, language === 'en' ? ' and ' : ' и ');
   return (
     <div
       data-testid="booking-tier-required"

@@ -228,11 +228,13 @@ export const config = {
   botPlatformRuntime: parseBotPlatformRuntime(optionalEnv('BOT_PLATFORM_RUNTIME')),
   /**
    * Сторож расходов на модели (docs/COST_GUARD.md): суточные пределы, $, по цене провайдера, сутки
-   * UTC. `0` — предел выключен.
+   * UTC. `0` — предел выключен. Решения владельца 17.12.2026: аккаунт $5, аккаунты без тарифа вместе
+   * $30, аварийный общий $100.
    */
   costGuard: {
     accountDailyUsd: Math.max(0, readNumber('COST_GUARD_ACCOUNT_DAILY_USD', 5)),
-    serviceDailyUsd: Math.max(0, readNumber('COST_GUARD_SERVICE_DAILY_USD', 30)),
+    freeDailyUsd: Math.max(0, readNumber('COST_GUARD_FREE_DAILY_USD', 30)),
+    serviceDailyUsd: Math.max(0, readNumber('COST_GUARD_SERVICE_DAILY_USD', 100)),
   },
   /** Бюджет и сутки бесплатных анализов (docs/discovery-models.md, раздел 3). */
   discovery: {

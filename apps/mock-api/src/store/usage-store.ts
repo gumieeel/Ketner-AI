@@ -71,8 +71,11 @@ export class UsageStore {
   private records: UsageRecord[] = [];
   private userIndex = new Map<string, UsageRecord[]>();
   private activeConcurrency = new Map<string, number>();
-  /** Расход сервиса за сутки UTC (`day` — их начало, мс): сторож расходов спрашивает на каждый запрос. */
-  private serviceDay: { day: number; usd: number } | null = null;
+  /**
+   * Расход сервиса за сутки UTC (`day` — их начало, мс), всего и по аккаунтам: сторож расходов
+   * спрашивает на каждый запрос.
+   */
+  private serviceDay: { day: number; usd: number; byUser: Map<string, number> } | null = null;
 
   constructor(filePath: string) {
     this.filePath = filePath;
@@ -196,7 +199,12 @@ export class UsageStore {
     }
     userRecords.push(record);
     if (this.serviceDay && Date.parse(record.createdAt) >= this.serviceDay.day) {
-      this.serviceDay.usd += usageCostUsd(record);
+      const cost = usageCostUsd(record);
+      this.serviceDay.usd += cost;
+      if (cost > 0) {
+        const byUser = this.serviceDay.byUser;
+        byUser.set(record.userId, (byUser.get(record.userId) ?? 0) + cost);
+      }
     }
 
     // Ограничиваем историю в памяти/файле (последние 50,000 записей)
@@ -231,16 +239,32 @@ export class UsageStore {
 
   /** Расход всего сервиса за сутки, начавшиеся в `dayStartMs`, $. Сумма считается один раз за сутки. */
   serviceSpendSince(dayStartMs: number): number {
+    return this.serviceDayFrom(dayStartMs).usd;
+  }
+
+  /**
+   * Расход за те же сутки по аккаунтам, $ (только аккаунты с расходом). Сторож расходов складывает
+   * отсюда пул аккаунтов без тарифа: тариф аккаунта смотрится в момент проверки.
+   */
+  spendByUserSince(dayStartMs: number): ReadonlyMap<string, number> {
+    return this.serviceDayFrom(dayStartMs).byUser;
+  }
+
+  private serviceDayFrom(dayStartMs: number): { usd: number; byUser: Map<string, number> } {
     if (this.serviceDay?.day !== dayStartMs) {
       let usd = 0;
+      const byUser = new Map<string, number>();
       for (let index = this.records.length - 1; index >= 0; index -= 1) {
         const record = this.records[index]!;
         if (Date.parse(record.createdAt) < dayStartMs) break;
-        usd += usageCostUsd(record);
+        const cost = usageCostUsd(record);
+        if (cost <= 0) continue;
+        usd += cost;
+        byUser.set(record.userId, (byUser.get(record.userId) ?? 0) + cost);
       }
-      this.serviceDay = { day: dayStartMs, usd };
+      this.serviceDay = { day: dayStartMs, usd, byUser };
     }
-    return this.serviceDay.usd;
+    return this.serviceDay;
   }
 
   /**
