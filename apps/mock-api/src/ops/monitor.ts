@@ -29,7 +29,8 @@ export type OpsSignalKind =
   | 'bot_replies'
   | 'openrouter'
   | 'model_spend'
-  | 'canary';
+  | 'canary'
+  | 'payments';
 
 export const OPS_SIGNALS: readonly OpsSignalKind[] = [
   'migrations',
@@ -41,6 +42,7 @@ export const OPS_SIGNALS: readonly OpsSignalKind[] = [
   'openrouter',
   'model_spend',
   'canary',
+  'payments',
 ];
 
 /** Состояние сигнала для страницы «Состояние» (A2). */
@@ -245,6 +247,80 @@ export class OpsMonitor {
       DAY,
       `${label}: доступ Google отозван у аккаунта ${userId} (${code}). Владельцу аккаунта ушло уведомление; доставка ждёт переподключения.`,
     );
+  }
+
+  /**
+   * Оплата (docs/PAYMENTS_CORE.md, раздел 7): итог проверки настроек при старте и события вебхука,
+   * о которых должен знать администратор. Без данных клиентов — виды, коды, id аккаунта у двойной
+   * подписки (иначе не найти, кому вернуть деньги).
+   */
+  async payments(
+    report:
+      | { kind: 'setup'; mode: string; enabled: boolean; problems: string[]; durable: boolean }
+      | { kind: 'invalid_signature' }
+      | { kind: 'not_durable' }
+      | { kind: 'unmatched'; type: string }
+      | { kind: 'double_access'; userId: string; count: number },
+  ): Promise<void> {
+    switch (report.kind) {
+      case 'setup': {
+        if (report.mode === 'off') {
+          this.record('payments', 'unknown', 'оплата выключена (PAYMENTS=off)');
+          return;
+        }
+        if (!report.enabled || !report.durable) {
+          const why = !report.enabled
+            ? report.problems.join('; ')
+            : 'журнал оплат не подключён к Postgres — вебхуки отвечают 503';
+          this.record('payments', 'alert', `${report.mode}: оплата не работает — ${why}`);
+          await this.alert(
+            'payments',
+            'setup',
+            DAY,
+            `Оплата (${report.mode}) не включилась: ${why}.`,
+          );
+          return;
+        }
+        this.record('payments', 'ok', `оплата включена: ${report.mode}`);
+        return;
+      }
+      case 'not_durable':
+        this.record('payments', 'alert', 'вебхук отклонён: журнал оплат не в Postgres (503)');
+        await this.alert(
+          'payments',
+          'not_durable',
+          HOUR,
+          'Вебхук оплаты отклонён (503): журнал оплат не подключён к Postgres. Dodo повторит событие.',
+        );
+        return;
+      case 'invalid_signature':
+        this.record('payments', 'alert', 'вебхук с неверной подписью (401)');
+        await this.alert(
+          'payments',
+          'signature',
+          HOUR,
+          'Вебхук оплаты с неверной подписью отклонён (401). Если это повторяется — проверьте DODO_WEBHOOK_SECRET.',
+        );
+        return;
+      case 'unmatched':
+        this.record('payments', 'alert', `событие оплаты без аккаунта: ${report.type}`);
+        await this.alert(
+          'payments',
+          'unmatched',
+          HOUR,
+          `Событие оплаты ${report.type} не сопоставлено с аккаунтом (unmatched). Посмотрите payment_events.`,
+        );
+        return;
+      case 'double_access':
+        this.record('payments', 'alert', `две подписки с доступом: аккаунт ${report.userId}`);
+        await this.alert(
+          'payments',
+          `double:${report.userId}`,
+          DAY,
+          `У аккаунта ${report.userId} подписок с доступом: ${report.count}. Отмените лишнюю и верните деньги в кабинете Dodo.`,
+        );
+        return;
+    }
   }
 
   // --- замеры фоновой проверки ---------------------------------------------------------------

@@ -55,6 +55,7 @@ test('«Состояние» в приложении: администратор
       'openrouter',
       'model_spend',
       'canary',
+      'payments',
     ],
   );
   const alert = await fetch(`${url}/test-alert`, { method: 'POST', headers: admin });

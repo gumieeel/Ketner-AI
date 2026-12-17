@@ -435,3 +435,55 @@ test('«Проверить сейчас»: без фоновой проверк�
   assert.equal(await checkOpsNow(() => now), 'checked');
   assert.equal(h.sent.length, 0);
 });
+
+test('оплата: выключена — unknown; настройки не те или журнал не в Postgres — сигнал раз в сутки; события вебхука', async () => {
+  const h = harness();
+  await h.monitor.payments({
+    kind: 'setup',
+    mode: 'off',
+    enabled: false,
+    problems: [],
+    durable: false,
+  });
+  assert.equal(statusOf(h.monitor, 'payments').state, 'unknown');
+  assert.equal(h.sent.length, 0);
+
+  await h.monitor.payments({
+    kind: 'setup',
+    mode: 'sandbox',
+    enabled: false,
+    problems: ['нет DODO_API_KEY'],
+    durable: true,
+  });
+  assert.equal(statusOf(h.monitor, 'payments').state, 'alert');
+  assert.match(h.sent[0]!, /Оплата \(sandbox\) не включилась: нет DODO_API_KEY/);
+  await h.monitor.payments({
+    kind: 'setup',
+    mode: 'sandbox',
+    enabled: true,
+    problems: [],
+    durable: false,
+  });
+  assert.match(statusOf(h.monitor, 'payments').summary, /не подключён к Postgres/);
+  assert.equal(h.sent.length, 1, 'сигнал настроек — раз в сутки');
+  await h.monitor.payments({
+    kind: 'setup',
+    mode: 'sandbox',
+    enabled: true,
+    problems: [],
+    durable: true,
+  });
+  assert.equal(statusOf(h.monitor, 'payments').state, 'ok');
+
+  await h.monitor.payments({ kind: 'invalid_signature' });
+  await h.monitor.payments({ kind: 'invalid_signature' });
+  await h.monitor.payments({ kind: 'unmatched', type: 'subscription.<b>active</b>' });
+  await h.monitor.payments({ kind: 'double_access', userId: 'u1', count: 2 });
+  await h.monitor.payments({ kind: 'not_durable' });
+  assert.equal(h.sent.length, 5, 'неверная подпись — раз в час');
+  assert.match(h.sent[1]!, /неверной подписью/);
+  assert.match(h.sent[2]!, /subscription\.&#60;b&#62;active/);
+  assert.doesNotMatch(h.sent[2]!, /<b>active/);
+  assert.match(h.sent[3]!, /У аккаунта u1 подписок с доступом: 2/);
+  assert.match(h.sent[4]!, /503/);
+});

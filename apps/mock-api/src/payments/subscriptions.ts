@@ -103,7 +103,29 @@ export class PaymentSubscriptions {
     );
   }
 
-  /** Все подписки в памяти — обход льготных периодов и «Состояние» (шаг 2). */
+  /** Подписка по id провайдера. */
+  get(subscriptionId: string): PaymentSubscription | null {
+    for (const subs of this.byUser.values()) {
+      const sub = subs.get(subscriptionId);
+      if (sub) return sub;
+    }
+    return null;
+  }
+
+  /** Аккаунт по клиенту провайдера: у этого клиента уже есть подписка (раздел 8). */
+  userOfCustomer(customerId: string): string | null {
+    for (const sub of this.all()) if (sub.customerId === customerId) return sub.userId;
+    return null;
+  }
+
+  /** Подписки аккаунта, которые сейчас дают доступ к тарифу. */
+  withAccess(userId: string): PaymentSubscription[] {
+    const mode = this.mode();
+    const now = this.now();
+    return this.subscriptionsOf(userId).filter((sub) => grantsAccess(sub, mode, now));
+  }
+
+  /** Все подписки в памяти — обход льготных периодов и «Состояние». */
   all(): PaymentSubscription[] {
     return [...this.byUser.values()].flatMap((subs) => [...subs.values()]);
   }

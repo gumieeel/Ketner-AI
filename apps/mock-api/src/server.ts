@@ -3,6 +3,8 @@ import { removeLegacySemanticCacheFile } from './ai/cache.js';
 import { createApp } from './app.js';
 import { config } from './config.js';
 import { accountTiers } from './billing/account-tiers.js';
+import { serverPaymentsSetup } from './payments/runtime.js';
+import { paymentSubscriptions } from './payments/subscriptions.js';
 import { startPilotReminders } from './billing/pilot-reminders.js';
 import { telegramBotService } from './telegram/bot.js';
 import { telegramSupportBotService } from './telegram/support-bot.js';
@@ -86,6 +88,19 @@ async function startOpsAlerts(): Promise<void> {
       return counters.claim(key);
     },
     release: async (key) => getDiscoveryStores()?.counters?.release(key),
+  });
+  const payments = serverPaymentsSetup();
+  if (payments.mode !== 'off' && !payments.enabled) {
+    console.error(
+      `❌ [payments] оплата (${payments.mode}) не включена: ${payments.problems.join('; ')}`,
+    );
+  }
+  await opsMonitor.payments({
+    kind: 'setup',
+    mode: payments.mode,
+    enabled: payments.enabled,
+    problems: payments.problems,
+    durable: paymentSubscriptions.current.durable,
   });
   const migrations = getMigrationState();
   await opsMonitor.migrationsAtBoot({

@@ -98,6 +98,10 @@ import {
 } from '../whatsapp-channel/switch.js';
 import { notifyBrokenWhatsApp } from '../whatsapp-channel/notices.js';
 import { createWhatsAppChannelRouter } from './whatsapp-channel.js';
+import { createPaymentsRouter } from './payments.js';
+import type { PaymentService } from '../payments/service.js';
+import { createServerPaymentService } from '../payments/runtime.js';
+import { opsMonitor } from '../ops/runtime.js';
 import {
   createSheetsDelivery,
   sendOwnerNotice,
@@ -164,6 +168,8 @@ export interface ApiDeps {
   autoCheckDelayMs?: number;
   /** Тарифы аккаунтов, назначенные администратором (P3); в тестах — своё хранилище без файла. */
   accountTiers?: AccountTiers;
+  /** Оплата подписок (docs/PAYMENTS_CORE.md); в тестах — с поддельным Dodo. */
+  payments?: PaymentService;
   /** Где установлен виджет бота (P10); в тестах — своё хранилище без файла. */
   widgetInstalls?: WidgetInstalls;
   userStore?: UserStore;
@@ -642,6 +648,18 @@ export function createApiRouter(deps: ApiDeps): Router {
   );
 
   router.use(healthRouter);
+  router.use(
+    createPaymentsRouter({
+      service:
+        deps.payments ??
+        createServerPaymentService({
+          ownerEmail: (userId) => activeUserStore.findById(userId)?.email ?? null,
+          returnUrl: () => `${siteUrl()}/billing/return`,
+          alert: (alert) => opsMonitor.payments(alert),
+        }),
+      tiers: activeAccountTiers,
+    }),
+  );
   router.use(createStatusRouter());
   router.use(createMetaRouter());
   router.use(
