@@ -22,7 +22,7 @@ import type {
   SubscriptionState,
   SubscriptionStatus,
 } from './store.js';
-import type { PaymentSubscriptions } from './subscriptions.js';
+import type { PaymentSubscriptions, SubscriptionView } from './subscriptions.js';
 
 const DAY_MS = 24 * 60 * 60_000;
 /** Не больше стольких ссылок на оплату в час на аккаунт (раздел 7). */
@@ -76,15 +76,7 @@ export type CheckoutResult =
         | 'storage_unavailable';
     };
 
-/** Подписка в ответе владельцу: без id клиента у провайдера. */
-export interface SubscriptionView {
-  tier: TierId;
-  status: SubscriptionStatus;
-  mode: 'test' | 'live';
-  currentPeriodEnd: string | null;
-  graceUntil: string | null;
-  access: boolean;
-}
+export type { SubscriptionView } from './subscriptions.js';
 
 const GRACE_STATUSES: ReadonlySet<SubscriptionStatus> = new Set(['past_due', 'on_hold']);
 
@@ -364,16 +356,7 @@ export class PaymentService {
 
   /** Подписки владельца, новые сверху; доступ — по правилам раздела 5. */
   subscriptionsOf(userId: string): SubscriptionView[] {
-    const subs = this.deps.subscriptions;
-    const access = new Set(subs.withAccess(userId).map((sub) => sub.id));
-    return subs.subscriptionsOf(userId).map((sub) => ({
-      tier: sub.tier,
-      status: sub.status,
-      mode: sub.mode,
-      currentPeriodEnd: sub.currentPeriodEnd,
-      graceUntil: sub.graceUntil,
-      access: access.has(sub.id),
-    }));
+    return this.deps.subscriptions.views(userId);
   }
 
   /** Ссылка в кабинет клиента по последней подписке аккаунта. */

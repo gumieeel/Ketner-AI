@@ -1011,5 +1011,8 @@ async function tierCard(tierUsage: TierUsage, userId: string) {
     note: assigned?.note ?? null,
     endsAt: assigned?.endsAt ?? null,
     expired: assigned ? tierUsage.tiers.expired(assigned) : false,
+    // Оплата (docs/PAYMENTS_CORE.md, раздел 9): откуда тариф и подписки аккаунта, без id клиента.
+    source: tierUsage.tiers.tierSource(userId),
+    subscriptions: tierUsage.tiers.paidSubscriptions(userId),
   };
 }

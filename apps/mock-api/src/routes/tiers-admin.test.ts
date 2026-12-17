@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AccountTiers, type AccountTier } from '../billing/account-tiers.js';
 import { config } from '../config.js';
+import { MemoryPaymentStore } from '../payments/store.js';
+import { PaymentSubscriptions } from '../payments/subscriptions.js';
 import { DocStore } from '../store/doc-store.js';
 import { readJson, startTestServer } from '../testing/server.js';
 import { signupAndVerify } from '../testing/signup.js';
@@ -207,4 +209,73 @@ test('сводка тарифов: опубликованные боты без 
   });
   assert.equal((await read('?withoutTier=1')).length, 0);
   assert.equal((await read())[0]?.tier, 'start');
+});
+
+test('карточка тарифа в /admin: откуда тариф и подписки аккаунта (без id клиента)', async (t) => {
+  const store = new DocStore<AccountTier>('account_tiers');
+  const subs = new PaymentSubscriptions(new MemoryPaymentStore(), { mode: () => 'sandbox' });
+  const server = await startTestServer(
+    {},
+    { accountTiers: new AccountTiers(store, undefined, subs) },
+  );
+  t.after(() => server.close());
+  const session = await readJson<AuthSession>(
+    await signupAndVerify(server.baseUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: `tier-sub-${Date.now()}@example.com`,
+        password: 'password123',
+        name: 'Owner',
+      }),
+    }),
+  );
+  const userId = session.user.id;
+  const url = `${server.baseUrl}/api/admin/users/${userId}/tier`;
+  type Card = TierCard & { source: string | null; subscriptions: Array<Record<string, unknown>> };
+
+  const none = (await readJson<{ tier: Card }>(await fetch(url, { headers: admin }))).tier;
+  assert.equal(none.source, null);
+  assert.deepEqual(none.subscriptions, []);
+
+  await subs.applyEvent({
+    event: {
+      id: 'evt_admin_card',
+      provider: 'dodo',
+      mode: 'test',
+      type: 'subscription.active',
+      occurredAt: new Date().toISOString(),
+      subscriptionId: 'sub_admin_card',
+      summary: {},
+    },
+    subscription: {
+      userId,
+      customerId: 'cus_secret',
+      tier: 'business',
+      status: 'active',
+      currentPeriodEnd: '2027-01-17T10:00:00.000Z',
+      graceUntil: null,
+    },
+  });
+  const paid = (await readJson<{ tier: Card }>(await fetch(url, { headers: admin }))).tier;
+  assert.equal(paid.tier, 'business');
+  assert.equal(paid.source, 'subscription');
+  assert.deepEqual(paid.subscriptions, [
+    {
+      tier: 'business',
+      status: 'active',
+      mode: 'test',
+      currentPeriodEnd: '2027-01-17T10:00:00.000Z',
+      graceUntil: null,
+      access: true,
+    },
+  ]);
+  assert.ok(!JSON.stringify(paid).includes('cus_secret'), 'id клиента у Dodo не отдаём');
+
+  // Тариф от администратора перекрывает подписку; подписка в карточке остаётся.
+  const set = await fetch(url, { method: 'PUT', headers: admin, body: '{"tier":"start"}' });
+  const both = (await readJson<{ tier: Card }>(set)).tier;
+  assert.equal(both.tier, 'start');
+  assert.equal(both.source, 'admin');
+  assert.equal(both.subscriptions.length, 1);
 });
