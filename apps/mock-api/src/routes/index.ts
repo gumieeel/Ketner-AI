@@ -101,6 +101,9 @@ import { createWhatsAppChannelRouter } from './whatsapp-channel.js';
 import { createPaymentsRouter } from './payments.js';
 import type { PaymentService } from '../payments/service.js';
 import { createServerPaymentService } from '../payments/runtime.js';
+import { paymentSubscriptions } from '../payments/subscriptions.js';
+import { startPaymentSweep } from '../payments/sweep.js';
+import type { PaymentMailDeps } from '../payments/emails.js';
 import { opsMonitor } from '../ops/runtime.js';
 import {
   createSheetsDelivery,
@@ -648,14 +651,30 @@ export function createApiRouter(deps: ApiDeps): Router {
   );
 
   router.use(healthRouter);
+  // Оплата (очередь I, docs/PAYMENTS_CORE.md): письма владельцу — с отметками в счётчиках
+  // платформы, только когда они в Postgres (отметка переживает перезапуск и второй процесс).
+  const paymentMail: PaymentMailDeps = {
+    mailer,
+    claims: () => {
+      const counters = platformStores()?.counters;
+      return counters instanceof PostgresCounterStore ? counters : null;
+    },
+    owner: (userId) => activeUserStore.findById(userId),
+    siteUrl,
+  };
+  if (!deps.payments) {
+    startPaymentSweep({ subscriptions: paymentSubscriptions, mail: paymentMail });
+  }
   router.use(
     createPaymentsRouter({
       service:
         deps.payments ??
         createServerPaymentService({
           ownerEmail: (userId) => activeUserStore.findById(userId)?.email ?? null,
+          userExists: (userId) => Boolean(activeUserStore.findById(userId)),
           returnUrl: () => `${siteUrl()}/billing/return`,
           alert: (alert) => opsMonitor.payments(alert),
+          mail: paymentMail,
         }),
       tiers: activeAccountTiers,
     }),

@@ -5,6 +5,8 @@
  * - Ссылка на оплату: `POST /checkouts` → `session_id`, `checkout_url`.
  * - Кабинет клиента: `POST /customers/{id}/customer-portal/session` → `link` (как
  *   `customers.customerPortal.create` в SDK; путь — проверить в песочнице, раздел 11).
+ * - Отмена подписки (удаление аккаунта): `PATCH /subscriptions/{id}` с `{status: 'cancelled'}` —
+ *   сразу, не в конце периода (как `subscriptions.update` в SDK; проверить в песочнице, раздел 11).
  * - Вебхук: тело `{type, timestamp, data}`; у подписки в `data` — `subscription_id`, `status`,
  *   `product_id`, `customer.customer_id`, `next_billing_date`, `metadata`; у платежа —
  *   `subscription_id`, `customer`, `metadata`. Почта и имя покупателя из события не берутся.
@@ -90,11 +92,15 @@ export class DodoProvider implements PaymentProvider {
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
-  private async post(path: string, body: unknown): Promise<Json> {
+  private async post(
+    path: string,
+    body: unknown,
+    method: 'POST' | 'PATCH' = 'POST',
+  ): Promise<Json> {
     let response: Response;
     try {
       response = await this.fetchImpl(`${this.options.baseUrl}${path}`, {
-        method: 'POST',
+        method,
         headers: {
           Authorization: `Bearer ${this.options.apiKey}`,
           'Content-Type': 'application/json',
@@ -134,6 +140,11 @@ export class DodoProvider implements PaymentProvider {
     if (!link.startsWith('https://'))
       throw new ProviderError('Dodo вернул ссылку не того вида', null);
     return link;
+  }
+
+  async cancelSubscription(subscriptionId: string): Promise<void> {
+    if (!ID.test(subscriptionId)) throw new ProviderError('неверный id подписки', null);
+    await this.post(`/subscriptions/${subscriptionId}`, { status: 'cancelled' }, 'PATCH');
   }
 
   parseWebhook(

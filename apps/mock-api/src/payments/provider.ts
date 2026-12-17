@@ -61,4 +61,6 @@ export interface PaymentProvider {
   ): WebhookParse;
   /** Ссылка в кабинет клиента провайдера: карта, отмена. */
   portalLink(customerId: string): Promise<string>;
+  /** Отменить подписку сразу (удаление аккаунта): дальше списаний нет. */
+  cancelSubscription(subscriptionId: string): Promise<void>;
 }

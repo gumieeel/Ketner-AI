@@ -15,8 +15,9 @@ import { PaymentSubscriptions } from './subscriptions.js';
 
 /**
  * Удаление аккаунта с подпиской (решение владельца 17.12.2026): подписки и ссылки на оплату
- * удаляются, у событий оплаты стирается только аккаунт; чужое цело; подписка с доступом — заметка
- * «отменить у провайдера» (автоматически — шаг 2).
+ * удаляются, у событий оплаты стирается только аккаунт; чужое цело; подписка со списаниями
+ * отменяется у Dodo до удаления строк, отменить нечем — заметка «отменить вручную», Dodo не ответил —
+ * шаг падает, строки целы.
  */
 
 const OWNER = 'u-erase-pay';
@@ -86,7 +87,10 @@ test('удаление аккаунта: подписки и ссылки уда
     report.steps[0]!.items.map((item) => item.count),
     [2, 1, 2],
   );
-  assert.match(report.steps[0]!.notes.join('\n'), /подписок с доступом: 1 — отменить у провайдера/);
+  assert.match(
+    report.steps[0]!.notes.join('\n'),
+    /подписок со списаниями: 1 \(sub_a\) — отменить у провайдера оплаты вручную/,
+  );
   assert.equal(subs.tierOf(OWNER), null);
   assert.equal(subs.tierOf(OTHER), 'growth');
 
@@ -127,6 +131,73 @@ test('удаление аккаунта: подписки и ссылки уда
   assert.deepEqual(repeat.notes, []);
 });
 
+test('удаление аккаунта: подписки со списаниями отменяются у Dodo до удаления строк', async (t) => {
+  const sql = await openTestSql();
+  if (!sql) {
+    t.skip('нет PGlite и TEST_DATABASE_URL');
+    return;
+  }
+  t.after(() => sql.close());
+  await runMigrations(sql.db, MIGRATIONS);
+  const store = new PostgresPaymentStore(sql.runner, (run) => sql.db.transaction(run));
+  const subs = new PaymentSubscriptions(store, { mode: () => 'sandbox' });
+  const user = 'u-cancel-pay';
+  await subs.applyEvent({ event: event('evt_c1', 'sub_c1'), subscription: state(user) });
+  await subs.applyEvent({
+    event: event('evt_c2', 'sub_c2'),
+    subscription: state(user, { status: 'on_hold', graceUntil: new Date().toISOString() }),
+  });
+  await subs.applyEvent({
+    event: event('evt_c3', 'sub_c3'),
+    subscription: state(user, { status: 'cancelled' }),
+  });
+  await subs.applyEvent({
+    event: { ...event('evt_c4', 'sub_c4'), mode: 'test' as const },
+    subscription: state(user),
+  });
+
+  // Dodo не ответил — шаг падает до удаления: строки целы, отчёт неполный.
+  const failing = new AccountErasure();
+  registerPaymentErasure(failing, {
+    sql: () => sql.runner,
+    subscriptions: subs,
+    cancelAtProvider: async () => {
+      throw new Error('Dodo ответил 503');
+    },
+  });
+  const failed = await eraseAccount(user, failing);
+  assert.equal(failed.complete, false);
+  assert.match(
+    failed.steps[0]!.error ?? '',
+    /Dodo не отменил подписку sub_c1 — подписки не удалены/,
+  );
+  assert.equal((await store.countForUser(user)).subscriptions, 4);
+  assert.equal(subs.tierOf(user), 'growth');
+
+  // Провайдер боевой: живые подписки отменены, тестовую им не отменить — заметка; отменённую не
+  // трогаем (списаний по ней больше нет).
+  const cancelled: string[] = [];
+  const registry = new AccountErasure();
+  registerPaymentErasure(registry, {
+    sql: () => sql.runner,
+    subscriptions: subs,
+    cancelAtProvider: async (sub) => {
+      if (sub.mode !== 'live') return false;
+      cancelled.push(sub.id);
+      return true;
+    },
+  });
+  const report = await eraseAccount(user, registry);
+  assert.equal(report.complete, true);
+  assert.deepEqual(cancelled, ['sub_c1', 'sub_c2']);
+  assert.deepEqual(report.steps[0]!.notes, [
+    'подписок отменено у провайдера оплаты (Dodo): 2',
+    'подписок со списаниями: 1 (sub_c4) — отменить у провайдера оплаты вручную (кабинет Dodo)',
+  ]);
+  assert.deepEqual(await store.countForUser(user), { subscriptions: 0, checkouts: 0, events: 0 });
+  assert.equal(subs.tierOf(user), null);
+});
+
 test('до миграции 0025 удалять нечего; без базы — понятная ошибка', async (t) => {
   const registry = new AccountErasure();
   registerPaymentErasure(registry, { sql: () => null });
@@ -158,4 +229,7 @@ test('процесс сервера: шаг подписок зарегистр�
   const names = accountErasure.registered();
   assert.ok(names.includes(PAYMENT_ERASURE_STEP));
   assert.ok(names.indexOf(PAYMENT_ERASURE_STEP) < names.indexOf('solutions'));
+  // Оплата выключена (в тестах `PAYMENTS` не задан) — отменить нечем: заметка «вручную».
+  const { cancelAtServerProvider } = await import('./runtime.js');
+  assert.equal(await cancelAtServerProvider({ id: 'sub_1', mode: 'live' }), false);
 });

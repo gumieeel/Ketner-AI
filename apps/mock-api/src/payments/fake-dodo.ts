@@ -1,6 +1,6 @@
 /**
  * Поддельный Dodo для тестов (решение владельца 17.12.2026: аккаунта Dodo пока нет). `fetch`,
- * который отвечает как API Dodo (ссылки на оплату, кабинет клиента), и вебхуки, подписанные
+ * который отвечает как API Dodo (ссылки на оплату, кабинет клиента, отмена подписки), и вебхуки, подписанные
  * тестовым секретом так же, как подписывает Dodo. В сеть не ходит.
  */
 
@@ -10,6 +10,7 @@ export const FAKE_DODO_SECRET = `whsec_${Buffer.from('ketner-fake-dodo-secret-32
 export const FAKE_DODO_BASE = 'https://fake-dodo.test';
 
 export interface FakeDodoCall {
+  method: string;
   path: string;
   authorization: string | null;
   body: Record<string, unknown>;
@@ -45,7 +46,12 @@ export function createFakeDodo(secret: string = FAKE_DODO_SECRET): FakeDodo {
       throw new Error(`поддельный Dodo: чужой адрес ${url.origin}`);
     const headers = new Headers(init?.headers);
     const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
-    calls.push({ path: url.pathname, authorization: headers.get('authorization'), body });
+    calls.push({
+      method: init?.method ?? 'GET',
+      path: url.pathname,
+      authorization: headers.get('authorization'),
+      body,
+    });
     if (fail !== null) {
       const status = fail;
       fail = null;
@@ -62,6 +68,10 @@ export function createFakeDodo(secret: string = FAKE_DODO_SECRET): FakeDodo {
     const portal = /^\/customers\/([^/]+)\/customer-portal\/session$/.exec(url.pathname);
     if (init?.method === 'POST' && portal) {
       return reply(200, { link: `https://test.customer.dodopayments.com/portal/${portal[1]}` });
+    }
+    const subscription = /^\/subscriptions\/([^/]+)$/.exec(url.pathname);
+    if (init?.method === 'PATCH' && subscription) {
+      return reply(200, { subscription_id: subscription[1], status: body.status ?? 'active' });
     }
     return reply(404, { message: 'not found' });
   }) as typeof fetch;
