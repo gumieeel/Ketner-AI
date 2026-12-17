@@ -43,6 +43,7 @@ import {
   type SignupChannel,
   type SignupMethod,
 } from '../services/signup-attribution.js';
+import { parsePilotEnd, pilotEndMs } from '../billing/account-tiers.js';
 import { tierEnforced, wouldLimit, type TierUsage } from '../billing/tier-usage.js';
 import { isTierId, TIER_IDS } from '../services/tiers.js';
 import type { BuildAllowance } from '../billing/build-allowance.js';
@@ -873,6 +874,33 @@ export function createAdminRouter({
     });
   });
 
+  // «Пилоты» (очередь L, docs/PILOTS.md): тарифы с датой окончания, ближайшие — первыми.
+  router.get('/pilots', (_req: Request, res: Response): void => {
+    if (!tierUsage) {
+      sendError(res, 503, 'tiers_unavailable', 'Тарифы недоступны');
+      return;
+    }
+    const now = Date.now();
+    res.json({
+      pilots: tierUsage.tiers.pilots().map((doc) => {
+        const user = userStore.findById(doc.id);
+        const end = pilotEndMs(doc.endsAt!) ?? now;
+        return {
+          userId: doc.id,
+          email: user?.email ?? null,
+          name: user?.name ?? null,
+          tier: doc.tier,
+          endsAt: doc.endsAt!,
+          expired: tierUsage.tiers.expired(doc),
+          daysLeft: Math.max(0, Math.ceil((end - now) / (24 * 60 * 60_000))),
+          note: doc.note ?? null,
+          setBy: doc.setBy,
+          setAt: doc.setAt,
+        };
+      }),
+    });
+  });
+
   router.get('/users/:id/tier', async (req: Request, res: Response): Promise<void> => {
     const user = userStore.findById(String(req.params.id));
     if (!user || !tierUsage) {
@@ -892,15 +920,26 @@ export function createAdminRouter({
       sendError(res, 503, 'tiers_unavailable', 'Тарифы недоступны');
       return;
     }
-    const body = (req.body ?? {}) as { tier?: unknown; note?: unknown };
+    const body = (req.body ?? {}) as { tier?: unknown; note?: unknown; endsAt?: unknown };
     if (!isTierId(body.tier)) {
       sendError(res, 400, 'invalid_tier', `tier: одно из ${TIER_IDS.join(', ')}`);
+      return;
+    }
+    // Пилот (docs/PILOTS.md): последний день тарифа, сегодня или позже, не дальше чем через год.
+    const end = parsePilotEnd(body.endsAt, new Date());
+    if (!end.ok) {
+      sendError(
+        res,
+        400,
+        'invalid_end_date',
+        'endsAt: дата YYYY-MM-DD, сегодня или позже, не дальше чем через год',
+      );
       return;
     }
     const note = typeof body.note === 'string' ? body.note.trim().slice(0, 200) : undefined;
     const actor = adminActor(req);
     try {
-      await tierUsage.tiers.set(user.id, body.tier, actor, note);
+      await tierUsage.tiers.set(user.id, body.tier, actor, note, end.endsAt);
     } catch (error) {
       // Запись в Postgres не прошла — тариф не меняется (раздел 5 проекта цен).
       console.error('[admin] тариф не записан:', error);
@@ -913,7 +952,7 @@ export function createAdminRouter({
       return;
     }
     console.log(
-      `[admin:audit] ${new Date().toISOString()} | Admin "${actor}" set tier "${body.tier}" for "${user.id}" (${user.email})${note ? `: ${note}` : ''}`,
+      `[admin:audit] ${new Date().toISOString()} | Admin "${actor}" set tier "${body.tier}"${end.endsAt ? ` until ${end.endsAt}` : ''} for "${user.id}" (${user.email})${note ? `: ${note}` : ''}`,
     );
     res.json({ tier: await tierCard(tierUsage, user.id) });
   });
@@ -970,5 +1009,7 @@ async function tierCard(tierUsage: TierUsage, userId: string) {
     setBy: assigned?.setBy ?? null,
     setAt: assigned?.setAt ?? null,
     note: assigned?.note ?? null,
+    endsAt: assigned?.endsAt ?? null,
+    expired: assigned ? tierUsage.tiers.expired(assigned) : false,
   };
 }

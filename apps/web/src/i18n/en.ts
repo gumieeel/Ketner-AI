@@ -1059,6 +1059,21 @@ export const en: Record<TranslationKey, string> = {
   'admin.tier.select': 'Assign tier',
   'admin.tier.note': 'Note',
   'admin.tier.save': 'Save tier',
+  'admin.tier.endsAt': 'Pilot until (optional)',
+  'admin.tier.endsAtHint':
+    'The end date is the last day of the tier (UTC). A Telegram reminder comes 3 days before; after it the account has no tier. Empty means no end date.',
+  'admin.tier.pilotUntil': 'Pilot: the tier is active through {date}.',
+  'admin.tier.pilotEnded':
+    'Pilot ended on {date}: the account has no tier. Set a new date to extend.',
+  'admin.pilots.title': 'Pilots',
+  'admin.pilots.hint':
+    'Tiers with an end date, soonest first. A Telegram reminder comes 3 days before the end and on the day it ends.',
+  'admin.pilots.empty': 'No pilots. Set an end date in the tier block of a user card.',
+  'admin.pilots.unavailable': 'The pilot list did not load.',
+  'admin.pilots.until': 'until {date}',
+  'admin.pilots.daysLeft': '{count} d left',
+  'admin.pilots.ended': 'ended',
+  'admin.pilots.open': 'Open',
   'admin.tier.saved': 'Tier saved',
   'admin.tier.error': 'Tier not saved',
   'admin.credits': 'Credits',
