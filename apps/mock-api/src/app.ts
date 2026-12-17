@@ -170,6 +170,8 @@ export interface AppDeps {
   /** Тарифы аккаунтов (P3). */
   accountTiers?: ApiDeps['accountTiers'];
   payments?: ApiDeps['payments'];
+  /** Служба оплаты этого сервера (остановка процесса ждёт её письма). */
+  onPaymentService?: ApiDeps['onPaymentService'];
 }
 
 const DEFAULT_BODY_LIMIT = '1mb';
