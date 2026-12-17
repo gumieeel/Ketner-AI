@@ -82,7 +82,6 @@ import {
   deliveryNote,
   TAKEOVER_REPLY_CHARS,
   takeoverNotice,
-  takeoverSupported,
   takeoverView,
   TAKEOVER_ALERT_MS,
 } from './owner-takeover.js';
@@ -1177,7 +1176,7 @@ export class BotService {
     );
   }
 
-  /** Сообщение не от агента — в канал клиента: Telegram `notifyCustomer`, сайт — уже в чате. */
+  /** Сообщение не от агента — в канал клиента: Telegram и WhatsApp `notifyCustomer`, сайт — уже в чате. */
   private async deliverToCustomer(
     solution: Solution,
     conversation: BotConversation,
@@ -1222,7 +1221,10 @@ export class BotService {
       });
   }
 
-  /** Разговор владельца, где можно ответить самому: свой бот, свой разговор, не WhatsApp. */
+  /**
+   * Разговор владельца, где можно ответить самому: свой бот, свой разговор. WhatsApp — тоже; вне
+   * окна 24 часа доставка вернёт `outside_window` (WhatsApp `notifyCustomer`).
+   */
   private async takeoverTarget(
     ownerId: string,
     id: string,
@@ -1234,14 +1236,6 @@ export class BotService {
       : null;
     if (!solution || !conversation || conversation.ownerId !== ownerId) {
       return { ok: false, status: 404, code: 'not_found', message: 'Диалог не найден' };
-    }
-    if (!takeoverSupported(conversation)) {
-      return {
-        ok: false,
-        status: 409,
-        code: 'channel_not_supported',
-        message: 'Ответить самому в WhatsApp можно будет позже.',
-      };
     }
     const language = (await this.activeConfig(solution))?.language ?? 'ru';
     return { solution, conversation, language };

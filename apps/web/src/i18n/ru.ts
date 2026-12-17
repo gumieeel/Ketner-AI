@@ -2966,7 +2966,10 @@ export const ru = {
   'builder.bot.takeover.start': 'Ответить самому',
   'builder.bot.takeover.startHint':
     'Агент замолчит в этом разговоре, клиент увидит, что дальше отвечает человек. Через 30 минут без ваших сообщений разговор сам вернётся агенту.',
-  'builder.bot.takeover.whatsappLater': 'Для WhatsApp — позже.',
+  'builder.bot.takeover.whatsappWindowOpen':
+    'WhatsApp: ответить можно до {time} — 24 часа после последнего сообщения клиента.',
+  'builder.bot.takeover.whatsappWindowClosed':
+    'WhatsApp: клиент писал больше 24 часов назад — ответ сохранится в разговоре, но не уйдёт, пока клиент не напишет снова.',
   'builder.bot.takeover.active':
     'Разговор ведёте вы, агент молчит. Если вы не напишете, агент вернётся сам: {time}.',
   'builder.bot.takeover.replyLabel': 'Ваш ответ клиенту',
@@ -2996,6 +2999,9 @@ export const ru = {
   'builder.bot.takeover.noticeLabel': 'Клиент увидел',
   'builder.bot.takeover.notDelivered.blocked': 'Не доставлено: клиент заблокировал бота.',
   'builder.bot.takeover.notDelivered.noChannel': 'Не доставлено: канал отключён.',
+  'builder.bot.takeover.notDelivered.outsideWindow':
+    'Не доставлено: в WhatsApp прошло больше 24 часов после сообщения клиента.',
+  'builder.bot.takeover.notDelivered.stopped': 'Не доставлено: клиент отписался в WhatsApp.',
   'builder.bot.takeover.notDelivered.other': 'Не доставлено. Попробуйте ещё раз позже.',
   'builder.bot.conversations.title': 'Диалоги',
   'builder.bot.conversations.lead':

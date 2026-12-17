@@ -8,12 +8,15 @@ import {
   type ConversationChannel,
   type ConversationTakeover,
 } from '@/features/builder/api';
-import { useTranslation } from '@/i18n';
+import { useTranslation, type TranslationKey } from '@/i18n';
 import { formatDateTime } from '@/lib/format-date';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 
 /** Ответ клиенту — тот же предел, что у сообщения клиента (сервер: BOT_LIMITS.message). */
 const REPLY_MAX = 1000;
+
+/** Окно WhatsApp: ответить можно в течение 24 часов после последнего сообщения клиента (Meta). */
+export const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 function newMessageId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -34,6 +37,7 @@ export function ConversationTakeoverPanel({
   conversationId,
   channel,
   takeover,
+  lastCustomerAt,
   onTakeover,
   onMessages,
 }: {
@@ -41,6 +45,8 @@ export function ConversationTakeoverPanel({
   conversationId: string;
   channel: ConversationChannel;
   takeover: ConversationTakeover | null;
+  /** Время последнего сообщения клиента — для подсказки про окно 24 часа в WhatsApp. */
+  lastCustomerAt?: string | null;
   onTakeover: (takeover: ConversationTakeover | null) => void;
   /** Новые сообщения разговора (уведомление, ваш ответ) — в конец переписки. */
   onMessages: (messages: BotMessageView[]) => void;
@@ -52,17 +58,10 @@ export function ConversationTakeoverPanel({
   const [error, setError] = useState<unknown>(null);
   // Один id на сообщение: повтор после сбоя сети не отправит его клиенту второй раз.
   const messageId = useRef(newMessageId());
-
-  if (channel === 'whatsapp') {
-    return (
-      <div className="mt-4 flex flex-col items-start gap-1">
-        <Button size="sm" variant="outline" disabled>
-          {t('builder.bot.takeover.start')}
-        </Button>
-        <p className="text-[13px] text-muted">{t('builder.bot.takeover.whatsappLater')}</p>
-      </div>
-    );
-  }
+  const windowHint =
+    channel === 'whatsapp' ? (
+      <WhatsappWindowHint lastCustomerAt={lastCustomerAt ?? null} language={language} />
+    ) : null;
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -113,6 +112,7 @@ export function ConversationTakeoverPanel({
           {t('builder.bot.takeover.start')}
         </Button>
         <p className="text-[13px] text-muted">{t('builder.bot.takeover.startHint')}</p>
+        {windowHint}
         {error ? <ErrorNotice error={error} redirect={`/solutions/${solutionId}`} /> : null}
       </div>
     );
@@ -131,6 +131,7 @@ export function ConversationTakeoverPanel({
           time: formatDateTime(takeover.until, language),
         })}
       </p>
+      {windowHint}
       <label htmlFor={replyId} className="text-[13px] text-muted">
         {t('builder.bot.takeover.replyLabel')}
       </label>
@@ -159,4 +160,50 @@ export function ConversationTakeoverPanel({
       </div>
     </form>
   );
+}
+
+/**
+ * WhatsApp пускает ответ бизнеса только в течение 24 часов после последнего сообщения клиента.
+ * Сервер проверяет сам (`outside_window`); здесь — чтобы владелец знал заранее.
+ */
+function WhatsappWindowHint({
+  lastCustomerAt,
+  language,
+}: {
+  lastCustomerAt: string | null;
+  language: ReturnType<typeof useTranslation>['language'];
+}) {
+  const { t } = useTranslation();
+  const last = lastCustomerAt ? Date.parse(lastCustomerAt) : Number.NaN;
+  if (Number.isNaN(last)) return null;
+  const closes = last + WHATSAPP_WINDOW_MS;
+  if (closes <= Date.now()) {
+    return (
+      <p className="text-[13px] text-danger">{t('builder.bot.takeover.whatsappWindowClosed')}</p>
+    );
+  }
+  return (
+    <p className="text-[13px] text-muted">
+      {t('builder.bot.takeover.whatsappWindowOpen', {
+        time: formatDateTime(new Date(closes).toISOString(), language),
+      })}
+    </p>
+  );
+}
+
+/** Почему ваш ответ не дошёл до клиента (код доставки с сервера). */
+export function DeliveryNote({ delivery }: { delivery: string | undefined }) {
+  const { t } = useTranslation();
+  if (!delivery || delivery === 'sent' || delivery === 'in_chat') return null;
+  const key: TranslationKey =
+    delivery === 'blocked'
+      ? 'builder.bot.takeover.notDelivered.blocked'
+      : delivery === 'no_channel'
+        ? 'builder.bot.takeover.notDelivered.noChannel'
+        : delivery === 'outside_window'
+          ? 'builder.bot.takeover.notDelivered.outsideWindow'
+          : delivery === 'stopped'
+            ? 'builder.bot.takeover.notDelivered.stopped'
+            : 'builder.bot.takeover.notDelivered.other';
+  return <p className="text-[12px] text-danger">{t(key)}</p>;
 }

@@ -2983,7 +2983,10 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.takeover.start': 'Reply yourself',
   'builder.bot.takeover.startHint':
     'The agent goes quiet in this conversation and the customer sees that a person is replying. After 30 minutes without your messages, the conversation goes back to the agent.',
-  'builder.bot.takeover.whatsappLater': 'WhatsApp is coming later.',
+  'builder.bot.takeover.whatsappWindowOpen':
+    'WhatsApp: you can reply until {time} — 24 hours after the customer’s last message.',
+  'builder.bot.takeover.whatsappWindowClosed':
+    'WhatsApp: the customer wrote more than 24 hours ago — your reply is saved in the conversation but won’t be sent until they write again.',
   'builder.bot.takeover.active':
     "You are handling this conversation; the agent is quiet. If you don't write, the agent comes back on its own: {time}.",
   'builder.bot.takeover.replyLabel': 'Your reply to the customer',
@@ -3013,6 +3016,10 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.takeover.noticeLabel': 'The customer saw',
   'builder.bot.takeover.notDelivered.blocked': 'Not delivered: the customer blocked the bot.',
   'builder.bot.takeover.notDelivered.noChannel': 'Not delivered: the channel is disconnected.',
+  'builder.bot.takeover.notDelivered.outsideWindow':
+    'Not delivered: more than 24 hours have passed since the customer’s WhatsApp message.',
+  'builder.bot.takeover.notDelivered.stopped':
+    'Not delivered: the customer unsubscribed in WhatsApp.',
   'builder.bot.takeover.notDelivered.other': 'Not delivered. Try again later.',
   'builder.bot.conversations.title': 'Conversations',
   'builder.bot.conversations.lead':

@@ -527,7 +527,7 @@ export class WhatsAppChannelRuntime {
         strictTopic: true,
       }),
     );
-    // Разговор ведёт владелец (в v1 для WhatsApp не включается — защита на будущее): без ответа.
+    // Разговор ведёт владелец («Ответить самому», docs/OWNER_TAKEOVER.md): агент молчит.
     if (reply.skipped) {
       if (!reply.journaled) {
         await journal.finish(execution.id, execution.userId, {
