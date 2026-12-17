@@ -140,7 +140,7 @@ export interface WorkerTurnInput {
 
 export type EnableProblem =
   | 'not_available'
-  /** Запись клиентов входит в тарифы Start и Growth, а у аккаунта такого тарифа нет. */
+  /** Запись клиентов входит в тарифы (все от Start), а у аккаунта такого тарифа нет. */
   | 'tier_required'
   | 'not_platform'
   | 'google_not_connected'
@@ -153,7 +153,7 @@ export type GoogleState = 'connected' | 'not_connected' | 'reconnect_required' |
 export interface WorkerView {
   /** Можно включить новые записи (`access === 'open'`). */
   available: boolean;
-  /** `tier_required` — карточка показывает «входит в тарифы Start и Growth» и уже созданные записи. */
+  /** `tier_required` — карточка показывает «входит в тарифы …» и уже созданные записи. */
   access: AgentWorkerAccess;
   platform: boolean;
   google: GoogleState;

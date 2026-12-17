@@ -100,6 +100,13 @@ export function redactSecrets(text: string): string {
 const clip = (text: string, max = 300) => (text.length > max ? `${text.slice(0, max)}…` : text);
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 
+/** Расход на модели за сутки (docs/COST_GUARD.md): аварийный общий предел и пул без тарифа. */
+export interface ModelSpend {
+  spentUsd: number;
+  limitUsd: number;
+  free?: { spentUsd: number; limitUsd: number };
+}
+
 export class OpsMonitor {
   private deps: OpsMonitorDeps;
   private readonly memoryClaims = new Set<string>();
@@ -363,44 +370,72 @@ export class OpsMonitor {
    * Расход сервиса на модели за сутки UTC (замер фоновой проверки): `null` — общий предел выключен.
    * Только состояние для страницы «Состояние»; оповещения — от сторожа расходов (ниже).
    */
-  modelSpend(spend: { spentUsd: number; limitUsd: number } | null): void {
+  modelSpend(spend: ModelSpend | null): void {
     if (!spend) {
-      this.record('model_spend', 'unknown', 'общий предел расходов выключен');
+      this.record('model_spend', 'unknown', 'аварийный общий предел расходов выключен');
       return;
     }
-    const over = spend.spentUsd >= spend.limitUsd;
+    const amounts = (part: { spentUsd: number; limitUsd: number }) =>
+      `$${part.spentUsd.toFixed(2)} из $${part.limitUsd.toFixed(2)}`;
+    const over =
+      spend.spentUsd >= spend.limitUsd ||
+      (spend.free !== undefined && spend.free.spentUsd >= spend.free.limitUsd);
     this.record(
       'model_spend',
       over ? 'alert' : 'ok',
-      `расход на модели за сутки UTC: $${spend.spentUsd.toFixed(2)} из $${spend.limitUsd.toFixed(2)}`,
+      `расход на модели за сутки UTC: ${amounts(spend)}` +
+        (spend.free ? `; без тарифа: ${amounts(spend.free)}` : ''),
     );
   }
 
-  /** Сторож расходов: расход сервиса перешёл 80% общего предела. Раз в сутки. */
-  async serviceSpendWarning(spentUsd: number, limitUsd: number): Promise<void> {
+  /** Сторож расходов: расход перешёл 80% аварийного общего предела или пула без тарифа. Раз в сутки. */
+  async spendWarning(warning: {
+    pool: 'free' | 'service';
+    spentUsd: number;
+    limitUsd: number;
+  }): Promise<void> {
+    const amounts = `$${warning.spentUsd.toFixed(2)} из $${warning.limitUsd.toFixed(2)}`;
+    if (warning.pool === 'free') {
+      await this.alert(
+        'model_spend',
+        'warn:free',
+        DAY,
+        `Расход аккаунтов без тарифа за сутки UTC: ${amounts} (80% их общего предела). На пределе ответы ИИ остановятся только у аккаунтов без тарифа и гостей до 00:00 UTC; аккаунты с тарифом отвечают. Поднять — COST_GUARD_FREE_DAILY_USD в Render.`,
+      );
+      return;
+    }
     await this.alert(
       'model_spend',
       'warn',
       DAY,
-      `Расход на модели за сутки UTC: $${spentUsd.toFixed(2)} из $${limitUsd.toFixed(2)} (80% общего предела). На пределе ответы ИИ остановятся у всех до 00:00 UTC. Поднять — COST_GUARD_SERVICE_DAILY_USD в Render.`,
+      `Расход на модели за сутки UTC: ${amounts} (80% аварийного общего предела). На пределе ответы ИИ остановятся у всех, включая аккаунты с тарифом, до 00:00 UTC. Поднять — COST_GUARD_SERVICE_DAILY_USD в Render.`,
     );
   }
 
-  /** Сторож расходов не начал вызов модели: достигнут предел сервиса или аккаунта. Раз в сутки. */
+  /** Сторож расходов не начал вызов модели: предел сервиса, пула без тарифа или аккаунта. Раз в сутки. */
   async costCeiling(block: {
-    scope: 'account' | 'service';
+    scope: 'account' | 'free' | 'service';
     userId: string;
     spentUsd: number;
     limitUsd: number;
   }): Promise<void> {
     const amounts = `$${block.spentUsd.toFixed(2)} из $${block.limitUsd.toFixed(2)}`;
     if (block.scope === 'service') {
-      this.record('model_spend', 'alert', `общий предел достигнут: ${amounts}`);
+      this.record('model_spend', 'alert', `аварийный общий предел достигнут: ${amounts}`);
       await this.alert(
         'model_spend',
         'service',
         DAY,
-        `Общий дневной предел расходов на модели достигнут (${amounts}). Ответы ИИ остановлены у всех до 00:00 UTC; агенты для клиентов принимают заявки. Поднять — COST_GUARD_SERVICE_DAILY_USD в Render.`,
+        `Аварийный общий дневной предел расходов на модели достигнут (${amounts}). Ответы ИИ остановлены у всех, включая аккаунты с тарифом, до 00:00 UTC; агенты для клиентов принимают заявки. Поднять — COST_GUARD_SERVICE_DAILY_USD в Render.`,
+      );
+      return;
+    }
+    if (block.scope === 'free') {
+      await this.alert(
+        'model_spend',
+        'free',
+        DAY,
+        `Дневной предел расходов аккаунтов без тарифа достигнут (${amounts}). До 00:00 UTC ответы ИИ остановлены у аккаунтов без тарифа и гостей; аккаунты с тарифом отвечают. Поднять — COST_GUARD_FREE_DAILY_USD в Render.`,
       );
       return;
     }

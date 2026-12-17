@@ -198,37 +198,47 @@ test('остаток OpenRouter: только ключ сервиса, < $5 — 
   assert.equal(statusOf(h.monitor, 'openrouter').state, 'alert');
 });
 
-test('расход на модели (docs/COST_GUARD.md): состояние, 80% и предел — раз в сутки, аккаунт — отдельно', async () => {
+test('расход на модели (docs/COST_GUARD.md): состояние, 80% и пределы — раз в сутки, аккаунт — отдельно', async () => {
   const h = harness();
   h.monitor.modelSpend(null);
   assert.equal(statusOf(h.monitor, 'model_spend').state, 'unknown');
-  h.monitor.modelSpend({ spentUsd: 3.5, limitUsd: 30 });
+  h.monitor.modelSpend({ spentUsd: 3.5, limitUsd: 100, free: { spentUsd: 2, limitUsd: 30 } });
   assert.equal(statusOf(h.monitor, 'model_spend').state, 'ok');
   assert.equal(
     statusOf(h.monitor, 'model_spend').summary,
-    'расход на модели за сутки UTC: $3.50 из $30.00',
+    'расход на модели за сутки UTC: $3.50 из $100.00; без тарифа: $2.00 из $30.00',
   );
-  await h.monitor.serviceSpendWarning(24.1, 30);
-  await h.monitor.serviceSpendWarning(25, 30);
+  h.monitor.modelSpend({ spentUsd: 31, limitUsd: 100, free: { spentUsd: 30, limitUsd: 30 } });
+  assert.equal(statusOf(h.monitor, 'model_spend').state, 'alert', 'пул без тарифа исчерпан');
+  await h.monitor.spendWarning({ pool: 'service', spentUsd: 80.1, limitUsd: 100 });
+  await h.monitor.spendWarning({ pool: 'service', spentUsd: 85, limitUsd: 100 });
   assert.equal(h.sent.length, 1);
-  assert.match(h.sent[0]!, /\$24\.10 из \$30\.00 \(80% общего предела\)/);
-  const block = { userId: 'user-1', spentUsd: 30.2, limitUsd: 30 };
+  assert.match(h.sent[0]!, /\$80\.10 из \$100\.00 \(80% аварийного общего предела\)/);
+  await h.monitor.spendWarning({ pool: 'free', spentUsd: 24, limitUsd: 30 });
+  assert.equal(h.sent.length, 2, 'пул без тарифа — своё предупреждение');
+  assert.match(h.sent[1]!, /аккаунтов без тарифа .*\$24\.00 из \$30\.00/);
+  assert.match(h.sent[1]!, /аккаунты с тарифом отвечают/);
+  const block = { userId: 'user-1', spentUsd: 100.2, limitUsd: 100 };
   await h.monitor.costCeiling({ ...block, scope: 'service' });
   await h.monitor.costCeiling({ ...block, scope: 'service' });
-  assert.equal(h.sent.length, 2);
+  assert.equal(h.sent.length, 3);
   assert.match(
-    h.sent[1]!,
-    /Общий дневной предел расходов на модели достигнут \(\$30\.20 из \$30\.00\)/,
+    h.sent[2]!,
+    /Аварийный общий дневной предел расходов на модели достигнут \(\$100\.20 из \$100\.00\)/,
   );
   assert.equal(statusOf(h.monitor, 'model_spend').state, 'alert');
+  await h.monitor.costCeiling({ userId: 'user-9', spentUsd: 30, limitUsd: 30, scope: 'free' });
+  await h.monitor.costCeiling({ userId: 'user-8', spentUsd: 31, limitUsd: 30, scope: 'free' });
+  assert.equal(h.sent.length, 4, 'пул без тарифа — одно оповещение за сутки на весь пул');
+  assert.match(h.sent[3]!, /Дневной предел расходов аккаунтов без тарифа достигнут/);
   await h.monitor.costCeiling({ userId: 'user-2', spentUsd: 5, limitUsd: 5, scope: 'account' });
   await h.monitor.costCeiling({ userId: 'user-2', spentUsd: 6, limitUsd: 5, scope: 'account' });
   await h.monitor.costCeiling({ userId: 'user-3', spentUsd: 5, limitUsd: 5, scope: 'account' });
-  assert.equal(h.sent.length, 4);
-  assert.match(h.sent[2]!, /Аккаунт user-2 достиг дневного предела/);
+  assert.equal(h.sent.length, 6);
+  assert.match(h.sent[4]!, /Аккаунт user-2 достиг дневного предела/);
   h.advance(24 * HOUR);
-  await h.monitor.serviceSpendWarning(24.1, 30);
-  assert.equal(h.sent.length, 5, 'новые сутки — снова');
+  await h.monitor.spendWarning({ pool: 'service', spentUsd: 80.1, limitUsd: 100 });
+  assert.equal(h.sent.length, 7, 'новые сутки — снова');
 });
 
 test('не отправилось — отметка снята, следующее событие отправит; база недоступна — отметки в памяти', async () => {

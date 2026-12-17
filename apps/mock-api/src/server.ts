@@ -96,7 +96,7 @@ async function startOpsAlerts(): Promise<void> {
   // Сторож расходов (docs/COST_GUARD.md): 80% и достигнутые пределы — администратору.
   costGuard.configure({
     blocked: (block) => void opsMonitor.costCeiling(block),
-    serviceWarning: (spent, limit) => void opsMonitor.serviceSpendWarning(spent, limit),
+    spendWarning: (warning) => void opsMonitor.spendWarning(warning),
   });
   startOpsSweep({
     modelSpend: () =>
@@ -104,6 +104,14 @@ async function startOpsAlerts(): Promise<void> {
         ? {
             spentUsd: usageStore.serviceSpendSince(utcDayStart(Date.now())),
             limitUsd: config.costGuard.serviceDailyUsd,
+            ...(config.costGuard.freeDailyUsd > 0
+              ? {
+                  free: {
+                    spentUsd: costGuard.freeSpend(usageStore),
+                    limitUsd: config.costGuard.freeDailyUsd,
+                  },
+                }
+              : {}),
           }
         : null,
     sql: getDiscoverySql,
