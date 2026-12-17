@@ -110,6 +110,8 @@ export interface PaymentCheckout {
 }
 
 export interface PaymentStore {
+  /** Запись переживает перезапуск (Postgres). Вебхук без этого отвечает 503 — провайдер повторит. */
+  readonly durable: boolean;
   applyEvent(input: ApplyEventInput): Promise<ApplyEventResult>;
   /** Все подписки — для тарифов в памяти процесса при старте. */
   allSubscriptions(): Promise<PaymentSubscription[]>;
@@ -155,6 +157,8 @@ function assertEvent(input: ApplyEventInput): void {
 const later = (a: string, b: string) => Date.parse(a) > Date.parse(b);
 
 export class MemoryPaymentStore implements PaymentStore {
+  /** Память не переживает перезапуск; `durable: true` — только в тестах маршрутов. */
+  readonly durable: boolean;
   readonly subscriptions = new Map<string, PaymentSubscription>();
   readonly events = new Map<
     string,
@@ -164,7 +168,12 @@ export class MemoryPaymentStore implements PaymentStore {
   /** Для теста отката: бросить ошибку после записи события, до подписки. */
   failAfterEvent = false;
 
-  constructor(private readonly now: () => Date = () => new Date()) {}
+  constructor(
+    private readonly now: () => Date = () => new Date(),
+    options: { durable?: boolean } = {},
+  ) {
+    this.durable = options.durable ?? false;
+  }
 
   async applyEvent(input: ApplyEventInput): Promise<ApplyEventResult> {
     assertEvent(input);
@@ -345,6 +354,7 @@ export async function erasePaymentRows(sql: SqlRunner, userId: string): Promise<
 }
 
 export class PostgresPaymentStore implements PaymentStore {
+  readonly durable = true;
   constructor(
     private readonly sql: SqlRunner,
     private readonly transaction: SqlTransaction,

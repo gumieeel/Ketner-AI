@@ -169,6 +169,7 @@ export interface AppDeps {
   widgetInstalls?: ApiDeps['widgetInstalls'];
   /** Тарифы аккаунтов (P3). */
   accountTiers?: ApiDeps['accountTiers'];
+  payments?: ApiDeps['payments'];
 }
 
 const DEFAULT_BODY_LIMIT = '1mb';

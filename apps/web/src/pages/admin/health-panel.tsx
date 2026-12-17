@@ -14,7 +14,8 @@ export type OpsSignalKind =
   | 'google_revoked'
   | 'openrouter'
   | 'model_spend'
-  | 'canary';
+  | 'canary'
+  | 'payments';
 
 export interface OpsSignal {
   kind: OpsSignalKind;
