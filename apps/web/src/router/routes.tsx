@@ -188,6 +188,11 @@ const appRoutes: RouteObject[] = [
       { path: 'bot', lazy: lazyPage(() => import('@/pages/bot-page'), 'BotPage') },
       // Страницы ниш из заготовок (очередь K, docs/NICHE_PAGES.md); чужой id — 404 на самой странице.
       { path: 'for/:niche', lazy: lazyPage(() => import('@/pages/niche/niche-page'), 'NichePage') },
+      // Отписка от писем о запуске агента по ссылке из письма (очередь J).
+      {
+        path: 'unsubscribe',
+        lazy: lazyPage(() => import('@/pages/unsubscribe-page'), 'UnsubscribePage'),
+      },
       // Каталог моделей и тарифы чата — о закрытом чате (lib/product-switches.ts).
       {
         path: 'models',

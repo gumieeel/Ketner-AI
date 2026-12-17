@@ -116,6 +116,8 @@ export interface NotificationPrefs {
   receipts: boolean;
   /** Сводка заявок за неделю письмом (builder/weekly-leads.ts); нет поля — включена. */
   weeklyLeads?: boolean;
+  /** Письма о запуске агента (builder/activation-emails.ts); нет поля — включены. */
+  activation?: boolean;
 }
 
 export interface BillingLedger {
@@ -788,6 +790,7 @@ export class BillingService {
       ...(typeof patch.reminders === 'boolean' ? { reminders: patch.reminders } : {}),
       ...(typeof patch.receipts === 'boolean' ? { receipts: patch.receipts } : {}),
       ...(typeof patch.weeklyLeads === 'boolean' ? { weeklyLeads: patch.weeklyLeads } : {}),
+      ...(typeof patch.activation === 'boolean' ? { activation: patch.activation } : {}),
     });
   }
 }

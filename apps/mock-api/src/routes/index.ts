@@ -9,6 +9,8 @@ import { LowCreditsNotifier } from '../services/low-credits-notifier.js';
 import { siteUrl } from '../seo/pages.js';
 import { PostgresCounterStore } from '../billing/cost-counters.js';
 import { startWeeklyLeadsSweep } from '../builder/weekly-leads.js';
+import { activationSwitch, startActivationSweep } from '../builder/activation-emails.js';
+import { createEmailRouter } from './email.js';
 import { config, isProduction } from '../config.js';
 import type { AiConfig } from '../config.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
@@ -600,6 +602,22 @@ export function createApiRouter(deps: ApiDeps): Router {
       },
       () => platformStores()?.counters instanceof PostgresCounterStore,
     );
+    // Письма активации (очередь J, builder/activation-emails.ts): обход раз в час, пока выключатель
+    // в /admin не включён — ничего. Тоже только с хранилищами в Postgres.
+    startActivationSweep(
+      {
+        users: activeUserStore,
+        solutions: () => platformStores()?.builder ?? null,
+        claims: () => platformStores()?.counters ?? null,
+        settings: () => activationSwitch.get(),
+        optedOut: (userId) => activeBilling.prefsOf(userId).activation === false,
+        isAdmin: (user) => user.isAdmin === true,
+        mailer,
+        siteUrl,
+        unsubscribeSecret: config.activationUnsubscribeSecret,
+      },
+      () => platformStores()?.counters instanceof PostgresCounterStore,
+    );
   }
 
   router.use(
@@ -615,6 +633,13 @@ export function createApiRouter(deps: ApiDeps): Router {
   router.get('/', (_request: Request, response: Response) => {
     response.json(describeService());
   });
+  router.use(
+    createEmailRouter({
+      secret: config.activationUnsubscribeSecret,
+      users: activeUserStore,
+      optOut: (userId) => void activeBilling.setPrefs(userId, { activation: false }),
+    }),
+  );
 
   router.use(healthRouter);
   router.use(createStatusRouter());

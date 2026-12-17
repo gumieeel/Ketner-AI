@@ -48,6 +48,10 @@ import { isTierId, TIER_IDS } from '../services/tiers.js';
 import type { BuildAllowance } from '../billing/build-allowance.js';
 import type { FunnelFact } from '../builder/store.js';
 import { computeFunnel, funnelCohort, funnelPeriod } from '../services/funnel-stats.js';
+import {
+  activationSwitch as defaultActivationSwitch,
+  type ActivationSwitch,
+} from '../builder/activation-emails.js';
 
 const SIGNUP_CHANNELS: readonly SignupChannel[] = [
   'paid',
@@ -86,6 +90,8 @@ export interface AdminRouterDeps {
    * Канарейку отбрасывает сама функция.
    */
   funnel?: { facts: (ownerIds: readonly string[]) => Promise<FunnelFact[]> };
+  /** Выключатель писем активации (очередь J, builder/activation-emails.ts). */
+  activation?: Pick<ActivationSwitch, 'get' | 'set'>;
 }
 
 /**
@@ -122,6 +128,7 @@ export function createAdminRouter({
   allowance,
   ops = { monitor: opsMonitor, checkNow: () => checkOpsNow() },
   funnel,
+  activation = defaultActivationSwitch,
 }: AdminRouterDeps = {}): Router {
   const router = Router();
 
@@ -144,6 +151,31 @@ export function createAdminRouter({
   };
 
   router.use(requireAdmin);
+
+  // 8d. Письма активации (очередь J): выключатель. Письма — только аккаунтам, созданным после
+  // включения; без данных людей.
+  const activationView = () => {
+    const settings = activation.get();
+    return { enabled: settings.enabled, enabledAt: settings.enabledAt };
+  };
+  router.get('/activation-emails', (_req: Request, res: Response): void => {
+    res.json(activationView());
+  });
+  router.put('/activation-emails', async (req: Request, res: Response): Promise<void> => {
+    const enabled = (req.body as { enabled?: unknown } | undefined)?.enabled;
+    if (typeof enabled !== 'boolean') {
+      sendError(res, 400, 'invalid_request', 'Нужно enabled: true или false.');
+      return;
+    }
+    try {
+      await activation.set(enabled, adminActorId(req));
+    } catch (error) {
+      console.error('[admin] выключатель писем активации не записан:', (error as Error).name);
+      sendError(res, 503, 'not_saved', 'Не сохранено: база недоступна. Прежнее значение осталось.');
+      return;
+    }
+    res.json(activationView());
+  });
 
   // 1. Модели: получение всех моделей (включая неактивные)
   router.get('/models', (_req: Request, res: Response): void => {

@@ -32,6 +32,7 @@ import { FreeBudgetPanel } from './admin/free-budget';
 import { HealthPanel } from './admin/health-panel';
 import { DemandPanel } from './admin/demand-panel';
 import { FunnelPanel } from './admin/funnel-panel';
+import { ActivationPanel } from './admin/activation-panel';
 
 interface AdminCredits {
   /** Остаток, кредиты. */
@@ -894,6 +895,9 @@ export function AdminPage() {
 
       {/* Путь нового пользователя: анонимная воронка «время до первой пользы» (очередь D3) */}
       <FunnelPanel getHeaders={getHeaders} reloadToken={reloadToken} />
+
+      {/* Письма активации: день 0, 1 и 3 тем, кто не запустил агента (очередь J) */}
+      <ActivationPanel getHeaders={getHeaders} />
 
       {/* Спрос: «Хочу это» у возможностей «скоро» (анализ v2, B4) */}
       <DemandPanel getHeaders={getHeaders} reloadToken={reloadToken} />

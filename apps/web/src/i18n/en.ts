@@ -183,6 +183,24 @@ export const en: Record<TranslationKey, string> = {
   'settings.weeklyLeads': 'Weekly request summary',
   'settings.weeklyLeadsText':
     'On Mondays: how many requests each agent got, with name, contact and question, plus customer questions the agent found no answer to. No email in a week without either.',
+  'settings.activationEmails': 'Agent launch emails',
+  'settings.activationEmailsText':
+    'In the first days after sign-up, while your agent is not switched on: at most three emails, each with one next step. None after the agent is launched.',
+  'unsubscribe.title': 'Agent launch emails',
+  'unsubscribe.text':
+    'Stop sending agent launch emails? Sign-in codes and request emails are not affected.',
+  'unsubscribe.confirm': 'Stop sending',
+  'unsubscribe.done':
+    'Done: no more launch emails. You can turn them back on in Settings → Emails.',
+  'unsubscribe.invalid':
+    'The link is invalid or damaged. You can turn emails off in Settings → Emails.',
+  'unsubscribe.failed': 'Something went wrong. Try again later.',
+  'admin.activation.title': 'Activation emails',
+  'admin.activation.text':
+    'Day 0, 1 and 3 after sign-up to those who have not launched an agent; at most three, each with an unsubscribe link. Only accounts created after switching on get them.',
+  'admin.activation.since': 'On since {date}.',
+  'admin.activation.off': 'Off: no emails.',
+  'admin.activation.failed': 'Could not load or save.',
   'settings.emailsFailed': 'Could not load or save. Try again later.',
   'settings.theme': 'Theme',
   'settings.themeDark': 'Dark',
