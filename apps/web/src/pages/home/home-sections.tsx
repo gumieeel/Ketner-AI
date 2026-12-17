@@ -6,9 +6,10 @@ import { HOME_FAQ, HOW_IT_WORKS, IMPLEMENTATION } from '@/features/discovery/hom
 import { INDUSTRIES } from '@/features/discovery/industries';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { STARTING_PRICE } from '@/features/billing/tiers';
+import { DemoAgentsSection } from './demo-agents-section';
 
 /**
- * Разделы ниже первого экрана: как это работает, решения по отраслям, внедрение, цены, вопросы и
+ * Разделы ниже первого экрана: как это работает, демо-агенты, решения по отраслям, внедрение, цены, вопросы и
  * контакты. Спокойные и второстепенные — главное действие страницы остаётся наверху.
  */
 export function HomeSections() {
@@ -27,6 +28,8 @@ export function HomeSections() {
           ))}
         </ol>
       </Section>
+
+      <DemoAgentsSection />
 
       <Section
         id="solutions"

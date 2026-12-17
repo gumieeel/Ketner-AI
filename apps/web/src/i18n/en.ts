@@ -1718,6 +1718,26 @@ export const en: Record<TranslationKey, string> = {
   'discoveryHome.howTitle': 'How it works',
   'discoveryHome.howLead':
     'Ketner works through your business like an attentive analyst: it listens first, then asks, and only then advises.',
+  'demoAgents.title': 'Try an agent',
+  'demoAgents.lead':
+    'Talk to a demo agent for your niche — this is how it answers your customers. The businesses are fictional; the agents are built from the same starters as in your account.',
+  'demoAgents.tabs': 'Demo agent niche',
+  'demoAgents.badge': 'Demo · fictional business',
+  'demoAgents.notice':
+    'Do not enter real names or phone numbers: this is a demo, messages are not saved or sent anywhere. AI answers may be inaccurate.',
+  'demoAgents.formNote':
+    'In a real agent, a request form would appear here: the customer leaves a name and phone, and you get a notification.',
+  'demoAgents.placeholder': 'Ask a question as a customer',
+  'demoAgents.input': 'Question for the demo agent',
+  'demoAgents.counter': 'Questions: {asked} of {max}',
+  'demoAgents.finished':
+    'The demo conversation is over. Start again or build your own agent — the first version takes a few minutes.',
+  'demoAgents.restart': 'Start again',
+  'demoAgents.cta': 'Create your agent',
+  'demoAgents.error.rateLimited': 'Too many questions in a row. Please try again in a few minutes.',
+  'demoAgents.error.busy': 'The demo is busy right now. Please try again in a minute.',
+  'demoAgents.error.unavailable': 'The demo is turned off right now.',
+  'demoAgents.error.network': 'No connection to the server. Check your internet and try again.',
   'discoveryHome.solutionsTitle': 'Solutions by industry',
   'discoveryHome.solutionsLead':
     'What Ketner most often finds to automate. The result always depends on how your business actually works.',
