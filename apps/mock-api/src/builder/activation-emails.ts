@@ -14,6 +14,8 @@
  *   то же — в «Настройки» → «Письма». Ссылка подписана ключом сервера: чужую отписку не подделать.
  * - Без пикселей и переадресаций: письмо — текст и такой же HTML без картинок, ссылки прямые.
  * - Не пишем администраторам, адресам `@telegram.invalid` (вход через Telegram без почты).
+ * - Язык письма — язык последнего созданного агента аккаунта; агента нет — русский: другого
+ *   признака языка у аккаунта нет.
  */
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -21,8 +23,8 @@ import { fileURLToPath } from 'node:url';
 import type { CounterStore } from '../billing/cost-counters.js';
 import type { MailMessage, Mailer } from '../services/mailer.js';
 import { DocStore } from '../store/doc-store.js';
-import type { User } from '../types.js';
-import type { Solution } from './types.js';
+import type { Language, User } from '../types.js';
+import type { Solution, SolutionVersion } from './types.js';
 
 const HOUR = 60 * 60_000;
 
@@ -160,9 +162,103 @@ function oneLine(value: string, max: number): string {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
+interface LetterTexts {
+  hello: (name: string) => string;
+  quote: (name: string) => string;
+  ctaLaunch: (agent: string) => string;
+  ctaStarter: string;
+  day0: { subject: [string, string]; agent: (agent: string) => string[]; none: string[] };
+  day1: {
+    subject: [(agent: string) => string, string];
+    agent: (agent: string) => string[];
+    none: string[];
+  };
+  day3: { subject: string; agent: (agent: string) => string[]; none: string[] };
+  footer: string;
+}
+
+const LAST_RU =
+  'Это последнее письмо о запуске — больше напоминать не будем. Если что-то не получилось, ответьте на это письмо или напишите в поддержку.';
+const LAST_EN =
+  "This is the last email about launching — we won't remind you again. If something didn't work, reply to this email or contact support.";
+
+const TEXTS: Record<Language, LetterTexts> = {
+  ru: {
+    hello: (name) => `Здравствуйте${name ? `, ${name}` : ''}!`,
+    quote: (name) => `«${name}»`,
+    ctaLaunch: (agent) => `Включить агента ${agent}`,
+    ctaStarter: 'Выбрать заготовку под вашу сферу',
+    day0: {
+      subject: ['Ваш агент почти готов', 'Первый агент — за 10 минут'],
+      agent: (agent) => [
+        `Агент ${agent} создан, но ещё не включён — клиенты его пока не видят.`,
+        'Следующий шаг один: включите агента. После этого у него появится страница и кнопка для сайта.',
+      ],
+      none: [
+        'Спасибо за регистрацию в Ketner.',
+        'Следующий шаг один: выберите заготовку под вашу сферу (салон, клиника, студия, ремонт, обучение, магазин). В ней уже есть ответы на частые вопросы, границы и запись — останется вписать свои цены и адрес.',
+      ],
+    },
+    day1: {
+      subject: [(agent) => `Агент ${agent} ждёт включения`, 'Агент из заготовки: что внутри'],
+      agent: (agent) => [
+        `Агент ${agent} всё ещё выключен.`,
+        'Перед включением можно задать ему пару вопросов «как клиент» — ответы видны сразу, а выключить агента можно в любой момент.',
+      ],
+      none: [
+        'Агент Ketner отвечает клиентам на сайте и в Telegram, когда вы заняты, и передаёт вам заявки.',
+        'Начать проще всего с заготовки под вашу сферу — изменить можно всё.',
+      ],
+    },
+    day3: {
+      subject: 'Последнее письмо о запуске агента',
+      agent: (agent) => [`Агент ${agent} готов, но не включён.`, LAST_RU],
+      none: ['Вы зарегистрировались в Ketner, но агента пока нет.', LAST_RU],
+    },
+    footer: 'Писем о запуске не больше трёх. Больше не присылать: ',
+  },
+  en: {
+    hello: (name) => `Hello${name ? `, ${name}` : ''}!`,
+    quote: (name) => `“${name}”`,
+    ctaLaunch: (agent) => `Switch on the agent ${agent}`,
+    ctaStarter: 'Pick a starter for your field',
+    day0: {
+      subject: ['Your agent is almost ready', 'Your first agent in 10 minutes'],
+      agent: (agent) => [
+        `The agent ${agent} is created but not switched on yet, so customers can't see it.`,
+        'There is one next step: switch the agent on. It then gets its own page and a button for your website.',
+      ],
+      none: [
+        'Thank you for signing up for Ketner.',
+        'There is one next step: pick a starter for your field (salon, clinic, studio, repairs, education, shop). It already has answers to common questions, boundaries and booking, so you only add your prices and address.',
+      ],
+    },
+    day1: {
+      subject: [
+        (agent) => `The agent ${agent} is waiting to be switched on`,
+        "An agent from a starter: what's inside",
+      ],
+      agent: (agent) => [
+        `The agent ${agent} is still switched off.`,
+        'Before you switch it on, you can ask it a couple of questions as a customer. You see the answers right away, and you can switch the agent off at any time.',
+      ],
+      none: [
+        "A Ketner agent answers your customers on your website and in Telegram while you're busy, and passes their requests to you.",
+        'The easiest start is a starter for your field. You can change everything in it.',
+      ],
+    },
+    day3: {
+      subject: 'The last email about launching your agent',
+      agent: (agent) => [`The agent ${agent} is ready but not switched on.`, LAST_EN],
+      none: ['You signed up for Ketner, but there is no agent yet.', LAST_EN],
+    },
+    footer: 'No more than three emails about launching. Stop sending these: ',
+  },
+};
+
 /**
  * Следующий шаг: агента нет — выбрать заготовку под свою сферу; агент есть — включить его.
- * `solution` — последний созданный агент аккаунта.
+ * `solution` — последний созданный агент аккаунта, `language` — его язык (по умолчанию русский).
  */
 export function activationLetter(input: {
   step: ActivationStep;
@@ -170,59 +266,36 @@ export function activationLetter(input: {
   solution: Pick<Solution, 'id' | 'name'> | null;
   site: string;
   unsubscribe: string;
+  language?: Language;
 }): ActivationLetter {
+  const t = TEXTS[input.language === 'en' ? 'en' : 'ru'];
   const site = input.site.replace(/\/+$/, '');
   const name = input.userName ? oneLine(input.userName, 60) : '';
-  const hello = `Здравствуйте${name ? `, ${name}` : ''}!`;
-  const agent = input.solution ? `«${oneLine(input.solution.name, 80)}»` : '';
+  const agent = input.solution ? t.quote(oneLine(input.solution.name, 80)) : '';
   const action = input.solution
     ? {
         link: `${site}/solutions/${encodeURIComponent(input.solution.id)}/launch`,
-        cta: `Включить агента ${agent}`,
+        cta: t.ctaLaunch(agent),
       }
-    : { link: `${site}/solutions/new`, cta: 'Выбрать заготовку под вашу сферу' };
+    : { link: `${site}/solutions/new`, cta: t.ctaStarter };
 
   let subject: string;
   let body: string[];
   if (input.step === 'day0') {
-    subject = input.solution ? 'Ваш агент почти готов' : 'Первый агент — за 10 минут';
-    body = input.solution
-      ? [
-          `Агент ${agent} создан, но ещё не включён — клиенты его пока не видят.`,
-          'Следующий шаг один: включите агента. После этого у него появится страница и кнопка для сайта.',
-        ]
-      : [
-          'Спасибо за регистрацию в Ketner.',
-          'Следующий шаг один: выберите заготовку под вашу сферу (салон, клиника, студия, ремонт, обучение, магазин). В ней уже есть ответы на частые вопросы, границы и запись — останется вписать свои цены и адрес.',
-        ];
+    subject = input.solution ? t.day0.subject[0] : t.day0.subject[1];
+    body = input.solution ? t.day0.agent(agent) : t.day0.none;
   } else if (input.step === 'day1') {
-    subject = input.solution ? `Агент ${agent} ждёт включения` : 'Агент из заготовки: что внутри';
-    body = input.solution
-      ? [
-          `Агент ${agent} всё ещё выключен.`,
-          'Перед включением можно задать ему пару вопросов «как клиент» — ответы видны сразу, а выключить агента можно в любой момент.',
-        ]
-      : [
-          'Агент Ketner отвечает клиентам на сайте и в Telegram, когда вы заняты, и передаёт вам заявки.',
-          'Начать проще всего с заготовки под вашу сферу — изменить можно всё.',
-        ];
+    subject = input.solution ? t.day1.subject[0](agent) : t.day1.subject[1];
+    body = input.solution ? t.day1.agent(agent) : t.day1.none;
   } else {
-    subject = 'Последнее письмо о запуске агента';
-    body = input.solution
-      ? [
-          `Агент ${agent} готов, но не включён.`,
-          'Это последнее письмо о запуске — больше напоминать не будем. Если что-то не получилось, ответьте на это письмо или напишите в поддержку.',
-        ]
-      : [
-          'Вы зарегистрировались в Ketner, но агента пока нет.',
-          'Это последнее письмо о запуске — больше напоминать не будем. Если что-то не получилось, ответьте на это письмо или напишите в поддержку.',
-        ];
+    subject = t.day3.subject;
+    body = input.solution ? t.day3.agent(agent) : t.day3.none;
   }
   const paragraphs: string[][] = [
-    [hello],
+    [t.hello(name)],
     body,
     [`${action.cta}: ${action.link}`],
-    ['Писем о запуске не больше трёх. Больше не присылать: ' + input.unsubscribe],
+    [t.footer + input.unsubscribe],
   ];
   return {
     subject,
@@ -247,7 +320,15 @@ function linkify(line: string): string {
 export interface ActivationDeps {
   users: { list(): User[] };
   /** Решения аккаунта; нет базы — `null`, обход ничего не делает. */
-  solutions: () => { listSolutions(ownerId: string): Promise<Solution[]> } | null;
+  solutions: () => {
+    listSolutions(ownerId: string): Promise<Solution[]>;
+    /** Для языка письма: версия настроек последнего агента. Нет — письмо на русском. */
+    getVersion?(
+      ownerId: string,
+      solutionId: string,
+      number: number,
+    ): Promise<SolutionVersion | null>;
+  } | null;
   claims: () => Pick<CounterStore, 'claim' | 'release'> | null;
   settings: () => Pick<ActivationSettings, 'enabled' | 'enabledAt'>;
   optedOut: (userId: string) => boolean;
@@ -293,7 +374,9 @@ export async function sendActivationEmails(deps: ActivationDeps): Promise<Activa
     const latest = [...owned].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
     const links = unsubscribeLinks(deps.siteUrl(), deps.unsubscribeSecret, user.id);
     try {
+      const language = latest ? await letterLanguage(solutions, user.id, latest) : 'ru';
       const letter = activationLetter({
+        language,
         step,
         ...(user.name ? { userName: user.name } : {}),
         solution: latest,
@@ -325,6 +408,19 @@ export async function sendActivationEmails(deps: ActivationDeps): Promise<Activa
     log(`[activation] отправлено ${result.sent}, не отправлено ${result.failed}`);
   }
   return result;
+}
+
+/** Язык последнего агента; версию не прочитать — русский, письмо всё равно уходит. */
+async function letterLanguage(
+  solutions: NonNullable<ReturnType<ActivationDeps['solutions']>>,
+  ownerId: string,
+  latest: Solution,
+): Promise<Language> {
+  if (!solutions.getVersion || latest.currentVersion < 1) return 'ru';
+  const version = await solutions
+    .getVersion(ownerId, latest.id, latest.currentVersion)
+    .catch(() => null);
+  return version?.config.language === 'en' ? 'en' : 'ru';
 }
 
 let sweepTimer: NodeJS.Timeout | null = null;

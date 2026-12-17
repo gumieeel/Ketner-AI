@@ -28,7 +28,7 @@ import {
   type ActivationDeps,
   type ActivationSettings,
 } from './activation-emails.js';
-import type { Solution } from './types.js';
+import type { Solution, SolutionVersion } from './types.js';
 
 const HOUR = 60 * 60_000;
 const SECRET = 'test-secret';
@@ -51,6 +51,7 @@ function solution(id: string, ownerId: string, activeVersion: number | null): So
     ownerId,
     name: `Агент ${id}`,
     activeVersion,
+    currentVersion: 1,
     createdAt: new Date(ENABLED_AT + HOUR).toISOString(),
   } as unknown as Solution;
 }
@@ -62,6 +63,8 @@ function harness(
     optedOut?: string[];
     enabled?: boolean;
     failOnce?: boolean;
+    /** Язык настроек агента по id; `'throw'` — версию не прочитать. */
+    languages?: Record<string, 'ru' | 'en' | 'throw'>;
   } = {},
 ) {
   const sent: MailMessage[] = [];
@@ -73,6 +76,11 @@ function harness(
     solutions: () => ({
       listSolutions: async (ownerId: string) =>
         (options.solutions ?? []).filter((item) => item.ownerId === ownerId),
+      getVersion: async (_ownerId: string, solutionId: string, number: number) => {
+        const language = options.languages?.[solutionId] ?? 'ru';
+        if (language === 'throw') throw new Error('db down');
+        return { solutionId, number, config: { language } } as unknown as SolutionVersion;
+      },
     }),
     claims: () => claims,
     settings: () => ({
@@ -211,6 +219,75 @@ test('письмо: имя и название агента экранирова
   assert.match(letter.html, /&lt;a href=&quot;x&quot;&gt;Салон&lt;\/a&gt;/);
   assert.match(letter.text, /solutions\/s%221\/launch/);
   assert.match(letter.html, /<a href="https:\/\/ketner\.org\/unsubscribe\?u=u1&amp;t=abc">/);
+});
+
+test('язык письма — язык последнего агента: en — английское письмо; ru, нет агента, сбой — русское', async () => {
+  const users = [
+    user('en1', ENABLED_AT),
+    user('ru1', ENABLED_AT),
+    user('none', ENABLED_AT),
+    user('err', ENABLED_AT),
+  ];
+  const h = harness(users, {
+    solutions: [
+      solution('s-en', 'en1', null),
+      solution('s-ru', 'ru1', null),
+      solution('s-err', 'err', null),
+    ],
+    languages: { 's-en': 'en', 's-ru': 'ru', 's-err': 'throw' },
+  });
+  h.at(2);
+  assert.deepEqual(await h.run(), { sent: 4, skipped: 0, failed: 0 });
+  const to = (id: string) => h.sent.find((item) => item.to === `${id}@example.com`)!;
+  assert.equal(to('en1').subject, 'Your agent is almost ready');
+  assert.match(to('en1').text, /^Hello, en1!/);
+  assert.match(
+    to('en1').text,
+    /Switch on the agent “Агент s-en”: https:\/\/ketner\.org\/solutions\/s-en\/launch/,
+  );
+  assert.match(to('en1').text, /Stop sending these: https:\/\/ketner\.org\/unsubscribe\?u=en1&t=/);
+  for (const id of ['ru1', 'none', 'err']) assert.match(to(id).text, /^Здравствуйте, /, id);
+  assert.equal(to('ru1').subject, 'Ваш агент почти готов');
+  assert.equal(to('none').subject, 'Первый агент — за 10 минут');
+});
+
+test('английское письмо: все три шага, без русского текста, экранирование то же', () => {
+  const site = 'https://ketner.org';
+  const unsubscribe = 'https://ketner.org/unsubscribe?u=u1&t=abc';
+  for (const step of ['day0', 'day1', 'day3'] as const) {
+    for (const solution of [null, { id: 's1', name: 'Salon' }]) {
+      const letter = activationLetter({
+        step,
+        solution,
+        site,
+        unsubscribe,
+        language: 'en',
+        userName: 'Ann',
+      });
+      assert.doesNotMatch(
+        letter.subject + letter.text,
+        /[а-яё]/i,
+        `${step} ${solution?.id ?? 'none'}`,
+      );
+      assert.match(letter.text, /Stop sending these: https:\/\/ketner\.org\/unsubscribe/);
+      assert.equal(
+        (letter.text.match(/https:\/\//g) ?? []).length,
+        2,
+        'одна ссылка действия и отписка',
+      );
+    }
+  }
+  const letter = activationLetter({
+    step: 'day1',
+    userName: '<b>Ann</b>',
+    solution: { id: 's1', name: '<img src=x onerror=alert(1)>' },
+    site,
+    unsubscribe,
+    language: 'en',
+  });
+  assert.doesNotMatch(letter.html, /<b>|<img/);
+  assert.match(letter.html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(letter.subject, /^The agent “<img src=x onerror=alert\(1\)>” is waiting/);
 });
 
 test('подпись ссылки отписки: своя — да; чужой id, изменённая подпись, мусор — нет', () => {
