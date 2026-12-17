@@ -6,8 +6,9 @@
  * Тариф даёт только вебхук с верной подписью: страница возврата ничего не решает. Событие → одна
  * транзакция хранилища (payments/store.ts); подписка в памяти обновляется после фиксации.
  *
- * Письмо владельцу (payments/emails.ts) — после фиксации события, по переходу состояния; сбой
- * письма на ответ вебхуку не влияет. Конец льготного периода и напоминание о нём — обход раз в час
+ * Письмо владельцу (payments/emails.ts) — после фиксации события, по переходу состояния, вне пути
+ * ответа: вебхук отвечает, не дожидаясь SMTP (медленная почта не задерживает ответ Dodo), сбой
+ * письма на ответ не влияет. Конец льготного периода и напоминание о нём — обход раз в час
  * (payments/sweep.ts).
  */
 
@@ -111,6 +112,7 @@ export class PaymentService {
   private readonly log: (message: string) => void;
   private readonly now: () => number;
   private readonly checkoutsInFlight = new Set<string>();
+  private readonly mailsInFlight = new Set<Promise<void>>();
 
   constructor(private readonly deps: PaymentServiceDeps) {
     this.log = deps.log ?? ((message) => console.warn(message));
@@ -274,12 +276,20 @@ export class PaymentService {
     });
     if (result.kind === 'duplicate') return 'duplicate';
     if (result.outcome === 'applied' && result.subscription && this.deps.mail) {
-      await mailAfterEvent(this.deps.mail, event.eventId, existing, result.subscription).catch(
-        (error: unknown) =>
+      const mail: Promise<void> = mailAfterEvent(
+        this.deps.mail,
+        event.eventId,
+        existing,
+        result.subscription,
+      )
+        .then(() => undefined)
+        .catch((error: unknown) =>
           this.log(
             `[payments] письмо не отправлено: ${error instanceof Error ? error.message : error}`,
           ),
-      );
+        )
+        .finally(() => this.mailsInFlight.delete(mail));
+      this.mailsInFlight.add(mail);
     }
     // Одна подписка с доступом на аккаунт: ссылку на вторую не выдаём (409), но если две оплаты
     // всё же прошли (две открытые ссылки) — деньги взяты, тариф лучший, администратору сигнал.
@@ -290,6 +300,11 @@ export class PaymentService {
       await this.alert({ kind: 'double_access', userId: owner, count: access.length });
     }
     return result.outcome;
+  }
+
+  /** Дождаться писем, начатых вебхуками (тесты и остановка процесса). */
+  async idle(): Promise<void> {
+    while (this.mailsInFlight.size > 0) await Promise.all([...this.mailsInFlight]);
   }
 
   // --- владелец ------------------------------------------------------------------------------
