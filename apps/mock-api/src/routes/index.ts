@@ -116,6 +116,7 @@ import { createAnalysesRouter, type AnalysesRouterDeps } from './analyses.js';
 import { createWaitlistAdminRouter, createWaitlistRouter } from './waitlist.js';
 import type { WaitlistStore } from '../discovery/waitlist.js';
 import { createBuilderRuntime, createSolutionsRouter } from './solutions.js';
+import { createDemoRouter } from './demo.js';
 import { createBotsRouter } from './bots.js';
 import type { BuilderService } from '../builder/service.js';
 import { createCompareRouter } from './compare.js';
@@ -1144,6 +1145,11 @@ export function createApiRouter(deps: ApiDeps): Router {
     release: async (userId, botText) =>
       (await builderRuntime.bots()?.telegramRelease(userId, botText)) ?? null,
   });
+  // Демо-агенты на лендинге (docs/DEMO_AGENTS.md): без входа, только бесплатная модель, без записи.
+  router.use(
+    '/demo',
+    createDemoRouter({ ...(deps.chatGateway ? { gateway: deps.chatGateway } : {}) }),
+  );
   // Публичная страница бота для клиентов: без входа, за тем же флагом.
   router.use(
     '/b',
