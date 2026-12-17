@@ -9,8 +9,9 @@ import { getMigrationState } from './db/migrate.js';
 import { getDiscoverySql, getDiscoveryStores } from './discovery/runtime.js';
 import { n8nAdapter } from './n8n/runtime.js';
 import { openRouterRemaining, opsMonitor, startCanary, startOpsSweep } from './ops/runtime.js';
-import { userStore } from './store/index.js';
+import { usageStore, userStore } from './store/index.js';
 import { mailer } from './services/mailer.js';
+import { costGuard, utcDayStart } from './billing/cost-guard.js';
 import { notificationChannelsLine } from './services/notification-channels.js';
 import { installProcessSafetyNet } from './process-safety.js';
 import { AUTO_CHECK_DELAY_MS } from './builder/auto-check.js';
@@ -90,7 +91,19 @@ async function startOpsAlerts(): Promise<void> {
     status: migrations.status,
     ...(migrations.status === 'failed' ? { error: migrations.error } : {}),
   });
+  // Сторож расходов (docs/COST_GUARD.md): 80% и достигнутые пределы — администратору.
+  costGuard.configure({
+    blocked: (block) => void opsMonitor.costCeiling(block),
+    serviceWarning: (spent, limit) => void opsMonitor.serviceSpendWarning(spent, limit),
+  });
   startOpsSweep({
+    modelSpend: () =>
+      config.costGuard.serviceDailyUsd > 0
+        ? {
+            spentUsd: usageStore.serviceSpendSince(utcDayStart(Date.now())),
+            limitUsd: config.costGuard.serviceDailyUsd,
+          }
+        : null,
     sql: getDiscoverySql,
     n8nHealthy: async () => (await n8nAdapter()?.healthy()) ?? null,
     serviceKeyRemaining: () =>

@@ -10,7 +10,13 @@ import {
   parseBotReply,
   slugFromName,
 } from './bot-prompt.js';
-import { BOT_REPLY_CAP_USD, BotService, type BotOwner } from './bot-service.js';
+import {
+  BOT_REPLY_CAP_USD,
+  BotService,
+  type BotOwner,
+  type BotServiceDeps,
+} from './bot-service.js';
+import type { CostBlock } from '../billing/cost-guard.js';
 import { BuilderService, defaultConfig, type BuilderCaller } from './service.js';
 import { MemoryBuilderStore } from './store.js';
 import { BotAgentRuntime } from './bot-agent.js';
@@ -82,6 +88,8 @@ async function setup(
     /** Стоимость и списанные кредиты одного ответа модели, $. */
     costUsd?: number;
     creditsUsd?: number;
+    costCheck?: BotServiceDeps['costCheck'];
+    costAlerts?: BotServiceDeps['costAlerts'];
   } = {},
 ) {
   const store = new MemoryBuilderStore();
@@ -123,6 +131,8 @@ async function setup(
     ...(options.tierUsage ? { tierUsage: options.tierUsage } : {}),
     ...(options.tierAlerts ? { tierAlerts: options.tierAlerts } : {}),
     ...(options.onLeadCreated ? { onLeadCreated: options.onLeadCreated } : {}),
+    ...(options.costCheck ? { costCheck: options.costCheck } : {}),
+    ...(options.costAlerts ? { costAlerts: options.costAlerts } : {}),
     ...(PLATFORM
       ? { platform: { enabled: () => true, answer: (input) => platformRuntime.answer(input) } }
       : {}),
@@ -1188,6 +1198,47 @@ test('форма: модель передала вопрос человеку т
     result.message!.content,
     'Подойдёт ли занятие после операции, уточнит администратор — оставьте контакт.',
   );
+});
+
+test('сторож расходов: предел аккаунта — без модели, форма заявки, владельцу уведомление', async () => {
+  const notified: CostBlock[] = [];
+  let blocked = true;
+  const block: CostBlock = {
+    scope: 'account',
+    userId: OWNER.userId,
+    spentUsd: 5.01,
+    limitUsd: 5,
+    resetsAt: '2026-12-15T00:00:00.000Z',
+  };
+  const { service, requests } = await setup({
+    costCheck: (userId) => (blocked && userId === OWNER.userId ? block : null),
+    costAlerts: { notify: async (item: CostBlock) => void notified.push(item) } as never,
+  });
+  const result = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Сколько стоит?' });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(requests.length, 0, 'модель не вызвана');
+  assert.equal(result.message!.offerContact, true);
+  assert.match(result.message!.content, /^Сейчас я не могу ответить сам/);
+  assert.deepEqual(notified, [block]);
+
+  // Предел сервиса — тоже без модели, но владельцу аккаунта не пишем (это не его расход).
+  block.scope = 'service';
+  await service.send('lisa-shop', {
+    visitorId: VISITOR,
+    conversationId: result.conversationId,
+    content: 'Алло?',
+  });
+  assert.equal(requests.length, 0);
+  assert.equal(notified.length, 1);
+
+  blocked = false;
+  await service.send('lisa-shop', {
+    visitorId: VISITOR,
+    conversationId: result.conversationId,
+    content: 'А теперь?',
+  });
+  assert.equal(requests.length, 1, 'предел открылся — агент снова отвечает моделью');
 });
 
 test('форма: ответ сервера без модели (нет баланса) — тоже не больше раза за разговор', async () => {

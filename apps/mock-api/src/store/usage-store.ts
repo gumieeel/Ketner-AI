@@ -50,6 +50,16 @@ const CACHE_VERDICT_MIN_REQUESTS = 10;
 /** Если кэш есть меньше чем у этой доли длинных запросов, он, скорее всего, не срабатывает. */
 const CACHE_WORKING_MIN_HIT_RATE = 0.2;
 
+/**
+ * Деньги, которые запрос стоил сервису у провайдера, $: фактическая цена, иначе оценка. Ответ из
+ * кэша или шаблона провайдеру не платится (docs/COST_GUARD.md).
+ */
+export function usageCostUsd(record: UsageRecord): number {
+  if (record.source && record.source !== 'provider') return 0;
+  const cost = record.actualCost ?? record.estimatedCost;
+  return Number.isFinite(cost) && cost > 0 ? cost : 0;
+}
+
 const pct = (part: number, whole: number): number =>
   whole > 0 ? Number(((part / whole) * 100).toFixed(1)) : 0;
 
@@ -61,6 +71,8 @@ export class UsageStore {
   private records: UsageRecord[] = [];
   private userIndex = new Map<string, UsageRecord[]>();
   private activeConcurrency = new Map<string, number>();
+  /** Расход сервиса за сутки UTC (`day` — их начало, мс): сторож расходов спрашивает на каждый запрос. */
+  private serviceDay: { day: number; usd: number } | null = null;
 
   constructor(filePath: string) {
     this.filePath = filePath;
@@ -68,6 +80,7 @@ export class UsageStore {
   }
 
   private rebuildIndex(): void {
+    this.serviceDay = null;
     this.userIndex.clear();
     for (const record of this.records) {
       let list = this.userIndex.get(record.userId);
@@ -182,6 +195,9 @@ export class UsageStore {
       this.userIndex.set(record.userId, userRecords);
     }
     userRecords.push(record);
+    if (this.serviceDay && Date.parse(record.createdAt) >= this.serviceDay.day) {
+      this.serviceDay.usd += usageCostUsd(record);
+    }
 
     // Ограничиваем историю в памяти/файле (последние 50,000 записей)
     if (this.records.length > MAX_RECORDS) {
@@ -199,6 +215,32 @@ export class UsageStore {
     });
 
     return record;
+  }
+
+  /** Расход аккаунта у провайдера с `sinceMs`, $ (docs/COST_GUARD.md). */
+  spendSince(userId: string, sinceMs: number): number {
+    const list = this.userIndex.get(userId) ?? [];
+    let usd = 0;
+    for (let index = list.length - 1; index >= 0; index -= 1) {
+      const record = list[index]!;
+      if (Date.parse(record.createdAt) < sinceMs) break;
+      usd += usageCostUsd(record);
+    }
+    return usd;
+  }
+
+  /** Расход всего сервиса за сутки, начавшиеся в `dayStartMs`, $. Сумма считается один раз за сутки. */
+  serviceSpendSince(dayStartMs: number): number {
+    if (this.serviceDay?.day !== dayStartMs) {
+      let usd = 0;
+      for (let index = this.records.length - 1; index >= 0; index -= 1) {
+        const record = this.records[index]!;
+        if (Date.parse(record.createdAt) < dayStartMs) break;
+        usd += usageCostUsd(record);
+      }
+      this.serviceDay = { day: dayStartMs, usd };
+    }
+    return this.serviceDay.usd;
   }
 
   /**

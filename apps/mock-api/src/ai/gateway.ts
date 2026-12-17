@@ -25,6 +25,12 @@ import {
   type AgentToolCall,
 } from './agent/agent-types.js';
 import { ERROR_MESSAGES, pickAnswer } from './answers.js';
+import {
+  COST_CEILING_CODE,
+  costBlockMessage,
+  costGuard as defaultCostGuard,
+  type CostGuard,
+} from '../billing/cost-guard.js';
 import { SEMANTIC_CACHE_ENABLED, semanticCache, SemanticCache } from './cache.js';
 import { ContextOptimizer } from './context.js';
 import type {
@@ -300,6 +306,11 @@ export interface AIGatewayDeps {
   useMockEngine?: boolean;
   /** Кредиты пользователей; по умолчанию — общий журнал биллинга. */
   credits?: CreditLedger;
+  /**
+   * Сторож расходов (docs/COST_GUARD.md): суточные пределы аккаунта и сервиса по этому UsageStore.
+   * По умолчанию — общий с пределами из окружения; `null` — без пределов (скрипты оценки).
+   */
+  costGuard?: CostGuard | null;
 }
 
 export class AIGateway {
@@ -311,8 +322,10 @@ export class AIGateway {
   private feedbackStore: FeedbackStore;
   private useMockEngine?: boolean;
   private credits: CreditLedger;
+  private costGuard: CostGuard | null;
 
   constructor(deps: AIGatewayDeps) {
+    this.costGuard = deps.costGuard === undefined ? defaultCostGuard : deps.costGuard;
     this.useMockEngine = deps.useMockEngine;
     this.credits = deps.credits ?? creditService;
     this.registry = deps.registry ?? modelRegistry;
@@ -478,6 +491,18 @@ export class AIGateway {
       callbacks.onError({
         code: guardResult.code ?? 'payload_too_large',
         message: guardResult.message ?? ERROR_MESSAGES[language],
+      });
+      return;
+    }
+
+    // 0.1. Сторож расходов: суточный предел аккаунта или сервиса достигнут — модель не вызывается.
+    const costBlock = this.costGuard?.check(this.usageStore, activeUserId, {
+      anonymous: req.isAnonymous === true,
+    });
+    if (costBlock) {
+      callbacks.onError({
+        code: COST_CEILING_CODE,
+        message: costBlockMessage(costBlock, language),
       });
       return;
     }

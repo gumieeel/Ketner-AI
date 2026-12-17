@@ -124,6 +124,12 @@ import {
 import { tierEnforced, type TierUsage } from '../billing/tier-usage.js';
 import { startCounterCleanup } from '../billing/cost-counters.js';
 import {
+  costGuard,
+  costTelegramText,
+  CostOwnerAlerts,
+  type CostAlertChannel,
+} from '../billing/cost-guard.js';
+import {
   alertMail,
   alertTelegramText,
   TierAlerts,
@@ -300,6 +306,16 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       ...(ready.counters && (deps.mailer || deps.ownerTelegram)
         ? {
             tierAlerts: tierAlertsFor(ready.counters, owner, {
+              ...(deps.mailer ? { mailer: deps.mailer } : {}),
+              ...(deps.ownerTelegram ? { telegram: deps.ownerTelegram } : {}),
+            }),
+          }
+        : {}),
+      // Сторож расходов (docs/COST_GUARD.md): тот же UsageStore, что у шлюза бота.
+      costCheck: (userId: string) => costGuard.check(usageStore, userId),
+      ...(ready.counters && (deps.mailer || deps.ownerTelegram)
+        ? {
+            costAlerts: costAlertsFor(ready.counters, owner, {
               ...(deps.mailer ? { mailer: deps.mailer } : {}),
               ...(deps.ownerTelegram ? { telegram: deps.ownerTelegram } : {}),
             }),
@@ -2060,6 +2076,55 @@ export interface OwnerTelegram {
   closeDraft?(chatId: number, messageId: number, html: string, link: string): Promise<void>;
   /** «Ответить самому»: уведомление с кнопками «Ответить клиенту» и «Вернуть агенту». */
   notifyTakeover?(userId: string, html: string, link: string): Promise<void>;
+}
+
+/**
+ * Уведомление владельцу «дневной предел расходов на ИИ исчерпан» (docs/COST_GUARD.md): письмо и
+ * Telegram, раз в сутки UTC на канал; отметка — в счётчиках платформы.
+ */
+export function costAlertsFor(
+  counters: CounterStore,
+  owner: (ownerId: string) => BotOwner | null,
+  channels: { mailer?: Mailer; telegram?: OwnerTelegram },
+): CostOwnerAlerts {
+  const list: CostAlertChannel[] = [];
+  const { mailer, telegram } = channels;
+  if (mailer) {
+    list.push({
+      name: 'email',
+      available: (userId) => mailer.kind !== 'none' && Boolean(owner(userId)?.email),
+      send: async (userId, notice) => {
+        const email = owner(userId)?.email;
+        if (!email) throw new Error('no owner email');
+        const escape = (value: string) =>
+          value.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
+        await mailer.send({
+          to: email,
+          subject: notice.subject,
+          text: notice.lines.join('\n'),
+          html: notice.lines.map((line) => `<p>${escape(line)}</p>`).join(''),
+        });
+      },
+    });
+  }
+  if (telegram) {
+    list.push({
+      name: 'telegram',
+      available: (userId) => telegram.canNotify(userId),
+      send: async (userId, notice) => {
+        await telegram.notifyOwner(userId, costTelegramText(notice));
+      },
+    });
+  }
+  return new CostOwnerAlerts({
+    channels: list,
+    claim: (key) => counters.claim(key),
+    release: (key) => counters.release(key),
+    links: () => ({
+      solutions: `${siteUrl()}/solutions`,
+      support: `${siteUrl()}/contacts?topic=payment`,
+    }),
+  });
 }
 
 /**

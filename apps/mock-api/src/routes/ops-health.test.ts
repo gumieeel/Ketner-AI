@@ -53,6 +53,7 @@ test('«Состояние» в приложении: администратор
       'deliveries',
       'google_revoked',
       'openrouter',
+      'model_spend',
       'canary',
     ],
   );
