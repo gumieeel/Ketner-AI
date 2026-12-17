@@ -46,7 +46,7 @@ describe('тариф в карточке администратора (P3)', () 
       {
         url: '/api/admin/users/u1/tier',
         method: 'PUT',
-        body: { tier: 'growth', note: 'свой аккаунт' },
+        body: { tier: 'growth', note: 'свой аккаунт', endsAt: null },
       },
     ]);
     expect(screen.getByText('Тариф сохранён')).toBeInTheDocument();

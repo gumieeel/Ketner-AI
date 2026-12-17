@@ -32,6 +32,7 @@ import { FreeBudgetPanel } from './admin/free-budget';
 import { HealthPanel } from './admin/health-panel';
 import { DemandPanel } from './admin/demand-panel';
 import { FunnelPanel } from './admin/funnel-panel';
+import { PilotsPanel } from './admin/pilots-panel';
 
 interface AdminCredits {
   /** Остаток, кредиты. */
@@ -895,6 +896,13 @@ export function AdminPage() {
       {/* Путь нового пользователя: анонимная воронка «время до первой пользы» (очередь D3) */}
       <FunnelPanel getHeaders={getHeaders} reloadToken={reloadToken} />
 
+      {/* Пилоты: тарифы с датой окончания и напоминание за 3 дня (очередь L) */}
+      <PilotsPanel
+        getHeaders={getHeaders}
+        reloadToken={reloadToken}
+        onOpen={(id) => void loadUserDetail(id)}
+      />
+
       {/* Спрос: «Хочу это» у возможностей «скоро» (анализ v2, B4) */}
       <DemandPanel getHeaders={getHeaders} reloadToken={reloadToken} />
 
@@ -1323,7 +1331,7 @@ export function AdminPage() {
                   <div className={cn(SUBTLE_PANEL, 'space-y-3')}>
                     <PanelTitle>{t('admin.tier.title')}</PanelTitle>
                     <AdminTierCard
-                      key={`${detailUser.id}:${detailUser.tier.tier ?? 'none'}`}
+                      key={`${detailUser.id}:${detailUser.tier.tier ?? 'none'}:${detailUser.tier.endsAt ?? ''}`}
                       userId={detailUser.id}
                       info={detailUser.tier}
                       headers={getHeaders}

@@ -1039,6 +1039,21 @@ export const ru = {
   'admin.tier.select': 'Назначить тариф',
   'admin.tier.note': 'Комментарий',
   'admin.tier.save': 'Сохранить тариф',
+  'admin.tier.endsAt': 'Пилот до (необязательно)',
+  'admin.tier.endsAtHint':
+    'Дата окончания — последний день тарифа (по UTC). За 3 дня до неё придёт напоминание в Telegram, после неё аккаунт останется без тарифа. Пусто — тариф без срока.',
+  'admin.tier.pilotUntil': 'Пилот: тариф действует по {date} включительно.',
+  'admin.tier.pilotEnded': 'Пилот закончился {date}: аккаунт без тарифа. Продлить — новая дата.',
+  'admin.pilots.title': 'Пилоты',
+  'admin.pilots.hint':
+    'Тарифы с датой окончания, ближайшие первыми. За 3 дня до конца и в день окончания приходит напоминание в Telegram.',
+  'admin.pilots.empty':
+    'Пилотов нет. Дата окончания ставится в карточке пользователя, в блоке тарифа.',
+  'admin.pilots.unavailable': 'Список пилотов не загрузился.',
+  'admin.pilots.until': 'до {date}',
+  'admin.pilots.daysLeft': 'осталось {count} дн.',
+  'admin.pilots.ended': 'закончился',
+  'admin.pilots.open': 'Открыть',
   'admin.tier.saved': 'Тариф сохранён',
   'admin.tier.error': 'Тариф не сохранён',
   'admin.credits': 'Кредиты',

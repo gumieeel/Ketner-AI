@@ -2,6 +2,8 @@ import { defaultBetterAuth, initAuthDatabase } from './auth/better-auth.js';
 import { removeLegacySemanticCacheFile } from './ai/cache.js';
 import { createApp } from './app.js';
 import { config } from './config.js';
+import { accountTiers } from './billing/account-tiers.js';
+import { startPilotReminders } from './billing/pilot-reminders.js';
 import { telegramBotService } from './telegram/bot.js';
 import { telegramSupportBotService } from './telegram/support-bot.js';
 import { hasPostgresConfig, initDatabaseSync } from './db/sync.js';
@@ -108,6 +110,18 @@ async function startOpsAlerts(): Promise<void> {
     n8nHealthy: async () => (await n8nAdapter()?.healthy()) ?? null,
     serviceKeyRemaining: () =>
       openRouterRemaining(config.openRouterBaseUrl, config.openRouterApiKey),
+  });
+  // Пилоты (docs/PILOTS.md): за 3 дня до конца тарифа с датой окончания и в день окончания.
+  startPilotReminders(() => {
+    const counters = getDiscoveryStores()?.counters;
+    if (!counters) return null;
+    return {
+      tiers: accountTiers,
+      users: userStore,
+      send: (html) => telegramBotService.notifyAdminsText(html),
+      claim: (key) => counters.claim(key),
+      release: (key) => counters.release(key),
+    };
   });
   // Канарейка: скрытый бот Ketner, вопросы — себе же по публичному адресу бота (docs/OPS_CANARY.md).
   startCanary({ slug: config.canaryBotSlug, baseUrl: `http://127.0.0.1:${config.port}` });

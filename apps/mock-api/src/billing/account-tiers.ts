@@ -2,6 +2,10 @@
  * Тариф аккаунта, назначенный администратором (docs/SUBSCRIPTION_PRICING_DESIGN.md, раздел 5).
  * Документ в `ketner_docs` (пространство `account_tiers`), миграции нет. Запись ждёт Postgres:
  * сбой — ошибка администратору, прежний тариф остаётся; после перезапуска тарифы читаются из базы.
+ *
+ * Пилот (очередь L, docs/PILOTS.md) — тариф с датой окончания `endsAt` (`YYYY-MM-DD`): тариф действует
+ * по этот день включительно (до 24:00 UTC), потом `tierOf` отвечает «без тарифа». Документ остаётся,
+ * чтобы /admin показал, что пилот закончился; продлить — новая дата.
  */
 
 import { fileURLToPath } from 'node:url';
@@ -15,6 +19,39 @@ export interface AccountTier {
   setBy: string;
   setAt: string;
   note?: string;
+  /** Последний день пилота, `YYYY-MM-DD` (UTC). Нет — тариф без срока. */
+  endsAt?: string;
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Конец пилота: начало дня после `endsAt` (UTC), мс. Неверная дата — null. */
+export function pilotEndMs(endsAt: string): number | null {
+  if (!DATE.test(endsAt)) return null;
+  const start = Date.parse(`${endsAt}T00:00:00.000Z`);
+  if (!Number.isFinite(start) || new Date(start).toISOString().slice(0, 10) !== endsAt) return null;
+  return start + DAY_MS;
+}
+
+/** Самая поздняя дата окончания пилота от сегодняшнего дня (UTC). */
+export const PILOT_MAX_DAYS = 366;
+
+/**
+ * Проверка `endsAt` из запроса администратора: сегодня или позже, не дальше чем через год.
+ * `null` и пустая строка — без срока.
+ */
+export function parsePilotEnd(
+  value: unknown,
+  now: Date,
+): { ok: true; endsAt: string | null } | { ok: false } {
+  if (value === undefined || value === null || value === '') return { ok: true, endsAt: null };
+  if (typeof value !== 'string') return { ok: false };
+  const end = pilotEndMs(value);
+  if (end === null) return { ok: false };
+  const today = Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
+  if (end <= today || end > today + (PILOT_MAX_DAYS + 1) * DAY_MS) return { ok: false };
+  return { ok: true, endsAt: value };
 }
 
 export class AccountTiers {
@@ -25,7 +62,23 @@ export class AccountTiers {
 
   tierOf(userId: string): TierId | null {
     const doc = this.store.get(userId);
-    return doc && isTierId(doc.tier) ? doc.tier : null;
+    if (!doc || !isTierId(doc.tier)) return null;
+    return this.expired(doc) ? null : doc.tier;
+  }
+
+  /** Пилот закончился: дата окончания прошла. У тарифа без срока — никогда. */
+  expired(doc: AccountTier): boolean {
+    if (!doc.endsAt) return false;
+    const end = pilotEndMs(doc.endsAt);
+    return end === null || this.now().getTime() >= end;
+  }
+
+  /** Тарифы с датой окончания — раздел «Пилоты» в /admin и напоминания. */
+  pilots(): AccountTier[] {
+    return this.store
+      .all()
+      .filter((doc) => Boolean(doc.endsAt))
+      .sort((a, b) => a.endsAt!.localeCompare(b.endsAt!) || a.id.localeCompare(b.id));
   }
 
   get(userId: string): AccountTier | null {
@@ -36,13 +89,20 @@ export class AccountTiers {
     return this.store.all();
   }
 
-  async set(userId: string, tier: TierId, setBy: string, note?: string): Promise<AccountTier> {
+  async set(
+    userId: string,
+    tier: TierId,
+    setBy: string,
+    note?: string,
+    endsAt?: string | null,
+  ): Promise<AccountTier> {
     return this.store.putDurable({
       id: userId,
       tier,
       setBy,
       setAt: this.now().toISOString(),
       ...(note ? { note } : {}),
+      ...(endsAt ? { endsAt } : {}),
     });
   }
 

@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { formatDateTime } from '@/lib/format-date';
+import { pilotDate } from './pilot-date';
 
 /** Тариф и обращения пользователя (P3, `GET /api/admin/users/:id` → `tier`). */
 export interface AdminTierInfo {
@@ -16,6 +17,10 @@ export interface AdminTierInfo {
   setBy: string | null;
   setAt: string | null;
   note: string | null;
+  /** Последний день пилота (`YYYY-MM-DD`, docs/PILOTS.md); null — тариф без срока. */
+  endsAt?: string | null;
+  /** Дата окончания прошла: тариф больше не действует. */
+  expired?: boolean;
 }
 
 const TIERS = ['start', 'growth', 'business', 'scale'] as const;
@@ -44,6 +49,8 @@ export function AdminTierCard({
   const { t, language } = useTranslation();
   const selectId = useId();
   const noteId = useId();
+  const endId = useId();
+  const [endsAt, setEndsAt] = useState(info.endsAt ?? '');
   const [tier, setTier] = useState<string>(info.tier ?? '');
   const [note, setNote] = useState(info.note ?? '');
   const [busy, setBusy] = useState(false);
@@ -59,7 +66,15 @@ export function AdminTierCard({
         method: tier ? 'PUT' : 'DELETE',
         headers: headers(),
         credentials: 'include',
-        ...(tier ? { body: JSON.stringify({ tier, note: note.trim() || undefined }) } : {}),
+        ...(tier
+          ? {
+              body: JSON.stringify({
+                tier,
+                note: note.trim() || undefined,
+                endsAt: endsAt || null,
+              }),
+            }
+          : {}),
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
@@ -111,12 +126,23 @@ export function AdminTierCard({
           {t('admin.tier.shadow')}
         </p>
       ) : null}
+      {info.endsAt ? (
+        <p
+          className={
+            info.expired ? 'text-sm font-medium text-danger' : 'text-sm font-medium text-text'
+          }
+        >
+          {info.expired
+            ? t('admin.tier.pilotEnded', { date: pilotDate(info.endsAt) })
+            : t('admin.tier.pilotUntil', { date: pilotDate(info.endsAt) })}
+        </p>
+      ) : null}
       {info.setBy && info.setAt ? (
         <p className="text-xs text-subtle">
           {t('admin.tier.setBy', { who: info.setBy, when: formatDateTime(info.setAt, language) })}
         </p>
       ) : null}
-      <div className="grid gap-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-end">
+      <div className="grid gap-2 sm:grid-cols-[auto_auto_minmax(0,1fr)_auto] sm:items-end">
         <label htmlFor={selectId} className="flex flex-col gap-1 text-xs text-muted">
           {t('admin.tier.select')}
           <select
@@ -132,6 +158,17 @@ export function AdminTierCard({
               </option>
             ))}
           </select>
+        </label>
+        <label htmlFor={endId} className="flex flex-col gap-1 text-xs text-muted">
+          {t('admin.tier.endsAt')}
+          <input
+            id={endId}
+            type="date"
+            value={endsAt}
+            disabled={!tier}
+            onChange={(event) => setEndsAt(event.target.value)}
+            className="h-10 rounded-lg border border-stroke bg-surface px-2 text-sm text-text disabled:opacity-60"
+          />
         </label>
         <label htmlFor={noteId} className="flex flex-col gap-1 text-xs text-muted">
           {t('admin.tier.note')}
@@ -152,6 +189,7 @@ export function AdminTierCard({
           {error}
         </p>
       ) : null}
+      <p className="text-xs text-subtle">{t('admin.tier.endsAtHint')}</p>
       {saved ? <p className="text-sm text-success">{t('admin.tier.saved')}</p> : null}
     </div>
   );
