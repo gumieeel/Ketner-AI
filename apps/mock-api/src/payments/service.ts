@@ -6,12 +6,14 @@
  * Тариф даёт только вебхук с верной подписью: страница возврата ничего не решает. Событие → одна
  * транзакция хранилища (payments/store.ts); подписка в памяти обновляется после фиксации.
  *
- * Письма владельцу и обход льготных периодов — следующим PR (шаг 2b); здесь льготный период
- * только вычисляется при событии.
+ * Письмо владельцу (payments/emails.ts) — после фиксации события, по переходу состояния; сбой
+ * письма на ответ вебхуку не влияет. Конец льготного периода и напоминание о нём — обход раз в час
+ * (payments/sweep.ts).
  */
 
 import { isTierId, type TierId } from '../services/tiers.js';
 import { providerModeOf, type PaymentsSetup } from './config.js';
+import { mailAfterEvent, type PaymentMailDeps } from './emails.js';
 import { ProviderError, type PaymentProvider, type ProviderEvent } from './provider.js';
 import type {
   EventOutcome,
@@ -38,9 +40,16 @@ export interface PaymentServiceDeps {
   provider: () => PaymentProvider | null;
   subscriptions: PaymentSubscriptions;
   ownerEmail: (userId: string) => string | null;
+  /**
+   * Есть ли такой аккаунт. Событие по подписке удалённого аккаунта (Dodo пришлёт «отменена» после
+   * отмены при удалении) не создаёт подписку заново: оно `ignored`. Без зависимости — есть.
+   */
+  userExists?: (userId: string) => boolean;
   /** Адрес возврата после оплаты (`/billing/return` нашего сайта). */
   returnUrl: () => string;
   alert?: (alert: PaymentsAlert) => Promise<void> | void;
+  /** Письма владельцу (раздел 6); без них — писем нет. */
+  mail?: PaymentMailDeps;
   log?: (message: string) => void;
   now?: () => number;
 }
@@ -156,11 +165,19 @@ export class PaymentService {
     }
   }
 
-  /** Аккаунт события по порядку раздела 8; по почте — никогда. */
-  private userOf(event: ProviderEvent, existing: PaymentSubscription | null): string | null {
+  /**
+   * Аккаунт события по порядку раздела 8; по почте — никогда. `gone` — в метаданных аккаунт,
+   * которого больше нет (удалён).
+   */
+  private userOf(
+    event: ProviderEvent,
+    existing: PaymentSubscription | null,
+  ): string | null | 'gone' {
     if (existing) return existing.userId;
     const fromMetadata = event.metadata.ketner_user_id;
-    if (fromMetadata && USER_ID.test(fromMetadata)) return fromMetadata;
+    if (fromMetadata && USER_ID.test(fromMetadata)) {
+      return (this.deps.userExists?.(fromMetadata) ?? true) ? fromMetadata : 'gone';
+    }
     if (event.customerId) return this.deps.subscriptions.userOfCustomer(event.customerId);
     return null;
   }
@@ -213,6 +230,16 @@ export class PaymentService {
       return result.kind === 'duplicate' ? 'duplicate' : result.outcome;
     }
     const userId = this.userOf(event, existing);
+    if (userId === 'gone') {
+      const result = await subs.applyEvent({
+        event: record,
+        subscription: null,
+        outcome: 'ignored',
+      });
+      if (result.kind === 'duplicate') return 'duplicate';
+      this.log(`[payments] событие ${event.type} по подписке удалённого аккаунта — пропущено`);
+      return result.outcome;
+    }
     const tier = this.tierOf(event, existing, setup);
     const customerId = event.customerId ?? existing?.customerId ?? null;
     if (!userId || !tier || !customerId) {
@@ -246,6 +273,14 @@ export class PaymentService {
       subscription: state,
     });
     if (result.kind === 'duplicate') return 'duplicate';
+    if (result.outcome === 'applied' && result.subscription && this.deps.mail) {
+      await mailAfterEvent(this.deps.mail, event.eventId, existing, result.subscription).catch(
+        (error: unknown) =>
+          this.log(
+            `[payments] письмо не отправлено: ${error instanceof Error ? error.message : error}`,
+          ),
+      );
+    }
     // Одна подписка с доступом на аккаунт: ссылку на вторую не выдаём (409), но если две оплаты
     // всё же прошли (две открытые ссылки) — деньги взяты, тариф лучший, администратору сигнал.
     const owner = result.subscription?.userId ?? userId;

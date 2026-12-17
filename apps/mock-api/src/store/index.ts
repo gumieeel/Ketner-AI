@@ -28,6 +28,7 @@ import type { NotionStateDoc } from '../n8n/notion-state-store.js';
 import { n8nAdapter, n8nPurgeQueue } from '../n8n/runtime.js';
 import { accountErasure } from '../platform/account-erasure.js';
 import { paymentSubscriptions } from '../payments/subscriptions.js';
+import { cancelAtServerProvider } from '../payments/runtime.js';
 import { registerAccountErasure } from '../platform/account-erasure-setup.js';
 import { createConversationStore } from './conversation-store.js';
 import { createSubscriptionStore } from './subscription-store.js';
@@ -154,7 +155,11 @@ registerAccountErasure(accountErasure, {
   },
   implementationRequests: { sql: getDiscoverySql },
   solutions: { sql: getDiscoverySql, widgetInstalls: widgetInstallStore },
-  payments: { sql: getDiscoverySql, subscriptions: paymentSubscriptions },
+  payments: {
+    sql: getDiscoverySql,
+    subscriptions: paymentSubscriptions,
+    cancelAtProvider: cancelAtServerProvider,
+  },
 });
 
 /** Хранилище подписок по умолчанию: файл из `config.subscriptionStoreFile`. */

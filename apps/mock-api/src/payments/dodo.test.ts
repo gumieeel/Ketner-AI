@@ -132,6 +132,18 @@ test('API: ссылка на оплату и кабинет; ключ — тол
     (error: Error) => /401/.test(error.message) && !error.message.includes('secretkey'),
   );
 
+  // Отмена подписки (удаление аккаунта): PATCH со статусом `cancelled`, id проверяется.
+  await dodo.cancelSubscription('sub_1');
+  const cancel = fake.calls[fake.calls.length - 1]!;
+  assert.deepEqual(
+    { method: cancel.method, path: cancel.path, body: cancel.body },
+    { method: 'PATCH', path: '/subscriptions/sub_1', body: { status: 'cancelled' } },
+  );
+  assert.equal(cancel.authorization, 'Bearer dodo_test_secretkey');
+  await assert.rejects(() => dodo.cancelSubscription('sub/../x'));
+  fake.failNext(503);
+  await assert.rejects(() => dodo.cancelSubscription('sub_1'), /503/);
+
   // Вебхук через адаптер: подпись и разбор вместе.
   const hook = fake.webhook('evt_9', 'subscription.renewed', fakeSubscriptionData());
   const parsed = dodo.parseWebhook(hook.rawBody, hook.headers);

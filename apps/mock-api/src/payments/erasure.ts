@@ -4,12 +4,16 @@
  * стирается `user_id` — события без личных данных остаются для сверки с провайдером; срок их
  * хранения — `PAYMENT_EVENTS_RETENTION_DAYS` (payments/config.ts).
  *
- * Отмена подписки у провайдера — шаг 2 (адаптер Dodo). До него шаг пишет заметку, если у аккаунта
- * была подписка, которая ещё даёт доступ: её отменяют вручную в кабинете провайдера.
+ * Подписки, по которым ещё будут списания (`active`, `past_due`, `on_hold`, `paused`), сначала
+ * отменяются у провайдера (`cancelAtProvider`). Не вышло (Dodo не ответил) — шаг падает до удаления:
+ * строки остаются, отчёт неполный, удаление повторяют. Отменить нечем (оплата выключена, режим
+ * подписки другой, скрипт поддержки без ключей) — строки удаляются, в отчёте заметка «отменить
+ * вручную в кабинете Dodo».
  */
 
 import type { SqlRunner } from '../code/postgres-driver.js';
 import type { AccountErasure, ErasureItem } from '../platform/account-erasure.js';
+import type { ProviderMode } from './config.js';
 import { countPaymentRows, erasePaymentRows, type ErasureCounts } from './store.js';
 import type { PaymentSubscriptions } from './subscriptions.js';
 
@@ -20,7 +24,15 @@ export interface PaymentErasureDeps {
   sql: () => SqlRunner | null;
   /** Подписки в памяти процесса (на сервере); у скрипта поддержки их нет. */
   subscriptions?: PaymentSubscriptions;
+  /**
+   * Отменить подписку у провайдера: true — отменена, false — отменить нечем (выключено, другой
+   * режим); ошибка — провайдер не ответил. Нет — у всех подписок заметка «вручную».
+   */
+  cancelAtProvider?: (sub: { id: string; mode: ProviderMode }) => Promise<boolean>;
 }
+
+/** Статусы, по которым провайдер ещё будет списывать. */
+const CHARGEABLE = ['active', 'past_due', 'on_hold', 'paused'];
 
 const TABLES = ['payment_subscriptions', 'payment_checkouts', 'payment_events'];
 
@@ -59,23 +71,34 @@ export function registerPaymentErasure(registry: AccountErasure, deps: PaymentEr
     async erase(userId) {
       const sql = sqlOrThrow();
       if (!(await migrated(sql))) return { items: items(empty) };
-      // Подписки с доступом — до удаления: про них заметка (отмена у провайдера — шаг 2).
-      const [paying] = await sql.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM payment_subscriptions
-          WHERE user_id = $1
-            AND (status = 'active'
-              OR (status IN ('past_due', 'on_hold') AND grace_until > now())
-              OR (status = 'cancelled' AND current_period_end > now()))`,
-        [userId],
+      // Сначала отмена у провайдера: иначе после удаления строк списания шли бы дальше.
+      const chargeable = await sql.query<{ id: string; mode: ProviderMode }>(
+        `SELECT id, mode FROM payment_subscriptions
+          WHERE user_id = $1 AND status = ANY($2::text[]) ORDER BY id`,
+        [userId, CHARGEABLE],
       );
+      let cancelled = 0;
+      const manual: string[] = [];
+      for (const sub of chargeable) {
+        const done = await Promise.resolve(
+          deps.cancelAtProvider?.({ id: sub.id, mode: sub.mode }) ?? false,
+        ).catch(() => {
+          throw new Error(
+            `Dodo не отменил подписку ${sub.id} — подписки не удалены, повторите удаление`,
+          );
+        });
+        if (done) cancelled += 1;
+        else manual.push(sub.id);
+      }
       const counts = await erasePaymentRows(sql, userId);
       deps.subscriptions?.forget(userId);
-      const notes =
-        Number(paying?.n ?? 0) > 0
-          ? [
-              `подписок с доступом: ${paying!.n} — отменить у провайдера оплаты вручную (кабинет Dodo); автоматическая отмена — шаг 2 платежей`,
-            ]
-          : [];
+      const notes: string[] = [];
+      if (cancelled > 0) notes.push(`подписок отменено у провайдера оплаты (Dodo): ${cancelled}`);
+      if (manual.length > 0) {
+        notes.push(
+          `подписок со списаниями: ${manual.length} (${manual.join(', ')}) — отменить у провайдера оплаты вручную (кабинет Dodo)`,
+        );
+      }
       return { items: items(counts), notes };
     },
   });

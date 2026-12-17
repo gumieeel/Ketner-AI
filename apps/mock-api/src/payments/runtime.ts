@@ -3,7 +3,14 @@
  * при включённой оплате. Тесты собирают `PaymentService` сами, с поддельным Dodo.
  */
 
-import { DODO_BASE_URL, paymentsSetup, type PaymentsSetup } from './config.js';
+import {
+  DODO_BASE_URL,
+  paymentsSetup,
+  providerModeOf,
+  type PaymentsSetup,
+  type ProviderMode,
+} from './config.js';
+import type { PaymentMailDeps } from './emails.js';
 import { DodoProvider } from './dodo.js';
 import type { PaymentProvider } from './provider.js';
 import { PaymentService, type PaymentsAlert } from './service.js';
@@ -28,10 +35,27 @@ function serverProvider(): PaymentProvider | null {
   return provider;
 }
 
+/**
+ * Отмена подписки при удалении аккаунта (payments/erasure.ts): только провайдером того же режима —
+ * тестовую подписку боевым ключом не отменить.
+ */
+export async function cancelAtServerProvider(sub: {
+  id: string;
+  mode: ProviderMode;
+}): Promise<boolean> {
+  const current = serverPaymentsSetup();
+  const active = serverProvider();
+  if (!active || current.mode === 'off' || providerModeOf(current.mode) !== sub.mode) return false;
+  await active.cancelSubscription(sub.id);
+  return true;
+}
+
 export function createServerPaymentService(deps: {
   ownerEmail: (userId: string) => string | null;
+  userExists: (userId: string) => boolean;
   returnUrl: () => string;
   alert: (alert: PaymentsAlert) => Promise<void>;
+  mail?: PaymentMailDeps;
 }): PaymentService {
   return new PaymentService({
     setup: serverPaymentsSetup,

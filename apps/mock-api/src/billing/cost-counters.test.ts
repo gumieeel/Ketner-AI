@@ -261,12 +261,16 @@ test('счётчики в Postgres: отметка сигнала одна на 
   await store.claim('activation:u1:day0');
   await store.claim('activation:u2:day0');
   await age('activation:u1:day0', 61);
+  // Отметки писем об оплате (payments/emails.ts) — как суточные.
+  await store.claim('pay-mail:evt_old:activated');
+  await store.claim('pay-mail:evt_new:cancelled');
+  await age('pay-mail:evt_old:activated', 61);
   // Отметки оповещений из продакшена (ops/monitor.ts) — как суточные.
   await store.claim('ops-alert:n8n::81234');
   await store.claim('ops-alert:http_5xx::490000');
   await age('ops-alert:n8n::81234', 61);
   const removed = await store.purge(COUNTER_RETENTION);
-  assert.equal(removed, 9);
+  assert.equal(removed, 10);
   const left = await sql.runner.query<{ id: string }>(
     `SELECT id FROM ketner_docs WHERE namespace = 'cost_counters' ORDER BY id`,
   );
@@ -277,6 +281,7 @@ test('счётчики в Postgres: отметка сигнала одна на 
       'acct:u1:2026-11',
       'activation:u2:day0',
       'ops-alert:http_5xx::490000',
+      'pay-mail:evt_new:cancelled',
       'pilot-ended:u1:2026-12-20',
       'tier-alert:u1:2026-12-01:warning',
       'weekly-leads:u1:2026-11-30',
