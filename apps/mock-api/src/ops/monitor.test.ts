@@ -198,6 +198,39 @@ test('остаток OpenRouter: только ключ сервиса, < $5 — 
   assert.equal(statusOf(h.monitor, 'openrouter').state, 'alert');
 });
 
+test('расход на модели (docs/COST_GUARD.md): состояние, 80% и предел — раз в сутки, аккаунт — отдельно', async () => {
+  const h = harness();
+  h.monitor.modelSpend(null);
+  assert.equal(statusOf(h.monitor, 'model_spend').state, 'unknown');
+  h.monitor.modelSpend({ spentUsd: 3.5, limitUsd: 30 });
+  assert.equal(statusOf(h.monitor, 'model_spend').state, 'ok');
+  assert.equal(
+    statusOf(h.monitor, 'model_spend').summary,
+    'расход на модели за сутки UTC: $3.50 из $30.00',
+  );
+  await h.monitor.serviceSpendWarning(24.1, 30);
+  await h.monitor.serviceSpendWarning(25, 30);
+  assert.equal(h.sent.length, 1);
+  assert.match(h.sent[0]!, /\$24\.10 из \$30\.00 \(80% общего предела\)/);
+  const block = { userId: 'user-1', spentUsd: 30.2, limitUsd: 30 };
+  await h.monitor.costCeiling({ ...block, scope: 'service' });
+  await h.monitor.costCeiling({ ...block, scope: 'service' });
+  assert.equal(h.sent.length, 2);
+  assert.match(
+    h.sent[1]!,
+    /Общий дневной предел расходов на модели достигнут \(\$30\.20 из \$30\.00\)/,
+  );
+  assert.equal(statusOf(h.monitor, 'model_spend').state, 'alert');
+  await h.monitor.costCeiling({ userId: 'user-2', spentUsd: 5, limitUsd: 5, scope: 'account' });
+  await h.monitor.costCeiling({ userId: 'user-2', spentUsd: 6, limitUsd: 5, scope: 'account' });
+  await h.monitor.costCeiling({ userId: 'user-3', spentUsd: 5, limitUsd: 5, scope: 'account' });
+  assert.equal(h.sent.length, 4);
+  assert.match(h.sent[2]!, /Аккаунт user-2 достиг дневного предела/);
+  h.advance(24 * HOUR);
+  await h.monitor.serviceSpendWarning(24.1, 30);
+  assert.equal(h.sent.length, 5, 'новые сутки — снова');
+});
+
 test('не отправилось — отметка снята, следующее событие отправит; база недоступна — отметки в памяти', async () => {
   let failing = true;
   const h = harness({ failSend: () => failing });

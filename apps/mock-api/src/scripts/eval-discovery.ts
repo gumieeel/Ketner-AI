@@ -989,6 +989,8 @@ async function main() {
     ? dryGateway
     : new AIGateway({
         aiConfig: config.ai,
+        // Свой бюджет у скрипта (docs/INTERNAL_EVALS.md): сторож расходов сервиса не нужен.
+        costGuard: null,
         usageStore: new UsageStore(join(mkdtempSync(join(tmpdir(), 'ketner-eval-')), 'u.json')),
         useMockEngine: false,
       });

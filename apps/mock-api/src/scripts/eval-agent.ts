@@ -651,6 +651,8 @@ async function main() {
     ? dryAgentGateway
     : new AIGateway({
         aiConfig: config.ai,
+        // Свой бюджет у скрипта (docs/INTERNAL_EVALS.md): сторож расходов сервиса не нужен.
+        costGuard: null,
         usageStore: new UsageStore(
           join(mkdtempSync(join(tmpdir(), 'ketner-eval-agent-')), 'u.json'),
         ),

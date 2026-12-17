@@ -67,6 +67,7 @@ import type { WorkerTurn, WorkerTurnInput } from './worker/runtime.js';
 import { PlatformUnavailableError } from './bot-platform-error.js';
 import { allowanceRefusal } from '../billing/build-allowance.js';
 import type { TierAlerts } from '../billing/tier-alerts.js';
+import type { CostBlock, CostOwnerAlerts } from '../billing/cost-guard.js';
 import { decide, tierEnforced, type TierDecision, type TierUsage } from '../billing/tier-usage.js';
 import type { ExecutionJournal } from '../platform/journal.js';
 import {
@@ -149,6 +150,13 @@ export interface BotServiceDeps {
    * тарифах; ошибка письма ответ посетителю не задерживает.
    */
   tierAlerts?: TierAlerts;
+  /**
+   * Сторож расходов (docs/COST_GUARD.md): суточный предел аккаунта владельца или сервиса достигнут —
+   * агент не вызывает модель, а предлагает оставить заявку, как при потолке бота.
+   */
+  costCheck?: (userId: string) => CostBlock | null;
+  /** Уведомление владельцу «предел аккаунта исчерпан» (раз в сутки на канал). */
+  costAlerts?: CostOwnerAlerts;
   /**
    * Заявка сохранена: запись в Google Таблицу владельца (этап F, google/delivery.ts). Идёт в фоне —
    * ответ посетителю её не ждёт, сбой записи заявку не теряет.
@@ -727,11 +735,18 @@ export class BotService {
     const blockedByTier = tierUnknown || (tierFunded && decision?.action !== 'answer');
     // Режим заявок: владелец узнаёт об этом письмом (один раз за период).
     if (tierFunded && decision?.action === 'leads_only') this.alert(owner.userId, decision);
+    // Сторож расходов: суточный предел аккаунта или сервиса — без модели, как потолок бота.
+    const costBlock = this.deps.costCheck?.(owner.userId) ?? null;
+    if (costBlock?.scope === 'account') {
+      void this.deps.costAlerts?.notify(costBlock).catch((error: unknown) => {
+        console.error('[cost-guard] уведомление владельцу не отправлено:', error);
+      });
+    }
     const lowBalance =
       !tierFunded &&
       !tierUnknown &&
       this.deps.balanceUsd(owner.userId, owner.plan) < BOT_REPLY_CAP_USD;
-    if (overCap || lowBalance || blockedByTier) {
+    if (overCap || lowBalance || blockedByTier || costBlock) {
       const offer = contact(true);
       const saved = await this.save(solution, conversation, {
         role: 'assistant',

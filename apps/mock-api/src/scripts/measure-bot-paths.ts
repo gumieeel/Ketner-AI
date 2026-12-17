@@ -178,6 +178,8 @@ async function main() {
     const usage = new UsageStore(join(mkdtempSync(join(tmpdir(), 'measure-bot-')), 'usage.json'));
     const gateway = new AIGateway({
       usageStore: usage,
+      // Свой бюджет у скрипта (docs/INTERNAL_EVALS.md): сторож расходов сервиса не нужен.
+      costGuard: null,
       aiConfig: config.ai,
       credits,
       useMockEngine: false,

@@ -98,6 +98,8 @@ export interface OpsSweepDeps {
   n8nHealthy: () => Promise<boolean | null>;
   /** Остаток ключа сервиса (`null` — не узнать). */
   serviceKeyRemaining: () => Promise<number | null>;
+  /** Расход сервиса на модели за сутки UTC и общий предел (`null` — предел выключен). */
+  modelSpend?: () => { spentUsd: number; limitUsd: number } | null;
   now?: () => number;
   log?: (message: string, error?: unknown) => void;
 }
@@ -121,6 +123,9 @@ export async function runOpsSweep(deps: OpsSweepDeps, tick: number): Promise<voi
       sql ? await deliveryFailuresSince(sql, new Date(now - 60 * 60_000)) : null,
     );
   });
+  if (deps.modelSpend) {
+    await step('расход на модели', async () => monitor.modelSpend(deps.modelSpend!()));
+  }
   if (tick % BALANCE_EVERY === 0) {
     await step('OpenRouter', async () => monitor.balance(await deps.serviceKeyRemaining()));
   }

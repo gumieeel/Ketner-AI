@@ -6,7 +6,7 @@
  * - события, о которых сообщает код сервера: ответы 5xx, итог миграций при старте, ответы ботов,
  *   отзыв доступа Google;
  * - замеры фоновой проверки (ops/runtime.ts, раз в 5 минут): n8n, окончательные сбои журнала
- *   доставок, остаток на ключах OpenRouter.
+ *   доставок, остаток на ключах OpenRouter, расход на модели за сутки (docs/COST_GUARD.md).
  *
  * Повторы: одно оповещение на сигнал (и предмет — аккаунт, ключ) за окно (час или сутки). Отметка
  * ставится в общем хранилище счётчиков (`CounterStore.claim`, в Postgres переживает перезапуск);
@@ -28,6 +28,7 @@ export type OpsSignalKind =
   | 'google_revoked'
   | 'bot_replies'
   | 'openrouter'
+  | 'model_spend'
   | 'canary';
 
 export const OPS_SIGNALS: readonly OpsSignalKind[] = [
@@ -38,6 +39,7 @@ export const OPS_SIGNALS: readonly OpsSignalKind[] = [
   'deliveries',
   'google_revoked',
   'openrouter',
+  'model_spend',
   'canary',
 ];
 
@@ -354,6 +356,59 @@ export class OpsMonitor {
       'service',
       DAY,
       `OpenRouter: на ключе сервиса осталось $${remainingUsd.toFixed(2)} (порог $${min}). Пополните баланс или поднимите лимит ключа.`,
+    );
+  }
+
+  /**
+   * Расход сервиса на модели за сутки UTC (замер фоновой проверки): `null` — общий предел выключен.
+   * Только состояние для страницы «Состояние»; оповещения — от сторожа расходов (ниже).
+   */
+  modelSpend(spend: { spentUsd: number; limitUsd: number } | null): void {
+    if (!spend) {
+      this.record('model_spend', 'unknown', 'общий предел расходов выключен');
+      return;
+    }
+    const over = spend.spentUsd >= spend.limitUsd;
+    this.record(
+      'model_spend',
+      over ? 'alert' : 'ok',
+      `расход на модели за сутки UTC: $${spend.spentUsd.toFixed(2)} из $${spend.limitUsd.toFixed(2)}`,
+    );
+  }
+
+  /** Сторож расходов: расход сервиса перешёл 80% общего предела. Раз в сутки. */
+  async serviceSpendWarning(spentUsd: number, limitUsd: number): Promise<void> {
+    await this.alert(
+      'model_spend',
+      'warn',
+      DAY,
+      `Расход на модели за сутки UTC: $${spentUsd.toFixed(2)} из $${limitUsd.toFixed(2)} (80% общего предела). На пределе ответы ИИ остановятся у всех до 00:00 UTC. Поднять — COST_GUARD_SERVICE_DAILY_USD в Render.`,
+    );
+  }
+
+  /** Сторож расходов не начал вызов модели: достигнут предел сервиса или аккаунта. Раз в сутки. */
+  async costCeiling(block: {
+    scope: 'account' | 'service';
+    userId: string;
+    spentUsd: number;
+    limitUsd: number;
+  }): Promise<void> {
+    const amounts = `$${block.spentUsd.toFixed(2)} из $${block.limitUsd.toFixed(2)}`;
+    if (block.scope === 'service') {
+      this.record('model_spend', 'alert', `общий предел достигнут: ${amounts}`);
+      await this.alert(
+        'model_spend',
+        'service',
+        DAY,
+        `Общий дневной предел расходов на модели достигнут (${amounts}). Ответы ИИ остановлены у всех до 00:00 UTC; агенты для клиентов принимают заявки. Поднять — COST_GUARD_SERVICE_DAILY_USD в Render.`,
+      );
+      return;
+    }
+    await this.alert(
+      'model_spend',
+      `account:${block.userId}`,
+      DAY,
+      `Аккаунт ${block.userId} достиг дневного предела расходов на модели (${amounts}). Его агенты до 00:00 UTC принимают заявки без ответов ИИ; владельцу ушло уведомление. Если это не злоупотребление и нужен предел больше — COST_GUARD_ACCOUNT_DAILY_USD в Render.`,
     );
   }
 

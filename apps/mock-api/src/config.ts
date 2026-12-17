@@ -226,6 +226,14 @@ export const config = {
    * иначе — id решений через запятую. Откат — снова пусто.
    */
   botPlatformRuntime: parseBotPlatformRuntime(optionalEnv('BOT_PLATFORM_RUNTIME')),
+  /**
+   * Сторож расходов на модели (docs/COST_GUARD.md): суточные пределы, $, по цене провайдера, сутки
+   * UTC. `0` — предел выключен.
+   */
+  costGuard: {
+    accountDailyUsd: Math.max(0, readNumber('COST_GUARD_ACCOUNT_DAILY_USD', 5)),
+    serviceDailyUsd: Math.max(0, readNumber('COST_GUARD_SERVICE_DAILY_USD', 30)),
+  },
   /** Бюджет и сутки бесплатных анализов (docs/discovery-models.md, раздел 3). */
   discovery: {
     // Решение владельца 4 (docs/ANALYSIS_V2.md, 5.3): $3 в сутки; переменная окружения перекрывает.
