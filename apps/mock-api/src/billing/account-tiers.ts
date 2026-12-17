@@ -15,7 +15,7 @@
 import { fileURLToPath } from 'node:url';
 import { DocStore } from '../store/doc-store.js';
 import { isTierId, type TierId } from '../services/tiers.js';
-import { paymentSubscriptions } from '../payments/subscriptions.js';
+import { paymentSubscriptions, type SubscriptionView } from '../payments/subscriptions.js';
 
 export interface AccountTier {
   /** id аккаунта. */
@@ -62,6 +62,8 @@ export function parsePilotEnd(
 /** Тариф из оплаченной подписки (payments/subscriptions.ts). */
 export interface SubscriptionTierSource {
   tierOf(userId: string): TierId | null;
+  /** Подписки аккаунта для /admin (payments/subscriptions.ts `views`). */
+  views?(userId: string): SubscriptionView[];
 }
 
 export class AccountTiers {
@@ -86,6 +88,11 @@ export class AccountTiers {
   /** Только тариф оплаченной подписки (без тарифа от администратора). */
   subscriptionTierOf(userId: string): TierId | null {
     return this.subscriptions?.tierOf(userId) ?? null;
+  }
+
+  /** Подписки аккаунта (/admin): статус, оплачено до, льготный период, даёт ли тариф. */
+  paidSubscriptions(userId: string): SubscriptionView[] {
+    return this.subscriptions?.views?.(userId) ?? [];
   }
 
   /** Только тариф от администратора; пилот после даты окончания — null. */

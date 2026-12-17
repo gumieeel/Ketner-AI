@@ -118,4 +118,44 @@ describe('бюджет бесплатного создания на страни
     render(<FreeBudgetPanel headers={() => ({})} />);
     expect(await screen.findByText('Бюджет бесплатного создания не прочитан.')).toBeInTheDocument();
   });
+
+  it('откуда тариф и подписки Dodo: статус, тестовая, оплачено до, даёт ли тариф', () => {
+    render(
+      <AdminTierCard
+        userId="u1"
+        info={{
+          ...base,
+          tier: 'start',
+          source: 'admin',
+          subscriptions: [
+            {
+              tier: 'business',
+              status: 'on_hold',
+              mode: 'test',
+              currentPeriodEnd: null,
+              graceUntil: '2026-12-24T10:00:00.000Z',
+              access: true,
+            },
+          ],
+        }}
+        headers={() => ({})}
+        onChanged={async () => {}}
+      />,
+    );
+    expect(screen.getByTestId('admin-tier-source')).toHaveTextContent(
+      'Откуда тариф: Назначен вручную',
+    );
+    const row = screen.getByTestId('admin-tier-subscription');
+    expect(row).toHaveTextContent(
+      /Business · Оплата не прошла · тестовая · льготный период до .*24 дек/,
+    );
+    expect(row).toHaveTextContent('даёт тариф');
+  });
+
+  it('карточка без данных об оплате (старый сервер) — блока нет', () => {
+    render(
+      <AdminTierCard userId="u1" info={base} headers={() => ({})} onChanged={async () => {}} />,
+    );
+    expect(screen.queryByTestId('admin-tier-source')).toBeNull();
+  });
 });

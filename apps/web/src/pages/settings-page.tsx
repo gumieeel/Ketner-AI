@@ -515,6 +515,24 @@ export function SettingsPage() {
             </div>
           </SettingsSection>
 
+          {/* Тариф: подписка и оплата — на отдельной странице (docs/PAYMENTS_CORE.md, раздел 9). */}
+          {user ? (
+            <SettingsSection
+              id="tariff"
+              icon={<CreditCardIcon className="size-5" />}
+              title={t('settings.billingTitle')}
+              description={t('settings.billingText')}
+              action={
+                <Link
+                  to="/settings/billing"
+                  className={buttonClasses({ variant: 'outline', size: 'sm' })}
+                >
+                  {t('settings.billingOpen')}
+                </Link>
+              }
+            />
+          ) : null}
+
           {/* Письма: сводка заявок за неделю. У аккаунта Telegram без почты раздела нет. */}
           {user && !telegramOnly ? <EmailPrefsSection email={user.email} /> : null}
 

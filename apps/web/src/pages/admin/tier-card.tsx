@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { formatDateTime } from '@/lib/format-date';
+import type { PaymentSubscriptionView } from '@/features/billing/payments';
 import { pilotDate } from './pilot-date';
 
 /** Тариф и обращения пользователя (P3, `GET /api/admin/users/:id` → `tier`). */
@@ -21,6 +22,10 @@ export interface AdminTierInfo {
   endsAt?: string | null;
   /** Дата окончания прошла: тариф больше не действует. */
   expired?: boolean;
+  /** Откуда тариф: назначен вручную (сильнее подписки) или оплаченная подписка. */
+  source?: 'admin' | 'subscription' | null;
+  /** Подписки Dodo аккаунта (docs/PAYMENTS_CORE.md, раздел 9), новые сверху. */
+  subscriptions?: PaymentSubscriptionView[];
 }
 
 const TIERS = ['start', 'growth', 'business', 'scale'] as const;
@@ -136,6 +141,42 @@ export function AdminTierCard({
             ? t('admin.tier.pilotEnded', { date: pilotDate(info.endsAt) })
             : t('admin.tier.pilotUntil', { date: pilotDate(info.endsAt) })}
         </p>
+      ) : null}
+      {info.source !== undefined ? (
+        <div className="space-y-1.5 text-sm" data-testid="admin-tier-source">
+          <p className="text-text">
+            <span className="text-xs text-muted">{t('admin.tier.source')}: </span>
+            {t(`admin.tier.source.${info.source ?? 'none'}` as TranslationKey)}
+          </p>
+          {info.subscriptions && info.subscriptions.length > 0 ? (
+            <div>
+              <p className="text-xs text-muted">{t('admin.tier.subscriptions')}</p>
+              <ul className="space-y-0.5">
+                {info.subscriptions.slice(0, 5).map((sub, index) => (
+                  <li key={index} className="text-text" data-testid="admin-tier-subscription">
+                    {[
+                      TIER_NAMES[sub.tier],
+                      t(`billing.status.${sub.status}` as TranslationKey),
+                      sub.mode === 'test' ? t('admin.tier.subTest') : null,
+                      sub.graceUntil && sub.status !== 'active'
+                        ? t('admin.tier.subGrace', {
+                            date: formatDateTime(sub.graceUntil, language),
+                          })
+                        : sub.currentPeriodEnd
+                          ? t('admin.tier.subUntil', {
+                              date: formatDateTime(sub.currentPeriodEnd, language),
+                            })
+                          : null,
+                      sub.access ? t('admin.tier.subAccess') : t('admin.tier.subNoAccess'),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
       ) : null}
       {info.setBy && info.setAt ? (
         <p className="text-xs text-subtle">

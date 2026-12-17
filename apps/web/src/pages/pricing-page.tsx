@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { buttonClasses } from '@/components/ui/button-classes';
 import {
@@ -6,6 +7,7 @@ import {
   TIER_GRACE_RATE,
   TIER_WARN_RATE,
 } from '@/features/billing/tiers';
+import { paymentsApi } from '@/features/billing/payments';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { pluralForm } from '@/lib/format-date';
 
@@ -85,6 +87,21 @@ function FreeSection() {
 function TiersSection() {
   const { t, language } = useTranslation();
   const number = (value: number) => value.toLocaleString(language === 'ru' ? 'ru-RU' : 'en-US');
+  // Кнопки оплаты — только когда оплата включена (`PAYMENTS`, docs/PAYMENTS_CORE.md, раздел 9);
+  // при пререндере и выключенной оплате их нет. Выбор тарифа и оплата — на странице «Тариф».
+  const [payments, setPayments] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    paymentsApi
+      .config()
+      .then((config) => {
+        if (!cancelled) setPayments(config.enabled);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   return (
     <section aria-labelledby="tiers-title" className="flex w-full flex-col gap-6">
       <div className="flex flex-col gap-1.5">
@@ -146,6 +163,15 @@ function TiersSection() {
                   : t('pricing.tier.helpHours', { hours: tier.integrationHelp.hoursPerMonth })}
               </li>
             </ul>
+            {payments ? (
+              <Link
+                to="/settings/billing"
+                data-testid={`tier-${tier.id}-subscribe`}
+                className={buttonClasses({ variant: 'primary', size: 'sm', className: 'mt-auto' })}
+              >
+                {t('pricing.tierSubscribe')}
+              </Link>
+            ) : null}
           </li>
         ))}
       </ul>

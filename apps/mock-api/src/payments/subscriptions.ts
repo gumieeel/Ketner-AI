@@ -55,6 +55,17 @@ export function bestTier(
   return best >= 0 ? TIER_IDS[best]! : null;
 }
 
+/** Подписка для владельца и администратора: без id клиента у провайдера. */
+export interface SubscriptionView {
+  tier: TierId;
+  status: PaymentSubscription['status'];
+  mode: PaymentSubscription['mode'];
+  currentPeriodEnd: string | null;
+  graceUntil: string | null;
+  /** Даёт ли тариф сейчас (раздел 5). */
+  access: boolean;
+}
+
 export interface PaymentSubscriptionsDeps {
   mode?: () => PaymentsMode;
   now?: () => Date;
@@ -123,6 +134,19 @@ export class PaymentSubscriptions {
     const mode = this.mode();
     const now = this.now();
     return this.subscriptionsOf(userId).filter((sub) => grantsAccess(sub, mode, now));
+  }
+
+  /** Подписки аккаунта для «Тарифа» и /admin, новые сверху. */
+  views(userId: string): SubscriptionView[] {
+    const access = new Set(this.withAccess(userId).map((sub) => sub.id));
+    return this.subscriptionsOf(userId).map((sub) => ({
+      tier: sub.tier,
+      status: sub.status,
+      mode: sub.mode,
+      currentPeriodEnd: sub.currentPeriodEnd,
+      graceUntil: sub.graceUntil,
+      access: access.has(sub.id),
+    }));
   }
 
   /** Все подписки в памяти — обход льготных периодов и «Состояние». */

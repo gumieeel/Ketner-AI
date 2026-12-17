@@ -216,6 +216,11 @@ const appRoutes: RouteObject[] = [
         lazy: gatedLazy('developerApi', () => import('@/pages/api-docs-page'), 'ApiDocsPage'),
       },
       {
+        // Возврат с оплаты тарифа в Dodo: «Оплата обрабатывается», опрос состояния подписки.
+        path: 'billing/return',
+        lazy: lazyPage(() => import('@/pages/billing-page'), 'BillingReturnPage'),
+      },
+      {
         // Адрес после успешной оплаты на сайте (цель «Покупка» в рекламных кабинетах).
         path: 'checkout/success',
         lazy: lazyPage(() => import('@/pages/checkout-success-page'), 'CheckoutSuccessPage'),
@@ -282,6 +287,8 @@ const appRoutes: RouteObject[] = [
     errorElement: <RouteErrorPage />,
     children: [
       { index: true, lazy: lazyPage(() => import('@/pages/settings-page'), 'SettingsPage') },
+      // «Тариф» (docs/PAYMENTS_CORE.md, раздел 9): подписка, оплата и кабинет Dodo.
+      { path: 'billing', lazy: lazyPage(() => import('@/pages/billing-page'), 'BillingPage') },
     ],
   },
   {

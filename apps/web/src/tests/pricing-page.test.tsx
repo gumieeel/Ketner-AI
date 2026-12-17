@@ -1,5 +1,5 @@
 import { screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import planFacts from '@/features/billing/plan-facts.json';
 import { setSiteFeatures } from '@/lib/features';
 import { renderRoute, resetAuth, resetPreferences } from './test-utils';
@@ -87,5 +87,31 @@ describe('страница «Тарифы»', () => {
     const text = document.body.textContent ?? '';
     expect(text).not.toMatch(/кредит|Купить|⭐|звёзд|без подписки|\$15 в месяц/i);
     expect(screen.queryByTestId('pack-list')).toBeNull();
+  });
+
+  it('кнопки «Подключить» — только когда оплата включена; ведут на «Тариф»', async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      String(url).endsWith('/payments/config')
+        ? Response.json({ enabled: true, mode: 'sandbox' })
+        : Response.json({}, { status: 404 }),
+    );
+    renderRoute('/pricing');
+    const link = await screen.findByTestId('tier-growth-subscribe');
+    expect(link).toHaveAttribute('href', '/settings/billing');
+    expect(link).toHaveTextContent('Подключить');
+    vi.unstubAllGlobals();
+  });
+
+  it('оплата выключена — кнопок «Подключить» нет', async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      String(url).endsWith('/payments/config')
+        ? Response.json({ enabled: false, mode: 'off' })
+        : Response.json({}, { status: 404 }),
+    );
+    renderRoute('/pricing');
+    await screen.findByTestId('tier-growth');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByTestId('tier-growth-subscribe')).toBeNull();
+    vi.unstubAllGlobals();
   });
 });
