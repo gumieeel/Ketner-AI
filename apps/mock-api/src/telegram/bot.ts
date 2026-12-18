@@ -29,6 +29,13 @@ import {
   type TelegramAuthRequests,
 } from './auth-requests.js';
 import { telegramLinkCodes, type TelegramLinkCodes } from './link-codes.js';
+import {
+  botAllowedUpdates,
+  isBusinessUpdate,
+  TelegramBusinessObserver,
+  telegramBusinessEnabled,
+  type TelegramBusinessUpdate,
+} from './business-observer.js';
 
 /** Ответ в боте и в окне оплаты: оплата звёздами закрыта (product-switches.ts). */
 const STARS_CLOSED_TEXT =
@@ -102,7 +109,7 @@ interface SuccessfulPayment {
   is_first_recurring?: boolean;
 }
 
-export interface TelegramUpdate {
+export interface TelegramUpdate extends TelegramBusinessUpdate {
   update_id: number;
   message?: {
     message_id: number;
@@ -237,6 +244,8 @@ export class TelegramBotService implements TelegramPaymentsPort {
   private reminderTimer: NodeJS.Timeout | null = null;
   /** Отправленные напоминания: пользователь, дата окончания и вид напоминания. */
   private remindersSent = new Set<string>();
+  /** Telegram Business, шаг 1a: только наблюдение (docs/PRODUCT_V2.md, 1.9). */
+  readonly business: TelegramBusinessObserver;
 
   constructor(deps: TelegramBotDeps) {
     this.deps = deps;
@@ -249,6 +258,12 @@ export class TelegramBotService implements TelegramPaymentsPort {
     this.auth = deps.authRequests ?? telegramAuthRequests;
     this.billing = deps.billingService ?? defaultBillingService;
     this.billing.telegram = this;
+    this.business = new TelegramBusinessObserver({
+      send: (chatId, html) => this.sendMessage(chatId, html),
+      getConnection: (id) => this.callApi('getBusinessConnection', { business_connection_id: id }),
+      hasKetnerAccount: (telegramUserId) => Boolean(this.resolveUser(telegramUserId)),
+      botUsername: () => this.username,
+    });
   }
 
   get botUsername(): string {
@@ -336,7 +351,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
         await this.callApi('setWebhook', {
           url: webhookUrl,
           secret_token: config.telegramWebhookSecret,
-          allowed_updates: ['message', 'callback_query', 'pre_checkout_query'],
+          allowed_updates: botAllowedUpdates(telegramBusinessEnabled()),
           drop_pending_updates: false,
         });
         console.log(`✅ [TelegramBot] Webhook зарегистрирован на: ${webhookUrl}`);
@@ -379,7 +394,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
           const updates = await this.callApi<TelegramUpdate[]>('getUpdates', {
             offset,
             timeout: 20,
-            allowed_updates: ['message', 'callback_query', 'pre_checkout_query'],
+            allowed_updates: botAllowedUpdates(telegramBusinessEnabled()),
           });
           // Ошибка API (например, неверный токен) — пауза, а не частые повторы.
           if (!updates) await new Promise((resolve) => setTimeout(resolve, 5000));
@@ -1233,6 +1248,8 @@ export class TelegramBotService implements TelegramPaymentsPort {
   // ───────────── обработка обновлений ─────────────
 
   async processUpdate(update: TelegramUpdate): Promise<{ handled: boolean; action?: string }> {
+    // Telegram Business: сообщения в чатах владельца — не команды боту Ketner.
+    if (isBusinessUpdate(update)) return this.business.observe(update);
     if (update.pre_checkout_query) {
       const q = update.pre_checkout_query;
       // Stars закрыты (product-switches.ts): оплата по ранее выставленному счёту тоже не принимается.
@@ -1312,6 +1329,15 @@ export class TelegramBotService implements TelegramPaymentsPort {
     if (command === '/start' && arg.startsWith('lnk_'))
       return this.handleLinkCode(chatId, arg.slice(4), msg.from);
     if (command === '/start' && arg.startsWith('stars_')) return this.handleStarsDeepLink(chatId);
+    // «Manage Bot» в чате владельца с клиентом открывает бота с `/start bizChat<id>`.
+    const businessReport =
+      command === '/business' || (command === '/start' && arg.startsWith('bizChat'))
+        ? this.business.report(chatId)
+        : null;
+    if (businessReport) {
+      await this.sendMessage(chatId, businessReport);
+      return { handled: true, action: 'business_report' };
+    }
     if (command === '/start' || command === '/menu' || command === '/plans' || command === '/buy') {
       await this.sendStart(chatId, msg.from);
       return { handled: true, action: 'start' };
