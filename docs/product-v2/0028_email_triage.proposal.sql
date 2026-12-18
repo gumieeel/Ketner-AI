@@ -1,7 +1,9 @@
 -- =================================================================================================
 -- 0028_email_triage — разбор почты владельца: ящики (адрес пересылки или IMAP) и письма
--- (docs/PRODUCT_V2.md, часть 2, раздел 2.4). ПРЕДЛОЖЕНИЕ: в migration-list.ts — только после
--- одобрения владельца; тест на Postgres и номер — в PR с кодом.
+-- (docs/PRODUCT_V2.md, часть 2, раздел 2.4). ПРЕДЛОЖЕНИЕ: одобрено владельцем в принципе 19.12.2026
+-- (PR #228); в migration-list.ts — отдельным PR «migration 0028» после резервной копии владельца.
+-- Сначала IMAP (решение владельца, раздел 7, п. 4); 'forward' — позже, когда будет DNS ketner.org.
+-- Тест предложения на Postgres: apps/mock-api/src/db/email-triage-proposal.test.ts.
 -- =================================================================================================
 
 -- 1. Ящики владельца.
@@ -43,8 +45,11 @@ CREATE INDEX email_accounts_user ON email_accounts (user_id);
 -- Обход IMAP: только подключённые.
 CREATE INDEX email_accounts_poll ON email_accounts (last_ok_at) WHERE kind = 'imap' AND status = 'connected';
 
--- 2. Письма. Текст хранится урезанным и стирается через срок хранения (body_purged_at);
--- разбор (категория, суть, задачи, суммы, черновик) остаётся до удаления письма или аккаунта.
+-- 2. Письма. Сроки хранения — решение владельца 19.12.2026 (раздел 7, п. 5): текст письма
+-- (урезанный) стирается через 30 дней (body_purged_at); разбор (категория, суть, задачи, суммы,
+-- черновик) — 180 дней, затем строка письма удаляется целиком. Обход раз в сутки, индексы ниже.
+-- Каждое разобранное письмо — 1 обращение тарифа (раздел 7, п. 3): считается один раз, тем же
+-- UPDATE … WHERE triage_status = 'queued' RETURNING, который переводит письмо в 'done'.
 CREATE TABLE email_messages (
   -- 'em' + 24 символа base32hex.
   id text PRIMARY KEY CHECK (id ~ '^em[0-9a-v]{24}$'),
@@ -90,8 +95,10 @@ CREATE TABLE email_messages (
 CREATE INDEX email_messages_user ON email_messages (user_id, received_at DESC);
 -- Разбор по очереди (обход раз в минуту).
 CREATE INDEX email_messages_queued ON email_messages (created_at) WHERE triage_status = 'queued';
--- Очистка текста по сроку хранения.
+-- Стирание текста через 30 дней.
 CREATE INDEX email_messages_purge ON email_messages (received_at) WHERE body_text IS NOT NULL;
+-- Удаление строки через 180 дней (по всем ящикам).
+CREATE INDEX email_messages_expiry ON email_messages (received_at);
 
 -- 3. Доступ только серверу.
 ALTER TABLE email_accounts ENABLE ROW LEVEL SECURITY;
