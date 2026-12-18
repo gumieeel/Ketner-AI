@@ -1,7 +1,11 @@
 -- =================================================================================================
 -- 0027_sales_followups — этапы продажи и напоминания замолчавшему клиенту (+1 / +3 / +7 дней)
--- (docs/PRODUCT_V2.md, часть 1, разделы 1.4–1.5). ПРЕДЛОЖЕНИЕ: в migration-list.ts — только после
--- одобрения владельца; тест на Postgres и номер — в PR с кодом.
+-- (docs/PRODUCT_V2.md, часть 1, разделы 1.4–1.5). ПРЕДЛОЖЕНИЕ: одобрено владельцем в принципе 19.12.2026
+-- (PR #228); в migration-list.ts — отдельным PR «migration 0027» после резервной копии владельца.
+-- Решение владельца (раздел 7, п. 2): бот сам отправляет не больше одного напоминания — шаг 1, внутри
+-- окна 24 часа; шаги 2 и 3 готовятся во «Входящих» и отправляются владельцем; по просьбе клиента —
+-- стоп сразу. Напоминания не считаются обращениями тарифа (п. 3).
+-- Тест предложения на Postgres: apps/mock-api/src/db/sales-followups-proposal.test.ts.
 -- =================================================================================================
 
 -- 1. Этап продажи и отказ клиента от напоминаний — у разговора.
@@ -11,7 +15,8 @@ ALTER TABLE bot_conversations
   ADD COLUMN sales_stage text
     CHECK (sales_stage IN ('qualify', 'price', 'booked', 'handed_over', 'closed')),
   ADD COLUMN sales_stage_at timestamptz,
-  -- Клиент попросил не писать («не пишите», «не актуально», «стоп»): напоминаний больше нет.
+  -- Клиент попросил не писать («не пишите», «не актуально», «стоп»): напоминаний больше нет —
+  -- ждущие шаги снимаются тем же обработчиком сообщения (skip_reason 'opt_out').
   ADD COLUMN followups_opt_out_at timestamptz;
 ALTER TABLE bot_conversations ADD CONSTRAINT bot_conversations_sales_stage
   CHECK ((sales_stage IS NULL) = (sales_stage_at IS NULL));
@@ -29,6 +34,7 @@ CREATE TABLE conversation_followups (
   step smallint NOT NULL CHECK (step IN (1, 2, 3)),
   due_at timestamptz NOT NULL,
   -- Кто отправляет: бот (окно канала открыто) или владелец сам (окно закрыто, раздел 1.4).
+  -- Бот — только шаг 1 (решение владельца: не больше одного автоматического напоминания).
   delivery text NOT NULL CHECK (delivery IN ('bot', 'owner')),
   status text NOT NULL CHECK (status IN (
     'scheduled',      -- ждёт срока
@@ -50,6 +56,11 @@ CREATE TABLE conversation_followups (
   replied_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT conversation_followups_bot_step CHECK (delivery = 'owner' OR step = 1),
+  -- «Бот отправил» — только у шага бота, «отправил сам» — только у шага владельца.
+  CONSTRAINT conversation_followups_delivery_status CHECK (
+    (status <> 'sent' OR delivery = 'bot') AND (status <> 'owner_sent' OR delivery = 'owner')
+  ),
   CONSTRAINT conversation_followups_skip CHECK ((status = 'skipped') = (skip_reason IS NOT NULL)),
   CONSTRAINT conversation_followups_sent CHECK ((status = 'sent') = (sent_message_id IS NOT NULL)),
   CONSTRAINT conversation_followups_content CHECK (
