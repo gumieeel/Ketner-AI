@@ -27,6 +27,7 @@ import { signInitData, validateInitData } from '../telegram/webapp-auth.js';
 import { readJson, startTestServer, type ApiErrorBody } from '../testing/server.js';
 import type { AuthSession, Subscription, User } from '../types.js';
 import { setProductSwitchForTests } from '../product-switches.js';
+import { setTelegramBusinessEnabledForTests } from '../telegram/business-observer.js';
 
 // Пакеты кредитов не продаются (задача 0b): тесты ниже проверяют спящий код покупки.
 setProductSwitchForTests('packs', true);
@@ -136,6 +137,8 @@ async function harness(extra: Partial<Parameters<typeof startTestServer>[1]> = {
     },
   );
   let counter = 0;
+  // Свой номер у каждого обновления: два запроса в одну миллисекунду — не повтор.
+  let updateId = Date.now();
   const signup = async (): Promise<AuthSession> => {
     counter += 1;
     const response = await signupAndVerify(server.baseUrl, {
@@ -153,7 +156,7 @@ async function harness(extra: Partial<Parameters<typeof startTestServer>[1]> = {
     fetch(`${server.baseUrl}/api/telegram/webhook`, {
       method: 'POST',
       headers: tgHeaders,
-      body: JSON.stringify({ update_id: Date.now(), ...update }),
+      body: JSON.stringify({ update_id: ++updateId, ...update }),
     });
   const message = (chatId: number, text: string) =>
     send({
@@ -925,6 +928,67 @@ test('бот: /start ведёт в кабинет, /paysupport и /terms объ�
   assert.match(terms, /Пакеты кредитов больше не продаются/);
   assert.match(terms, /Возвраты за пакеты кредитов/);
   assert.doesNotMatch(terms, /покупаются пакетами|\+15%|Ketner Code открыты/);
+});
+
+test('Telegram Business (шаг 1a): бот только наблюдает, клиентам не пишет; /business — владельцу', async (t) => {
+  const h = await harness();
+  t.after(() => {
+    setTelegramBusinessEnabledForTests(null);
+    return h.server.close();
+  });
+  const owner = await h.signup();
+  h.userStore.linkTelegram(owner.user.id, 8101, 'owner');
+  const connection = {
+    id: 'biz-conn-1',
+    user: { id: 8101, first_name: 'Owner' },
+    user_chat_id: 8101,
+    date: 0,
+    rights: { can_reply: true },
+    is_enabled: true,
+  };
+  const customerMessage = {
+    message_id: 5,
+    business_connection_id: 'biz-conn-1',
+    from: { id: 8202, first_name: 'Client' },
+    chat: { id: 8202, type: 'private' },
+    date: 0,
+    text: '<a href="https://evil.example">/start</a>',
+  };
+
+  // Выключатель выключен (по умолчанию): подписки нет, обновления пропускаются, /business — меню.
+  setTelegramBusinessEnabledForTests(false);
+  assert.equal((await h.send({ business_connection: connection })).status, 200);
+  assert.equal((await h.send({ business_message: customerMessage })).status, 200);
+  assert.equal(h.bot.all('sendMessage').length, 0);
+  assert.equal(h.bot.all('getBusinessConnection').length, 0);
+  await h.message(8101, '/business');
+  assert.doesNotMatch(String(h.bot.last('sendMessage')!.body.text), /Что видит бот/);
+
+  setTelegramBusinessEnabledForTests(true);
+  const before = h.bot.calls.length;
+  await h.send({ business_connection: connection });
+  const notice = h.bot.last('sendMessage')!;
+  assert.equal(notice.body.chat_id, 8101);
+  assert.match(String(notice.body.text), /Бот Ketner подключён/);
+  assert.doesNotMatch(String(notice.body.text), /не найден/);
+  await h.send({ business_message: customerMessage });
+  await h.send({ business_message: { ...customerMessage, from: connection.user, text: 'Да' } });
+  // Ни одного сообщения в чат клиента и от имени владельца (business_connection_id).
+  const after = h.bot.calls.slice(before);
+  assert.equal(after.length, 1);
+  assert.ok(after.every((call) => call.body.chat_id !== 8202 && !call.body.business_connection_id));
+
+  await h.message(8101, '/business');
+  const report = String(h.bot.last('sendMessage')!.body.text);
+  assert.match(report, /Сообщений клиентов: 1/);
+  assert.match(report, /Ваших собственных сообщений: 1/);
+  assert.doesNotMatch(report, /evil/);
+  // «Manage Bot» из чата с клиентом: /start bizChat<id> — тот же отчёт, а не меню.
+  await h.message(8101, '/start bizChat8202');
+  assert.match(String(h.bot.last('sendMessage')!.body.text), /Что видит бот/);
+  // Не владелец: инструкция, как подключить.
+  await h.message(8303, '/business');
+  assert.match(String(h.bot.last('sendMessage')!.body.text), /не подключён/);
 });
 
 test('напоминания: с автопродлением — о списании, отключённые — не приходят', async (t) => {

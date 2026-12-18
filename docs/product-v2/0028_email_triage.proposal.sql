@@ -43,8 +43,9 @@ CREATE INDEX email_accounts_user ON email_accounts (user_id);
 -- Обход IMAP: только подключённые.
 CREATE INDEX email_accounts_poll ON email_accounts (last_ok_at) WHERE kind = 'imap' AND status = 'connected';
 
--- 2. Письма. Текст хранится урезанным и стирается через срок хранения (body_purged_at);
--- разбор (категория, суть, задачи, суммы, черновик) остаётся до удаления письма или аккаунта.
+-- 2. Письма. Текст хранится урезанным и стирается через 30 дней (body_purged_at);
+-- разбор (категория, суть, задачи, суммы, черновик) — 180 дней, затем строка удаляется целиком
+-- (решение владельца 19.12.2026; обход удаления и его индекс — в PR миграции 2a).
 CREATE TABLE email_messages (
   -- 'em' + 24 символа base32hex.
   id text PRIMARY KEY CHECK (id ~ '^em[0-9a-v]{24}$'),
