@@ -34,9 +34,11 @@ import {
   isBusinessUpdate,
   TelegramBusinessObserver,
   telegramBusinessEnabled,
+  type TelegramBusinessConnection,
   type TelegramBusinessUpdate,
 } from './business-observer.js';
 import { BUSINESS_AGENT_CALLBACK, type BusinessConnections } from './business-connections.js';
+import type { BusinessReplies } from './business-replies.js';
 
 /** Ответ в боте и в окне оплаты: оплата звёздами закрыта (product-switches.ts). */
 const STARS_CLOSED_TEXT =
@@ -267,7 +269,16 @@ export class TelegramBotService implements TelegramPaymentsPort {
           keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {},
         ),
       connections: () => (telegramBusinessEnabled() ? this.businessConnections : null),
-      getConnection: (id) => this.callApi('getBusinessConnection', { business_connection_id: id }),
+      messages: () => (telegramBusinessEnabled() ? this.businessReplies : null),
+      // Ответ Telegram проверяется: не подключение (сбой, чужой формат) — как будто его нет.
+      getConnection: async (id) => {
+        const found = await this.callApi<TelegramBusinessConnection>('getBusinessConnection', {
+          business_connection_id: id,
+        });
+        return found && typeof found === 'object' && typeof found.user?.id === 'number'
+          ? found
+          : null;
+      },
       hasKetnerAccount: (telegramUserId) => Boolean(this.resolveUser(telegramUserId)),
       botUsername: () => this.username,
     });
@@ -683,6 +694,24 @@ export class TelegramBotService implements TelegramPaymentsPort {
 
   attachBusinessConnections(service: BusinessConnections | null): void {
     this.businessConnections = service;
+  }
+
+  /** Ответы в личных чатах владельца (шаг 1c-2a): подключает routes/index.ts. */
+  private businessReplies: BusinessReplies | null = null;
+
+  attachBusinessReplies(service: BusinessReplies | null): void {
+    this.businessReplies = service;
+  }
+
+  /** Сообщение клиенту от имени владельца (Telegram Business), простой текст. */
+  async sendBusinessMessage(connectionId: string, chatId: number, text: string): Promise<boolean> {
+    const sent = await this.callApi('sendMessage', {
+      business_connection_id: connectionId,
+      chat_id: chatId,
+      text,
+      link_preview_options: { is_disabled: true },
+    });
+    return sent !== null;
   }
 
   /**

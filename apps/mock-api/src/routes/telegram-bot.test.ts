@@ -1079,6 +1079,49 @@ test('Telegram Business (шаг 1c-1): подключение в базе, пр�
   assert.equal(store.rows.get('biz-conn-9')?.solutionId, 'sol-1');
 });
 
+test('Telegram Business (шаг 1c-2a): сообщение клиента — в обработчик ответов; ответ — от имени владельца', async (t) => {
+  const h = await harness();
+  t.after(() => {
+    setTelegramBusinessEnabledForTests(null);
+    return h.server.close();
+  });
+  const received: Array<{ updateId: number; text?: string }> = [];
+  h.bot.attachBusinessReplies({
+    onMessage: async (updateId: number, message: { text?: string }) => {
+      received.push({ updateId, text: message.text });
+      return 'accepted';
+    },
+  } as unknown as Parameters<typeof h.bot.attachBusinessReplies>[0]);
+  const customerMessage = {
+    message_id: 5,
+    business_connection_id: 'biz-conn-2',
+    from: { id: 8502, first_name: 'Client' },
+    chat: { id: 8502, type: 'private' },
+    date: 0,
+    text: 'Сколько стоит?',
+  };
+  setTelegramBusinessEnabledForTests(false);
+  await h.send({ business_message: customerMessage });
+  assert.equal(received.length, 0, 'выключатель выключен — не обрабатывается');
+  setTelegramBusinessEnabledForTests(true);
+  assert.equal((await h.send({ business_message: customerMessage })).status, 200);
+  assert.equal(received.length, 1);
+  assert.equal(received[0]!.text, 'Сколько стоит?');
+  // Изменённое сообщение — не новый вопрос.
+  await h.send({ edited_business_message: { ...customerMessage, text: 'Сколько стоит стрижка?' } });
+  assert.equal(received.length, 1);
+
+  assert.equal(await h.bot.sendBusinessMessage('biz-conn-2', 8502, '<b>Цена</b> 2000'), true);
+  const sent = h.bot.last('sendMessage')!;
+  assert.deepEqual(sent.body, {
+    business_connection_id: 'biz-conn-2',
+    chat_id: 8502,
+    text: '<b>Цена</b> 2000',
+    link_preview_options: { is_disabled: true },
+  });
+  // Простой текст (без parse_mode): HTML клиенту не разбирается.
+});
+
 test('напоминания: с автопродлением — о списании, отключённые — не приходят', async (t) => {
   const h = await harness();
   t.after(() => h.server.close());

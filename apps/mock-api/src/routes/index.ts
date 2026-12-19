@@ -8,6 +8,8 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { LowCreditsNotifier } from '../services/low-credits-notifier.js';
 import { siteUrl } from '../seo/pages.js';
 import { BusinessConnections } from '../telegram/business-connections.js';
+import { BusinessReplies, startBusinessRepliesSweep } from '../telegram/business-replies.js';
+import { telegramBusinessEnabled } from '../telegram/business-observer.js';
 import { PostgresCounterStore } from '../billing/cost-counters.js';
 import { startWeeklyLeadsSweep } from '../builder/weekly-leads.js';
 import { activationSwitch, startActivationSweep } from '../builder/activation-emails.js';
@@ -1027,6 +1029,7 @@ export function createApiRouter(deps: ApiDeps): Router {
   const customerChannels: {
     telegram?: TelegramChannelRuntime;
     whatsapp?: WhatsAppChannelRuntime;
+    business?: BusinessReplies;
   } = {};
   // Сообщение клиенту не в ответ на его сообщение: итог решения по записи и «Ответить самому».
   const notifyCustomer = async (
@@ -1034,8 +1037,15 @@ export function createApiRouter(deps: ApiDeps): Router {
     solutionId: string,
     visitorId: string,
     text: string,
-    options?: { offerContact?: boolean },
+    options?: { offerContact?: boolean; agent?: boolean },
   ): Promise<string> => {
+    // Личный чат владельца (Telegram Business, `tgb:`) — от имени владельца, без диалога заявки.
+    if (channel === 'telegram' && visitorId.startsWith('tgb:')) {
+      const business = telegramBusinessEnabled() ? customerChannels.business : undefined;
+      return business
+        ? business.notifyCustomer(solutionId, visitorId, text, { agent: options?.agent === true })
+        : 'no_channel';
+    }
     const runtime = channel === 'telegram' ? customerChannels.telegram : customerChannels.whatsapp;
     return runtime ? runtime.notifyCustomer(solutionId, visitorId, text, options) : 'no_channel';
   };
@@ -1114,6 +1124,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     onConversationDeleted: async (conversationId) => {
       await (deps.telegramChatStore ?? defaultTelegramChatStore).forgetConversation(conversationId);
       await (deps.whatsappChatStore ?? defaultWhatsAppChatStore).forgetConversation(conversationId);
+      await platformStores()?.businessChats?.forgetConversation(conversationId);
     },
     // Схема бота: Google Таблица подключена, требует действия или на паузе из-за тарифа.
     googleSheetState: (userId) => {
@@ -1213,6 +1224,22 @@ export function createApiRouter(deps: ApiDeps): Router {
         siteUrl,
       }),
     );
+    // Шаг 1c-2a: сообщения клиентов → черновик владельцу → ответ от имени владельца.
+    const business = new BusinessReplies({
+      connections: () => platformStores()?.businessConnections ?? null,
+      chats: () => platformStores()?.businessChats ?? null,
+      bots: builderRuntime.bots,
+      journal: () => platformStores()?.journal ?? null,
+      send: (connectionId, chatId, text) => bot.sendBusinessMessage(connectionId, chatId, text),
+    });
+    customerChannels.business = business;
+    bot.attachBusinessReplies(business);
+    if (telegramBusinessEnabled()) {
+      startBusinessRepliesSweep(
+        () => (telegramBusinessEnabled() ? business : null),
+        () => platformStores()?.journal ?? null,
+      );
+    }
   }
   // «Ответить самому» из Telegram (docs/OWNER_TAKEOVER.md, раздел 13): ответ на уведомление или на
   // вопрос «Ответить клиенту» уходит клиенту; кнопка «Вернуть агенту».
