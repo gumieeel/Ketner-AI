@@ -1073,3 +1073,114 @@ test('«Ответить самому» из Telegram по HTTP: уведомл�
     app.close();
   }
 });
+
+test('«Входящие» по HTTP: черновик, «ждёт вашего ответа» и заявка — только владельцу; после решения карточка уходит', async () => {
+  const app = await start();
+  try {
+    const owner = await signup(app.base, 'inbox-owner@example.com');
+    const stranger = await signup(app.base, 'inbox-stranger@example.com');
+    await takeoverBot(app, owner.userId, 'inbox-bot');
+    const inbox = `${app.base}/api/solutions/inbox`;
+    assert.equal((await fetch(inbox)).status, 401);
+    const empty = (await (await fetch(inbox, { headers: owner.headers })).json()) as {
+      items: unknown[];
+    };
+    assert.deepEqual(empty.items, []);
+
+    const ask = async (visitorId: string, content: string, conversationId?: string) =>
+      (await (
+        await fetch(`${app.base}/api/b/inbox-bot/messages`, {
+          method: 'POST',
+          headers: json,
+          body: JSON.stringify({
+            visitorId,
+            content,
+            ...(conversationId ? { conversationId } : {}),
+          }),
+        })
+      ).json()) as { conversationId: string };
+
+    // «Ждёт вашего ответа»: владелец взял разговор, клиент написал ещё.
+    const taken = await ask('v_inboxvisitor0001', 'Привет');
+    const path = `${app.base}/api/solutions/inbox-bot/conversations/${taken.conversationId}`;
+    assert.equal(
+      (await fetch(`${path}/takeover`, { method: 'POST', headers: owner.headers })).status,
+      200,
+    );
+    await ask('v_inboxvisitor0001', '<b>Вы тут?</b>', taken.conversationId);
+
+    // Черновик: режим «Черновик» включён, клиент спросил.
+    const on = await fetch(`${app.base}/api/solutions/inbox-bot/bot`, {
+      method: 'PUT',
+      headers: owner.headers,
+      body: JSON.stringify({ draftMode: { enabled: true, minutes: 5 } }),
+    });
+    assert.equal(on.status, 200);
+    const asked = await ask('v_inboxvisitor0002', 'Сколько стоит?');
+
+    // Заявка, оставленная клиентом.
+    const now = new Date().toISOString();
+    await app.builderStore.createLead({
+      id: 'lead-inbox-1',
+      solutionId: 'inbox-bot',
+      ownerId: owner.userId,
+      conversationId: null,
+      name: 'Иван',
+      contact: '+7 700 000 00 00',
+      question: 'Перезвоните',
+      status: 'new',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    type Item = {
+      kind: string;
+      id?: string;
+      conversationId: string | null;
+      question?: string;
+      proposal?: string;
+      lastMessage?: string;
+      solutionName: string;
+    };
+    const read = async (headers: Record<string, string>) =>
+      (await (await fetch(inbox, { headers })).json()) as {
+        items: Item[];
+        counts: Record<string, number>;
+      };
+    const listed = await read(owner.headers);
+    // Черновик со сроком — первым; «ждёт ответа» и заявка — по времени (новые первыми).
+    assert.equal(listed.items[0]?.kind, 'draft');
+    assert.deepEqual(
+      listed.items
+        .slice(1)
+        .map((item) => item.kind)
+        .sort(),
+      ['lead', 'reply'],
+    );
+    assert.deepEqual(listed.counts, { draft: 1, booking: 0, reply: 1, lead: 1 });
+    const draftItem = listed.items[0]!;
+    assert.equal(draftItem.conversationId, asked.conversationId);
+    assert.equal(draftItem.question, 'Сколько стоит?');
+    assert.equal(draftItem.solutionName, 'Лиса');
+    assert.ok(draftItem.proposal);
+    // Текст клиента — как есть (простой текст), кабинет не вставляет его как HTML.
+    assert.equal(listed.items.find((item) => item.kind === 'reply')?.lastMessage, '<b>Вы тут?</b>');
+
+    // Чужой видит пустую ленту.
+    const foreign = await read(stranger.headers);
+    assert.deepEqual(foreign.items, []);
+
+    // «Отправить» черновик существующим адресом — карточка уходит из ленты.
+    const sent = await fetch(`${app.base}/api/solutions/inbox-bot/drafts/${draftItem.id}/send`, {
+      method: 'POST',
+      headers: owner.headers,
+    });
+    assert.equal(sent.status, 200);
+    assert.deepEqual((await read(owner.headers)).items.map((item) => item.kind).sort(), [
+      'lead',
+      'reply',
+    ]);
+  } finally {
+    await app.close();
+  }
+});
