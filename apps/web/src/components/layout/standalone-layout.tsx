@@ -180,6 +180,9 @@ export function StandaloneLayout() {
                       <NavLink to="/analyses" className={desktopNavClass}>
                         {t('nav.analyses')}
                       </NavLink>
+                      <NavLink to="/inbox" className={desktopNavClass}>
+                        {t('nav.inbox')}
+                      </NavLink>
                       <NavLink to="/solutions" className={desktopNavClass}>
                         {t('nav.solutions')}
                       </NavLink>
@@ -312,6 +315,7 @@ export function StandaloneLayout() {
                       ...(signedIn
                         ? ([
                             ['/analyses', 'nav.analyses'],
+                            ['/inbox', 'nav.inbox'],
                             ['/solutions', 'nav.solutions'],
                             ['/requests', 'nav.requests'],
                           ] as const)

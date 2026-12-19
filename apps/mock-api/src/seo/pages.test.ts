@@ -173,6 +173,14 @@ test('seo: раздел анализов закрыт от индексации'
   assert.match(robotsTxt(), /Disallow: \/analyses/);
 });
 
+test('seo: «Входящие» и «Мои заявки» — страницы после входа: 200, noindex, закрыты в robots.txt', () => {
+  for (const path of ['/inbox', '/requests', '/requests/r1']) {
+    assert.equal(classifyPath(path), 'private', path);
+  }
+  assert.match(robotsTxt(), /Disallow: \/inbox/);
+  assert.match(robotsTxt(), /Disallow: \/requests/);
+});
+
 test('seo: правовые страницы по-английски по ?lang=en — свой title, lang, canonical и hreflang', () => {
   const base = BASE.replace('<html>', '<html lang="ru" class="dark">');
   assert.equal(requestedLanguage('/privacy', 'en'), 'en');
