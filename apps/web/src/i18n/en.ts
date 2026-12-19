@@ -2570,6 +2570,45 @@ export const en: Record<TranslationKey, string> = {
     'The Telegram channel is temporarily switched off in Ketner: your bot @{username} is not answering customers right now. You can wait: once the channel is back on, the bot works again by itself. Or disconnect the bot: Ketner removes the webhook and erases the token, and you can connect the bot again once the channel is back.',
   'telegramChannel.reconnectedNotice': 'Connection restored: messages reach Ketner again.',
   'telegramChannel.error': 'Something went wrong. Please try again.',
+  'telegramBusiness.title': 'My Telegram',
+  'telegramBusiness.lead':
+    'Customers message your personal Telegram — the agent drafts a reply and you decide whether to send it. The customer sees it from you.',
+  'telegramBusiness.step1':
+    'In Telegram, open Settings → Chat Automation (or Telegram Business → Chatbots). Telegram Premium is not required.',
+  'telegramBusiness.step2': 'Add the {bot} bot and allow it to reply to messages.',
+  'telegramBusiness.step3':
+    'Choose chats: we suggest all private chats except your contacts, so chats with family and friends stay out of reach.',
+  'telegramBusiness.after':
+    'The agent checks every new chat first: if it looks personal, it stays silent and keeps no text. Such chats show up here and can be brought back.',
+  'telegramBusiness.botFallback': 'Ketner',
+  'telegramBusiness.notLinked':
+    'So Ketner recognises your Telegram, sign in with Telegram or link it to your account.',
+  'telegramBusiness.linkSettings': 'Open settings',
+  'telegramBusiness.mine': 'This agent replies in your personal Telegram — as drafts.',
+  'telegramBusiness.mineOff': 'This agent is chosen for your personal Telegram but switched off.',
+  'telegramBusiness.other': 'The agent “{name}” replies in your personal Telegram.',
+  'telegramBusiness.none': 'Telegram is connected, but no agent is chosen for it.',
+  'telegramBusiness.draftAbout':
+    'Drafts come to the Ketner bot and your Inbox; the customer gets a reply only after you press Send.',
+  'telegramBusiness.choose': 'Reply with this agent',
+  'telegramBusiness.choseNotice': 'Done: this agent now drafts replies in your personal Telegram.',
+  'telegramBusiness.turnOn': 'Turn drafts on',
+  'telegramBusiness.onNotice': 'Drafts are on.',
+  'telegramBusiness.turnOff': 'Turn off',
+  'telegramBusiness.offNotice': 'Turned off: the agent stays silent in your personal Telegram.',
+  'telegramBusiness.problem.notLinked':
+    'Ketner found no account for this Telegram. Sign in with Telegram or link it in settings.',
+  'telegramBusiness.problem.noRights':
+    'The bot may not reply. In Telegram: Settings → Chat Automation → the Ketner bot — allow it to reply to messages.',
+  'telegramBusiness.ignored.title': 'The agent does not reply in these chats',
+  'telegramBusiness.ignored.about':
+    'Ketner keeps no names: open the chat in Telegram to see who it is.',
+  'telegramBusiness.ignored.personal': 'Looks like a personal chat',
+  'telegramBusiness.ignored.owner': 'You asked not to reply',
+  'telegramBusiness.ignored.open': 'Open in Telegram',
+  'telegramBusiness.ignored.allow': 'Reply in this chat',
+  'telegramBusiness.ignored.allowedNotice': 'Done: the agent replies in this chat again.',
+  'telegramBusiness.error': 'Something went wrong. Please try again.',
   'whatsappChannel.title': 'WhatsApp (pilot)',
   'whatsappChannel.lead':
     'Customers write to a WhatsApp number, this agent replies, and requests arrive here. For now this is a Ketner test number: only numbers added to the Meta app can write to it.',
@@ -3101,6 +3140,11 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.draft.cancel': 'Cancel',
   'builder.bot.draft.addCase': 'Add the question to “Agent check” with your reply as the reference',
   'builder.bot.takeover.badge': "You're replying",
+  'builder.bot.personal.badge': 'Personal Telegram',
+  'builder.bot.personal.about': 'This chat is from your personal Telegram.',
+  'builder.bot.personal.ignore': 'Don’t reply in this chat',
+  'builder.bot.personal.ignored':
+    'The agent no longer replies in this chat. Bring it back in the “My Telegram” card under “Where the agent lives”.',
   'builder.bot.takeover.you': 'You',
   'builder.bot.takeover.noticeLabel': 'The customer saw',
   'builder.bot.takeover.notDelivered.blocked': 'Not delivered: the customer blocked the bot.',

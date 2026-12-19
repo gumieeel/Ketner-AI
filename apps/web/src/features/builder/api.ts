@@ -611,6 +611,8 @@ export interface BotConversationView {
   /** Разговор ведёт владелец; `null` или нет поля (старый сервер) — агент. */
   takeover?: ConversationTakeover | null;
   channel?: ConversationChannel;
+  /** Личный чат владельца в Telegram (Telegram Business); старый сервер поля не присылает. */
+  personalTelegram?: boolean;
 }
 
 export interface BotMessageView {
@@ -713,6 +715,8 @@ export interface BotConversationDetails {
   messages: BotMessageView[];
   takeover: ConversationTakeover | null;
   channel: ConversationChannel;
+  /** Личный чат владельца в Telegram (Telegram Business); старый сервер поля не присылает. */
+  personalTelegram?: boolean;
   /** «Черновик»: ответ агента ждёт вашего решения (клиент его ещё не видел). */
   draft: BotReplyDraftView | null;
 }
@@ -768,12 +772,14 @@ export async function fetchBotConversation(
     messages: BotMessageView[];
     takeover?: ConversationTakeover | null;
     channel?: ConversationChannel;
+    personalTelegram?: boolean;
     draft?: BotReplyDraftView | null;
   }>(`/${enc(id)}/conversations/${enc(conversationId)}`);
   return {
     messages: found.messages,
     takeover: found.takeover ?? null,
     channel: found.channel ?? 'web',
+    personalTelegram: found.personalTelegram === true,
     draft: found.draft ?? null,
   };
 }

@@ -374,6 +374,7 @@ test('Telegram: клиент заблокировал бота — ответ с
     ],
   );
   assert.equal(found?.channel, 'telegram');
+  assert.equal(found?.personalTelegram, false);
   assert.ok(found?.takeover);
 });
 

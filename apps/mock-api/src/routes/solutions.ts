@@ -71,7 +71,11 @@ import { AGENT_SPEC_MAX_TIMEOUT_MS } from '../platform/agent-spec.js';
 import { ensureExecutionReaper } from '../platform/execution-reaper.js';
 import type { ConnectionState } from '../builder/diagram.js';
 import { BotService, draftView, type BotOwner } from '../builder/bot-service.js';
-import { conversationChannel, conversationLink } from '../builder/owner-takeover.js';
+import {
+  conversationChannel,
+  conversationLink,
+  isBusinessChat,
+} from '../builder/owner-takeover.js';
 import { buildInbox } from '../builder/inbox.js';
 import { BuilderService, CHAT_HISTORY, type BuilderCaller } from '../builder/service.js';
 import type {
@@ -475,7 +479,12 @@ function ownerConversation(
 ) {
   const { ownerId: _owner, visitorId, ...rest } = item;
   // Канал — для «Ответить самому» (WhatsApp позже); сам id посетителя кабинету не нужен.
-  return { ...rest, channel: conversationChannel({ visitorId }) };
+  // `personalTelegram` — личный чат владельца (Telegram Business): метка и «Не отвечать в этом чате».
+  return {
+    ...rest,
+    channel: conversationChannel({ visitorId }),
+    personalTelegram: isBusinessChat({ visitorId }),
+  };
 }
 
 function ownerBotMessage(item: BotMessage) {

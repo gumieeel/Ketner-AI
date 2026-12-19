@@ -65,6 +65,8 @@ import {
 } from '@/features/google-templates/api';
 import { TelegramChannelCard } from './telegram-channel-card';
 import { WhatsAppChannelCard } from './whatsapp-channel-card';
+import { TelegramBusinessCard } from './telegram-business-card';
+import { telegramBusinessApi } from '@/features/telegram-business/api';
 import { ProcessDiagram } from './process-diagram';
 import { googleSheetsApi, type LeadDeliveryState } from '@/features/google/api';
 import { notionApi, type NotionLeadDelivery } from '@/features/notion/api';
@@ -245,6 +247,8 @@ function ShareSection({
       <TelegramChannelCard solutionId={details.solution.id} />
       {/* WhatsApp — пока пилот (канал закрыт для аккаунта — 503 — карточки нет). */}
       <WhatsAppChannelCard solutionId={details.solution.id} />
+      {/* Личный Telegram владельца (Telegram Business; закрыто для аккаунта — карточки нет). */}
+      <TelegramBusinessCard solutionId={details.solution.id} />
 
       <h3 className="mt-8 text-[16px] font-medium text-text">{t('builder.bot.today.title')}</h3>
       <dl className="mt-3 grid grid-cols-2 gap-3">
@@ -820,6 +824,10 @@ function ConversationsSection({
   // «Черновик» (docs/DRAFT_MODE.md): ждущий решения ответ агента в открытом разговоре.
   const [draft, setDraft] = useState<BotReplyDraftView | null>(null);
   const [channel, setChannel] = useState<ConversationChannel>('web');
+  // Личный чат владельца (Telegram Business): «Не отвечать в этом чате».
+  const [personal, setPersonal] = useState(false);
+  const [ignoring, setIgnoring] = useState(false);
+  const [ignored, setIgnored] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<unknown>(null);
   // «Удалить разговор»: сначала подтверждение, потом запрос; итог — строкой над списком.
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -828,6 +836,19 @@ function ConversationsSection({
   useEffect(() => {
     listBotConversations(id).then(setItems, setError);
   }, [id]);
+
+  const ignoreChat = async (conversationId: string) => {
+    setError(null);
+    setIgnoring(true);
+    try {
+      await telegramBusinessApi.ignoreConversation(conversationId);
+      setIgnored((current) => new Set(current).add(conversationId));
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setIgnoring(false);
+    }
+  };
 
   const remove = async (conversationId: string) => {
     setError(null);
@@ -858,12 +879,14 @@ function ConversationsSection({
       setMessages(null);
       setTakeover(null);
       setDraft(null);
+      setPersonal(false);
       try {
         const details = await fetchBotConversation(id, conversationId);
         setMessages(details.messages);
         setTakeover(details.takeover);
         setDraft(details.draft);
         setChannel(details.channel);
+        setPersonal(details.personalTelegram === true);
       } catch (caught) {
         setError(caught);
       }
@@ -964,6 +987,9 @@ function ConversationsSection({
                   {takenOver(item) ? (
                     <Badge tone="brand">{t('builder.bot.takeover.badge')}</Badge>
                   ) : null}
+                  {item.personalTelegram ? (
+                    <Badge tone="neutral">{t('builder.bot.personal.badge')}</Badge>
+                  ) : null}
                 </span>
                 <span className="text-muted">
                   {open === item.id
@@ -1047,6 +1073,32 @@ function ConversationsSection({
                         setMessages((current) => [...(current ?? []), ...added])
                       }
                     />
+                  ) : null}
+                  {messages !== null && personal ? (
+                    <div
+                      className="mt-4 rounded-lg border border-stroke px-4 py-3"
+                      data-testid="personal-telegram-chat"
+                    >
+                      {ignored.has(item.id) ? (
+                        <p role="status" className="text-[14px] leading-6 text-text">
+                          {t('builder.bot.personal.ignored')}
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <p className="text-[14px] leading-6 text-muted">
+                            {t('builder.bot.personal.about')}
+                          </p>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={ignoring}
+                            onClick={() => void ignoreChat(item.id)}
+                          >
+                            {t('builder.bot.personal.ignore')}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
                   ) : null}
                   {confirming === item.id ? (
                     <div role="alert" className="mt-4 rounded-lg bg-warning-soft px-4 py-3">
