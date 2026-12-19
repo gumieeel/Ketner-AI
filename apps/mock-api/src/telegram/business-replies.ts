@@ -37,9 +37,9 @@ import {
   type ExecutionJournal,
   type QueuedExecution,
 } from '../platform/journal.js';
-import type { TelegramBusinessChatStore } from './business-chat-store.js';
+import type { TelegramBusinessChat, TelegramBusinessChatStore } from './business-chat-store.js';
 import type { TelegramBusinessMessage } from './business-observer.js';
-import type { BusinessConnectionStore } from './business-store.js';
+import type { BusinessConnection, BusinessConnectionStore } from './business-store.js';
 
 /** Владелец написал сам — агент молчит в этом чате столько (1.6, п. 5; как «Ответить самому»). */
 export const OWNER_PAUSE_MS = 30 * 60_000;
@@ -397,11 +397,21 @@ export class BusinessReplies {
     const chats = this.deps.chats();
     if (!match || !connections || !chats) return 'no_channel';
     const chatId = Number(match[1]);
-    const connection = await connections.connectedForSolution(solutionId);
-    if (!connection || connection.mode === 'off' || !connection.userId) return 'no_channel';
+    // Подключение — то, где этот клиент писал (агент может отвечать в двух Telegram-аккаунтах);
+    // писал в обоих — где позже.
+    let connection: BusinessConnection | null = null;
+    let chat: TelegramBusinessChat | null = null;
+    for (const candidate of await connections.connectedForSolution(solutionId)) {
+      const row = await chats.get(candidate.id, chatId);
+      if (row && (!chat || (row.lastInboundAt ?? '') > (chat.lastInboundAt ?? ''))) {
+        connection = candidate;
+        chat = row;
+      }
+    }
+    if (!connection || !chat || connection.mode === 'off' || !connection.userId) {
+      return 'no_channel';
+    }
     if (!connection.canReply) return 'no_rights';
-    const chat = await chats.get(connection.id, chatId);
-    if (!chat) return 'no_channel';
     if (chat.ignoredAt) return 'ignored';
     if (!chat.lastInboundAt || this.now() - Date.parse(chat.lastInboundAt) >= REPLY_WINDOW_MS) {
       return 'outside_window';
@@ -427,6 +437,45 @@ export class BusinessReplies {
     return 'error';
   }
 
+  /**
+   * «Отвечать в этом чате» (шаг 1c-3): исключение снимается, и агент сразу берётся за чат — заводится
+   * разговор, иначе следующее сообщение снова прошло бы проверку «личное» и чат исключился бы опять.
+   * Только владельцу подключения. `false` — чата нет или он не был исключён.
+   */
+  async allowChat(userId: string, connectionId: string, chatId: number): Promise<boolean> {
+    const connections = this.deps.connections();
+    const chats = this.deps.chats();
+    if (!connections || !chats) return false;
+    const connection = await connections.get(connectionId);
+    if (!connection || connection.userId !== userId) return false;
+    if (!(await chats.unignore(connection.id, chatId))) return false;
+    const chat = await chats.get(connection.id, chatId);
+    const bots = this.deps.bots();
+    if (chat && !chat.conversationId && connection.solutionId && bots) {
+      const solution = await bots.channelBot(connection.solutionId, userId);
+      if (solution?.bot) {
+        const conversation = await bots.newConversation(solution, `tgb:${chatId}`);
+        await chats.setConversation(connection.id, chatId, conversation.id);
+      }
+    }
+    return true;
+  }
+
+  /**
+   * «Не отвечать в этом чате» из разговора Ketner (шаг 1c-3): чат исключается, агент молчит, черновиков
+   * нет. Только владельцу подключения. `false` — разговор не из личного чата владельца.
+   */
+  async ignoreConversation(userId: string, conversationId: string): Promise<boolean> {
+    const connections = this.deps.connections();
+    const chats = this.deps.chats();
+    if (!connections || !chats) return false;
+    const chat = await chats.byConversation(conversationId);
+    const connection = chat ? await connections.get(chat.connectionId) : null;
+    if (!chat || !connection || connection.userId !== userId) return false;
+    await chats.ignore(connection.id, chat.chatId, 'owner', new Date(this.now()).toISOString());
+    return true;
+  }
+
   /** Принятые и не взятые исполнения (процесс перезапустился): довести; старше суток — закрыть. */
   async sweep(limit = 20): Promise<number> {
     const journal = this.deps.journal();
@@ -435,6 +484,8 @@ export class BusinessReplies {
       triggerKind: 'channel_event',
       olderThanMs: BUSINESS_SWEEP_AFTER_MS,
       limit,
+      // Фильтр в запросе: иначе 20 исполнений канала Telegram заслоняли бы личные чаты (#240).
+      keyPrefix: 'tgb:',
     });
     let handled = 0;
     for (const execution of queued) {

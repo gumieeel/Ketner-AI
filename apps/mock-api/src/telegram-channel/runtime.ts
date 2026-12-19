@@ -738,6 +738,7 @@ export class TelegramChannelRuntime {
       triggerKind: 'channel_event',
       olderThanMs: SWEEP_AFTER_MS,
       limit,
+      keyPrefix: 'tg:',
     });
     let handled = 0;
     for (const execution of queued) {

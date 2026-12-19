@@ -49,6 +49,10 @@ export interface TelegramBusinessChatStore {
     reason: BusinessIgnoreReason,
     at: string,
   ): Promise<void>;
+  /** «Отвечать в этом чате»: исключение снимается. `false` — чат не был исключён. */
+  unignore(connectionId: string, chatId: number): Promise<boolean>;
+  /** Исключённые чаты подключения, новые сверху (не больше `limit`). */
+  listIgnored(connectionId: string, limit: number): Promise<TelegramBusinessChat[]>;
 }
 
 const empty = (connectionId: string, chatId: number): TelegramBusinessChat => ({
@@ -124,6 +128,22 @@ export class MemoryBusinessChatStore implements TelegramBusinessChatStore {
     const row = this.row(connectionId, chatId);
     row.ignoredAt = at;
     row.ignoreReason = reason;
+  }
+
+  async unignore(connectionId: string, chatId: number) {
+    const row = this.rows.get(this.key(connectionId, chatId));
+    if (!row?.ignoredAt) return false;
+    row.ignoredAt = null;
+    row.ignoreReason = null;
+    return true;
+  }
+
+  async listIgnored(connectionId: string, limit: number) {
+    return [...this.rows.values()]
+      .filter((row) => row.connectionId === connectionId && row.ignoredAt)
+      .sort((a, b) => (b.ignoredAt ?? '').localeCompare(a.ignoredAt ?? ''))
+      .slice(0, limit)
+      .map((row) => ({ ...row }));
   }
 }
 
@@ -238,5 +258,24 @@ export class PostgresBusinessChatStore implements TelegramBusinessChatStore {
              updated_at = now()`,
       [connectionId, chatId, at, reason],
     );
+  }
+
+  async unignore(connectionId: string, chatId: number) {
+    const rows = await this.sql.query(
+      `UPDATE telegram_business_chats SET ignored_at = NULL, ignore_reason = NULL, updated_at = now()
+        WHERE connection_id = $1 AND chat_id = $2 AND ignored_at IS NOT NULL RETURNING chat_id`,
+      [connectionId, chatId],
+    );
+    return rows.length > 0;
+  }
+
+  async listIgnored(connectionId: string, limit: number) {
+    const rows = await this.sql.query<ChatRow>(
+      `SELECT ${COLUMNS} FROM telegram_business_chats
+        WHERE connection_id = $1 AND ignored_at IS NOT NULL
+        ORDER BY ignored_at DESC LIMIT $2`,
+      [connectionId, limit],
+    );
+    return rows.map(toChat);
   }
 }

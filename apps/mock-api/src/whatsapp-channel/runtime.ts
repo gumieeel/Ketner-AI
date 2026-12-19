@@ -828,6 +828,7 @@ export class WhatsAppChannelRuntime {
       triggerKind: 'channel_event',
       olderThanMs: SWEEP_AFTER_MS,
       limit,
+      keyPrefix: 'wa:',
     });
     let handled = 0;
     for (const execution of queued) {

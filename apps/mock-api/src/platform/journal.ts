@@ -167,11 +167,16 @@ export interface ExecutionJournal {
   discard(executionId: string, userId: string): Promise<void>;
   /** Закрывает непринятое (`queued`) исполнение как отменённое: событие устарело. */
   cancelQueued(executionId: string, userId: string, reason: string): Promise<void>;
-  /** Принятые и не начатые исполнения вида `triggerKind`, ждущие дольше `olderThanMs`. */
+  /**
+   * Принятые и не начатые исполнения вида `triggerKind`, ждущие дольше `olderThanMs`. `keyPrefix` —
+   * только с таким началом ключа идемпотентности (`tg:`, `wa:`, `tgb:`): обход одного канала не
+   * ждёт за очередью другого.
+   */
   listQueued(input: {
     triggerKind: TriggerKind;
     olderThanMs: number;
     limit: number;
+    keyPrefix?: string;
   }): Promise<QueuedExecution[]>;
   event(
     executionId: string,
@@ -406,13 +411,20 @@ export class MemoryExecutionJournal implements ExecutionJournal {
     this.finishedAt.set(executionId, Date.now());
   }
 
-  async listQueued(input: { triggerKind: TriggerKind; olderThanMs: number; limit: number }) {
+  async listQueued(input: {
+    triggerKind: TriggerKind;
+    olderThanMs: number;
+    limit: number;
+    keyPrefix?: string;
+  }) {
     const now = Date.now();
     return [...this.executions.values()]
       .filter(
         (execution) =>
           execution.status === 'queued' &&
           execution.triggerKind === input.triggerKind &&
+          (input.keyPrefix === undefined ||
+            (execution.idempotencyKey ?? '').startsWith(input.keyPrefix)) &&
           now - (this.queuedAt.get(execution.id) ?? now) > input.olderThanMs,
       )
       .sort((a, b) => (this.queuedAt.get(a.id) ?? 0) - (this.queuedAt.get(b.id) ?? 0))
@@ -760,7 +772,12 @@ export class PostgresExecutionJournal implements ExecutionJournal {
     );
   }
 
-  async listQueued(input: { triggerKind: TriggerKind; olderThanMs: number; limit: number }) {
+  async listQueued(input: {
+    triggerKind: TriggerKind;
+    olderThanMs: number;
+    limit: number;
+    keyPrefix?: string;
+  }) {
     const rows = await this.sql.query<{
       id: string;
       user_id: string;
@@ -775,9 +792,10 @@ export class PostgresExecutionJournal implements ExecutionJournal {
          FROM executions
         WHERE status = 'queued' AND trigger_kind = $1 AND solution_id IS NOT NULL
           AND queued_at < now() - make_interval(secs => $2::double precision / 1000)
+          AND ($4::text IS NULL OR left(idempotency_key, length($4::text)) = $4::text)
         ORDER BY queued_at
         LIMIT $3`,
-      [input.triggerKind, input.olderThanMs, input.limit],
+      [input.triggerKind, input.olderThanMs, input.limit, input.keyPrefix ?? null],
     );
     return rows.map((row) => ({
       id: row.id,

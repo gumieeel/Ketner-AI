@@ -276,6 +276,29 @@ test('«Отправить»: от имени владельца, первый �
   assert.match(h.sent.at(-1)!.text, /— ИИ-помощник Салон «Лотос»$/);
 });
 
+test('один агент в двух Telegram-аккаунтах: ответ уходит через то подключение, где писал клиент (#240)', async () => {
+  const h = await setup();
+  // Второй аккаунт владельца подключён позже и тоже отвечает агентом bot-1.
+  await h.connections.save({
+    id: 'biz-conn-second',
+    userId: OWNER,
+    tgUserId: 502,
+    userChatId: 502,
+    canReply: true,
+    canReadMessages: false,
+    isEnabled: true,
+  });
+  await h.connections.setSolution(OWNER, 'biz-conn-second', 'bot-1');
+  assert.equal((await h.connections.connectedForSolution('bot-1')).length, 2);
+  // Клиент написал во второй аккаунт; раньше бралось «первое» подключение агента — `no_channel`.
+  await h.receive('Сколько стоит стрижка?', { business_connection_id: 'biz-conn-second' });
+  await h.bots.decideDraft(OWNER, h.notified.at(-1)!.draftId, { kind: 'send' });
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0]!.connectionId, 'biz-conn-second');
+  // Чата нет ни в одном подключении — канала нет.
+  assert.equal(await h.replies.notifyCustomer('bot-1', 'tgb:4242', 'Текст'), 'no_channel');
+});
+
 test('Telegram не принял сообщение с подписью — подпись достаётся следующему ответу', async () => {
   const h = await setup();
   await h.receive('Сколько стоит?');
@@ -519,7 +542,26 @@ test('обход доводит принятое и не взятое испол
   );
   assert.equal(h.notified.length, 0);
   assert.equal(await replies.sweep(), 0, 'свежее принятое обход не трогает');
-  for (const id of h.journal.queuedAt.keys()) h.journal.queuedAt.set(id, Date.now() - 2 * 60_000);
+  // Очередь канала Telegram (`tg:`) длиннее лимита обхода — личные чаты за ней не ждут (#240).
+  for (let i = 0; i < 25; i += 1) {
+    await h.journal.enqueue({
+      id: `exec_tg_${i}`,
+      userId: OWNER,
+      solutionId: 'bot-1',
+      solutionVersion: 1,
+      deploymentId: null,
+      triggerKind: 'channel_event',
+      triggerRef: `conversation:tg-${i}`,
+      idempotencyKey: `tg:ch:${i}`,
+      inputMeta: { channel: 'telegram' },
+      traceId: `exec_tg_${i}`,
+    });
+  }
+  for (const id of h.journal.queuedAt.keys()) h.journal.queuedAt.set(id, Date.now() - 3 * 60_000);
+  const [own] = [...h.journal.executions.values()].filter((item) =>
+    item.idempotencyKey?.startsWith('tgb:'),
+  );
+  h.journal.queuedAt.set(own!.id, Date.now() - 2 * 60_000);
   assert.equal(await replies.sweep(), 1);
   assert.equal(await replies.sweep(), 0, 'второй обход — ничего');
   assert.equal(h.notified.length, 1);
@@ -563,6 +605,26 @@ async function chatRules(store: TelegramBusinessChatStore): Promise<void> {
   assert.equal(ignored?.conversationId, 'conv-1');
   assert.equal((await store.get('bc-1', 44))?.ignoreReason, 'owner');
   assert.equal((await store.get('bc-1', 44))?.lastInboundAt, null);
+  // Список исключённых — новые сверху; «отвечать в этом чате» снимает исключение один раз.
+  assert.deepEqual(
+    (await store.listIgnored('bc-1', 10)).map((row) => [row.chatId, row.ignoreReason]),
+    [
+      [44, 'owner'],
+      [42, 'personal'],
+    ],
+  );
+  assert.equal((await store.listIgnored('bc-1', 1)).length, 1);
+  assert.equal(await store.unignore('bc-1', 42), true);
+  assert.equal(await store.unignore('bc-1', 42), false);
+  assert.equal(await store.unignore('bc-1', 4242), false);
+  const back = await store.get('bc-1', 42);
+  assert.equal(back?.ignoredAt, null);
+  assert.equal(back?.ignoreReason, null);
+  assert.equal(back?.conversationId, 'conv-1');
+  assert.deepEqual(
+    (await store.listIgnored('bc-1', 10)).map((row) => row.chatId),
+    [44],
+  );
 }
 
 test('чаты Telegram Business в памяти', async () => {

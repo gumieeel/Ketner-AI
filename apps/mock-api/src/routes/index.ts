@@ -90,6 +90,7 @@ import { createApiKeysRouter } from './api-keys.js';
 import { createGithubRouter } from './github.js';
 import { createGoogleIntegrationRouter } from './google-integration.js';
 import { channelWebhookUrl, createTelegramChannelRouter } from './telegram-channel.js';
+import { createTelegramBusinessRouter } from './telegram-business.js';
 import { notifyBrokenChannel } from '../telegram-channel/notices.js';
 import type { WhatsAppChannelStore } from '../whatsapp-channel/channel-store.js';
 import type { WhatsAppChatStore } from '../whatsapp-channel/chat-store.js';
@@ -1242,6 +1243,17 @@ export function createApiRouter(deps: ApiDeps): Router {
     });
     customerChannels.business = business;
     bot.attachBusinessReplies(business);
+    // Шаг 1c-3: карточка «Мой Telegram» — агент, режим, исключённые чаты.
+    router.use(
+      createTelegramBusinessRouter({
+        enabled: telegramBusinessEnabled,
+        connections: () => platformStores()?.businessConnections ?? null,
+        chats: () => platformStores()?.businessChats ?? null,
+        solutions: () => platformStores()?.builder ?? null,
+        replies: () => business,
+        botUsername: () => bot.botUsername,
+      }),
+    );
     if (telegramBusinessEnabled()) {
       startBusinessRepliesSweep(
         () => (telegramBusinessEnabled() ? business : null),

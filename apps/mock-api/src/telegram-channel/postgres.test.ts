@@ -69,6 +69,19 @@ test('журнал: queued → claim один раз → succeeded засчит�
     queued.map((item) => [item.id, item.idempotencyKey, item.inputMeta.messageId]),
     [['exec_a', 'tg:ch:1', 'm1']],
   );
+  // Фильтр по началу ключа — в запросе: обход личных чатов (`tgb:`) не видит канал Telegram.
+  const only = async (keyPrefix: string) =>
+    (
+      await journal.listQueued({
+        triggerKind: 'channel_event',
+        olderThanMs: 60_000,
+        limit: 10,
+        keyPrefix,
+      })
+    ).map((item) => item.id);
+  assert.deepEqual(await only('tg:'), ['exec_a']);
+  assert.deepEqual(await only('tgb:'), []);
+  assert.deepEqual(await only('wa:'), []);
 
   assert.equal(await journal.claim('exec_a', 'u-t', null), true);
   assert.equal(await journal.claim('exec_a', 'u-t', null), false, 'второй раз не берётся');
