@@ -71,11 +71,6 @@ export interface Booking {
   updatedAt: string;
 }
 
-/**
- * Строка для обхода копий в Google. `movedTo` — у перенесённой (`rescheduled`) записи: её новая
- * строка и кто подтвердил перенос. Решение владельца хранится в самой новой строке
- * (`confirmed_by = 'owner'`), поэтому обход знает, чьим решением отменяется прежнее событие.
- */
 /** Записей агента за период (`BookingStore.bookingCountsBetween`). */
 export interface BookingCount {
   ownerId: string;
@@ -83,6 +78,11 @@ export interface BookingCount {
   count: number;
 }
 
+/**
+ * Строка для обхода копий в Google. `movedTo` — у перенесённой (`rescheduled`) записи: её новая
+ * строка и кто подтвердил перенос. Решение владельца хранится в самой новой строке
+ * (`confirmed_by = 'owner'`), поэтому обход знает, чьим решением отменяется прежнее событие.
+ */
 export interface UnsyncedBooking extends Booking {
   movedTo: { id: string; confirmedBy: 'auto' | 'owner' } | null;
 }

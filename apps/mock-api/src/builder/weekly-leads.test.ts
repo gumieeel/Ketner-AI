@@ -15,6 +15,7 @@ import {
   savedMinutes,
   sendWeeklyLeadSummaries,
   weeklyLeadsLetter,
+  weeklyValueTelegram,
   type WeeklyLeadsDeps,
 } from './weekly-leads.js';
 
@@ -214,7 +215,14 @@ test('сводка: одно письмо владельцу с заявками
   await lead('s1', 'alice', { at: '2026-12-13T19:00:00.000Z' }); // уже следующая неделя
 
   const result = await sendWeeklyLeadSummaries(deps);
-  assert.deepEqual(result, { week: '2026-12-07', sent: 1, skipped: 2, failed: 0 });
+  assert.deepEqual(result, {
+    week: '2026-12-07',
+    sent: 1,
+    skipped: 2,
+    failed: 0,
+    telegramSent: 0,
+    telegramFailed: 0,
+  });
   assert.equal(mails.length, 1);
   const [mail] = mails;
   assert.equal(mail?.to, 'alice@example.com');
@@ -243,6 +251,8 @@ test('сводка: одно письмо владельцу с заявками
     sent: 0,
     skipped: 3,
     failed: 0,
+    telegramSent: 0,
+    telegramFailed: 0,
   });
   assert.equal(mails.length, 1);
 });
@@ -270,6 +280,8 @@ test('сводка: письмо не ушло — отметка снята, с
     sent: 0,
     skipped: 0,
     failed: 1,
+    telegramSent: 0,
+    telegramFailed: 0,
   });
   assert.ok(logs.some((line) => line.includes('EENVELOPE')));
   assert.ok(logs.every((line) => !line.includes('alice@example.com')));
@@ -339,7 +351,14 @@ test('сводка: владелец без заявок, но с вопроса
   await unanswered('s3', 'bob', 'Где вы?'); // Боб выключил сводку
 
   const result = await sendWeeklyLeadSummaries(deps);
-  assert.deepEqual(result, { week: '2026-12-07', sent: 1, skipped: 1, failed: 0 });
+  assert.deepEqual(result, {
+    week: '2026-12-07',
+    sent: 1,
+    skipped: 1,
+    failed: 0,
+    telegramSent: 0,
+    telegramFailed: 0,
+  });
   const mail = mails[0]!;
   assert.equal(mail.to, 'dave@example.com');
   // Ответов в неделе — 4 (три «нет в данных» и один обычный).
@@ -428,7 +447,14 @@ test('сводка: служебный бот-канарейка (skipSolutions)
 
   const result = await sendWeeklyLeadSummaries(deps);
   // У Дейва остался только бот-канарейка — письма нет совсем.
-  assert.deepEqual(result, { week: '2026-12-07', sent: 1, skipped: 0, failed: 0 });
+  assert.deepEqual(result, {
+    week: '2026-12-07',
+    sent: 1,
+    skipped: 0,
+    failed: 0,
+    telegramSent: 0,
+    telegramFailed: 0,
+  });
   assert.equal(mails.length, 1);
   assert.equal(mails[0]!.to, 'alice@example.com');
   assert.equal(mails[0]!.subject, 'Агенты за неделю: ответов 0, заявок 1');
@@ -512,6 +538,8 @@ test('отчёт о пользе: только ответы и записи, б�
     sent: 1,
     skipped: 0,
     failed: 0,
+    telegramSent: 0,
+    telegramFailed: 0,
   });
   const mail = mails[0]!;
   assert.equal(mail.to, 'dave@example.com');
@@ -585,4 +613,114 @@ test('отчёт о пользе: имя и всё, что ввёл посети
   assert.match(letter.html, /Здравствуйте, &#60;b&#62;Алиса&#60;\/b&#62;!/);
   // 15 × 2 + 1 × 5 = 35 минут — полчаса.
   assert.match(letter.text, /Это примерно 0,5 ч вашего времени/);
+});
+
+// ── Короткий отчёт в боте Ketner (4a-2) ───────────────────────────────────────────────────────
+
+test('отчёт в боте: числа недели, агенты строкой, имена экранированы для Telegram HTML', () => {
+  const agent = (name: string, answers: number, bookings = 0, count = 0, unanswered = 0) => ({
+    name,
+    answers,
+    bookings,
+    count,
+    unanswered,
+  });
+  const html = weeklyValueTelegram({
+    week: { from: '2026-12-06T19:00:00.000Z', to: '2026-12-13T19:00:00.000Z' },
+    agents: [
+      agent('<a href="https://evil.test">Цветы</a> & <b>Ко</b>', 30, 3, 2, 1),
+      agent('', 10),
+      ...Array.from({ length: 5 }, (_, index) => agent(`Бот ${index}`, 0)),
+    ],
+  });
+  assert.equal(
+    html,
+    [
+      '📊 <b>Итоги недели</b> — с 7 декабря по 13 декабря',
+      'Агенты ответили клиентам: 40',
+      'Записали клиентов: 3',
+      'Заявок: 2',
+      'Не нашли ответа в ваших данных: 1',
+      'Это примерно 1,5 ч вашего времени (оценка: 2 мин на ответ, 5 мин на запись).',
+      '',
+      '«&lt;a href="https://evil.test"&gt;Цветы&lt;/a&gt; &amp; &lt;b&gt;Ко&lt;/b&gt;» — ответов 30, записей 3, заявок 2',
+      '«Агент» — ответов 10, записей 0, заявок 0',
+      '«Бот 0» — ответов 0, записей 0, заявок 0',
+      '«Бот 1» — ответов 0, записей 0, заявок 0',
+      '«Бот 2» — ответов 0, записей 0, заявок 0',
+      'И ещё агентов: 2',
+      '',
+      'Заявки и вопросы без ответа — в кабинете.',
+    ].join('\n'),
+  );
+  // Один агент, без записей, заявок и вопросов: без списка агентов и без строки про кабинет.
+  assert.equal(
+    weeklyValueTelegram({
+      week: { from: '2026-12-06T19:00:00.000Z', to: '2026-12-13T19:00:00.000Z' },
+      agents: [agent('Бот', 5)],
+    }),
+    '📊 <b>Итоги недели</b> — с 7 декабря по 13 декабря\nАгенты ответили клиентам: 5\nЗаявок: 0',
+  );
+});
+
+test('отчёт в боте: и с почтой, и без неё (вход через Telegram); выключил — нет; повтор — нет', async () => {
+  const { lead, unanswered, deps, mails } = await world();
+  await lead('s1', 'alice');
+  await lead('s3', 'bob'); // выключил сводку
+  await lead('s4', 'carol'); // почты нет, Telegram есть
+  await unanswered('s5', 'dave', 'Есть парковка?'); // Telegram не привязан
+  const sent: Array<{ userId: string; html: string }> = [];
+  deps.telegram = {
+    canNotify: (userId) => userId !== 'dave',
+    async notifyOwner(userId, html) {
+      sent.push({ userId, html });
+    },
+  };
+
+  assert.deepEqual(await sendWeeklyLeadSummaries(deps), {
+    week: '2026-12-07',
+    sent: 2,
+    skipped: 2,
+    failed: 0,
+    telegramSent: 2,
+    telegramFailed: 0,
+  });
+  assert.deepEqual(sent.map((item) => item.userId).sort(), ['alice', 'carol']);
+  assert.match(sent.find((item) => item.userId === 'carol')!.html, /Заявок: 1/);
+  assert.deepEqual(mails.map((mail) => mail.to).sort(), ['alice@example.com', 'dave@example.com']);
+
+  // Повторный обход той же недели — ни письма, ни сообщения.
+  const again = await sendWeeklyLeadSummaries(deps);
+  assert.equal(again?.telegramSent, 0);
+  assert.equal(again?.sent, 0);
+  assert.equal(sent.length, 2);
+});
+
+test('отчёт в боте: не ушло — отметка снята, следующий обход отправляет; без почтового сервиса — только бот', async () => {
+  const { lead, deps, mails, logs } = await world({ mailKind: 'none' });
+  await lead('s1', 'alice');
+  let failures = 1;
+  const sent: string[] = [];
+  deps.telegram = {
+    canNotify: () => true,
+    async notifyOwner(userId) {
+      if (failures > 0) {
+        failures -= 1;
+        throw Object.assign(new Error('Telegram не принял alice'), { code: 'ETELEGRAM' });
+      }
+      sent.push(userId);
+    },
+  };
+  assert.deepEqual(await sendWeeklyLeadSummaries(deps), {
+    week: '2026-12-07',
+    sent: 0,
+    skipped: 0,
+    failed: 0,
+    telegramSent: 0,
+    telegramFailed: 1,
+  });
+  assert.ok(logs.some((line) => line.includes('ETELEGRAM')));
+  assert.equal((await sendWeeklyLeadSummaries(deps))?.telegramSent, 1);
+  assert.deepEqual(sent, ['alice']);
+  assert.equal(mails.length, 0);
 });
