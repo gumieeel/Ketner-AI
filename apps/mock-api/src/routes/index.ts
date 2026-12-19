@@ -593,28 +593,34 @@ export function createApiRouter(deps: ApiDeps): Router {
     activeBilling.credits.onCharged = (userId) => notifier.check(userId);
   }
 
-  // Сводка заявок за неделю (builder/weekly-leads.ts): обход раз в час, письма — по понедельникам.
-  // Только с хранилищами в Postgres: отметка «отправлено» должна пережить перезапуск и второй процесс.
-  if (mailer.kind !== 'none') {
-    startWeeklyLeadsSweep(
-      {
-        store: () => platformStores()?.builder ?? null,
-        // Записи агентов — строка «записали» отчёта о пользе (4a).
-        bookings: () => platformStores()?.bookings ?? null,
-        claims: () => platformStores()?.counters ?? null,
-        users: activeUserStore,
-        optedOut: (userId) => activeBilling.prefsOf(userId).weeklyLeads === false,
-        mailer,
-        siteUrl,
-        // Бот-канарейка (ops/canary.ts) — служебный: его вопросы без ответа владельцу не нужны.
-        skipSolutions: async () => {
-          const slug = config.canaryBotSlug?.trim().toLowerCase();
-          const canary = slug ? await platformStores()?.builder.getSolutionBySlug(slug) : null;
-          return new Set(canary ? [canary.id] : []);
-        },
+  // Сводка заявок за неделю (builder/weekly-leads.ts): обход раз в час, письма и короткий отчёт в
+  // боте Ketner — по понедельникам. Без почты — только бот (вход через Telegram). Только с
+  // хранилищами в Postgres: отметка «отправлено» должна пережить перезапуск и второй процесс.
+  startWeeklyLeadsSweep(
+    {
+      store: () => platformStores()?.builder ?? null,
+      // Записи агентов — строка «записали» отчёта о пользе (4a).
+      bookings: () => platformStores()?.bookings ?? null,
+      claims: () => platformStores()?.counters ?? null,
+      users: activeUserStore,
+      optedOut: (userId) => activeBilling.prefsOf(userId).weeklyLeads === false,
+      mailer,
+      telegram: {
+        canNotify: (userId) => (deps.botService ?? telegramBotService).canNotifyUser(userId),
+        notifyOwner: (userId, html) =>
+          (deps.botService ?? telegramBotService).notifyOwner(userId, html),
       },
-      () => platformStores()?.counters instanceof PostgresCounterStore,
-    );
+      siteUrl,
+      // Бот-канарейка (ops/canary.ts) — служебный: его вопросы без ответа владельцу не нужны.
+      skipSolutions: async () => {
+        const slug = config.canaryBotSlug?.trim().toLowerCase();
+        const canary = slug ? await platformStores()?.builder.getSolutionBySlug(slug) : null;
+        return new Set(canary ? [canary.id] : []);
+      },
+    },
+    () => platformStores()?.counters instanceof PostgresCounterStore,
+  );
+  if (mailer.kind !== 'none') {
     // Письма активации (очередь J, builder/activation-emails.ts): обход раз в час, пока выключатель
     // в /admin не включён — ничего. Тоже только с хранилищами в Postgres.
     startActivationSweep(

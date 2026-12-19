@@ -18,6 +18,10 @@
  * - Одно письмо на владельца за неделю, и при нескольких процессах: отметка
  *   `weekly-leads:<userId>:<неделя>` ставится до отправки (`CounterStore.claim`, `ketner_docs`), не
  *   ушло — отметка снимается, следующий обход попробует снова. Старые отметки чистит очистка счётчиков.
+ * - То же коротко — в боте Ketner (4a-2, `weeklyValueTelegram`), если Telegram привязан: без заявок и
+ *   вопросов поимённо, только числа. Своя отметка `value-report:<userId>:<неделя>`, тот же
+ *   выключатель; уходит и владельцу без почты (вход через Telegram). Текст — Telegram HTML,
+ *   имена агентов экранированы.
  * - Письма уходят по одному (как остальные письма владельцу, services/mailer.ts); адреса `@telegram.invalid`
  *   (вход через Telegram без почты) пропускаются.
  *
@@ -48,6 +52,10 @@ export const WEEKLY_UNANSWERED_PER_AGENT = 5;
 export const WEEKLY_UNANSWERED_SCAN = 100;
 /** Префикс отметок «письмо за неделю ушло» в `ketner_docs` (очистка — billing/cost-counters.ts). */
 export const WEEKLY_LEADS_CLAIM_PREFIX = 'weekly-leads:';
+/** Префикс отметок «короткий отчёт в боте Ketner за неделю ушёл» (очистка — та же). */
+export const VALUE_REPORT_CLAIM_PREFIX = 'value-report:';
+/** Агентов в коротком отчёте в боте — не больше; остальные — «и ещё N». */
+export const VALUE_REPORT_AGENTS = 5;
 /** Норма отчёта о пользе: минут владельца на один ответ клиенту (PRODUCT_V2.md, 4.2). */
 export const MINUTES_PER_ANSWER = 2;
 /** Норма отчёта о пользе: минут владельца на одну запись клиента. */
@@ -191,6 +199,67 @@ export function savedHoursLabel(minutes: number): string | null {
   return `${String(halves / 2).replace('.', ',')} ч`;
 }
 
+/** «с 7 декабря по 13 декабря» — неделя сводки по её поясу. */
+function periodLabel(week: Pick<WeeklyWindow, 'from' | 'to'>): string {
+  return `с ${dayLabel(week.from)} по ${dayLabel(new Date(Date.parse(week.to) - DAY).toISOString())}`;
+}
+
+/** Экранирование для Telegram HTML (`parse_mode: 'HTML'`): `&`, `<`, `>`. */
+const escapeTelegram = (value: string) =>
+  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+export type WeeklyAgentCounts = Pick<
+  WeeklyAgent,
+  'name' | 'answers' | 'bookings' | 'count' | 'unanswered'
+>;
+
+/**
+ * Короткий отчёт о пользе в боте Ketner (4a-2): те же числа, что в начале письма, и до
+ * `VALUE_REPORT_AGENTS` агентов строкой. Заявок и вопросов поимённо нет — они в кабинете (кнопка
+ * сообщения) и в письме. Telegram HTML: имена агентов экранированы.
+ */
+export function weeklyValueTelegram(input: {
+  week: Pick<WeeklyWindow, 'from' | 'to'>;
+  agents: WeeklyAgentCounts[];
+}): string {
+  const sum = (field: 'answers' | 'bookings' | 'count' | 'unanswered') =>
+    input.agents.reduce((total, agent) => total + agent[field], 0);
+  const answers = sum('answers');
+  const bookings = sum('bookings');
+  const total = sum('count');
+  const unanswered = sum('unanswered');
+  const lines = [
+    `📊 <b>Итоги недели</b> — ${periodLabel(input.week)}`,
+    `Агенты ответили клиентам: ${answers}`,
+    ...(bookings > 0 ? [`Записали клиентов: ${bookings}`] : []),
+    `Заявок: ${total}`,
+    ...(unanswered > 0 ? [`Не нашли ответа в ваших данных: ${unanswered}`] : []),
+  ];
+  const hours = savedHoursLabel(savedMinutes(answers, bookings));
+  if (hours) {
+    lines.push(
+      `Это примерно ${hours} вашего времени (оценка: ${MINUTES_PER_ANSWER} мин на ответ${
+        bookings > 0 ? `, ${MINUTES_PER_BOOKING} мин на запись` : ''
+      }).`,
+    );
+  }
+  if (input.agents.length > 1) {
+    lines.push('');
+    for (const agent of input.agents.slice(0, VALUE_REPORT_AGENTS)) {
+      const parts = [`ответов ${agent.answers}`];
+      if (bookings > 0) parts.push(`записей ${agent.bookings}`);
+      parts.push(`заявок ${agent.count}`);
+      lines.push(`«${escapeTelegram(oneLine(agent.name, 60) || 'Агент')}» — ${parts.join(', ')}`);
+    }
+    const more = input.agents.length - VALUE_REPORT_AGENTS;
+    if (more > 0) lines.push(`И ещё агентов: ${more}`);
+  }
+  if (total > 0 || unanswered > 0) {
+    lines.push('', 'Заявки и вопросы без ответа — в кабинете.');
+  }
+  return lines.join('\n');
+}
+
 export interface WeeklyLetter {
   subject: string;
   text: string;
@@ -214,9 +283,7 @@ export function weeklyLeadsLetter(input: {
   const bookings = sum('bookings');
   const total = sum('count');
   const unanswered = sum('unanswered');
-  const period = `с ${dayLabel(input.week.from)} по ${dayLabel(
-    new Date(Date.parse(input.week.to) - DAY).toISOString(),
-  )}`;
+  const period = periodLabel(input.week);
   const name = input.userName ? oneLine(input.userName, 60) : '';
   const agentName = (agent: WeeklyAgent) => `«${oneLine(agent.name, 80) || 'Агент'}»`;
   // Абзацы: строки абзаца — через перевод строки в тексте и <br> в HTML.
@@ -305,6 +372,14 @@ export interface WeeklyLeadsDeps {
   /** Владелец выключил сводку в настройках. */
   optedOut: (userId: string) => boolean;
   mailer: Mailer;
+  /**
+   * Бот Ketner: короткий отчёт (4a-2). `canNotify` — бот настроен и Telegram владельца привязан;
+   * `notifyOwner` бросает, если сообщение не ушло (отметка снимается, следующий обход повторит).
+   */
+  telegram?: {
+    canNotify: (userId: string) => boolean;
+    notifyOwner: (userId: string, html: string) => Promise<unknown>;
+  };
   siteUrl: () => string;
   now?: () => number;
   log?: (message: string) => void;
@@ -314,9 +389,13 @@ export interface WeeklyLeadsDeps {
 
 export interface WeeklyLeadsResult {
   week: string;
+  /** Письма. */
   sent: number;
   skipped: number;
   failed: number;
+  /** Короткие отчёты в боте Ketner. */
+  telegramSent: number;
+  telegramFailed: number;
 }
 
 interface AgentCounts {
@@ -364,8 +443,8 @@ function byOwner(counts: {
 
 /**
  * Разослать сводки за только что закончившуюся неделю. Вне окна (понедельник 09:00 — вторник 23:59
- * по UTC+5) и до первой недели — ничего (`null`). Можно вызывать сколько угодно раз: письмо
- * владельцу за неделю — одно.
+ * по UTC+5) и до первой недели — ничего (`null`). Можно вызывать сколько угодно раз: письмо и
+ * сообщение в боте владельцу за неделю — по одному.
  */
 export async function sendWeeklyLeadSummaries(
   deps: WeeklyLeadsDeps,
@@ -374,9 +453,17 @@ export async function sendWeeklyLeadSummaries(
   const week = previousWeek(deps.now?.() ?? Date.now());
   const store = deps.store();
   const claims = deps.claims();
-  if (!week.due || !store || !claims || deps.mailer.kind === 'none') return null;
+  const email = deps.mailer.kind !== 'none';
+  if (!week.due || !store || !claims || (!email && !deps.telegram)) return null;
 
-  const result: WeeklyLeadsResult = { week: week.key, sent: 0, skipped: 0, failed: 0 };
+  const result: WeeklyLeadsResult = {
+    week: week.key,
+    sent: 0,
+    skipped: 0,
+    failed: 0,
+    telegramSent: 0,
+    telegramFailed: 0,
+  };
   const skip = (await deps.skipSolutions?.()) ?? new Set<string>();
   const kept = <T extends { solutionId: string }>(counts: T[]) =>
     counts.filter((count) => !skip.has(count.solutionId));
@@ -387,7 +474,36 @@ export async function sendWeeklyLeadSummaries(
     leads: kept(await store.leadCountsBetween(week.from, week.to)),
     unanswered: kept(await store.unansweredCountsBetween(week.from, week.to)),
   });
+  const errorCode = (error: unknown) => {
+    const code = (error as { code?: unknown } | null)?.code;
+    return typeof code === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(code) ? code : 'error';
+  };
+  // Сначала короткий отчёт в боте: ему не нужны заявки поимённо, только числа.
   for (const [ownerId, counts] of owners) {
+    if (!deps.telegram?.canNotify(ownerId) || deps.optedOut(ownerId)) continue;
+    const key = `${VALUE_REPORT_CLAIM_PREFIX}${ownerId}:${week.key}`;
+    if (!(await claims.claim(key))) continue;
+    try {
+      const agents = [...counts]
+        .sort((a, b) => b.answers - a.answers || b.leads - a.leads)
+        .map((count) => ({
+          name: count.name,
+          answers: count.answers,
+          bookings: count.bookings,
+          count: count.leads,
+          unanswered: count.unanswered,
+        }));
+      await deps.telegram.notifyOwner(ownerId, weeklyValueTelegram({ week, agents }));
+      result.telegramSent += 1;
+    } catch (error) {
+      await claims.release(key).catch(() => undefined);
+      result.telegramFailed += 1;
+      log(
+        `[leads] отчёт в боте за неделю ${week.key} для ${ownerId} не отправлен: ${errorCode(error)}`,
+      );
+    }
+  }
+  for (const [ownerId, counts] of email ? owners : []) {
     const user = deps.users.findById(ownerId);
     if (!user?.email || NO_EMAIL.test(user.email) || deps.optedOut(ownerId)) {
       result.skipped += 1;
@@ -446,17 +562,12 @@ export async function sendWeeklyLeadSummaries(
       // Не ушло — отметку снимаем: следующий обход этой недели попробует снова.
       await claims.release(key).catch(() => undefined);
       result.failed += 1;
-      const code = (error as { code?: unknown } | null)?.code;
-      log(
-        `[leads] сводка за неделю ${week.key} для ${ownerId} не отправлена: ${
-          typeof code === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(code) ? code : 'error'
-        }`,
-      );
+      log(`[leads] сводка за неделю ${week.key} для ${ownerId} не отправлена: ${errorCode(error)}`);
     }
   }
-  if (result.sent || result.failed) {
+  if (result.sent || result.failed || result.telegramSent || result.telegramFailed) {
     log(
-      `[leads] сводка за неделю ${week.key}: отправлено ${result.sent}, не отправлено ${result.failed}, пропущено ${result.skipped}`,
+      `[leads] сводка за неделю ${week.key}: отправлено ${result.sent}, не отправлено ${result.failed}, пропущено ${result.skipped}; в боте — отправлено ${result.telegramSent}, не отправлено ${result.telegramFailed}`,
     );
   }
   return result;
@@ -484,7 +595,7 @@ export function startWeeklyLeadsSweep(
     try {
       const result = await sendWeeklyLeadSummaries(deps);
       // Всё ушло — до следующей недели этот процесс базу не спрашивает.
-      if (result && result.failed === 0) doneWeek = result.week;
+      if (result && result.failed === 0 && result.telegramFailed === 0) doneWeek = result.week;
     } catch (error) {
       console.error('[leads] обход сводки за неделю не выполнен:', error);
     } finally {

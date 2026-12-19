@@ -253,6 +253,10 @@ test('счётчики в Postgres: отметка сигнала одна на 
   await store.claim('weekly-leads:u1:2026-08-03');
   await store.claim('weekly-leads:u1:2026-11-30');
   await age('weekly-leads:u1:2026-08-03', 61);
+  // Отметки короткого отчёта в боте Ketner (4a-2) — так же.
+  await store.claim('value-report:u1:2026-08-03');
+  await store.claim('value-report:u1:2026-11-30');
+  await age('value-report:u1:2026-08-03', 61);
   // Напоминания о пилотах (billing/pilot-reminders.ts) — как суточные.
   await store.claim('pilot-reminder:u1:2026-08-01');
   await store.claim('pilot-ended:u1:2026-12-20');
@@ -270,7 +274,7 @@ test('счётчики в Postgres: отметка сигнала одна на 
   await store.claim('ops-alert:http_5xx::490000');
   await age('ops-alert:n8n::81234', 61);
   const removed = await store.purge(COUNTER_RETENTION);
-  assert.equal(removed, 10);
+  assert.equal(removed, 11);
   const left = await sql.runner.query<{ id: string }>(
     `SELECT id FROM ketner_docs WHERE namespace = 'cost_counters' ORDER BY id`,
   );
@@ -284,6 +288,7 @@ test('счётчики в Postgres: отметка сигнала одна на 
       'pay-mail:evt_new:cancelled',
       'pilot-ended:u1:2026-12-20',
       'tier-alert:u1:2026-12-01:warning',
+      'value-report:u1:2026-11-30',
       'weekly-leads:u1:2026-11-30',
     ],
     'суточные старше 60 дней и месячные старше 400 удалены; свежие и текущий месяц — нет',
