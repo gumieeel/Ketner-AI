@@ -1,0 +1,22 @@
+{
+  "salon": {
+    "name": "Салон «Лотос»",
+    "purpose": "Парикмахерская и маникюр: стрижки, окрашивание, маникюр, запись на время.",
+    "language": "ru"
+  },
+  "flowers": {
+    "name": "Цветы у Марины",
+    "purpose": "Цветочный магазин: букеты, доставка по городу, оформление праздников.",
+    "language": "ru"
+  },
+  "repair": {
+    "name": "Мастер на час Сергей",
+    "purpose": "Мелкий ремонт на дому: сантехника, электрика, сборка мебели.",
+    "language": "ru"
+  },
+  "tutor": {
+    "name": "English with Anna",
+    "purpose": "Private English lessons online for adults and teenagers, trial lesson, packages.",
+    "language": "en"
+  }
+}

@@ -1130,6 +1130,34 @@ test('с пользователя списывается не больше об�
   assert.equal(usage.getRunRecords('u-capped', 'an-cap').at(-1)?.estimatedCost, 0.05);
 });
 
+test('служебная задача: латинский английский текст не «исправляется» как русский в другой раскладке', async () => {
+  const usage = newUsage();
+  const credits = memoryCredits();
+  const calls: Call[] = [];
+  const gateway = makeGateway(
+    fakeOpenRouter(okStream('{}', { cost: 0.001 }), calls),
+    usage,
+    credits,
+  );
+  setBalance(credits, 'u-layout', 'credits', 1000);
+  // «ult» в «adults» в раскладке ЙЦУКЕН — «где»: раньше весь текст уходил модели кириллицей.
+  const text = 'Private English lessons for adults. Message: how much is a package?';
+  const out = await run(
+    gateway,
+    request({
+      userId: 'u-layout',
+      userPlan: 'credits',
+      modelId: 'ketner-pro',
+      strictModel: true,
+      task: discoveryTask('user', 'an-layout'),
+      messages: [{ role: 'user', content: text }],
+    }),
+  );
+  assertNoError(out);
+  const sent = calls[0]!.messages.filter((message) => message.role === 'user').at(-1)?.content;
+  assert.equal(sent, text);
+});
+
 // ─── Помощник Builder (assistant) ────────────────────────────────────────────────────
 
 test('помощник: настройки дописываются к промпту чата, модель выбирает Auto, кэш не используется', async () => {

@@ -13,9 +13,12 @@
  *    Telegram) — только время: агент молчит в этом чате 30 минут;
  * 3. клиент: время последнего входящего (окно 24 часа); чат исключён или владелец писал сам меньше
  *    30 минут назад — тишина; не текст — тишина; ограничения частоты — тишина;
- * 4. разговор чата (или новый, visitor_id `tgb:<chat_id>`), исполнение `queued` с ключом
+ * 4. новый чат (разговора ещё нет) — проверка «личное» моделью (шаг 1c-2b,
+ *    builder/personal-check.ts): «личное» — чат исключается, текст не сохраняется; «не понять» или
+ *    сбой — ничего не сохраняется, следующее сообщение проверяется снова;
+ * 5. разговор чата (или новый, visitor_id `tgb:<chat_id>`), исполнение `queued` с ключом
  *    `tgb:<подключение>:<update_id>` (повтор Telegram второго черновика не даёт), сообщение клиента;
- * 5. обработка в фоне: `BotService.channelReply` (черновик и кнопки владельцу — тем же путём, что у
+ * 6. обработка в фоне: `BotService.channelReply` (черновик и кнопки владельцу — тем же путём, что у
  *    сайта и канала Telegram). Обход раз в минуту доводит принятые и не взятые исполнения.
  *
  * Доставка (`notifyCustomer`): только действующему подключению этого агента, с правом `can_reply`,
@@ -51,6 +54,8 @@ const STALE_EVENT_MS = 24 * 60 * 60_000;
 const RATE_WINDOW_MS = 10 * 60_000;
 const PER_CHAT_MESSAGES = 20;
 const PER_CONNECTION_MESSAGES = 300;
+/** Проверок «личное» на подключение за окно (каждая — вызов модели за счёт Ketner). */
+const PER_CONNECTION_CHECKS = 60;
 
 /** Подпись первого ответа агента в чате (решение владельца 19.12.2026, раздел 7, п. 1). */
 export function aiSignature(agentName: string): string {
@@ -68,6 +73,9 @@ export type BusinessMessageOutcome =
   | 'owner_active'
   | 'not_text'
   | 'rate_limited'
+  | 'personal'
+  | 'unsure'
+  | 'check_failed'
   | 'unavailable'
   | 'duplicate'
   | 'accepted'
@@ -87,7 +95,13 @@ export interface BusinessRepliesDeps {
   now?: () => number;
   /** `false` — после приёма обработка не запускается (тесты: процесс «умер» до обработки). */
   autoProcess?: boolean;
+  /** Пауза перед повтором проверки «личное» (тесты — без ожидания). */
+  sleep?: (ms: number) => Promise<void>;
 }
+
+/** Повторы проверки «личное», когда у владельца уже идёт другой вызов модели (лимит параллельности). */
+const CHECK_RETRIES = 2;
+const CHECK_RETRY_MS = 2_000;
 
 const shortId = (id: string) => createHash('sha256').update(id).digest('hex').slice(0, 8);
 
@@ -101,6 +115,7 @@ export class BusinessReplies {
   private readonly now: () => number;
   private readonly perChat: RateLimiter;
   private readonly perConnection: RateLimiter;
+  private readonly checks: RateLimiter;
   /** Идущие обработки (тесты ждут их). */
   readonly pending = new Set<Promise<void>>();
 
@@ -109,6 +124,7 @@ export class BusinessReplies {
     this.now = deps.now ?? Date.now;
     this.perChat = new RateLimiter(RATE_WINDOW_MS, PER_CHAT_MESSAGES, this.now);
     this.perConnection = new RateLimiter(RATE_WINDOW_MS, PER_CONNECTION_MESSAGES, this.now);
+    this.checks = new RateLimiter(RATE_WINDOW_MS, PER_CONNECTION_CHECKS, this.now);
   }
 
   /** Все фоновые обработки завершились (тесты). */
@@ -187,6 +203,34 @@ export class BusinessReplies {
     if (!bots || !journal) return 'unavailable';
     const solution = await bots.channelBot(connection.solutionId, connection.userId);
     if (!solution?.bot) return 'no_agent';
+
+    // Новый чат: сначала проверка «личное» (1.6, п. 2). Чат, за который агент уже взялся, не
+    // проверяется — в том числе после смены агента.
+    if (!chat.conversationId) {
+      if (this.checks.isLimited(connection.id)) return 'rate_limited';
+      this.checks.record(connection.id);
+      let checked = await bots.checkBusinessChat(solution, content, `tgb-check-${randomUUID()}`);
+      // Владелец на тарифе с одним вызовом за раз: пока пишется черновик другого чата, проверка
+      // получает `concurrency_limit` — подождать и повторить, а не терять сообщение клиента.
+      for (let retry = 1; retry <= CHECK_RETRIES && checked.code === 'concurrency_limit'; retry++) {
+        await (this.deps.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms))))(
+          CHECK_RETRY_MS * retry,
+        );
+        checked = await bots.checkBusinessChat(solution, content, `tgb-check-${randomUUID()}`);
+      }
+      if (checked.verdict === 'personal') {
+        await chats.ignore(connection.id, chatId, 'personal', at);
+        this.log(`[telegram-business] ${shortId(connection.id)}: новый чат — личное, исключён`);
+        return 'personal';
+      }
+      if (checked.verdict === 'unsure') return 'unsure';
+      if (checked.verdict !== 'business') {
+        this.log(
+          `[telegram-business] ${shortId(connection.id)}: проверка «личное» не прошла (${checked.code ?? 'error'})`,
+        );
+        return checked.code === 'no_agent' ? 'no_agent' : 'check_failed';
+      }
+    }
 
     // Разговор чата; агент сменился (разговор другого решения) — новый.
     let conversation: BotConversation | null = chat.conversationId

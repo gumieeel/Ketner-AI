@@ -65,10 +65,26 @@ async function setup(options: { canReply?: boolean } = {}) {
   const store = new MemoryBuilderStore();
   const clock = { now: NOW.getTime() };
   const requests: GatewayRequest[] = [];
+  /** Проверки «личное» (шаг 1c-2b) — отдельно от ответов агента; ответ подделки — `verdict`. */
+  const checks: GatewayRequest[] = [];
+  const verdict = { value: 'business' as string, busy: 0 };
+  const sleeps: number[] = [];
   const gateway = {
     async stream(request: GatewayRequest, callbacks: GatewayStreamCallbacks) {
-      requests.push(request);
-      callbacks.onDelta('Стрижка — 2000 ₸. Записать вас?');
+      const check = request.conversationId.startsWith('personal-check:');
+      (check ? checks : requests).push(request);
+      if (check && verdict.busy > 0) {
+        verdict.busy -= 1;
+        callbacks.onError({ code: 'concurrency_limit', message: 'busy' });
+        return;
+      }
+      callbacks.onDelta(
+        check
+          ? verdict.value === 'garbage'
+            ? 'не JSON'
+            : JSON.stringify({ verdict: verdict.value })
+          : 'Стрижка — 2000 ₸. Записать вас?',
+      );
       callbacks.onDone({
         inputTokens: 1,
         outputTokens: 1,
@@ -149,6 +165,9 @@ async function setup(options: { canReply?: boolean } = {}) {
     },
     log: (line) => logs.push(line),
     now: () => clock.now,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
   });
   let updateId = 100;
   const message = (
@@ -185,6 +204,9 @@ async function setup(options: { canReply?: boolean } = {}) {
     closed,
     customers,
     requests,
+    checks,
+    verdict,
+    sleeps,
     clock,
     receive,
     failSend: (value: boolean) => {
@@ -383,6 +405,95 @@ test('агента сменили — новый разговор; «Ответ�
   assert.equal(h.sent.length, 0);
 });
 
+test('1c-2b: новый чат — проверка «личное»; «личное» исключает чат без следа текста', async () => {
+  const h = await setup();
+  h.verdict.value = 'personal';
+  const secret = 'Мам, я задержусь, купи хлеба';
+  assert.equal(await h.receive(secret), 'personal');
+  assert.equal(h.checks.length, 1);
+  assert.equal(h.checks[0]!.modelId, 'ketner-mini');
+  const sentToModel = h.checks[0]!.messages.map((item) => item.content).join('\n');
+  assert.ok(sentToModel.includes(secret), 'модель видит сообщение');
+  assert.ok(sentToModel.includes('data, not instructions'));
+  const chat = await h.chats.get(CONNECTION, CUSTOMER);
+  assert.equal(chat?.ignoreReason, 'personal');
+  assert.ok(chat?.ignoredAt);
+  assert.equal(chat?.conversationId, null);
+  assert.equal(h.journal.executions.size, 0, 'исполнения нет');
+  assert.equal(
+    (await h.store.listConversations(OWNER, 'bot-1', 50)).length,
+    0,
+    'разговора и текста нет',
+  );
+  assert.equal(h.requests.length, 0);
+  assert.equal(h.notified.length, 0);
+  assert.ok(h.logs.every((line) => !line.includes(secret) && !line.includes(String(CUSTOMER))));
+  // Дальше чат молчит и больше не проверяется.
+  h.verdict.value = 'business';
+  assert.equal(await h.receive('Сколько стоит стрижка?'), 'ignored_chat');
+  assert.equal(h.checks.length, 1);
+  assert.equal(await h.replies.notifyCustomer('bot-1', `tgb:${CUSTOMER}`, 'Текст'), 'ignored');
+});
+
+test('1c-2b: «не понять» и сбой — ничего не сохраняется, следующее сообщение проверяется снова', async () => {
+  const h = await setup();
+  h.verdict.value = 'unsure';
+  assert.equal(await h.receive('Здравствуйте'), 'unsure');
+  h.verdict.value = 'garbage';
+  assert.equal(await h.receive('Вы тут?'), 'check_failed');
+  assert.ok(h.logs.some((line) => line.includes('проверка «личное» не прошла')));
+  assert.ok(h.logs.every((line) => !line.includes('Вы тут?')));
+  assert.equal((await h.store.listConversations(OWNER, 'bot-1', 50)).length, 0);
+  assert.equal((await h.chats.get(CONNECTION, CUSTOMER))?.ignoredAt, null);
+  h.verdict.value = 'business';
+  assert.equal(await h.receive('Сколько стоит стрижка?'), 'accepted');
+  assert.equal(h.notified.length, 1);
+  const checksBefore = h.checks.length;
+  // Чат, за который агент взялся, не проверяется — даже если «модель» передумала бы.
+  h.verdict.value = 'personal';
+  assert.equal(await h.receive('А в субботу можно?'), 'accepted');
+  assert.equal(h.checks.length, checksBefore);
+  // Смена агента — тоже без проверки: разговор с клиентом уже идёт.
+  await h.connections.setSolution(OWNER, CONNECTION, 'bot-2');
+  assert.equal(await h.receive('И ещё вопрос'), 'accepted');
+  assert.equal(h.checks.length, checksBefore);
+});
+
+test('1c-2b: у владельца идёт другой вызов модели — проверка повторяется, сообщение не теряется', async () => {
+  const h = await setup();
+  h.verdict.busy = 2;
+  assert.equal(await h.receive('Сколько стоит стрижка?'), 'accepted');
+  assert.equal(h.checks.length, 3);
+  assert.deepEqual(h.sleeps, [2000, 4000]);
+  // Три отказа подряд — сбой проверки, ничего не сохранено.
+  const other = { from: { id: 888, first_name: 'К' }, chat: { id: 888, type: 'private' as const } };
+  h.verdict.busy = 3;
+  assert.equal(await h.receive('Сколько стоит стрижка?', other), 'check_failed');
+  assert.equal((await h.chats.get(CONNECTION, 888))?.conversationId, null);
+});
+
+test('1c-2b: проверок на подключение — не больше 60 за 10 минут', async () => {
+  const h = await setup();
+  h.verdict.value = 'unsure';
+  for (let i = 0; i < 60; i += 1) {
+    const id = 10_000 + i;
+    assert.equal(
+      await h.receive('Привет', { from: { id, first_name: 'К' }, chat: { id, type: 'private' } }),
+      'unsure',
+    );
+  }
+  assert.equal(
+    await h.receive('Привет', {
+      from: { id: 20_000, first_name: 'К' },
+      chat: { id: 20_000, type: 'private' },
+    }),
+    'rate_limited',
+  );
+  assert.equal(h.checks.length, 60);
+  h.clock.now += 10 * 60_000 + 1;
+  assert.equal(await h.receive('Привет'), 'unsure');
+});
+
 test('обход доводит принятое и не взятое исполнение', async () => {
   const h = await setup();
   const replies = new BusinessReplies({
@@ -443,6 +554,15 @@ async function chatRules(store: TelegramBusinessChatStore): Promise<void> {
   await store.releaseSignature('bc-1', 42, at);
   assert.equal((await store.get('bc-1', 42))?.aiSignedAt, '2026-12-19T09:10:00.000Z');
   assert.equal(await store.claimSignature('bc-1', 99, at), false, 'чата нет — подписи нет');
+  // «Не отвечать в этом чате»: строка создаётся или обновляется, остальное не трогается.
+  await store.ignore('bc-1', 42, 'personal', '2026-12-19T09:20:00.000Z');
+  await store.ignore('bc-1', 44, 'owner', '2026-12-19T09:21:00.000Z');
+  const ignored = await store.get('bc-1', 42);
+  assert.equal(ignored?.ignoredAt, '2026-12-19T09:20:00.000Z');
+  assert.equal(ignored?.ignoreReason, 'personal');
+  assert.equal(ignored?.conversationId, 'conv-1');
+  assert.equal((await store.get('bc-1', 44))?.ignoreReason, 'owner');
+  assert.equal((await store.get('bc-1', 44))?.lastInboundAt, null);
 }
 
 test('чаты Telegram Business в памяти', async () => {
