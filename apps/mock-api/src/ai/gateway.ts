@@ -273,20 +273,31 @@ const JCUKEN_MAP: Record<string, string> = {
   '~': 'Ё',
 };
 
+/** Начала русских слов: совпадение — только с начала слова («adults» → «фвгдеы» не «где»). */
+const RU_STEMS =
+  /(?:^|[^а-яё])(анализ|репозитор|проект|файл|сдела|помог|напиш|объясн|ошибк|папк|ветк|функц|компонент|скрипт|привет|почему)/iu;
+/** Короткие русские слова — только целиком («ultra» → «гдекф» не «где»). */
+const RU_WORDS = /(?:^|[^а-яё])(как|что|где)(?=$|[^а-яё])/iu;
+/**
+ * Частые английские слова: текст с ними написан по-английски, а не русский в другой раскладке
+ * (русские слова, набранные латиницей, — согласные подряд, с этими словами не совпадают).
+ */
+const EN_WORDS =
+  /\b(?:the|a|an|i|you|your|we|my|is|are|am|was|do|does|did|can|could|will|would|how|what|when|where|which|who|why|have|has|for|and|or|with|this|that|it|of|to|in|on|at|please|hi|hello|thanks)\b/i;
+
 export function convertLayoutIfInverted(input: string): string {
   if (!input || input.trim().length === 0) return input;
   const hasLatin = /[a-zA-Z]/.test(input);
   const hasCyrillic = /[а-яА-ЯёЁ]/.test(input);
   if (!hasLatin || hasCyrillic) return input;
+  if (EN_WORDS.test(input)) return input;
 
   const converted = input
     .split('')
     .map((ch) => JCUKEN_MAP[ch] ?? ch)
     .join('');
 
-  const ruPatterns =
-    /(анализ|репозитор|проект|файл|сдела|помог|напиш|объясн|ошибк|папк|ветк|функц|компонент|скрипт|привет|как|что|где|почему)/i;
-  if (ruPatterns.test(converted)) {
+  if (RU_STEMS.test(converted) || RU_WORDS.test(converted)) {
     return converted;
   }
   return input;

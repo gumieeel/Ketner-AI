@@ -16,7 +16,7 @@ import { CostCalculator } from '../services/cost.js';
 import { EntitlementService, planAllowsModel } from '../services/entitlement.js';
 import { FairUseEngine } from '../services/fair-use.js';
 import type { FairUseSnapshot } from './gateway-types.js';
-import { classifyPromptComplexity } from './gateway.js';
+import { classifyPromptComplexity, convertLayoutIfInverted } from './gateway.js';
 import { SemanticCache } from './cache.js';
 import {
   chooseReasoningEffort,
@@ -1104,4 +1104,26 @@ test('Фаза 5: PayloadGuard — защита от гигантских соо
   });
   assert.equal(attSizeResult.valid, false);
   assert.equal(attSizeResult.code, 'attachment_too_large');
+});
+
+test('convertLayoutIfInverted: русский в английской раскладке исправляется, английский текст — нет', () => {
+  // Русский, набранный латинскими клавишами.
+  assert.equal(convertLayoutIfInverted('ghbdtn rfr ltkf'), 'привет как дела');
+  assert.equal(convertLayoutIfInverted('cltkfq ghjtrn'), 'сделай проект');
+  assert.equal(convertLayoutIfInverted('ghbdtn'), 'привет');
+  // Английский текст клиента: раньше «adults» (ult → «где»), «result», «difficult», «ultra»
+  // превращали всё сообщение в кириллический мусор, и бот отвечал на него.
+  for (const text of [
+    'Do you have classes for adults? I am 45 and a complete beginner.',
+    'Is the result guaranteed?',
+    'difficult',
+    'ultra',
+    'adults only',
+    'How much is a single class?',
+  ]) {
+    assert.equal(convertLayoutIfInverted(text), text, text);
+  }
+  // Кириллица или нет латиницы — без изменений.
+  assert.equal(convertLayoutIfInverted('Привет, ghbdtn'), 'Привет, ghbdtn');
+  assert.equal(convertLayoutIfInverted('123 ?!'), '123 ?!');
 });
