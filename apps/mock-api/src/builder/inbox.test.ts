@@ -1,0 +1,320 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildInbox, INBOX_LIMIT, INBOX_TEXT_CHARS, type InboxDeps } from './inbox.js';
+import type { Booking } from './worker/store.js';
+import type { BotConversation, BotLead, BotMessage, BotReplyDraft, Solution } from './types.js';
+
+const NOW = new Date('2026-12-19T10:00:00.000Z');
+const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000).toISOString();
+const OWNER = 'u-owner';
+
+function solution(id: string, type: Solution['type'] = 'customer_bot'): Solution {
+  return {
+    id,
+    ownerId: OWNER,
+    type,
+    name: `Агент ${id}`,
+    ...(type === 'customer_bot'
+      ? { bot: { slug: id, greeting: '', quickReplies: [], dailyCapCredits: 10, corrections: [] } }
+      : {}),
+  } as unknown as Solution;
+}
+
+function conversation(id: string, extra: Partial<BotConversation> = {}): BotConversation {
+  return {
+    id,
+    solutionId: 'bot-a',
+    ownerId: OWNER,
+    visitorId: id.startsWith('tg') ? `tg:${id}` : `v_${id}`,
+    messageCount: 2,
+    createdAt: at(-120),
+    updatedAt: at(-5),
+    ...extra,
+  };
+}
+
+function message(
+  id: string,
+  conversationId: string,
+  role: BotMessage['role'],
+  content: string,
+  minutes: number,
+): BotMessage {
+  return {
+    id,
+    conversationId,
+    solutionId: 'bot-a',
+    ownerId: OWNER,
+    role,
+    content,
+    model: null,
+    offerContact: false,
+    creditsUsd: 0,
+    status: 'complete',
+    createdAt: at(minutes),
+  };
+}
+
+function draft(id: string, conversationId: string, questionMessageId: string, decideIn: number) {
+  return {
+    id,
+    ownerId: OWNER,
+    solutionId: 'bot-a',
+    conversationId,
+    questionMessageId,
+    content: 'Стрижка стоит 1500 ₽.',
+    offerContact: false,
+    status: 'pending',
+    decideUntil: at(decideIn),
+    decidedAt: null,
+    sentMessageId: null,
+    ownerChat: null,
+    editPromptMessageId: null,
+    createdAt: at(-1),
+    updatedAt: at(-1),
+  } satisfies BotReplyDraft;
+}
+
+function booking(id: string, extra: Partial<Booking>): Booking {
+  return {
+    id,
+    userId: OWNER,
+    solutionId: 'bot-a',
+    conversationId: 'c-book',
+    channel: 'web',
+    serviceKey: 'cut',
+    serviceName: 'Стрижка',
+    startsAt: at(24 * 60),
+    endsAt: at(24 * 60 + 60),
+    customerName: 'Анна',
+    customerContact: null,
+    status: 'confirmed',
+    confirmedBy: 'auto',
+    rescheduledFrom: null,
+    pendingChange: null,
+    decisionUntil: null,
+    calendarSynced: false,
+    reminderStatus: 'none',
+    remindAt: null,
+    createdAt: at(-30),
+    updatedAt: at(-30),
+    ...extra,
+  };
+}
+
+function lead(
+  id: string,
+  status: BotLead['status'],
+  minutes: number,
+  question = 'Перезвоните',
+): BotLead {
+  return {
+    id,
+    solutionId: 'bot-a',
+    ownerId: OWNER,
+    conversationId: null,
+    name: 'Иван',
+    contact: '+7 700 000 00 00',
+    question,
+    status,
+    createdAt: at(minutes),
+    updatedAt: at(minutes),
+  };
+}
+
+const SINCE_MINUTE = 60_000;
+
+function deps(
+  overrides: Partial<{
+    solutions: Solution[];
+    drafts: BotReplyDraft[];
+    conversations: BotConversation[];
+    messages: BotMessage[];
+    leads: BotLead[];
+    bookings: Booking[] | null;
+  }> = {},
+) {
+  const calls: string[] = [];
+  const data = {
+    solutions: [solution('bot-a')],
+    drafts: [] as BotReplyDraft[],
+    conversations: [] as BotConversation[],
+    messages: [] as BotMessage[],
+    leads: [] as BotLead[],
+    bookings: [] as Booking[] | null,
+    ...overrides,
+  };
+  const value: InboxDeps = {
+    now: NOW,
+    store: {
+      async listSolutions(ownerId) {
+        calls.push(`solutions:${ownerId}`);
+        return ownerId === OWNER ? data.solutions : [];
+      },
+      async listPendingDrafts(ownerId, solutionId) {
+        return data.drafts.filter(
+          (item) => item.ownerId === ownerId && item.solutionId === solutionId,
+        );
+      },
+      async getConversation(_solutionId, id) {
+        return data.conversations.find((item) => item.id === id) ?? null;
+      },
+      async listBotMessages(ownerId, _solutionId, conversationId) {
+        calls.push(`messages:${conversationId}`);
+        return data.messages.filter(
+          (item) => item.ownerId === ownerId && item.conversationId === conversationId,
+        );
+      },
+      async listConversations(ownerId, solutionId) {
+        return data.conversations.filter(
+          (item) => item.ownerId === ownerId && item.solutionId === solutionId,
+        );
+      },
+      async listLeads(ownerId, solutionId) {
+        return data.leads.filter(
+          (item) => item.ownerId === ownerId && item.solutionId === solutionId,
+        );
+      },
+    },
+    bookings:
+      data.bookings === null
+        ? null
+        : {
+            async listForOwner(userId, solutionId) {
+              return data.bookings!.filter(
+                (item) => item.userId === userId && item.solutionId === solutionId,
+              );
+            },
+          },
+  };
+  return { value, calls };
+}
+
+test('«Входящие»: черновики, записи на решении, «ждёт ответа», новые заявки — по порядку', async () => {
+  const takeover = { by: OWNER, since: at(-20), activeAt: at(-10) };
+  const { value } = deps({
+    solutions: [solution('bot-a'), solution('helper', 'assistant')],
+    conversations: [
+      conversation('c-draft'),
+      conversation('tg-reply', { takeover }),
+      conversation('c-answered', { takeover }),
+      conversation('c-expired', { takeover: { by: OWNER, since: at(-90), activeAt: at(-60) } }),
+    ],
+    messages: [
+      message('m1', 'c-draft', 'user', 'Сколько стоит стрижка?', -2),
+      message('m2', 'tg-reply', 'user', 'Вы тут?', -3),
+      message('m3', 'c-answered', 'user', 'Привет', -9),
+      {
+        ...message('m4', 'c-answered', 'assistant', 'Здравствуйте, это Анна', -8),
+        author: 'owner',
+      },
+      message('m5', 'c-expired', 'user', 'Алло', -40),
+    ],
+    drafts: [
+      draft('dr-late', 'c-draft', 'm1', 12),
+      draft('dr-soon', 'c-draft', 'm1', 3),
+      draft('dr-gone', 'c-draft', 'm1', -1),
+    ],
+    bookings: [
+      booking('bk-new', {
+        status: 'awaiting_owner',
+        pendingChange: 'create',
+        decisionUntil: at(5),
+      }),
+      booking('bk-cancel', { pendingChange: 'cancel', decisionUntil: at(60) }),
+      booking('bk-ok', {}),
+      booking('bk-old', {
+        status: 'awaiting_owner',
+        pendingChange: 'create',
+        decisionUntil: at(-1),
+      }),
+    ],
+    leads: [
+      lead('ld-new', 'new', -30),
+      lead('ld-older', 'new', -6 * 24 * 60),
+      lead('ld-done', 'done', -10),
+      lead('ld-stale', 'new', -8 * 24 * 60),
+    ],
+  });
+  const inbox = await buildInbox(OWNER, value);
+  assert.deepEqual(
+    inbox.items.map((item) => `${item.kind}:${'id' in item ? item.id : item.conversationId}`),
+    [
+      // Со сроком — ближайший первым.
+      'draft:dr-soon',
+      'booking:bk-new',
+      'draft:dr-late',
+      'booking:bk-cancel',
+      // Без срока — новые первыми.
+      'reply:tg-reply',
+      'lead:ld-new',
+      'lead:ld-older',
+    ],
+  );
+  assert.deepEqual(inbox.counts, { draft: 2, booking: 2, reply: 1, lead: 2 });
+  assert.equal(inbox.truncated, false);
+
+  const first = inbox.items[0]!;
+  assert.equal(first.kind, 'draft');
+  if (first.kind === 'draft') {
+    assert.equal(first.question, 'Сколько стоит стрижка?');
+    assert.equal(first.proposal, 'Стрижка стоит 1500 ₽.');
+    assert.equal(first.solutionName, 'Агент bot-a');
+    assert.equal(first.channel, 'web');
+  }
+  const reply = inbox.items.find((item) => item.kind === 'reply');
+  assert.ok(reply && reply.kind === 'reply');
+  assert.equal(reply.channel, 'telegram');
+  assert.equal(reply.lastMessage, 'Вы тут?');
+  assert.equal(
+    reply.until,
+    new Date(Date.parse(takeover.activeAt) + 30 * SINCE_MINUTE).toISOString(),
+  );
+  const cancel = inbox.items.find((item) => item.kind === 'booking' && item.id === 'bk-cancel');
+  assert.ok(cancel && cancel.kind === 'booking');
+  assert.equal(cancel.change, 'cancel');
+});
+
+test('«Входящие»: только владелец; без агента-работника — без записей; длинный текст обрезан', async () => {
+  const long = 'а'.repeat(INBOX_TEXT_CHARS + 50);
+  const { value } = deps({
+    bookings: null,
+    leads: [lead('ld-long', 'new', -1, long)],
+  });
+  const own = await buildInbox(OWNER, value);
+  assert.equal(own.items.length, 1);
+  const item = own.items[0]!;
+  assert.ok(item.kind === 'lead');
+  assert.equal(item.question.length, INBOX_TEXT_CHARS);
+  assert.ok(item.question.endsWith('…'));
+  // Текст клиента — как есть, без HTML-разметки и без экранирования (кабинет показывает текстом).
+  const { value: html } = deps({
+    leads: [lead('ld-html', 'new', -1, '<b>Срочно</b> & <a href="x">')],
+  });
+  const [htmlItem] = (await buildInbox(OWNER, html)).items;
+  assert.ok(htmlItem?.kind === 'lead');
+  assert.equal(htmlItem.question, '<b>Срочно</b> & <a href="x">');
+
+  const stranger = await buildInbox('u-stranger', value);
+  assert.deepEqual(stranger, {
+    items: [],
+    counts: { draft: 0, booking: 0, reply: 0, lead: 0 },
+    truncated: false,
+  });
+});
+
+test('«Входящие»: не больше INBOX_LIMIT карточек, история разговора читается один раз', async () => {
+  const leads = Array.from({ length: INBOX_LIMIT + 5 }, (_, index) =>
+    lead(`ld-${index}`, 'new', -index - 1),
+  );
+  const conversations = [conversation('c-1')];
+  const messages = [message('m1', 'c-1', 'user', 'Вопрос', -2)];
+  const drafts = [draft('dr-1', 'c-1', 'm1', 10)];
+  const { value, calls } = deps({ leads, conversations, messages, drafts });
+  const inbox = await buildInbox(OWNER, value);
+  assert.equal(inbox.items.length, INBOX_LIMIT);
+  assert.equal(inbox.counts.lead, INBOX_LIMIT + 5);
+  assert.equal(inbox.truncated, true);
+  assert.equal(inbox.items[0]?.kind, 'draft');
+  assert.equal(calls.filter((call) => call === 'messages:c-1').length, 1);
+});

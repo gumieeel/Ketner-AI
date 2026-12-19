@@ -3,6 +3,7 @@
  *
  *   GET    /api/solutions                          помощники пользователя
  *   GET    /api/solutions/draft-quote              цена черновика из возможности
+ *   GET    /api/solutions/inbox                    «Входящие»: что ждёт владельца (builder/inbox.ts)
  *   GET    /api/solutions/templates                галерея включённых инструментов
  *   POST   /api/solutions                          пустой помощник `{ name, language }` или инструмент `{ template, name? }`
  *   POST   /api/solutions/from-opportunity         черновик моделью `{ analysisId, opportunityId, confirm }`
@@ -71,6 +72,7 @@ import { ensureExecutionReaper } from '../platform/execution-reaper.js';
 import type { ConnectionState } from '../builder/diagram.js';
 import { BotService, draftView, type BotOwner } from '../builder/bot-service.js';
 import { conversationChannel, conversationLink } from '../builder/owner-takeover.js';
+import { buildInbox } from '../builder/inbox.js';
 import { BuilderService, CHAT_HISTORY, type BuilderCaller } from '../builder/service.js';
 import type {
   BotConversation,
@@ -499,6 +501,8 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
   const usageStore = deps.usageStore ?? defaultUsageStore;
   const actionLimiter = new RateLimiter(60_000, 10);
   const editLimiter = new RateLimiter(60_000, 60);
+  // «Входящие» опрашиваются раз в 15 секунд, пока экран открыт (PRODUCT_V2.md, 3.3): 4 в минуту.
+  const inboxLimiter = new RateLimiter(60_000, 30);
   const runtime = deps.runtime ?? createBuilderRuntime(deps);
   const getService = runtime.builder;
   const images = (): ImageService => deps.images ?? getImageService(usageStore, deps.credits);
@@ -714,6 +718,32 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
     handle(async (builder, caller, _request, response) => {
       const { capUsd: _cap, ...quote } = builder.draftQuote(caller.language);
       response.json(quote);
+    }),
+  );
+
+  // «Входящие» (docs/PRODUCT_V2.md, раздел 3, шаг 3a): черновики, записи на решении, «ждёт вашего
+  // ответа», новые заявки — по всем агентам владельца. Только владелец: всё по caller.userId.
+  router.get(
+    '/inbox',
+    handle(async (_builder, caller, _request, response) => {
+      const ready = stores();
+      if (!ready) {
+        sendError(
+          response,
+          503,
+          'builder_unavailable',
+          'Builder временно недоступен. Чат работает.',
+        );
+        return;
+      }
+      if (limited(inboxLimiter, response, caller.userId)) return;
+      response.json(
+        await buildInbox(caller.userId, {
+          store: ready.builder,
+          bookings: ready.bookings ?? null,
+          now: new Date(),
+        }),
+      );
     }),
   );
 
