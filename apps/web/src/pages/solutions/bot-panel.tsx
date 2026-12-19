@@ -1,5 +1,13 @@
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { buttonClasses } from '@/components/ui/button-classes';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -838,27 +846,30 @@ function ConversationsSection({
     }
   };
 
-  const show = async (conversationId: string) => {
-    setConfirming(null);
-    setDeleted(null);
-    if (open === conversationId) {
-      setOpen(null);
-      return;
-    }
-    setOpen(conversationId);
-    setMessages(null);
-    setTakeover(null);
-    setDraft(null);
-    try {
-      const details = await fetchBotConversation(id, conversationId);
-      setMessages(details.messages);
-      setTakeover(details.takeover);
-      setDraft(details.draft);
-      setChannel(details.channel);
-    } catch (caught) {
-      setError(caught);
-    }
-  };
+  const show = useCallback(
+    async (conversationId: string) => {
+      setConfirming(null);
+      setDeleted(null);
+      if (open === conversationId) {
+        setOpen(null);
+        return;
+      }
+      setOpen(conversationId);
+      setMessages(null);
+      setTakeover(null);
+      setDraft(null);
+      try {
+        const details = await fetchBotConversation(id, conversationId);
+        setMessages(details.messages);
+        setTakeover(details.takeover);
+        setDraft(details.draft);
+        setChannel(details.channel);
+      } catch (caught) {
+        setError(caught);
+      }
+    },
+    [id, open],
+  );
 
   // Разговор ведёте вы или ждёт черновик: новые сообщения клиента (и черновик на новый вопрос,
   // и его истечение) видны без перезагрузки — раз в 5 секунд, пока вкладка видима.
@@ -877,6 +888,18 @@ function ConversationsSection({
     }, 5_000);
     return () => window.clearInterval(timer);
   }, [id, open, watching]);
+
+  // Ссылка из «Входящих» (`?conversation=`): разговор открывается сам, один раз, если он есть.
+  const [searchParams] = useSearchParams();
+  const requested = searchParams.get('conversation');
+  const openedRequested = useRef(false);
+  useEffect(() => {
+    if (openedRequested.current || !requested || !items) return;
+    openedRequested.current = true;
+    if (!items.some((item) => item.id === requested)) return;
+    void show(requested);
+    document.getElementById(`conversation-${requested}`)?.scrollIntoView?.({ block: 'start' });
+  }, [items, requested, show]);
 
   // Метка «Ведёте вы» в списке — по открытому разговору сразу, по остальным — с сервера.
   const takenOver = (item: BotConversationView) =>
@@ -922,7 +945,11 @@ function ConversationsSection({
       {items && items.length > 0 ? (
         <ul className="mt-4 flex flex-col gap-2">
           {items.map((item) => (
-            <li key={item.id} className="rounded-xl border border-stroke">
+            <li
+              key={item.id}
+              id={`conversation-${item.id}`}
+              className="scroll-mt-24 rounded-xl border border-stroke"
+            >
               <button
                 type="button"
                 aria-expanded={open === item.id}

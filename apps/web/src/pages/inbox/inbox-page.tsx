@@ -1,0 +1,499 @@
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Badge, type BadgeTone } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { buttonClasses } from '@/components/ui/button-classes';
+import { Spinner } from '@/components/ui/spinner';
+import {
+  decideBooking,
+  editDraft,
+  fetchInbox,
+  releaseConversation,
+  sendDraft,
+  sendOwnerReply,
+  setBotLeadStatus,
+  type InboxItem,
+  type InboxView,
+} from '@/features/builder/api';
+import { deliveryProblemKey, newMessageId } from '@/features/builder/owner-reply';
+import { useTranslation, type TranslationKey } from '@/i18n';
+import { formatDateTime } from '@/lib/format-date';
+import { ErrorNotice } from '@/pages/analysis/error-notice';
+import { BuilderGate, Page } from '@/pages/solutions/shared';
+
+/** Свежесть ленты: опрос раз в 15 секунд, пока вкладка видима (docs/PRODUCT_V2.md, 3.3). */
+export const INBOX_POLL_MS = 15_000;
+/** Исправленный черновик и ответ клиенту — тот же предел, что в «Диалогах». */
+const TEXT_MAX = 1000;
+
+const textareaClass =
+  'w-full resize-y rounded-xl border border-stroke bg-canvas px-4 py-2.5 text-[16px] leading-6 text-text focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
+
+const KIND_TONE: Record<InboxItem['kind'], BadgeTone> = {
+  draft: 'warning',
+  booking: 'warning',
+  reply: 'info',
+  lead: 'brand',
+};
+
+type NoticeTone = 'success' | 'warning';
+
+/** Ключ карточки: у разговора «ждёт ответа» своего id нет. */
+const itemKey = (item: InboxItem) =>
+  item.kind === 'reply' ? `reply:${item.conversationId}` : `${item.kind}:${item.id}`;
+
+/** Разговор в кабинете агента: «Диалоги» откроют его сразу (`?conversation=`). */
+const conversationHref = (solutionId: string, conversationId: string | null) =>
+  conversationId
+    ? `/solutions/${encodeURIComponent(solutionId)}?conversation=${encodeURIComponent(conversationId)}`
+    : `/solutions/${encodeURIComponent(solutionId)}`;
+
+/**
+ * «Входящие» (docs/PRODUCT_V2.md, раздел 3, шаг 3a-2): один экран того, что ждёт владельца по всем
+ * агентам, — черновики, записи на решение, разговоры, где клиент ждёт ответа, новые заявки.
+ * Действия — прежние адреса кабинета. Всё, что написал клиент, показывается только текстом.
+ */
+export function InboxPage() {
+  return (
+    <BuilderGate>
+      <Inbox />
+    </BuilderGate>
+  );
+}
+
+function Inbox() {
+  const { t } = useTranslation();
+  const [view, setView] = useState<InboxView | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [notice, setNotice] = useState<{ text: string; tone: NoticeTone } | null>(null);
+  // Номер запроса: ответ старого опроса не затирает ленту после действия.
+  const generation = useRef(0);
+
+  const load = useCallback(async () => {
+    const mine = ++generation.current;
+    try {
+      const next = await fetchInbox();
+      if (mine !== generation.current) return;
+      setView(next);
+      setError(null);
+    } catch (caught) {
+      if (mine === generation.current) setError(caught);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      void load();
+    }, INBOX_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  /** Карточка решена: убрать её сразу и перечитать ленту. */
+  const done = (item: InboxItem, message: string | null, tone: NoticeTone = 'success') => {
+    const key = itemKey(item);
+    generation.current += 1;
+    setView((current) =>
+      current
+        ? {
+            ...current,
+            items: current.items.filter((other) => itemKey(other) !== key),
+            counts: { ...current.counts, [item.kind]: Math.max(0, current.counts[item.kind] - 1) },
+          }
+        : current,
+    );
+    setNotice(message ? { text: message, tone } : null);
+    void load();
+  };
+
+  const waiting = view ? view.counts.draft + view.counts.booking : 0;
+  const human = view ? view.counts.reply + view.counts.lead : 0;
+
+  return (
+    <Page title={t('inbox.title')}>
+      <p className="t-lead mt-4">{t('inbox.lead')}</p>
+      {view ? (
+        <p className="mt-3 text-[14px] text-muted" aria-live="polite">
+          {t('inbox.summary', { decide: waiting, human })}
+        </p>
+      ) : null}
+      {notice ? (
+        <p
+          role="status"
+          data-testid="inbox-notice"
+          className={`mt-4 rounded-xl border px-4 py-3 text-[14px] leading-6 text-text ${
+            notice.tone === 'success'
+              ? 'border-success/25 bg-success-soft'
+              : 'border-warning/40 bg-warning-soft'
+          }`}
+        >
+          {notice.text}
+        </p>
+      ) : null}
+      {error ? (
+        <div className="mt-6">
+          <ErrorNotice error={error} redirect="/inbox" />
+        </div>
+      ) : null}
+      {view === null && !error ? (
+        <p className="mt-8 flex items-center gap-2 text-[14px] text-muted">
+          <Spinner /> {t('analysis.page.loading')}
+        </p>
+      ) : null}
+      {view && view.items.length === 0 ? (
+        <div className="mt-8 rounded-2xl border border-stroke bg-surface px-5 py-6">
+          <p className="text-[16px] text-text">{t('inbox.empty.title')}</p>
+          <p className="mt-1 text-[14px] leading-6 text-muted">{t('inbox.empty.text')}</p>
+          <Link
+            to="/solutions"
+            className={`${buttonClasses({ variant: 'outline', size: 'sm' })} mt-4`}
+          >
+            {t('inbox.empty.agents')}
+          </Link>
+        </div>
+      ) : null}
+      {view && view.items.length > 0 ? (
+        <ul className="mt-6 flex flex-col gap-3">
+          {view.items.map((item) => (
+            <li key={itemKey(item)}>
+              <InboxCard
+                item={item}
+                onDone={(message, tone) => done(item, message, tone)}
+                onStale={load}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {view?.truncated ? (
+        <p className="mt-4 text-[13px] text-subtle">{t('inbox.truncated')}</p>
+      ) : null}
+    </Page>
+  );
+}
+
+function InboxCard({
+  item,
+  onDone,
+  onStale,
+}: {
+  item: InboxItem;
+  /** Решено: убрать карточку; `message` — что сделано (строка над лентой). */
+  onDone: (message: string | null, tone?: NoticeTone) => void;
+  /** Отказ сервера (срок вышел, уже решено) — перечитать ленту. */
+  onStale: () => Promise<void>;
+}) {
+  const { t, language } = useTranslation();
+  const deadline =
+    item.kind === 'draft' || item.kind === 'booking'
+      ? t('inbox.until', { time: formatDateTime(item.decideUntil, language) })
+      : item.kind === 'reply'
+        ? t('inbox.replyUntil', { time: formatDateTime(item.until, language) })
+        : formatDateTime(item.createdAt, language);
+  const channel =
+    item.kind === 'lead'
+      ? null
+      : t(`builder.bot.booking.channel.${item.channel}` as TranslationKey);
+
+  return (
+    <article
+      aria-label={t(`inbox.kind.${item.kind}` as TranslationKey)}
+      className="flex flex-col gap-2 rounded-2xl border border-stroke bg-surface px-4 py-3 sm:px-5 sm:py-4"
+    >
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Badge tone={KIND_TONE[item.kind]}>{t(`inbox.kind.${item.kind}` as TranslationKey)}</Badge>
+        <span className="min-w-0 text-[13px] break-words text-muted">
+          {item.solutionName}
+          {channel ? ` · ${channel}` : ''}
+        </span>
+        <span className="ml-auto text-[13px] text-muted">{deadline}</span>
+      </div>
+      {item.kind === 'draft' ? <DraftBody item={item} onDone={onDone} onStale={onStale} /> : null}
+      {item.kind === 'booking' ? (
+        <BookingBody item={item} onDone={onDone} onStale={onStale} />
+      ) : null}
+      {item.kind === 'reply' ? <ReplyBody item={item} onDone={onDone} onStale={onStale} /> : null}
+      {item.kind === 'lead' ? <LeadBody item={item} onDone={onDone} onStale={onStale} /> : null}
+    </article>
+  );
+}
+
+/** Подпись и текст клиента или агента — только текстом, переносы сохраняются. */
+function Quote({ label, text }: { label: string; text: string }) {
+  return (
+    <div>
+      <p className="text-[12px] text-subtle">{label}</p>
+      <p className="text-[15px] leading-6 break-words whitespace-pre-wrap text-text">{text}</p>
+    </div>
+  );
+}
+
+function OpenLink({
+  solutionId,
+  conversationId,
+}: {
+  solutionId: string;
+  conversationId: string | null;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Link
+      to={conversationHref(solutionId, conversationId)}
+      className={buttonClasses({ variant: 'ghost', size: 'sm' })}
+    >
+      {conversationId ? t('inbox.openConversation') : t('inbox.openAgent')}
+    </Link>
+  );
+}
+
+interface BodyProps<K extends InboxItem['kind']> {
+  item: Extract<InboxItem, { kind: K }>;
+  onDone: (message: string | null, tone?: NoticeTone) => void;
+  onStale: () => Promise<void>;
+}
+
+/** Выполнить действие карточки: успех — `onDone`, отказ — ошибка в карточке и свежая лента. */
+function useAction(onStale: () => Promise<void>) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const run = async (name: string, action: () => Promise<void>) => {
+    setBusy(name);
+    setError(null);
+    try {
+      await action();
+    } catch (caught) {
+      setError(caught);
+      void onStale();
+    } finally {
+      setBusy(null);
+    }
+  };
+  return { busy, error, run };
+}
+
+function DraftBody({ item, onDone, onStale }: BodyProps<'draft'>) {
+  const { t } = useTranslation();
+  const editId = useId();
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(item.proposal.slice(0, TEXT_MAX));
+  const { busy, error, run } = useAction(onStale);
+
+  return (
+    <>
+      <Quote label={t('inbox.customer')} text={item.question} />
+      {editing ? (
+        <>
+          <label htmlFor={editId} className="text-[12px] text-subtle">
+            {t('builder.bot.draft.editLabel')}
+          </label>
+          <textarea
+            id={editId}
+            rows={4}
+            maxLength={TEXT_MAX}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            className={textareaClass}
+          />
+        </>
+      ) : (
+        <Quote label={t('inbox.proposal')} text={item.proposal} />
+      )}
+      {error ? <ErrorNotice error={error} redirect="/inbox" /> : null}
+      <div className="flex flex-wrap gap-2">
+        {editing ? (
+          <>
+            <Button
+              size="sm"
+              loading={busy === 'edit'}
+              disabled={busy !== null || !text.trim()}
+              onClick={() =>
+                void run('edit', async () => {
+                  await editDraft(item.solutionId, item.id, text.trim());
+                  onDone(t('inbox.done.sent'));
+                })
+              }
+            >
+              {t('builder.bot.draft.sendEdited')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy !== null}
+              onClick={() => setEditing(false)}
+            >
+              {t('builder.bot.draft.cancel')}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              size="sm"
+              loading={busy === 'send'}
+              disabled={busy !== null}
+              onClick={() =>
+                void run('send', async () => {
+                  await sendDraft(item.solutionId, item.id);
+                  onDone(t('inbox.done.sent'));
+                })
+              }
+            >
+              {t('builder.bot.draft.send')}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy !== null}
+              onClick={() => setEditing(true)}
+            >
+              {t('builder.bot.draft.edit')}
+            </Button>
+            <OpenLink solutionId={item.solutionId} conversationId={item.conversationId} />
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+function BookingBody({ item, onDone, onStale }: BodyProps<'booking'>) {
+  const { t, language } = useTranslation();
+  const { busy, error, run } = useAction(onStale);
+  const decide = (decision: 'confirm' | 'decline') =>
+    void run(decision, async () => {
+      const result = await decideBooking(item.solutionId, item.id, decision);
+      onDone(result.message, result.outcome === 'expired' ? 'warning' : 'success');
+    });
+
+  return (
+    <>
+      <p className="text-[15px] leading-6 break-words text-text">
+        {t(`inbox.booking.${item.change}` as TranslationKey, {
+          service: item.serviceName,
+          time: formatDateTime(item.startsAt, language),
+        })}
+      </p>
+      <p className="text-[14px] break-words text-muted">
+        {t('inbox.booking.customer', { name: item.customerName })}
+      </p>
+      {error ? <ErrorNotice error={error} redirect="/inbox" /> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          loading={busy === 'confirm'}
+          disabled={busy !== null}
+          onClick={() => decide('confirm')}
+        >
+          {t('builder.bot.booking.confirm')}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          loading={busy === 'decline'}
+          disabled={busy !== null}
+          onClick={() => decide('decline')}
+        >
+          {t('builder.bot.booking.decline')}
+        </Button>
+        <OpenLink solutionId={item.solutionId} conversationId={item.conversationId} />
+      </div>
+    </>
+  );
+}
+
+function ReplyBody({ item, onDone, onStale }: BodyProps<'reply'>) {
+  const { t } = useTranslation();
+  const replyId = useId();
+  const [text, setText] = useState('');
+  // Один id на сообщение: повтор того же запроса клиенту второй раз не уходит.
+  const messageId = useRef(newMessageId());
+  const { busy, error, run } = useAction(onStale);
+
+  return (
+    <>
+      <Quote label={t('inbox.customer')} text={item.lastMessage} />
+      <label htmlFor={replyId} className="text-[12px] text-subtle">
+        {t('builder.bot.takeover.replyLabel')}
+      </label>
+      <textarea
+        id={replyId}
+        rows={3}
+        maxLength={TEXT_MAX}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        className={textareaClass}
+      />
+      {error ? <ErrorNotice error={error} redirect="/inbox" /> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          loading={busy === 'reply'}
+          disabled={busy !== null || !text.trim()}
+          onClick={() =>
+            void run('reply', async () => {
+              const result = await sendOwnerReply(
+                item.solutionId,
+                item.conversationId,
+                text.trim(),
+                messageId.current,
+              );
+              messageId.current = newMessageId();
+              // Ответ сохранён в разговоре в любом случае; не дошёл — причина в строке над лентой.
+              const problem = deliveryProblemKey(result.message.delivery);
+              onDone(problem ? t(problem) : t('inbox.done.sent'), problem ? 'warning' : 'success');
+            })
+          }
+        >
+          {t('builder.bot.takeover.send')}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          loading={busy === 'release'}
+          disabled={busy !== null}
+          onClick={() =>
+            void run('release', async () => {
+              await releaseConversation(item.solutionId, item.conversationId);
+              onDone(t('inbox.done.released'));
+            })
+          }
+        >
+          {t('builder.bot.takeover.release')}
+        </Button>
+        <OpenLink solutionId={item.solutionId} conversationId={item.conversationId} />
+      </div>
+    </>
+  );
+}
+
+function LeadBody({ item, onDone, onStale }: BodyProps<'lead'>) {
+  const { t } = useTranslation();
+  const { busy, error, run } = useAction(onStale);
+
+  return (
+    <>
+      <p className="text-[15px] leading-6 break-words text-text">
+        {item.name}
+        {item.contact ? ` · ${item.contact}` : ''}
+      </p>
+      {item.question ? <Quote label={t('inbox.customer')} text={item.question} /> : null}
+      {error ? <ErrorNotice error={error} redirect="/inbox" /> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          loading={busy === 'done'}
+          disabled={busy !== null}
+          onClick={() =>
+            void run('done', async () => {
+              await setBotLeadStatus(item.solutionId, item.id, 'done');
+              onDone(t('inbox.done.lead'));
+            })
+          }
+        >
+          {t('builder.bot.leads.markDone')}
+        </Button>
+        <OpenLink solutionId={item.solutionId} conversationId={item.conversationId} />
+      </div>
+    </>
+  );
+}

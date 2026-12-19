@@ -457,6 +457,51 @@ describe('кабинет бота: ссылка, код для сайта, за�
     expect(screen.queryByRole('heading', { name: 'Как работает агент' })).toBeNull();
   });
 
+  it('ссылка из «Входящих» (?conversation=) сразу открывает этот разговор, чужой id — ничего', async () => {
+    const conversation = (id: string) => ({
+      id,
+      solutionId: 'b1',
+      messageCount: 1,
+      createdAt: '2026-11-01T10:00:00.000Z',
+      updatedAt: '2026-11-01T10:00:00.000Z',
+    });
+    const calls = stubFetch((call) => {
+      const path = call.path.replace(/^\/api\/solutions/, '');
+      if (path === '/b1') return json(200, botDetails());
+      if (path === '/b1/bot') return json(200, botOverview());
+      if (path === '/b1/leads') return json(200, { leads: [] });
+      if (path === '/b1/conversations') {
+        return json(200, { conversations: [conversation('c1'), conversation('c2')] });
+      }
+      if (path === '/b1/conversations/c2') {
+        return json(200, {
+          messages: [
+            {
+              id: 'm1',
+              conversationId: 'c2',
+              role: 'user',
+              content: 'Можно на завтра?',
+              model: null,
+              offerContact: false,
+              status: 'complete',
+              chargedCredits: 0,
+              createdAt: '2026-11-01T10:00:00.000Z',
+            },
+          ],
+        });
+      }
+      return json(404, { error: { code: 'not_found', message: '' } });
+    });
+    renderRoute('/solutions/b1?conversation=c2');
+    expect(await screen.findByText('Можно на завтра?')).toBeVisible();
+    const toggles = screen.getAllByRole('button', { name: /Сообщений: 1/ });
+    expect(toggles.map((button) => button.getAttribute('aria-expanded'))).toEqual([
+      'false',
+      'true',
+    ]);
+    expect(calls.filter((call) => call.path.includes('/conversations/c1'))).toHaveLength(0);
+  });
+
   it('владелец видит, где живёт бот, заявки и исправляет ответ из диалога', async () => {
     const details = botDetails();
     let overview: BotOverview = botOverview();

@@ -1090,3 +1090,67 @@ export async function deleteBooking(
   }>(`/${enc(id)}/bookings/${enc(bookingId)}`, { method: 'DELETE' });
   return { declinedReschedule, message };
 }
+
+// ─── «Входящие» (docs/PRODUCT_V2.md, раздел 3): что ждёт владельца по всем агентам ───────────
+
+interface InboxBase {
+  solutionId: string;
+  solutionName: string;
+  /** Срок решения или время события. */
+  at: string;
+}
+
+/** Карточка ленты. Текст клиента — простой текст, до 300 символов: показывать только текстом. */
+export type InboxItem =
+  | (InboxBase & {
+      kind: 'draft';
+      id: string;
+      conversationId: string;
+      channel: ConversationChannel;
+      question: string;
+      proposal: string;
+      offerContact: boolean;
+      decideUntil: string;
+    })
+  | (InboxBase & {
+      kind: 'booking';
+      id: string;
+      conversationId: string | null;
+      channel: ConversationChannel;
+      change: 'create' | 'reschedule' | 'cancel';
+      customerName: string;
+      serviceName: string;
+      startsAt: string;
+      endsAt: string;
+      decideUntil: string;
+    })
+  | (InboxBase & {
+      kind: 'reply';
+      conversationId: string;
+      channel: ConversationChannel;
+      lastMessage: string;
+      lastAt: string;
+      /** Когда разговор сам вернётся агенту, если не ответить. */
+      until: string;
+    })
+  | (InboxBase & {
+      kind: 'lead';
+      id: string;
+      conversationId: string | null;
+      name: string;
+      contact: string;
+      question: string;
+      createdAt: string;
+    });
+
+export interface InboxView {
+  items: InboxItem[];
+  counts: { draft: number; booking: number; reply: number; lead: number };
+  /** Карточек больше, чем показано. */
+  truncated: boolean;
+}
+
+/** Лента «Входящих»: сначала то, у чего есть срок, по сроку; затем новые первыми. */
+export async function fetchInbox(): Promise<InboxView> {
+  return call<InboxView>('/inbox');
+}

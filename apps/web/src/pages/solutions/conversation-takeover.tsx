@@ -8,7 +8,8 @@ import {
   type ConversationChannel,
   type ConversationTakeover,
 } from '@/features/builder/api';
-import { useTranslation, type TranslationKey } from '@/i18n';
+import { deliveryProblemKey, newMessageId } from '@/features/builder/owner-reply';
+import { useTranslation } from '@/i18n';
 import { formatDateTime } from '@/lib/format-date';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 
@@ -17,16 +18,6 @@ const REPLY_MAX = 1000;
 
 /** Окно WhatsApp: ответить можно в течение 24 часов после последнего сообщения клиента (Meta). */
 export const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
-
-function newMessageId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  // Запасной путь для старых браузеров: uuid v4 из Math.random.
-  return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () =>
-    Math.floor(Math.random() * 16).toString(16),
-  );
-}
 
 /**
  * «Ответить самому» в «Диалогах» (docs/OWNER_TAKEOVER.md, раздел 6): владелец берёт разговор,
@@ -194,16 +185,7 @@ function WhatsappWindowHint({
 /** Почему ваш ответ не дошёл до клиента (код доставки с сервера). */
 export function DeliveryNote({ delivery }: { delivery: string | undefined }) {
   const { t } = useTranslation();
-  if (!delivery || delivery === 'sent' || delivery === 'in_chat') return null;
-  const key: TranslationKey =
-    delivery === 'blocked'
-      ? 'builder.bot.takeover.notDelivered.blocked'
-      : delivery === 'no_channel'
-        ? 'builder.bot.takeover.notDelivered.noChannel'
-        : delivery === 'outside_window'
-          ? 'builder.bot.takeover.notDelivered.outsideWindow'
-          : delivery === 'stopped'
-            ? 'builder.bot.takeover.notDelivered.stopped'
-            : 'builder.bot.takeover.notDelivered.other';
+  const key = deliveryProblemKey(delivery);
+  if (!key) return null;
   return <p className="text-[12px] text-danger">{t(key)}</p>;
 }
