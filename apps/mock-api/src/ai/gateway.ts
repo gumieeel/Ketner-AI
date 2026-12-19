@@ -551,7 +551,10 @@ export class AIGateway {
 
     // 2. Анализ запроса
     const rawPrompt = [...req.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
-    const decodedPrompt = convertLayoutIfInverted(rawPrompt);
+    // Раскладка исправляется только у того, что набрал человек в чате. Служебная задача (`task`:
+    // судья, этап анализа, проверка «личное») — текст собран кодом: целиком латинский английский текст
+    // с «ult»/«rfr» превращался в кириллический мусор («adults» → «фвгдеы»).
+    const decodedPrompt = req.task ? rawPrompt : convertLayoutIfInverted(rawPrompt);
     const prompt = decodedPrompt;
 
     // Проект берётся только из ПОСЛЕДНЕГО сообщения: клиент прикладывает его к каждой реплике, пока

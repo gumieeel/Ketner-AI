@@ -11,6 +11,7 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
+import { checkPersonal, type PersonalCheckResult } from './personal-check.js';
 import { newBotAutomations, templatesFromFlow } from './automations.js';
 import { placeholdersLeft, starterDraft, type StarterId } from './starters.js';
 import {
@@ -1267,6 +1268,19 @@ export class BuilderService {
     } catch (error) {
       console.error(`[builder] не удалось записать модели проверки ${id}`, error);
     }
+  }
+
+  /** Проверка «личное» для личного чата владельца (builder/personal-check.ts, шаг 1c-2b). */
+  async personalCheck(
+    caller: BuilderCaller,
+    input: { taskId: string; agentName: string; purpose: string; text: string },
+  ): Promise<PersonalCheckResult> {
+    return checkPersonal({
+      gateway: this.deps.gateway,
+      caller,
+      language: caller.language,
+      ...input,
+    });
   }
 
   /** Ответ помощника через общий шлюз: Auto, настройки поверх правил чата. */

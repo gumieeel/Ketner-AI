@@ -12,6 +12,7 @@
  */
 
 import { opsMonitor } from '../ops/runtime.js';
+import type { PersonalVerdict } from './personal-check.js';
 import { randomUUID } from 'node:crypto';
 import { leadNotifyOf } from './lead-notify.js';
 import { modelsChanged } from './auto-check.js';
@@ -543,6 +544,34 @@ export class BotService {
   ): Promise<BotMessage | null> {
     const history = await this.deps.store.botHistory(solution.id, conversationId, 100);
     return history.find((item) => item.id === messageId) ?? null;
+  }
+
+  /**
+   * Проверка «личное» перед первым ответом в новом личном чате владельца (Telegram Business, шаг
+   * 1c-2b). `verdict: null` — агент выключен (`code: 'no_agent'`), модель не ответила или ответ не
+   * прочитался: чат не берётся и не исключается.
+   */
+  async checkBusinessChat(
+    solution: Solution,
+    text: string,
+    taskId: string,
+  ): Promise<{ verdict: PersonalVerdict | null; code: string | null }> {
+    const config = await this.activeConfig(solution);
+    const owner = this.deps.owner(solution.ownerId);
+    if (!config || !owner || solution.status !== 'active')
+      return { verdict: null, code: 'no_agent' };
+    const checked = await this.deps.builder.personalCheck(
+      {
+        userId: owner.userId,
+        plan: owner.plan,
+        ...(owner.email ? { email: owner.email } : {}),
+        isVip: owner.isVip,
+        anonymous: false,
+        language: config.language,
+      },
+      { taskId, agentName: config.name || solution.name, purpose: config.purpose, text },
+    );
+    return { verdict: checked.verdict, code: checked.code };
   }
 
   /** Язык включённой версии агента (тексты канала без модели). */

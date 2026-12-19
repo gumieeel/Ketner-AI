@@ -42,6 +42,13 @@ export interface TelegramBusinessChatStore {
   releaseSignature(connectionId: string, chatId: number, at: string): Promise<void>;
   /** Разговор удалён владельцем: строка чата уходит (в базе это уже сделал каскад). */
   forgetConversation(conversationId: string): Promise<void>;
+  /** «Не отвечать в этом чате» (проверка «личное» или владелец; строка создаётся). */
+  ignore(
+    connectionId: string,
+    chatId: number,
+    reason: BusinessIgnoreReason,
+    at: string,
+  ): Promise<void>;
 }
 
 const empty = (connectionId: string, chatId: number): TelegramBusinessChat => ({
@@ -111,6 +118,12 @@ export class MemoryBusinessChatStore implements TelegramBusinessChatStore {
   async forgetConversation(conversationId: string) {
     for (const [key, row] of [...this.rows])
       if (row.conversationId === conversationId) this.rows.delete(key);
+  }
+
+  async ignore(connectionId: string, chatId: number, reason: BusinessIgnoreReason, at: string) {
+    const row = this.row(connectionId, chatId);
+    row.ignoredAt = at;
+    row.ignoreReason = reason;
   }
 }
 
@@ -214,5 +227,16 @@ export class PostgresBusinessChatStore implements TelegramBusinessChatStore {
 
   async forgetConversation() {
     // Каскад базы уже удалил строку вместе с разговором.
+  }
+
+  async ignore(connectionId: string, chatId: number, reason: BusinessIgnoreReason, at: string) {
+    await this.sql.query(
+      `INSERT INTO telegram_business_chats (connection_id, chat_id, ignored_at, ignore_reason)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (connection_id, chat_id) DO UPDATE
+         SET ignored_at = EXCLUDED.ignored_at, ignore_reason = EXCLUDED.ignore_reason,
+             updated_at = now()`,
+      [connectionId, chatId, at, reason],
+    );
   }
 }

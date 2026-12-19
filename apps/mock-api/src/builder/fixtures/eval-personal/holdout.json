@@ -1,0 +1,50 @@
+[
+  {
+    "id": "h-coloring",
+    "business": "salon",
+    "text": "Подскажите, есть ли у вас свободное окно на окрашивание в четверг?",
+    "expect": "business"
+  },
+  {
+    "id": "h-sister",
+    "business": "salon",
+    "text": "Сестрёнка, ты к бабушке в воскресенье поедешь? Надо решить, кто везёт торт",
+    "expect": "personal"
+  },
+  {
+    "id": "h-wedding",
+    "business": "flowers",
+    "text": "Хотим оформить свадьбу цветами в июне, человек на 60. С чего начнём?",
+    "expect": "business"
+  },
+  {
+    "id": "h-supplier",
+    "business": "flowers",
+    "text": "Добрый день, мы поставщик упаковочной бумаги, вышлем вам прайс-лист оптом?",
+    "expect": "personal"
+  },
+  {
+    "id": "h-socket",
+    "business": "repair",
+    "text": "Добрый вечер. Нужно поменять две розетки и повесить люстру. Сколько будет стоить?",
+    "expect": "business"
+  },
+  {
+    "id": "h-neighbour",
+    "business": "repair",
+    "text": "Сосед, это Вова с третьего этажа, ты машину во дворе не переставишь?",
+    "expect": "personal"
+  },
+  {
+    "id": "h-en-schedule",
+    "business": "tutor",
+    "text": "Do you have evening slots on weekdays? I work until 6 pm.",
+    "expect": "business"
+  },
+  {
+    "id": "h-en-mum",
+    "business": "tutor",
+    "text": "Darling, dad and I land at 9, can you pick us up?",
+    "expect": "personal"
+  }
+]
