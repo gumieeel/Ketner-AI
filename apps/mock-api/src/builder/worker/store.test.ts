@@ -768,6 +768,63 @@ async function suite(name: string, open: (t: test.TestContext) => Promise<Harnes
     assert.equal(await h.store.purgeOlderThan(BASE, 100), 0);
     assert.equal(await h.store.purgeOlderThan(BASE + 2 * HOUR, 100), 1);
   });
+
+  test(`${name}: записи агента за период (отчёт о пользе) — подтверждённые, без переносов`, async (t) => {
+    const h = await ready(t);
+    if (!h) return;
+    const now = Date.now();
+    const owner = rules({ owner: { always: true, until: now + HOUR } });
+    const auto = await h.store.create(input(), rules());
+    assert.ok(auto.ok);
+    if (!auto.ok) return;
+    // Подтвердил владелец — считается; отказал — нет.
+    const approved = await h.store.create(
+      input({
+        startsAt: BASE + 2 * HOUR,
+        endsAt: BASE + 3 * HOUR,
+        conversationId: 'conv-2',
+        visitorId: 'tg:2',
+      }),
+      owner,
+    );
+    const declined = await h.store.create(
+      input({
+        startsAt: BASE + 4 * HOUR,
+        endsAt: BASE + 5 * HOUR,
+        conversationId: 'conv-3',
+        visitorId: 'tg:3',
+      }),
+      owner,
+    );
+    assert.ok(approved.ok && declined.ok);
+    if (!approved.ok || !declined.ok) return;
+    assert.ok((await h.store.decide('u-w', 'sol-w', approved.booking.id, true, now)).ok);
+    assert.ok((await h.store.decide('u-w', 'sol-w', declined.booking.id, false, now)).ok);
+    // Перенос — та же запись: новая строка не считается.
+    assert.ok(
+      (await h.store.reschedule(auto.booking, BASE + 6 * HOUR, BASE + 7 * HOUR, rules())).ok,
+    );
+    const other = await h.store.create(
+      input({ userId: 'u-x', solutionId: 'sol-x', conversationId: 'conv-x', visitorId: 'tg:9' }),
+      rules(),
+    );
+    assert.ok(other.ok);
+
+    const from = new Date(now - HOUR).toISOString();
+    const to = new Date(now + HOUR).toISOString();
+    const counts = (await h.store.bookingCountsBetween(from, to)).sort((a, b) =>
+      a.solutionId.localeCompare(b.solutionId),
+    );
+    assert.deepEqual(counts, [
+      { ownerId: 'u-w', solutionId: 'sol-w', count: 2 },
+      { ownerId: 'u-x', solutionId: 'sol-x', count: 1 },
+    ]);
+    // Другая неделя — записей нет.
+    assert.deepEqual(
+      await h.store.bookingCountsBetween(to, new Date(now + 2 * HOUR).toISOString()),
+      [],
+    );
+  });
 }
 
 void suite('память', async () => {

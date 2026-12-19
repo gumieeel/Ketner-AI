@@ -182,7 +182,7 @@ export const en: Record<TranslationKey, string> = {
   'settings.emailsText': 'What Ketner sends to {email}.',
   'settings.weeklyLeads': 'Weekly request summary',
   'settings.weeklyLeadsText':
-    'On Mondays: how many requests each agent got, with name, contact and question, plus customer questions the agent found no answer to. No email in a week without either.',
+    'On Mondays: how many times your agents replied to customers, how many bookings they made and roughly how much time that saved; requests (name, contact, question) and customer questions the agent found no answer to. No email in a week with no replies and no requests.',
   'settings.activationEmails': 'Agent launch emails',
   'settings.activationEmailsText':
     'In the first days after sign-up, while your agent is not switched on: at most three emails, each with one next step. None after the agent is launched.',

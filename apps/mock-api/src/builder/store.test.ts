@@ -821,6 +821,43 @@ async function unansweredContract(store: BuilderStore): Promise<void> {
   assert.deepEqual(await store.listUnansweredBetween('u2', from, to, 10), [
     { question: 'Где вы?', createdAt: '2026-12-02T12:00:01.000Z' },
   ]);
+
+  // Ответы агента для отчёта о пользе: ответы модели и отправленные черновики. Не считаются
+  // ответ владельца, уведомление, ошибка и заготовка без модели.
+  const other = (id: string, over: Partial<BotMessage>) =>
+    store.addBotMessage({
+      id,
+      conversationId: 'c1',
+      solutionId: 'u1',
+      ownerId: 'alice',
+      role: 'assistant',
+      content: 'Текст',
+      model: null,
+      offerContact: false,
+      creditsUsd: 0,
+      status: 'complete',
+      createdAt: '2026-12-02T10:00:00.000Z',
+      ...over,
+    });
+  await other('a1', { reviewed: 'edited' });
+  await other('a2', { author: 'owner', delivery: 'in_chat' });
+  await other('a3', { author: 'notice', notice: 'takeover' });
+  await other('a4', { model: { id: 'auto', name: 'Auto' }, status: 'error' });
+  await other('a5', { content: 'Сейчас я не могу ответить сам.' });
+  assert.deepEqual(
+    (await store.answerCountsBetween(from, to)).sort((a, b) =>
+      a.solutionId.localeCompare(b.solutionId),
+    ),
+    [
+      // m2, m4, m8 и отправленный черновик a1; m6 — до недели.
+      { ownerId: 'alice', solutionId: 'u1', solutionName: 'Бот u1', count: 4 },
+      // m10; m12 — ровно в конце недели, уже следующая.
+      { ownerId: 'bob', solutionId: 'u2', solutionName: 'Бот u2', count: 1 },
+    ],
+  );
+  assert.deepEqual(await store.answerCountsBetween(to, '2026-12-08T00:00:00.000Z'), [
+    { ownerId: 'bob', solutionId: 'u2', solutionName: 'Бот u2', count: 1 },
+  ]);
 }
 
 /** 👍/👎 владельца в «Диалогах»: только ответ агента своего разговора; снять — `null`. */
