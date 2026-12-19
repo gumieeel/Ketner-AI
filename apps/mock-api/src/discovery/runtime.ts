@@ -7,6 +7,11 @@
  */
 
 import type { SqlRunner } from '../code/postgres-driver.js';
+import {
+  MemoryBusinessConnectionStore,
+  PostgresBusinessConnectionStore,
+  type BusinessConnectionStore,
+} from '../telegram/business-store.js';
 import { MemoryBudgetStore, PostgresBudgetStore, type BudgetStore } from './budget.js';
 import {
   MemoryDeliveryJournal,
@@ -89,6 +94,8 @@ export interface DiscoveryStores {
   bookingJournal?: DeliveryJournal;
   /** Напоминания клиентам о записи (раздел 8): те же таблицы, шаги `booking.reminder`. */
   reminderJournal?: DeliveryJournal;
+  /** Подключения Telegram Business (docs/PRODUCT_V2.md, 1.3) — таблица 0026. */
+  businessConnections?: BusinessConnectionStore;
 }
 
 let databaseExpected = false;
@@ -114,6 +121,7 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
     journal: new PostgresExecutionJournal(runner),
     counters: new PostgresCounterStore(runner),
     deliveries: new PostgresDeliveryJournal(runner),
+    businessConnections: new PostgresBusinessConnectionStore(runner),
     n8nDeliveries: new PostgresDeliveryJournal(runner, N8N_DELIVERY, transaction),
     ...(transaction
       ? {
@@ -161,6 +169,7 @@ export function getDiscoveryStores(): DiscoveryStores | null {
       ),
       bookingJournal,
       reminderJournal: new MemoryDeliveryJournal(Date.now, BOOKING_REMIND),
+      businessConnections: new MemoryBusinessConnectionStore(),
     };
   }
   return memory;

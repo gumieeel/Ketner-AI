@@ -116,6 +116,18 @@ test('удаление аккаунта: ни решений, ни разгов�
      VALUES ($1, $2, 'sol-a', $3, 'bm-sol-a', 'Ответ', 'pending', now() + interval '15 minutes')`,
     [dr('0'), OWNER, first],
   );
+  // Telegram Business (0026): подключение владельца с чатом клиента и чужое подключение.
+  await q(
+    `INSERT INTO telegram_business_connections
+       (id, user_id, solution_id, tg_user_id, user_chat_id, is_enabled, status)
+     VALUES ('bc-owner', $1, 'sol-a', 9101, 9101, true, 'connected'),
+            ('bc-other', $2, 'sol-z', 9102, 9102, true, 'connected')`,
+    [OWNER, OTHER],
+  );
+  await q(
+    `INSERT INTO telegram_business_chats (connection_id, chat_id)
+     VALUES ('bc-owner', 9201), ('bc-other', 9202)`,
+  );
   const widgets = new DocStore<WidgetInstall>('widget_installs');
   await attachDocStoreSql(sql.runner, widgets);
   const seen = { origin: 'https://salon.example.kz', firstSeenAt: 'x', lastSeenAt: 'x' };
@@ -137,6 +149,7 @@ test('удаление аккаунта: ни решений, ни разгов�
     'bot_leads',
     'agent_bookings',
     'bot_reply_drafts',
+    'telegram_business_connections',
   ];
   const snapshot = async (user: string) =>
     Object.fromEntries(await Promise.all(TABLES.map(async (t) => [t, await byUser(t, user)])));
@@ -153,6 +166,7 @@ test('удаление аккаунта: ни решений, ни разгов�
   assert.match(dry.text, /заявки \(bot_leads\): 2/);
   assert.match(dry.text, /записи клиентов \(agent_bookings\): 2/);
   assert.match(dry.text, /черновики ответов \(bot_reply_drafts\): 1/);
+  assert.match(dry.text, /подключения Telegram Business \(telegram_business_connections[^)]*\): 1/);
   assert.match(dry.text, /отметки виджета на сайтах \(ketner_docs: widget_installs\): 1/);
   // Строки «Решения» и «Боты» ушли из ручного списка.
   assert.doesNotMatch(dry.text, /- Решения:/);
@@ -166,6 +180,17 @@ test('удаление аккаунта: ни решений, ни разгов�
   assert.deepEqual(step.notes, []);
 
   for (const table of TABLES) assert.equal(await byUser(table, OWNER), 0, table);
+  assert.equal(
+    step.items.find((item) => item.what.startsWith('подключения Telegram Business'))?.count,
+    1,
+  );
+  // Чаты клиентов — каскадом; чужие на месте.
+  assert.deepEqual(
+    (await q<{ connection_id: string }>(`SELECT connection_id FROM telegram_business_chats`)).map(
+      (row) => row.connection_id,
+    ),
+    ['bc-other'],
+  );
   assert.deepEqual(await snapshot(OTHER), otherBefore);
   const docs = await q<{ id: string }>(
     `SELECT id FROM ketner_docs WHERE namespace = 'widget_installs' ORDER BY id`,

@@ -7,6 +7,7 @@ import {
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { LowCreditsNotifier } from '../services/low-credits-notifier.js';
 import { siteUrl } from '../seo/pages.js';
+import { BusinessConnections } from '../telegram/business-connections.js';
 import { PostgresCounterStore } from '../billing/cost-counters.js';
 import { startWeeklyLeadsSweep } from '../builder/weekly-leads.js';
 import { activationSwitch, startActivationSweep } from '../builder/activation-emails.js';
@@ -1204,6 +1205,23 @@ export function createApiRouter(deps: ApiDeps): Router {
       (await builderRuntime.bots()?.awaitingDraftEdit(userId)) ?? false,
   });
   startDraftSweep(() => builderRuntime.bots()?.expireDrafts() ?? null);
+  // Telegram Business (docs/PRODUCT_V2.md, 1c-1): подключение сохраняется в базе и привязывается к
+  // агенту. Работает только при TELEGRAM_BUSINESS_ENABLED — проверка внутри бота.
+  {
+    const bot = deps.botService ?? telegramBotService;
+    bot.attachBusinessConnections(
+      new BusinessConnections({
+        store: () => platformStores()?.businessConnections ?? null,
+        userByTelegram: (telegramUserId) => activeUserStore.findByTelegramChatId(telegramUserId),
+        agentsOf: async (userId) =>
+          ((await platformStores()?.builder.listSolutions(userId)) ?? [])
+            .filter((solution) => solution.type === 'customer_bot')
+            .map((solution) => ({ id: solution.id, name: solution.name })),
+        botUsername: () => bot.botUsername,
+        siteUrl,
+      }),
+    );
+  }
   // «Ответить самому» из Telegram (docs/OWNER_TAKEOVER.md, раздел 13): ответ на уведомление или на
   // вопрос «Ответить клиенту» уходит клиенту; кнопка «Вернуть агенту».
   (deps.botService ?? telegramBotService).attachTakeoverReplies({

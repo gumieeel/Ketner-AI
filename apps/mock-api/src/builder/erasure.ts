@@ -10,6 +10,8 @@
  * - каналы и шаблоны: telegram_channels, whatsapp_channels, automation_deployments (их внешние
  *   действия — снятие вебхуков, процессы n8n — делают шаги `telegram_channel`, `whatsapp_channel` и
  *   `n8n`: они зарегистрированы раньше и выполняются до этого шага);
+ * - Telegram Business (0026): telegram_business_connections ссылаются на владельца, а не на решение
+ *   (агент обнуляется каскадом), — удаляются этим же шагом отдельным запросом; чаты — каскадом;
  * - журнал: agent_deployments. Строки executions остаются (solution_id обнуляется) — это раздел
  *   «Журнал исполнений», у него своя строка в UNREGISTERED_ACCOUNT_DATA.
  *
@@ -49,7 +51,14 @@ const COUNTS: ReadonlyArray<{ table: string; what: string }> = [
   { table: 'agent_bookings', what: 'записи клиентов (agent_bookings)' },
   { table: 'bot_reply_drafts', what: 'черновики ответов (bot_reply_drafts)' },
   { table: 'agent_deployments', what: 'включения агентов в журнале (agent_deployments)' },
+  {
+    table: 'telegram_business_connections',
+    what: 'подключения Telegram Business (telegram_business_connections; чаты — каскадом)',
+  },
 ];
+
+/** Таблицы с владельцем в `user_id`, а не через решение: удаляются отдельным запросом. */
+const BY_USER = new Set(['solutions', 'telegram_business_connections']);
 
 const WIDGET_ITEM = 'отметки виджета на сайтах (ketner_docs: widget_installs)';
 
@@ -80,10 +89,9 @@ export function registerSolutionErasure(registry: AccountErasure, deps: Solution
         items.push({ what, count: 0 });
         continue;
       }
-      const where =
-        table === 'solutions'
-          ? 'user_id = $1'
-          : 'solution_id IN (SELECT id FROM solutions WHERE user_id = $1)';
+      const where = BY_USER.has(table)
+        ? 'user_id = $1'
+        : 'solution_id IN (SELECT id FROM solutions WHERE user_id = $1)';
       const [row] = await sql.query<{ n: number | string }>(
         `SELECT count(*)::int AS n FROM ${table} WHERE ${where}`,
         [userId],
@@ -117,6 +125,22 @@ export function registerSolutionErasure(registry: AccountErasure, deps: Solution
         [userId],
       );
       items[0] = { what: items[0]!.what, count: removed.length };
+      // Подключения Telegram Business ссылаются на владельца, а не на решение (агент обнуляется
+      // каскадом): удаляются здесь, чаты клиентов — каскадом базы.
+      const business = items.findIndex((item) =>
+        item.what.startsWith('подключения Telegram Business'),
+      );
+      const [table] = await sql.query<{ ok: boolean }>(
+        "SELECT to_regclass('telegram_business_connections') IS NOT NULL AS ok",
+        [],
+      );
+      if (table?.ok && business >= 0) {
+        const gone = await sql.query(
+          'DELETE FROM telegram_business_connections WHERE user_id = $1 RETURNING id',
+          [userId],
+        );
+        items[business] = { what: items[business]!.what, count: gone.length };
+      }
       const notes: string[] = [];
       let widgets = 0;
       for (const { slug } of removed) {

@@ -19,6 +19,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import type { OwnerMessage } from './business-connections.js';
 
 /** Для HTML Telegram: в текстах наблюдателя из чужих данных — только имя бота. */
 function escapeHtml(value: string): string {
@@ -144,8 +145,15 @@ interface ConnectionStats {
 }
 
 export interface BusinessObserverDeps {
-  /** Сообщение владельцу в его чат с ботом (HTML). */
-  send: (chatId: number, html: string) => Promise<unknown>;
+  /** Сообщение владельцу в его чат с ботом (HTML), с кнопками или без. */
+  send: (chatId: number, html: string, keyboard?: OwnerMessage['keyboard']) => Promise<unknown>;
+  /**
+   * Шаг 1c-1: подключение сохраняется в базе и получает агента (telegram/business-connections.ts).
+   * Вернул сообщение — оно уходит владельцу вместо сообщения наблюдателя; `null` — базы нет.
+   */
+  connections?: () => {
+    onConnection(connection: TelegramBusinessConnection): Promise<OwnerMessage | null>;
+  } | null;
   /** getBusinessConnection: подключение по id, если о нём ещё не приходило обновление. */
   getConnection: (connectionId: string) => Promise<TelegramBusinessConnection | null>;
   /** Есть ли аккаунт Ketner с этим Telegram (личный чат с ботом: chat_id = id пользователя). */
@@ -237,11 +245,31 @@ export class TelegramBusinessObserver {
       `[telegram-business] connection ${shortId(connection.id)} enabled=${connection.is_enabled} ` +
         `can_reply=${stats.canReply} can_read=${stats.canRead} ketner_account=${linked}`,
     );
-    await this.deps.send(connection.user_chat_id, connectionText(stats, linked));
+    const saved = await this.saveConnection(connection);
+    if (saved) await this.deps.send(connection.user_chat_id, saved.html, saved.keyboard);
+    else await this.deps.send(connection.user_chat_id, connectionText(stats, linked));
     return {
       handled: true,
       action: connection.is_enabled ? 'business_connected' : 'business_disconnected',
     };
+  }
+
+  /** Подключение в базе (1c-1); сбой — сообщение наблюдателя, в журнал — без данных. */
+  private async saveConnection(
+    connection: TelegramBusinessConnection,
+  ): Promise<OwnerMessage | null> {
+    const service = this.deps.connections?.();
+    if (!service) return null;
+    try {
+      return await service.onConnection(connection);
+    } catch (error) {
+      this.log(
+        `[telegram-business] connection ${shortId(connection.id)} not saved: ${
+          (error as { code?: unknown } | null)?.code ?? 'error'
+        }`,
+      );
+      return null;
+    }
   }
 
   private statsFrom(
