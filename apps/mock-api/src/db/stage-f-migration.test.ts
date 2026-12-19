@@ -17,7 +17,7 @@ function reviewedBody(): string {
   return proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
 }
 
-test('0016: текст после заголовка дословно совпадает с проверенным на ревью; дальше — только 0017–0023', () => {
+test('0016: текст после заголовка дословно совпадает с проверенным на ревью; дальше — только 0017–0026', () => {
   const index = MIGRATIONS.findIndex((item) => item.id === '0016_google_sheets');
   const last = MIGRATIONS[index]!;
   assert.deepEqual(
@@ -32,6 +32,7 @@ test('0016: текст после заголовка дословно совпа
       '0023_conversation_takeover',
       '0024_bot_reply_drafts',
       '0025_payments',
+      '0026_telegram_business',
     ],
   );
   assert.ok(proposal.includes(MARKER));

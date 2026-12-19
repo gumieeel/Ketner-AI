@@ -15,7 +15,7 @@ const rollback = doc('0018_n8n_templates.rollback.sql');
 
 const MARKER = '-- 1. Подключение аккаунта провайдера';
 
-test('0018: текст после заголовка дословно совпадает с одобренным; дальше — только 0019–0023', () => {
+test('0018: текст после заголовка дословно совпадает с одобренным; дальше — только 0019–0026', () => {
   const index = MIGRATIONS.findIndex((item) => item.id === '0018_n8n_templates');
   const last = MIGRATIONS[index]!;
   assert.deepEqual(
@@ -28,6 +28,7 @@ test('0018: текст после заголовка дословно совпа
       '0023_conversation_takeover',
       '0024_bot_reply_drafts',
       '0025_payments',
+      '0026_telegram_business',
     ],
   );
   assert.ok(proposal.includes(MARKER));

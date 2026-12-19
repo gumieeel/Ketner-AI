@@ -5,21 +5,33 @@ import { openTestSql } from '../testing/sql.js';
 import { runMigrations } from './migrate.js';
 import { MIGRATIONS } from './migration-list.js';
 
-// 0026 (docs/product-v2/0026_telegram_business.proposal.sql) одобрена владельцем в принципе
-// 19.12.2026, но в migration-list.ts её ещё нет: туда — отдельным PR «migration 0026» после резервной
-// копии и проверки 1b (docs/PRODUCT_V2.md, 1.9). Тест: предложение применяется поверх списка миграций,
-// ограничения принимают и отвергают то, что обещает проект, откат и повторное применение.
+// 0026 (docs/product-v2/0026_telegram_business.proposal.sql, docs/PRODUCT_V2.md, раздел 1.3)
+// одобрена владельцем 19.12.2026, резервная копия базы — 19.12.2026. Тест: запись в списке дословно
+// совпадает с предложением; в Postgres — ограничения принимают и отвергают то, что обещает проект,
+// каскады, RLS, откат и повторное применение.
 const doc = (name: string) =>
   readFileSync(new URL(`../../../../docs/product-v2/${name}`, import.meta.url), 'utf8');
 const proposal = doc('0026_telegram_business.proposal.sql');
 const rollback = doc('0026_telegram_business.rollback.sql');
 
-test('0026: в migration-list.ts её нет — только предложение', () => {
-  assert.ok(!MIGRATIONS.some((migration) => migration.sql.includes('telegram_business_')));
-  assert.ok(!MIGRATIONS.some((migration) => migration.id.startsWith('0026')));
+const MARKER = '-- 1. Подключение бота Ketner к аккаунту владельца.';
+
+test('0026: после 0025 и последняя, текст дословно совпадает с одобренным', () => {
+  const index = MIGRATIONS.findIndex((migration) => migration.id === '0026_telegram_business');
+  const entry = MIGRATIONS[index]!;
+  assert.equal(MIGRATIONS[index - 1]?.id, '0025_payments');
+  assert.equal(index, MIGRATIONS.length - 1);
+  assert.ok(proposal.includes(MARKER));
+  const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
+  assert.equal(entry.sql.slice(entry.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);
+  // Других миграций с этими таблицами нет.
+  assert.equal(
+    MIGRATIONS.filter((migration) => migration.sql.includes('telegram_business_')).length,
+    1,
+  );
 });
 
-test('0026 в Postgres (предложение поверх списка миграций): подключения и чаты Telegram Business; откат', async (t) => {
+test('0026 в Postgres: подключения и чаты Telegram Business, канал записи; откат', async (t) => {
   const sql = await openTestSql();
   if (!sql) {
     t.skip('нет PGlite и TEST_DATABASE_URL');
@@ -31,7 +43,6 @@ test('0026 в Postgres (предложение поверх списка миг�
   const rejects = (label: string, text: string) =>
     assert.rejects(() => q(text), /violates|duplicate key|invalid input/, label);
 
-  await q(proposal);
   await q(`INSERT INTO solutions (id, user_id, type, status, name, current_version, active_version, template)
            VALUES ('sol-a', 'u-a', 'customer_bot', 'active', 'A', 1, 1, 'customer_bot')`);
   await q(`INSERT INTO bot_conversations (id, solution_id, user_id, visitor_id)
