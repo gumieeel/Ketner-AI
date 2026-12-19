@@ -1709,20 +1709,30 @@ test('«Черновик»: кнопки в боте Ketner, «Исправит�
   assert.equal(sent.body.text, html);
   assert.equal(sent.body.parse_mode, 'HTML');
   const keyboard = (
-    sent.body.reply_markup as { inline_keyboard: { callback_data?: string; url?: string }[][] }
+    sent.body.reply_markup as {
+      inline_keyboard: { callback_data?: string; url?: string; web_app?: { url: string } }[][];
+    }
   ).inline_keyboard;
   assert.deepEqual(
     keyboard[0]!.map((button) => button.callback_data),
     [`dr:s:${id}`, `dr:e:${id}`],
   );
   assert.equal(keyboard[1]![0]!.url, 'https://ketner.org/solutions/s1');
+  // «Все входящие» — вкладка Mini App (шаг 3a-3).
+  assert.equal(keyboard[1]![1]!.web_app?.url, `${h.bot.miniAppUrl}?tab=inbox`);
+  assert.match(h.bot.miniAppUrl, /^https:\/\//);
   assert.ok(Buffer.byteLength(`dr:s:${id}`) <= 64);
   // Не привязан — ничего не отправляется.
   assert.equal(await h.bot.notifyDraft('nobody', html, id, 'https://ketner.org'), null);
   // Ссылка не https (локально) — без кнопки-ссылки: Telegram её не примет.
   await h.bot.notifyDraft(buyer.user.id, html, id, 'http://localhost:5173/solutions/s1');
-  const local = h.bot.last('sendMessage')!.body.reply_markup as { inline_keyboard: unknown[][] };
-  assert.equal(local.inline_keyboard.length, 1);
+  const local = h.bot.last('sendMessage')!.body.reply_markup as {
+    inline_keyboard: { url?: string; web_app?: unknown }[][];
+  };
+  assert.equal(local.inline_keyboard.length, 2);
+  assert.ok(
+    local.inline_keyboard[1]!.every((button) => button.url === undefined && button.web_app),
+  );
 
   const calls: string[] = [];
   let prompt: number | null = null;

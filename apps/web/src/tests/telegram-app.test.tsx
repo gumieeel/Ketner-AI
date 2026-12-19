@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TelegramAppPage } from '@/pages/telegram-app-page';
 import type { MiniAppPayment, MiniAppState } from '@/features/telegram/api';
 import type { TelegramWebApp } from '@/features/telegram/webapp';
 import { resetPreferences } from './test-utils';
+import { setSiteFeatures } from '@/lib/features';
 import { setProductSwitchesForTests } from '@/lib/product-switches';
 
 // Закрытые возможности (lib/product-switches.ts): здесь проверяется их спящий код.
@@ -599,5 +601,113 @@ describe('кабинет в Telegram (/tg)', () => {
     await waitFor(() => expect(app.openLink).toHaveBeenCalledWith('https://ketner.org/chat'));
     expect(calls.some((call) => call.url.endsWith('/site-login'))).toBe(false);
     expect(screen.getByRole('button', { name: /Отвязать Telegram/ })).toBeInTheDocument();
+  });
+});
+
+describe('«Входящие» в Mini App (шаг 3a-3)', () => {
+  const soon = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  const draft = {
+    kind: 'draft',
+    id: 'd1',
+    solutionId: 'b1',
+    solutionName: 'Салон «Лиса»',
+    at: soon(10),
+    conversationId: 'c1',
+    channel: 'telegram',
+    question: '<a href="https://evil.example">Можно завтра?</a>',
+    proposal: 'Да, в 12:00 свободно.',
+    offerContact: false,
+    decideUntil: soon(10),
+  };
+  const feed = (items: unknown[]) => ({
+    items,
+    counts: { draft: items.length, booking: 0, reply: 0, lead: 0 },
+    truncated: false,
+  });
+
+  beforeEach(() => {
+    resetPreferences();
+    window.history.replaceState(null, '', '/tg');
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete window.Telegram;
+    setSiteFeatures(null);
+  });
+
+  const renderApp = () =>
+    render(
+      <MemoryRouter>
+        <TelegramAppPage />
+      </MemoryRouter>,
+    );
+
+  it('вкладка открывает ленту с токеном Mini App; решение и «Открыть разговор» — как на сайте', async () => {
+    setSiteFeatures({ discovery: true });
+    const app = fakeWebApp();
+    window.Telegram = { WebApp: app };
+    let items: unknown[] = [draft];
+    const calls = mockApi((url, init) => {
+      if (url === '/api/telegram/miniapp/session') return linkedSession(makeState());
+      if (url === '/api/solutions/inbox') return Response.json(feed(items));
+      if (url === '/api/solutions/b1/drafts/d1/send' && init.method === 'POST') {
+        items = [];
+        return Response.json({ message: { id: 'm1', role: 'assistant' }, draft: { id: 'd1' } });
+      }
+      return undefined;
+    });
+    renderApp();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Входящие' }));
+    expect(await screen.findByRole('heading', { name: 'Входящие' })).toBeInTheDocument();
+    const card = await screen.findByRole('article', { name: 'Агент предлагает ответ' });
+    // Текст клиента — только текстом.
+    expect(within(card).getByText(draft.question)).toBeInTheDocument();
+    expect(card.querySelector('a')).toBeNull();
+    expect(calls.find((call) => call.url === '/api/solutions/inbox')?.auth).toBe('Bearer tok');
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Открыть разговор' }));
+    expect(app.openLink).toHaveBeenCalledWith('https://ketner.org/solutions/b1?conversation=c1');
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Отправить' }));
+    expect(await screen.findByText('Ничего не ждёт вашего решения')).toBeInTheDocument();
+    const sent = calls.find((call) => call.url === '/api/solutions/b1/drafts/d1/send');
+    expect(sent?.auth).toBe('Bearer tok');
+
+    // Пустая лента: «Мои агенты» — сайт во внешнем браузере.
+    fireEvent.click(screen.getByRole('button', { name: 'Мои агенты' }));
+    expect(app.openLink).toHaveBeenCalledWith('https://ketner.org/solutions');
+  });
+
+  it('ссылка бота ?tab=inbox открывает вкладку сразу', async () => {
+    setSiteFeatures({ discovery: true });
+    window.history.replaceState(null, '', '/tg?tab=inbox');
+    window.Telegram = { WebApp: fakeWebApp() };
+    mockApi((url) => {
+      if (url === '/api/telegram/miniapp/session') return linkedSession(makeState());
+      if (url === '/api/solutions/inbox') return Response.json(feed([draft]));
+      return undefined;
+    });
+    renderApp();
+    expect(
+      await screen.findByRole('article', { name: 'Агент предлагает ответ' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Входящие' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('платформа решений выключена — вкладки нет, ?tab=inbox ведёт на главную', async () => {
+    setSiteFeatures({ discovery: false });
+    window.history.replaceState(null, '', '/tg?tab=inbox');
+    window.Telegram = { WebApp: fakeWebApp() };
+    const calls = mockApi((url) =>
+      url === '/api/telegram/miniapp/session' ? linkedSession(makeState()) : undefined,
+    );
+    renderApp();
+    expect(await screen.findByRole('tab', { name: 'Главная' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.queryByRole('tab', { name: 'Входящие' })).toBeNull();
+    expect(calls.some((call) => call.url.startsWith('/api/solutions'))).toBe(false);
   });
 });
