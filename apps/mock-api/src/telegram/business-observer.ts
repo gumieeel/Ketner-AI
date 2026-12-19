@@ -154,6 +154,10 @@ export interface BusinessObserverDeps {
   connections?: () => {
     onConnection(connection: TelegramBusinessConnection): Promise<OwnerMessage | null>;
   } | null;
+  /** Шаг 1c-2a: новое сообщение в чате владельца → черновик ответа (telegram/business-replies.ts). */
+  messages?: () => {
+    onMessage(updateId: number, message: TelegramBusinessMessage): Promise<unknown>;
+  } | null;
   /** getBusinessConnection: подключение по id, если о нём ещё не приходило обновление. */
   getConnection: (connectionId: string) => Promise<TelegramBusinessConnection | null>;
   /** Есть ли аккаунт Ketner с этим Telegram (личный чат с ботом: chat_id = id пользователя). */
@@ -188,7 +192,11 @@ export class TelegramBusinessObserver {
     this.remember(update.update_id);
 
     if (update.business_connection) return this.onConnection(update.business_connection);
-    if (update.business_message) return this.onMessage(update.business_message, 'new');
+    if (update.business_message) {
+      const result = await this.onMessage(update.business_message, 'new');
+      await this.deps.messages?.()?.onMessage(update.update_id, update.business_message);
+      return result;
+    }
     if (update.edited_business_message) {
       return this.onMessage(update.edited_business_message, 'edited');
     }
@@ -207,7 +215,7 @@ export class TelegramBusinessObserver {
         '<b>Бот Ketner не подключён к вашему Telegram.</b>',
         '',
         `Подключить: Telegram → «Settings» → «Chat Automation» → выберите @${escapeHtml(this.deps.botUsername())}.`,
-        'Пока бот только наблюдает: клиентам не отвечает и текст сообщений не сохраняет.',
+        'После подключения выберите агента: его ответы клиентам будут приходить сюда черновиками.',
       ].join('\n');
     }
     const since = new Date(entry.since).toISOString().slice(0, 16).replace('T', ' ');
@@ -224,7 +232,7 @@ export class TelegramBusinessObserver {
       ...(entry.nonPrivate > 0 ? [`• Не из личных чатов: ${entry.nonPrivate}`] : []),
       '',
       `Права: отвечать в чатах — ${entry.canReply ? 'да' : 'нет'}, отмечать прочитанным — ${entry.canRead ? 'да' : 'нет'}.`,
-      'Бот только наблюдает: клиентам не отвечает, текст сообщений не сохраняет.',
+      'Ответы агента приходят сюда черновиками: без вашего «Отправить» клиенту ничего не уходит.',
     ].join('\n');
   }
 

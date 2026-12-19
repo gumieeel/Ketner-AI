@@ -20,8 +20,18 @@ export type TakeoverChannel = 'web' | 'telegram' | 'whatsapp';
 
 export function conversationChannel(conversation: Pick<BotConversation, 'visitorId'>) {
   if (conversation.visitorId.startsWith('tg:')) return 'telegram' as const;
+  // Личный чат владельца в Telegram Business (docs/PRODUCT_V2.md, 1.3) — тоже Telegram.
+  if (isBusinessChat(conversation)) return 'telegram' as const;
   if (conversation.visitorId.startsWith('wa:')) return 'whatsapp' as const;
   return 'web' as const;
+}
+
+/**
+ * Разговор из личного чата владельца (Telegram Business, `tgb:<chat_id>`): ответы — только через
+ * «Черновик», уведомлений и автоматических фраз клиенту нет (docs/PRODUCT_V2.md, 1.6).
+ */
+export function isBusinessChat(conversation: Pick<BotConversation, 'visitorId'>): boolean {
+  return conversation.visitorId.startsWith('tgb:');
 }
 
 /** Когда разговор сам вернётся агенту; `null` — разговор у агента. */

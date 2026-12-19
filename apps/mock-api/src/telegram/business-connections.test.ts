@@ -192,7 +192,8 @@ test('сервис: один агент — выбран сам; режим «Ч
   assert.match(message!.html, /Бот Ketner подключён/);
   assert.match(message!.html, /агент «Салон &lt;b&gt;»/);
   assert.match(message!.html, /«Черновик»/);
-  assert.match(message!.html, /пока бот клиентам не отвечает/);
+  assert.match(message!.html, /Без вашего решения клиенту ничего не уйдёт/);
+  assert.match(message!.html, /— ИИ-помощник/);
   assert.match(message!.html, /Право отвечать в чатах есть/);
   assert.equal(h.store.rows.get('conn-secret-id-123')?.solutionId, SOL(1));
 

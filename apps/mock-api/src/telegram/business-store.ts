@@ -60,6 +60,8 @@ export interface BusinessConnectionStore {
   ): Promise<BusinessConnection | null>;
   /** Действующие подключения владельца (не `disconnected`). */
   activeForUser(userId: string): Promise<BusinessConnection[]>;
+  /** Действующее (`connected`) подключение, где отвечает этот агент. */
+  connectedForSolution(solutionId: string): Promise<BusinessConnection | null>;
   /**
    * Владелец привязал этот Telegram к Ketner: ждущие подключения (`pending_link`) получают владельца
    * и становятся `connected`. Возвращает изменённые строки.
@@ -137,6 +139,13 @@ export class MemoryBusinessConnectionStore implements BusinessConnectionStore {
     return [...this.rows.values()]
       .filter((row) => row.userId === userId && row.status !== 'disconnected')
       .map(clone);
+  }
+
+  async connectedForSolution(solutionId: string) {
+    const row = [...this.rows.values()].find(
+      (item) => item.solutionId === solutionId && item.status === 'connected',
+    );
+    return row ? clone(row) : null;
   }
 
   async linkPending(tgUserId: number, userId: string) {
@@ -291,6 +300,15 @@ export class PostgresBusinessConnectionStore implements BusinessConnectionStore 
       [userId],
     );
     return rows.map(toConnection);
+  }
+
+  async connectedForSolution(solutionId: string) {
+    const rows = await this.sql.query<ConnectionRow>(
+      `SELECT ${COLUMNS} FROM telegram_business_connections
+        WHERE solution_id = $1 AND status = 'connected' ORDER BY connected_at DESC LIMIT 1`,
+      [solutionId],
+    );
+    return rows[0] ? toConnection(rows[0]) : null;
   }
 
   async linkPending(tgUserId: number, userId: string) {

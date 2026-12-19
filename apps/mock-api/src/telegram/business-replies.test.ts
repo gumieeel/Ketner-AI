@@ -1,0 +1,475 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
+import { BotService } from '../builder/bot-service.js';
+import { BuilderService, defaultConfig } from '../builder/service.js';
+import { MemoryBuilderStore } from '../builder/store.js';
+import type { Solution } from '../builder/types.js';
+import { runMigrations } from '../db/migrate.js';
+import { MIGRATIONS } from '../db/migration-list.js';
+import { MemoryDiscoveryStore } from '../discovery/store.js';
+import { MemoryExecutionJournal } from '../platform/journal.js';
+import { openTestSql } from '../testing/sql.js';
+import {
+  MemoryBusinessChatStore,
+  PostgresBusinessChatStore,
+  type TelegramBusinessChatStore,
+} from './business-chat-store.js';
+import type { TelegramBusinessMessage } from './business-observer.js';
+import {
+  BusinessReplies,
+  OWNER_PAUSE_MS,
+  REPLY_WINDOW_MS,
+  aiSignature,
+} from './business-replies.js';
+import { MemoryBusinessConnectionStore } from './business-store.js';
+
+/**
+ * Шаг 1c-2a (docs/PRODUCT_V2.md, 1.4–1.6): сообщение клиента в личном чате владельца → черновик
+ * владельцу; клиенту без решения владельца — ничего; после «Отправить» — от имени владельца, первый
+ * ответ с подписью; окно 24 часа; владелец написал сам — пауза 30 минут. Модель — подделка.
+ */
+
+const OWNER = 'owner-1';
+const OWNER_TG = 501;
+const CUSTOMER = 777;
+const CONNECTION = 'biz-conn-secret';
+const NOW = new Date('2026-12-19T09:00:00Z');
+const HOSTILE = '<a href="https://evil.example">цена?</a>';
+
+function solution(id = 'bot-1', name = 'Салон «Лотос»'): Solution {
+  return {
+    id,
+    ownerId: OWNER,
+    type: 'customer_bot',
+    template: 'customer_bot',
+    bot: {
+      slug: `slug-${id}`,
+      greeting: 'Здравствуйте!',
+      quickReplies: [],
+      dailyCapCredits: 1000,
+      corrections: [],
+    },
+    status: 'active',
+    name,
+    currentVersion: 1,
+    activeVersion: 1,
+    source: null,
+    createdAt: NOW.toISOString(),
+    updatedAt: NOW.toISOString(),
+    version: 1,
+  };
+}
+
+async function setup(options: { canReply?: boolean } = {}) {
+  const store = new MemoryBuilderStore();
+  const clock = { now: NOW.getTime() };
+  const requests: GatewayRequest[] = [];
+  const gateway = {
+    async stream(request: GatewayRequest, callbacks: GatewayStreamCallbacks) {
+      requests.push(request);
+      callbacks.onDelta('Стрижка — 2000 ₸. Записать вас?');
+      callbacks.onDone({
+        inputTokens: 1,
+        outputTokens: 1,
+        source: 'provider',
+        finishReason: 'stop',
+        canContinue: false,
+        selectedModel: { id: 'ketner-pro', name: 'auto' },
+        costUsd: 0.002,
+        creditsUsd: 0.002,
+      });
+    },
+  };
+  const journal = new MemoryExecutionJournal();
+  const builder = new BuilderService({ store, discovery: new MemoryDiscoveryStore(), gateway });
+  const notified: Array<{ html: string; draftId: string }> = [];
+  const closed: string[] = [];
+  let replies: BusinessReplies | null = null;
+  const customers: Array<{ channel: string; visitorId: string; text: string; extra: unknown }> = [];
+  const bots = new BotService({
+    store,
+    builder,
+    balanceUsd: () => 1,
+    owner: (id) => (id === OWNER ? { userId: OWNER, plan: 'free', isVip: false } : null),
+    now: () => new Date(clock.now),
+    customers: async (channel, solutionId, visitorId, text, extra) => {
+      customers.push({ channel, visitorId, text, extra });
+      return replies!.notifyCustomer(solutionId, visitorId, text, extra);
+    },
+    drafts: {
+      canNotify: () => true,
+      notify: async (_userId, html, draftId) => {
+        notified.push({ html, draftId });
+        return { chatId: OWNER_TG, messageId: notified.length };
+      },
+      close: async (_chat, _message, html) => {
+        closed.push(html);
+      },
+      link: (solutionId, conversationId) =>
+        `https://ketner.org/solutions/${solutionId}#${conversationId}`,
+    },
+  });
+  for (const item of [solution(), solution('bot-2', 'Другой')]) {
+    await store.createSolution(
+      item,
+      {
+        solutionId: item.id,
+        number: 1,
+        config: defaultConfig(item.name, 'ru'),
+        createdAt: NOW.toISOString(),
+      },
+      [],
+    );
+  }
+  const connections = new MemoryBusinessConnectionStore(() => clock.now);
+  await connections.save({
+    id: CONNECTION,
+    userId: OWNER,
+    tgUserId: OWNER_TG,
+    userChatId: OWNER_TG,
+    canReply: options.canReply ?? true,
+    canReadMessages: false,
+    isEnabled: true,
+  });
+  await connections.setSolution(OWNER, CONNECTION, 'bot-1');
+  const chats = new MemoryBusinessChatStore();
+  const sent: Array<{ connectionId: string; chatId: number; text: string }> = [];
+  const logs: string[] = [];
+  let sendOk = true;
+  replies = new BusinessReplies({
+    connections: () => connections,
+    chats: () => chats,
+    bots: () => bots,
+    journal: () => journal,
+    send: async (connectionId, chatId, text) => {
+      if (!sendOk) return false;
+      sent.push({ connectionId, chatId, text });
+      return true;
+    },
+    log: (line) => logs.push(line),
+    now: () => clock.now,
+  });
+  let updateId = 100;
+  const message = (
+    text: string | undefined,
+    extra: Partial<TelegramBusinessMessage> = {},
+  ): TelegramBusinessMessage => ({
+    message_id: 1,
+    business_connection_id: CONNECTION,
+    from: { id: CUSTOMER, first_name: 'Клиент' },
+    chat: { id: CUSTOMER, type: 'private' },
+    date: 0,
+    ...(text === undefined ? {} : { text }),
+    ...extra,
+  });
+  const receive = async (
+    text: string | undefined,
+    extra: Partial<TelegramBusinessMessage> = {},
+    id = ++updateId,
+  ) => {
+    const outcome = await replies!.onMessage(id, message(text, extra));
+    await replies!.idle();
+    return outcome;
+  };
+  return {
+    store,
+    bots,
+    journal,
+    connections,
+    chats,
+    replies,
+    sent,
+    logs,
+    notified,
+    closed,
+    customers,
+    requests,
+    clock,
+    receive,
+    failSend: (value: boolean) => {
+      sendOk = !value;
+    },
+  };
+}
+
+test('сообщение клиента → черновик владельцу; клиенту без решения ничего; повтор update_id — один черновик', async () => {
+  const h = await setup();
+  assert.equal(await h.receive(HOSTILE, {}, 7), 'accepted');
+  assert.equal(await h.receive(HOSTILE, {}, 7), 'duplicate');
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.notified.length, 1);
+  // Текст клиента в сообщении владельцу экранирован (общий путь черновика).
+  assert.doesNotMatch(h.notified[0]!.html, /<a href/);
+  assert.equal(h.sent.length, 0, 'клиенту ничего: ни ответа, ни «проверяет сотрудник»');
+  const chat = await h.chats.get(CONNECTION, CUSTOMER);
+  assert.equal(chat?.lastInboundAt, NOW.toISOString());
+  const conversation = await h.store.getConversation('bot-1', chat!.conversationId!);
+  assert.equal(conversation?.visitorId, `tgb:${CUSTOMER}`);
+  // Обращение засчитано: исполнение закрыто успехом.
+  const done = [...h.journal.executions.values()].filter((row) => row.status === 'succeeded');
+  assert.equal(done.length, 1);
+  // В журнале нет ни текста, ни id чата, ни id подключения.
+  assert.ok(h.logs.every((line) => !line.includes(CONNECTION) && !line.includes(String(CUSTOMER))));
+});
+
+test('«Отправить»: от имени владельца, первый ответ агента подписан; «Исправить» — без подписи', async () => {
+  const h = await setup();
+  await h.receive('Сколько стоит стрижка?');
+  const first = h.notified.at(-1)!.draftId;
+  const result = await h.bots.decideDraft(OWNER, first, { kind: 'send' });
+  assert.equal(result.ok, true);
+  assert.deepEqual(h.customers.at(-1)!.extra, { agent: true });
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0]!.connectionId, CONNECTION);
+  assert.equal(h.sent[0]!.chatId, CUSTOMER);
+  assert.equal(
+    h.sent[0]!.text,
+    `Стрижка — 2000 ₸. Записать вас?\n\n${aiSignature('Салон «Лотос»')}`,
+  );
+  assert.equal(aiSignature('Салон «Лотос»'), '— ИИ-помощник Салон «Лотос»');
+  if (result.ok) assert.equal(result.message.delivery, 'sent');
+
+  // Второй ответ агента — без подписи.
+  await h.receive('А маникюр?');
+  await h.bots.decideDraft(OWNER, h.notified.at(-1)!.draftId, { kind: 'send' });
+  assert.equal(h.sent[1]!.text, 'Стрижка — 2000 ₸. Записать вас?');
+
+  // Новый чат: первым ушёл ответ владельца («Исправить») — без подписи; подпись — у следующего
+  // ответа агента.
+  await h.receive('Здравствуйте', {
+    from: { id: 888, first_name: 'Б' },
+    chat: { id: 888, type: 'private' },
+  });
+  await h.bots.decideDraft(OWNER, h.notified.at(-1)!.draftId, {
+    kind: 'edit',
+    content: 'Добрый день!',
+  });
+  assert.equal(h.sent.at(-1)!.text, 'Добрый день!');
+  await h.receive('Цена?', {
+    from: { id: 888, first_name: 'Б' },
+    chat: { id: 888, type: 'private' },
+  });
+  await h.bots.decideDraft(OWNER, h.notified.at(-1)!.draftId, { kind: 'send' });
+  assert.match(h.sent.at(-1)!.text, /— ИИ-помощник Салон «Лотос»$/);
+});
+
+test('Telegram не принял сообщение с подписью — подпись достаётся следующему ответу', async () => {
+  const h = await setup();
+  await h.receive('Сколько стоит?');
+  h.failSend(true);
+  const failed = await h.bots.decideDraft(OWNER, h.notified.at(-1)!.draftId, { kind: 'send' });
+  if (failed.ok) assert.equal(failed.message.delivery, 'error');
+  assert.equal((await h.chats.get(CONNECTION, CUSTOMER))?.aiSignedAt, null);
+  h.failSend(false);
+  await h.receive('Алло?');
+  await h.bots.decideDraft(OWNER, h.notified.at(-1)!.draftId, { kind: 'send' });
+  assert.match(h.sent.at(-1)!.text, /— ИИ-помощник/);
+});
+
+test('окно 24 часа и право отвечать: вне окна и без права — не отправляется', async () => {
+  const h = await setup();
+  await h.receive('Сколько стоит?');
+  const draft = h.notified.at(-1)!.draftId;
+  h.clock.now += REPLY_WINDOW_MS + 1;
+  // Срок черновика (2 часа) тоже вышел — проверяем доставку напрямую.
+  assert.equal(
+    await h.replies.notifyCustomer('bot-1', `tgb:${CUSTOMER}`, 'Текст', { agent: true }),
+    'outside_window',
+  );
+  assert.equal((await h.chats.get(CONNECTION, CUSTOMER))?.aiSignedAt, null, 'подпись не тратится');
+  assert.ok(draft);
+  assert.equal(await h.replies.notifyCustomer('bot-1', 'tg:1', 'Текст'), 'no_channel');
+  assert.equal(await h.replies.notifyCustomer('bot-2', `tgb:${CUSTOMER}`, 'Текст'), 'no_channel');
+  assert.equal(h.sent.length, 0);
+
+  const noRights = await setup({ canReply: false });
+  await noRights.receive('Сколько стоит?');
+  const result = await noRights.bots.decideDraft(OWNER, noRights.notified.at(-1)!.draftId, {
+    kind: 'send',
+  });
+  if (result.ok) assert.equal(result.message.delivery, 'no_rights');
+  assert.equal(noRights.sent.length, 0);
+});
+
+test('срок черновика вышел — клиенту ничего (в личном чате молчание лучше чужой фразы)', async () => {
+  const h = await setup();
+  await h.receive('Сколько стоит?');
+  h.clock.now += 3 * 60 * 60_000;
+  assert.equal(await h.bots.expireDrafts(), 1);
+  assert.equal(h.sent.length, 0);
+  assert.equal(h.customers.length, 0);
+  assert.equal(h.closed.length, 1, 'у владельца кнопки сняты');
+});
+
+test('владелец написал сам — 30 минут тишины; ответ бота и автоответ Telegram паузу не ставят', async () => {
+  const h = await setup();
+  const owner = { from: { id: OWNER_TG, first_name: 'Владелец' } };
+  // Ответ, отправленный ботом от имени владельца, и «нет в сети» — не сам владелец.
+  assert.equal(
+    await h.receive('ответ бота', {
+      ...owner,
+      sender_business_bot: { id: 1, first_name: 'Ketner' },
+    }),
+    'owner_message',
+  );
+  assert.equal(
+    await h.receive('Я не в сети', { ...owner, is_from_offline: true }),
+    'owner_message',
+  );
+  assert.equal((await h.chats.get(CONNECTION, CUSTOMER))?.ownerOutboundAt ?? null, null);
+  assert.equal(await h.receive('Сейчас посмотрю', owner), 'owner_message');
+  assert.equal(await h.receive('Сколько стоит?'), 'owner_active');
+  assert.equal(h.notified.length, 0);
+  h.clock.now += OWNER_PAUSE_MS;
+  assert.equal(await h.receive('Сколько стоит?'), 'accepted');
+  assert.equal(h.notified.length, 1);
+});
+
+test('тишина без черновика: не текст, не личный чат, нет агента, «Выкл.», исключённый чат, частота', async () => {
+  const h = await setup();
+  assert.equal(await h.receive(undefined, { photo: [{}] }), 'not_text');
+  assert.equal(await h.receive('Привет', { chat: { id: -100, type: 'group' } }), 'not_private');
+  assert.equal(await h.receive('Привет', { business_connection_id: 'unknown' }), 'no_agent');
+  // Исключённый чат (кнопка — шаг 1c-3; «личное» — 1c-2b).
+  const chat = await h.chats.noteInbound(CONNECTION, 999, NOW.toISOString());
+  h.chats.rows.get(`${CONNECTION}:999`)!.ignoredAt = NOW.toISOString();
+  h.chats.rows.get(`${CONNECTION}:999`)!.ignoreReason = 'owner';
+  assert.ok(chat);
+  assert.equal(
+    await h.receive('Привет', {
+      from: { id: 999, first_name: 'X' },
+      chat: { id: 999, type: 'private' },
+    }),
+    'ignored_chat',
+  );
+  assert.equal(await h.replies.notifyCustomer('bot-1', 'tgb:999', 'Текст'), 'ignored');
+  // Частота: 20 сообщений чата за 10 минут, дальше тишина.
+  for (let i = 0; i < 20; i += 1) await h.receive(`Вопрос ${i}`);
+  assert.equal(await h.receive('Ещё'), 'rate_limited');
+  assert.equal(h.sent.length, 0);
+
+  // «Выкл.» и отключение — тишина.
+  h.connections.rows.get(CONNECTION)!.mode = 'off';
+  assert.equal(await h.receive('Привет'), 'no_agent');
+  h.connections.rows.get(CONNECTION)!.mode = 'draft';
+  await h.connections.save({
+    id: CONNECTION,
+    userId: OWNER,
+    tgUserId: OWNER_TG,
+    userChatId: OWNER_TG,
+    canReply: true,
+    canReadMessages: false,
+    isEnabled: false,
+  });
+  assert.equal(await h.receive('Привет'), 'no_agent');
+});
+
+test('агента сменили — новый разговор; «Ответить самому» в личном чате без уведомления клиенту', async () => {
+  const h = await setup();
+  await h.receive('Сколько стоит?');
+  const before = (await h.chats.get(CONNECTION, CUSTOMER))!.conversationId!;
+  await h.connections.setSolution(OWNER, CONNECTION, 'bot-2');
+  await h.receive('Ещё вопрос');
+  const after = (await h.chats.get(CONNECTION, CUSTOMER))!.conversationId!;
+  assert.notEqual(after, before);
+  assert.equal((await h.store.getConversation('bot-2', after))?.visitorId, `tgb:${CUSTOMER}`);
+
+  const taken = await h.bots.takeOver(OWNER, 'bot-2', after);
+  assert.equal(taken.ok, true);
+  if (taken.ok) assert.equal(taken.notice, null);
+  const released = await h.bots.release(OWNER, 'bot-2', after);
+  if (released.ok) assert.equal(released.notice, null);
+  assert.equal(h.sent.length, 0);
+});
+
+test('обход доводит принятое и не взятое исполнение', async () => {
+  const h = await setup();
+  const replies = new BusinessReplies({
+    connections: () => h.connections,
+    chats: () => h.chats,
+    bots: () => h.bots,
+    journal: () => h.journal,
+    send: async () => true,
+    now: () => h.clock.now,
+    autoProcess: false,
+    log: () => {},
+  });
+  assert.equal(
+    await replies.onMessage(1, {
+      message_id: 1,
+      business_connection_id: CONNECTION,
+      from: { id: CUSTOMER, first_name: 'К' },
+      chat: { id: CUSTOMER, type: 'private' },
+      date: 0,
+      text: 'Сколько стоит?',
+    }),
+    'accepted',
+  );
+  assert.equal(h.notified.length, 0);
+  assert.equal(await replies.sweep(), 0, 'свежее принятое обход не трогает');
+  for (const id of h.journal.queuedAt.keys()) h.journal.queuedAt.set(id, Date.now() - 2 * 60_000);
+  assert.equal(await replies.sweep(), 1);
+  assert.equal(await replies.sweep(), 0, 'второй обход — ничего');
+  assert.equal(h.notified.length, 1);
+});
+
+/** Одни и те же правила у памяти и у Postgres. */
+async function chatRules(store: TelegramBusinessChatStore): Promise<void> {
+  const at = '2026-12-19T09:00:00.000Z';
+  assert.equal(await store.get('bc-1', 42), null);
+  const chat = await store.noteInbound('bc-1', 42, at);
+  assert.deepEqual(chat, {
+    connectionId: 'bc-1',
+    chatId: 42,
+    conversationId: null,
+    lastInboundAt: at,
+    ownerOutboundAt: null,
+    aiSignedAt: null,
+    ignoredAt: null,
+    ignoreReason: null,
+  });
+  await store.noteOwnerOutbound('bc-1', 42, '2026-12-19T09:05:00.000Z');
+  await store.noteOwnerOutbound('bc-1', 43, '2026-12-19T09:06:00.000Z');
+  assert.equal((await store.get('bc-1', 43))?.lastInboundAt, null);
+  await store.setConversation('bc-1', 42, 'conv-1');
+  assert.equal((await store.byConversation('conv-1'))?.chatId, 42);
+  assert.equal((await store.get('bc-1', 42))?.ownerOutboundAt, '2026-12-19T09:05:00.000Z');
+  // Подпись — один раз; снятая — снова свободна.
+  assert.equal(await store.claimSignature('bc-1', 42, at), true);
+  assert.equal(await store.claimSignature('bc-1', 42, at), false);
+  await store.releaseSignature('bc-1', 42, at);
+  assert.equal(await store.claimSignature('bc-1', 42, '2026-12-19T09:10:00.000Z'), true);
+  await store.releaseSignature('bc-1', 42, at);
+  assert.equal((await store.get('bc-1', 42))?.aiSignedAt, '2026-12-19T09:10:00.000Z');
+  assert.equal(await store.claimSignature('bc-1', 99, at), false, 'чата нет — подписи нет');
+}
+
+test('чаты Telegram Business в памяти', async () => {
+  const store = new MemoryBusinessChatStore();
+  await chatRules(store);
+  await store.forgetConversation('conv-1');
+  assert.equal(await store.get('bc-1', 42), null);
+});
+
+test('чаты Telegram Business в Postgres (0026): те же правила, каскад с разговором', async (t) => {
+  const sql = await openTestSql();
+  if (!sql) {
+    t.skip('нет PGlite и TEST_DATABASE_URL');
+    return;
+  }
+  t.after(() => sql.close());
+  await runMigrations(sql.db, MIGRATIONS);
+  const q = (text: string) => sql.runner.query(text, []);
+  await q(`INSERT INTO solutions (id, user_id, type, status, name, current_version, active_version, template)
+           VALUES ('sol-a', 'u-a', 'customer_bot', 'active', 'A', 1, 1, 'customer_bot')`);
+  await q(`INSERT INTO bot_conversations (id, solution_id, user_id, visitor_id)
+           VALUES ('conv-1', 'sol-a', 'u-a', 'tgb:42')`);
+  await q(`INSERT INTO telegram_business_connections (id, user_id, solution_id, tg_user_id, user_chat_id, is_enabled, status)
+           VALUES ('bc-1', 'u-a', 'sol-a', 501, 501, true, 'connected')`);
+  const store = new PostgresBusinessChatStore(sql.runner);
+  await chatRules(store);
+  await q(`DELETE FROM bot_conversations WHERE id = 'conv-1'`);
+  assert.equal(await store.get('bc-1', 42), null);
+  assert.ok(await store.get('bc-1', 43));
+});

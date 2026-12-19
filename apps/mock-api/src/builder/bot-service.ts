@@ -53,6 +53,7 @@ import { isToolConfig } from './types.js';
 import {
   DRAFT_EMAIL_MS,
   DRAFT_HOLD_REPEAT_MS,
+  DRAFT_MAX_MINUTES,
   DRAFT_STATS_DAYS,
   draftCustomerText,
   draftEmailText,
@@ -73,6 +74,7 @@ import type { ExecutionJournal } from '../platform/journal.js';
 import {
   conversationChannel,
   humanReplying,
+  isBusinessChat,
   modelTurn,
   staleBefore,
   takeoverAlertText,
@@ -197,8 +199,12 @@ export interface BotServiceDeps {
     solutionId: string,
     visitorId: string,
     text: string,
-    /** «Черновик»: после сообщения — диалог заявки (имя → телефон), как у ответа с формой. */
-    options?: { offerContact?: boolean },
+    /**
+     * `offerContact` — «Черновик»: после сообщения диалог заявки (имя → телефон), как у ответа с
+     * формой. `agent` — текст агента (не владельца): в личном чате Telegram Business первый такой
+     * ответ подписан «— ИИ-помощник …».
+     */
+    options?: { offerContact?: boolean; agent?: boolean },
   ) => Promise<string>;
   /**
    * «Черновик» (docs/DRAFT_MODE.md): черновик владельцу в бот Ketner с кнопками, итог решения в том
@@ -879,7 +885,11 @@ export class BotService {
     const noAnswer = parsed.noAnswer || answer.noAnswer === true;
     // «Черновик» (docs/DRAFT_MODE.md): ответ модели не сохраняется и не уходит, а ждёт владельца.
     // Обращение засчитывается: модель работала.
-    const draftMode = draftModeOf(bot);
+    // Личный чат владельца (Telegram Business, шаг 1c-2a) — всегда «Черновик», с самым долгим сроком:
+    // истёкший черновик там клиенту ничего не шлёт (docs/PRODUCT_V2.md, 1.6).
+    const draftMode = isBusinessChat(conversation)
+      ? { enabled: true as const, minutes: DRAFT_MAX_MINUTES }
+      : draftModeOf(bot);
     if (draftMode) {
       const started = await this.startDraft(
         solution,
@@ -1181,18 +1191,22 @@ export class BotService {
     solution: Solution,
     conversation: BotConversation,
     content: string,
-    options: { offerContact?: boolean } = {},
+    options: { offerContact?: boolean; agent?: boolean } = {},
   ): Promise<string> {
     const channel = conversationChannel(conversation);
     if (channel === 'web') return 'in_chat';
     if (!this.deps.customers) return 'no_channel';
+    const extra = {
+      ...(options.offerContact ? { offerContact: true } : {}),
+      ...(options.agent && isBusinessChat(conversation) ? { agent: true } : {}),
+    };
     try {
       return await this.deps.customers(
         channel,
         solution.id,
         conversation.visitorId,
         content,
-        ...(options.offerContact ? [{ offerContact: true }] : []),
+        ...(Object.keys(extra).length > 0 ? [extra] : []),
       );
     } catch (error) {
       console.error('[takeover] сообщение клиенту не отправлено:', error);
@@ -1271,7 +1285,8 @@ export class BotService {
     // «Черновик»: ждущий черновик отменяется — дальше отвечает владелец (DRAFT_MODE.md, раздел 2).
     await this.cancelDrafts(target.solution, { conversationId }, 'takeover');
     let notice: BotMessage | null = null;
-    if (result.started) {
+    // Личный чат владельца: клиент и так пишет владельцу — уведомления «подключился сотрудник» нет.
+    if (result.started && !isBusinessChat(result.conversation)) {
       notice = await this.saveNotice(
         target.solution,
         result.conversation,
@@ -1313,7 +1328,9 @@ export class BotService {
       null,
     );
     // Срок уже истёк: клиенту уведомление придёт перед следующим ответом агента — не сейчас.
-    if (!released || !wasActive) return { ok: true, notice: null };
+    // Личный чат владельца: уведомлений нет.
+    if (!released || !wasActive || isBusinessChat(target.conversation))
+      return { ok: true, notice: null };
     let notice = await this.saveNotice(
       target.solution,
       target.conversation,
@@ -1541,7 +1558,10 @@ export class BotService {
     await this.notifyDraftOwner(solution, draft, question.content, minutes);
     return {
       draft,
-      hold: last === null || now.getTime() - Date.parse(last) >= DRAFT_HOLD_REPEAT_MS,
+      // В личный чат «Ответ проверяет сотрудник» не уходит.
+      hold:
+        !isBusinessChat(conversation) &&
+        (last === null || now.getTime() - Date.parse(last) >= DRAFT_HOLD_REPEAT_MS),
     };
   }
 
@@ -1617,7 +1637,8 @@ export class BotService {
    */
   private async offerContactAfterDraft(solution: Solution, draft: BotReplyDraft): Promise<void> {
     const conversation = await this.deps.store.getConversation(solution.id, draft.conversationId);
-    if (!conversation) return;
+    // Личный чат владельца: молчание лучше чужой фразы (docs/PRODUCT_V2.md, 1.6).
+    if (!conversation || isBusinessChat(conversation)) return;
     const language = (await this.activeConfig(solution))?.language ?? 'ru';
     const state = await this.deps.store.contactState(solution.id, conversation.id);
     const content = draftCustomerText.expired(language);
@@ -1750,6 +1771,7 @@ export class BotService {
     }
     const delivery = await this.deliverToCustomer(solution, conversation, content, {
       offerContact,
+      agent: !edited,
     });
     if (delivery !== 'in_chat')
       await this.deps.store.setBotMessageDelivery(solution.id, message.id, delivery);
