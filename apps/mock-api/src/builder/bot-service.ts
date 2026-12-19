@@ -2163,6 +2163,8 @@ export class BotService {
       messages,
       takeover: conversation ? takeoverView(conversation, this.now()) : null,
       channel: conversation ? conversationChannel(conversation) : ('web' as const),
+      // Личный чат владельца (Telegram Business): «Не отвечать в этом чате» в кабинете.
+      personalTelegram: conversation ? isBusinessChat(conversation) : false,
       draft: draft ? draftView(draft) : null,
     };
   }

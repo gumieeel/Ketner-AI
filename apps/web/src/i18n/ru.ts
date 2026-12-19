@@ -2555,6 +2555,45 @@ export const ru = {
   'telegramChannel.reconnectedNotice':
     'Подключение восстановлено: сообщения снова приходят в Ketner.',
   'telegramChannel.error': 'Не получилось. Попробуйте ещё раз.',
+  'telegramBusiness.title': 'Мой Telegram',
+  'telegramBusiness.lead':
+    'Клиенты пишут вам в личный Telegram — агент готовит ответ, а вы решаете, отправлять ли его. Клиент видит ответ от вашего имени.',
+  'telegramBusiness.step1':
+    'В Telegram откройте «Настройки» → «Chat Automation» (или «Telegram для бизнеса» → «Чат-боты»). Telegram Premium не нужен.',
+  'telegramBusiness.step2': 'Добавьте бота {bot} и разрешите ему отвечать на сообщения.',
+  'telegramBusiness.step3':
+    'Выберите чаты: советуем все личные чаты, кроме ваших контактов — переписка с близкими агенту не попадёт.',
+  'telegramBusiness.after':
+    'Новый чат агент сначала проверяет: похоже на личную переписку — не отвечает и текст не сохраняет. Такие чаты появятся здесь, их можно вернуть.',
+  'telegramBusiness.botFallback': 'Ketner',
+  'telegramBusiness.notLinked':
+    'Чтобы Ketner узнал ваш Telegram, войдите через Telegram или привяжите его к аккаунту.',
+  'telegramBusiness.linkSettings': 'Открыть настройки',
+  'telegramBusiness.mine': 'В вашем личном Telegram отвечает этот агент — черновиками.',
+  'telegramBusiness.mineOff': 'Этот агент выбран для вашего личного Telegram, но выключен.',
+  'telegramBusiness.other': 'В вашем личном Telegram отвечает агент «{name}».',
+  'telegramBusiness.none': 'Telegram подключён, агент для него не выбран.',
+  'telegramBusiness.draftAbout':
+    'Ответ приходит вам в бот Ketner и во «Входящие»; клиенту он уходит только после «Отправить».',
+  'telegramBusiness.choose': 'Отвечать этим агентом',
+  'telegramBusiness.choseNotice': 'Готово: в личном Telegram отвечает этот агент, черновиками.',
+  'telegramBusiness.turnOn': 'Включить черновики',
+  'telegramBusiness.onNotice': 'Черновики включены.',
+  'telegramBusiness.turnOff': 'Выключить',
+  'telegramBusiness.offNotice': 'Выключено: агент молчит в личном Telegram.',
+  'telegramBusiness.problem.notLinked':
+    'Ketner не нашёл аккаунт для этого Telegram. Войдите через Telegram или привяжите его в настройках.',
+  'telegramBusiness.problem.noRights':
+    'У бота нет права отвечать. В Telegram: «Настройки» → «Chat Automation» → бот Ketner — разрешите отвечать на сообщения.',
+  'telegramBusiness.ignored.title': 'Агент не отвечает в этих чатах',
+  'telegramBusiness.ignored.about':
+    'Имён Ketner не хранит: откройте чат в Telegram, чтобы увидеть, кто это.',
+  'telegramBusiness.ignored.personal': 'Похоже на личную переписку',
+  'telegramBusiness.ignored.owner': 'Вы попросили не отвечать',
+  'telegramBusiness.ignored.open': 'Открыть в Telegram',
+  'telegramBusiness.ignored.allow': 'Отвечать в этом чате',
+  'telegramBusiness.ignored.allowedNotice': 'Готово: агент снова отвечает в этом чате.',
+  'telegramBusiness.error': 'Не получилось. Попробуйте ещё раз.',
   'whatsappChannel.title': 'WhatsApp (пилот)',
   'whatsappChannel.lead':
     'Клиенты пишут на номер WhatsApp — отвечает этот агент, заявки приходят сюда же. Пока это тестовый номер Ketner: написать на него могут только номера, добавленные в приложение Meta.',
@@ -3085,6 +3124,11 @@ export const ru = {
   'builder.bot.draft.cancel': 'Отмена',
   'builder.bot.draft.addCase': 'Добавить вопрос в «Проверку агента» с вашим ответом как образцом',
   'builder.bot.takeover.badge': 'Ведёте вы',
+  'builder.bot.personal.badge': 'Личный Telegram',
+  'builder.bot.personal.about': 'Это чат из вашего личного Telegram.',
+  'builder.bot.personal.ignore': 'Не отвечать в этом чате',
+  'builder.bot.personal.ignored':
+    'Агент больше не отвечает в этом чате. Вернуть — в карточке «Мой Telegram» в разделе «Где живёт агент».',
   'builder.bot.takeover.you': 'Вы',
   'builder.bot.takeover.noticeLabel': 'Клиент увидел',
   'builder.bot.takeover.notDelivered.blocked': 'Не доставлено: клиент заблокировал бота.',

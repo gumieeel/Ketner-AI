@@ -1528,6 +1528,81 @@ describe('«Ответить самому» (docs/OWNER_TAKEOVER.md)', () => {
     expect(screen.getByRole('button', { name: 'Ответить самому' })).toBeEnabled();
     expect(screen.queryByText('Ведёте вы')).toBeNull();
   });
+  it('кабинет: разговор из личного Telegram — метка и «Не отвечать в этом чате»', async () => {
+    setSiteFeatures({ discovery: true });
+    useAuth.setState({
+      status: 'authenticated',
+      token: 'mock-token',
+      user: { id: 'u1', email: 'owner@example.com', name: 'Owner' } as never,
+    });
+    const details = botDetails();
+    const conversation = (id: string, personalTelegram: boolean) => ({
+      id,
+      solutionId: 'b1',
+      messageCount: 1,
+      createdAt: '2026-12-14T10:00:00.000Z',
+      updatedAt: '2026-12-14T10:00:00.000Z',
+      takeover: null,
+      channel: 'telegram',
+      personalTelegram,
+    });
+    const calls = stubFetch((call) => {
+      if (call.path === '/api/telegram-business/conversations/c1/ignore') {
+        return json(200, { ok: true });
+      }
+      const path = call.path.replace(/^\/api\/solutions/, '');
+      if (path === '/b1') return json(200, details);
+      if (path === '/b1/bot') return json(200, botOverview());
+      if (path === '/b1/leads') return json(200, { leads: [] });
+      if (path === '/b1/conversations') {
+        return json(200, { conversations: [conversation('c1', true), conversation('c2', false)] });
+      }
+      if (path === '/b1/conversations/c1' || path === '/b1/conversations/c2') {
+        return json(200, {
+          messages: [
+            {
+              id: 'm1',
+              conversationId: path.slice(-2),
+              role: 'user',
+              content: 'Здравствуйте, сколько стоит стрижка?',
+              model: null,
+              offerContact: false,
+              status: 'complete',
+              chargedCredits: 0,
+              createdAt: '2026-12-14T10:00:00.000Z',
+            },
+          ],
+          takeover: null,
+          channel: 'telegram',
+          personalTelegram: path.endsWith('c1'),
+          draft: null,
+        });
+      }
+      return json(404, { error: { code: 'not_found', message: '' } });
+    });
+    renderRoute('/solutions/b1');
+
+    const [personal, bot] = await screen.findAllByRole('button', { name: /Сообщений: 1/ });
+    expect(within(personal!).getByText('Личный Telegram')).toBeVisible();
+    expect(within(bot!).queryByText('Личный Telegram')).toBeNull();
+
+    // Обычный Telegram-бот: кнопки нет.
+    fireEvent.click(bot!);
+    await screen.findByText('Здравствуйте, сколько стоит стрижка?');
+    expect(screen.queryByRole('button', { name: 'Не отвечать в этом чате' })).toBeNull();
+
+    fireEvent.click(personal!);
+    expect(await screen.findByText('Это чат из вашего личного Telegram.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Не отвечать в этом чате' }));
+    expect(await screen.findByText(/Агент больше не отвечает в этом чате/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Не отвечать в этом чате' })).toBeNull();
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === 'POST' && call.path === '/api/telegram-business/conversations/c1/ignore',
+      ),
+    ).toHaveLength(1);
+  });
 });
 
 describe('«Черновик» (docs/DRAFT_MODE.md)', () => {

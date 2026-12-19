@@ -228,6 +228,9 @@ test('сообщение клиента → черновик владельцу;
   assert.equal(chat?.lastInboundAt, NOW.toISOString());
   const conversation = await h.store.getConversation('bot-1', chat!.conversationId!);
   assert.equal(conversation?.visitorId, `tgb:${CUSTOMER}`);
+  // Кабинет знает, что разговор из личного Telegram («Не отвечать в этом чате»).
+  const details = await h.bots.conversationMessages(OWNER, 'bot-1', conversation!.id);
+  assert.equal(details?.personalTelegram, true);
   // Обращение засчитано: исполнение закрыто успехом.
   const done = [...h.journal.executions.values()].filter((row) => row.status === 'succeeded');
   assert.equal(done.length, 1);
