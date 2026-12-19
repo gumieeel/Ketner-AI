@@ -15,11 +15,11 @@ const rollback = doc('0025_payments.rollback.sql');
 const MARKER = 'CREATE TABLE payment_subscriptions (';
 const TABLES = ['payment_checkouts', 'payment_events', 'payment_subscriptions'];
 
-test('0025: после 0024 и последняя, текст дословно совпадает с одобренным', () => {
+test('0025: после 0024, перед 0026, текст дословно совпадает с одобренным', () => {
   const index = MIGRATIONS.findIndex((migration) => migration.id === '0025_payments');
   const entry = MIGRATIONS[index]!;
   assert.equal(MIGRATIONS[index - 1]?.id, '0024_bot_reply_drafts');
-  assert.equal(index, MIGRATIONS.length - 1);
+  assert.equal(MIGRATIONS[index + 1]?.id, '0026_telegram_business');
   const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
   assert.equal(entry.sql.slice(entry.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);
   // Только новые таблицы: существующие не меняются.
