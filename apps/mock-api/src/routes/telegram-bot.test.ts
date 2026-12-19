@@ -28,6 +28,8 @@ import { readJson, startTestServer, type ApiErrorBody } from '../testing/server.
 import type { AuthSession, Subscription, User } from '../types.js';
 import { setProductSwitchForTests } from '../product-switches.js';
 import { setTelegramBusinessEnabledForTests } from '../telegram/business-observer.js';
+import { BusinessConnections } from '../telegram/business-connections.js';
+import { MemoryBusinessConnectionStore } from '../telegram/business-store.js';
 
 // Пакеты кредитов не продаются (задача 0b): тесты ниже проверяют спящий код покупки.
 setProductSwitchForTests('packs', true);
@@ -989,6 +991,92 @@ test('Telegram Business (шаг 1a): бот только наблюдает, к�
   // Не владелец: инструкция, как подключить.
   await h.message(8303, '/business');
   assert.match(String(h.bot.last('sendMessage')!.body.text), /не подключён/);
+});
+
+test('Telegram Business (шаг 1c-1): подключение в базе, привязка позже, выбор агента кнопкой', async (t) => {
+  const h = await harness();
+  t.after(() => {
+    setTelegramBusinessEnabledForTests(null);
+    return h.server.close();
+  });
+  setTelegramBusinessEnabledForTests(true);
+  const owner = await h.signup();
+  const { buyer: stranger } = await h.linkedBuyer(8412);
+  const store = new MemoryBusinessConnectionStore();
+  const agents = [
+    { id: 'sol-1', name: 'Салон <b>жирный</b>' },
+    { id: 'sol-2', name: 'Доставка' },
+  ];
+  h.bot.attachBusinessConnections(
+    new BusinessConnections({
+      store: () => store,
+      userByTelegram: (id) => h.userStore.findByTelegramChatId(id),
+      agentsOf: async (userId) => (userId === owner.user.id ? agents : []),
+      botUsername: () => h.bot.botUsername,
+      siteUrl: () => 'https://ketner.org',
+      log: () => {},
+    }),
+  );
+  const connection = {
+    id: 'biz-conn-9',
+    user: { id: 8411, first_name: 'Owner' },
+    user_chat_id: 8411,
+    date: 0,
+    rights: { can_reply: true },
+    is_enabled: true,
+  };
+
+  // Telegram ещё не привязан: подключение ждёт, бот подсказывает привязать.
+  await h.send({ business_connection: connection });
+  assert.match(
+    String(h.bot.last('sendMessage')!.body.text),
+    /Аккаунт Ketner с этим Telegram не найден/,
+  );
+  assert.equal(store.rows.get('biz-conn-9')?.status, 'pending_link');
+
+  // Привязал — подключение его, бот просит выбрать агента кнопками.
+  const sentBefore = h.bot.all('sendMessage').length;
+  h.bot.linkTelegram(owner.user.id, 8411, 'owner');
+  for (let i = 0; i < 50 && h.bot.all('sendMessage').length === sentBefore; i += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const ask = h.bot.last('sendMessage')!;
+  assert.equal(ask.body.chat_id, 8411);
+  assert.match(String(ask.body.text), /Какой агент будет отвечать/);
+  const keyboard = (
+    ask.body.reply_markup as { inline_keyboard: { text: string; callback_data: string }[][] }
+  ).inline_keyboard;
+  assert.deepEqual(
+    keyboard.map((row) => row[0]!.callback_data),
+    ['bz:a:sol-1', 'bz:a:sol-2'],
+  );
+  assert.equal(store.rows.get('biz-conn-9')?.userId, owner.user.id);
+
+  // Чужой аккаунт и непривязанный чат — без выбора.
+  await h.callback(8412, 'bz:a:sol-1');
+  assert.equal(h.bot.last('answerCallbackQuery')?.body.text, 'Агент не найден');
+  assert.ok(stranger.user.id);
+  await h.callback(1234568, 'bz:a:sol-1');
+  assert.match(String(h.bot.last('answerCallbackQuery')?.body.text), /не привязан/);
+  assert.equal(store.rows.get('biz-conn-9')?.solutionId, null);
+
+  // Владелец выбирает — агент сохранён, сообщение без кнопок, имя экранировано.
+  await h.callback(8411, 'bz:a:sol-1');
+  assert.equal(h.bot.last('answerCallbackQuery')?.body.text, '✅ Агент выбран');
+  const edited = h.bot.last('editMessageText')!;
+  assert.equal(edited.body.message_id, 9);
+  assert.match(String(edited.body.text), /агент «Салон &lt;b&gt;жирный&lt;\/b&gt;»/);
+  assert.equal(edited.body.reply_markup, undefined);
+  assert.equal(store.rows.get('biz-conn-9')?.solutionId, 'sol-1');
+
+  // Ни одного сообщения клиентам и от имени владельца.
+  assert.ok(h.bot.calls.every((call) => !call.body.business_connection_id));
+
+  // Выключатель выключен — кнопка ничего не меняет.
+  setTelegramBusinessEnabledForTests(false);
+  await h.callback(8411, 'bz:a:sol-2');
+  assert.match(String(h.bot.last('answerCallbackQuery')?.body.text), /Сейчас выбрать нельзя/);
+  assert.equal(store.rows.get('biz-conn-9')?.solutionId, 'sol-1');
 });
 
 test('напоминания: с автопродлением — о списании, отключённые — не приходят', async (t) => {

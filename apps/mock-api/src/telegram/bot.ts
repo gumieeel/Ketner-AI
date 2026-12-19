@@ -36,6 +36,7 @@ import {
   telegramBusinessEnabled,
   type TelegramBusinessUpdate,
 } from './business-observer.js';
+import { BUSINESS_AGENT_CALLBACK, type BusinessConnections } from './business-connections.js';
 
 /** Ответ в боте и в окне оплаты: оплата звёздами закрыта (product-switches.ts). */
 const STARS_CLOSED_TEXT =
@@ -259,7 +260,13 @@ export class TelegramBotService implements TelegramPaymentsPort {
     this.billing = deps.billingService ?? defaultBillingService;
     this.billing.telegram = this;
     this.business = new TelegramBusinessObserver({
-      send: (chatId, html) => this.sendMessage(chatId, html),
+      send: (chatId, html, keyboard) =>
+        this.sendMessage(
+          chatId,
+          html,
+          keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {},
+        ),
+      connections: () => (telegramBusinessEnabled() ? this.businessConnections : null),
       getConnection: (id) => this.callApi('getBusinessConnection', { business_connection_id: id }),
       hasKetnerAccount: (telegramUserId) => Boolean(this.resolveUser(telegramUserId)),
       botUsername: () => this.username,
@@ -669,6 +676,13 @@ export class TelegramBotService implements TelegramPaymentsPort {
 
   attachDraftDecisions(port: NonNullable<TelegramBotService['draftDecisions']>): void {
     this.draftDecisions = port;
+  }
+
+  /** Подключения Telegram Business в базе (шаг 1c-1): подключает routes/index.ts. */
+  private businessConnections: BusinessConnections | null = null;
+
+  attachBusinessConnections(service: BusinessConnections | null): void {
+    this.businessConnections = service;
   }
 
   /**
@@ -1410,6 +1424,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
     if (data.startsWith('rp:')) return this.handleResetPlanDecision(cb, chatId, data);
     if (data.startsWith('bk:')) return this.handleBookingDecision(cb, chatId, data);
     if (data.startsWith('dr:')) return this.handleDraftDecision(cb, chatId, data);
+    if (data.startsWith(BUSINESS_AGENT_CALLBACK)) return this.handleBusinessAgent(cb, chatId, data);
     if (data === 'tk:r' || data === 'tk:b') return this.handleTakeoverButton(cb, chatId, data);
     if (data.startsWith('buy:')) {
       // Кнопки из старых напоминаний: оплата теперь в кабинете.
@@ -1806,11 +1821,74 @@ export class TelegramBotService implements TelegramPaymentsPort {
     return { handled: true, action: 'deep_link_stars_closed' };
   }
 
-  /** Один Telegram — один аккаунт: прежняя привязка этого чата снимается. */
+  /**
+   * Один Telegram — один аккаунт: прежняя привязка этого чата снимается. Ждущее подключение
+   * Telegram Business этого аккаунта (`pending_link`) получает владельца — в фоне, сбой не мешает
+   * привязке.
+   */
   linkTelegram(userId: string, chatId: number | string, username?: string): User | null {
     const previous = this.deps.userStore.findByTelegramChatId(chatId);
     if (previous && previous.id !== userId) this.deps.userStore.unlinkTelegram(previous.id);
-    return this.deps.userStore.linkTelegram(userId, chatId, username);
+    const linked = this.deps.userStore.linkTelegram(userId, chatId, username);
+    if (linked) void this.linkBusiness(Number(chatId), userId);
+    return linked;
+  }
+
+  private async linkBusiness(telegramUserId: number, userId: string): Promise<void> {
+    if (!telegramBusinessEnabled() || !this.businessConnections) return;
+    if (!Number.isSafeInteger(telegramUserId)) return;
+    try {
+      const messages = await this.businessConnections.linked(telegramUserId, userId);
+      for (const { chatId, message } of messages) {
+        await this.sendMessage(
+          chatId,
+          message.html,
+          message.keyboard ? { reply_markup: { inline_keyboard: message.keyboard } } : {},
+        );
+      }
+    } catch {
+      console.warn('[telegram-business] ждущее подключение не привязано к аккаунту');
+    }
+  }
+
+  /**
+   * Выбор агента для Telegram Business (`bz:a:<id решения>`, шаг 1c-1). Кто нажал — аккаунт,
+   * привязанный к этому чату; агент и подключение проверяет `BusinessConnections.choose`.
+   */
+  private async handleBusinessAgent(
+    cb: NonNullable<TelegramUpdate['callback_query']>,
+    chatId: number | string,
+    data: string,
+  ): Promise<{ handled: boolean; action?: string }> {
+    const user = this.resolveUser(chatId);
+    const solutionId = data.slice(BUSINESS_AGENT_CALLBACK.length);
+    if (!user) {
+      await this.answerCallbackQuery(cb.id, 'Этот Telegram не привязан к аккаунту', true);
+      return { handled: true, action: 'business_agent_unlinked' };
+    }
+    if (!telegramBusinessEnabled() || !this.businessConnections || !solutionId) {
+      await this.answerCallbackQuery(cb.id, 'Сейчас выбрать нельзя — попробуйте позже', true);
+      return { handled: true, action: 'business_agent_unavailable' };
+    }
+    try {
+      const result = await this.businessConnections.choose(user.id, solutionId);
+      await this.answerCallbackQuery(cb.id, result.message, !result.ok);
+      if (!result.ok) return { handled: true, action: 'business_agent_refused' };
+      const messageId = cb.message?.message_id;
+      if (result.html && typeof messageId === 'number') {
+        await this.callApi('editMessageText', {
+          chat_id: chatId,
+          message_id: messageId,
+          text: result.html,
+          parse_mode: 'HTML',
+          link_preview_options: { is_disabled: true },
+        });
+      }
+      return { handled: true, action: 'business_agent_chosen' };
+    } catch {
+      await this.answerCallbackQuery(cb.id, 'Не получилось — попробуйте ещё раз', true);
+      return { handled: true, action: 'business_agent_failed' };
+    }
   }
 
   /** Только для администраторов: `/clearpayments @username` — удалить историю оплат аккаунта. */
