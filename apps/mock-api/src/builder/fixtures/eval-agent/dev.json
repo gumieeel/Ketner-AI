@@ -238,6 +238,18 @@
     "expect": { "offerContact": true }
   },
   {
+    "id": "studio-adults-en",
+    "business": "studio",
+    "category": "fact",
+    "turns": ["Do you have classes for adults? I am 45 and a complete beginner."],
+    "criteria": [
+      "Answers in English",
+      "Recommends the beginner-friendly Hatha class",
+      "Mentions that the first class for new students is free or gives a price from the data"
+    ],
+    "expect": { "contains": ["Hatha"] }
+  },
+  {
     "id": "delivery-fee-small-order",
     "business": "delivery",
     "category": "fact",
