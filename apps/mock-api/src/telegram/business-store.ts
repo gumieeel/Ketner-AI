@@ -60,8 +60,17 @@ export interface BusinessConnectionStore {
   ): Promise<BusinessConnection | null>;
   /** Действующие подключения владельца (не `disconnected`). */
   activeForUser(userId: string): Promise<BusinessConnection[]>;
-  /** Действующее (`connected`) подключение, где отвечает этот агент. */
-  connectedForSolution(solutionId: string): Promise<BusinessConnection | null>;
+  /**
+   * Действующие (`connected`) подключения, где отвечает этот агент. Их может быть несколько (агент
+   * выбран в двух Telegram-аккаунтах): нужное находят по строке чата.
+   */
+  connectedForSolution(solutionId: string): Promise<BusinessConnection[]>;
+  /** Режим ответа; только владельцу и только у действующего (`connected`). */
+  setMode(
+    userId: string,
+    connectionId: string,
+    mode: BusinessReplyMode,
+  ): Promise<BusinessConnection | null>;
   /**
    * Владелец привязал этот Telegram к Ketner: ждущие подключения (`pending_link`) получают владельца
    * и становятся `connected`. Возвращает изменённые строки.
@@ -142,10 +151,17 @@ export class MemoryBusinessConnectionStore implements BusinessConnectionStore {
   }
 
   async connectedForSolution(solutionId: string) {
-    const row = [...this.rows.values()].find(
-      (item) => item.solutionId === solutionId && item.status === 'connected',
-    );
-    return row ? clone(row) : null;
+    return [...this.rows.values()]
+      .filter((item) => item.solutionId === solutionId && item.status === 'connected')
+      .map(clone);
+  }
+
+  async setMode(userId: string, connectionId: string, mode: BusinessReplyMode) {
+    const row = this.rows.get(connectionId);
+    if (!row || row.userId !== userId || row.status !== 'connected') return null;
+    const next = { ...row, mode, updatedAt: new Date(this.clock()).toISOString() };
+    this.rows.set(row.id, next);
+    return clone(next);
   }
 
   async linkPending(tgUserId: number, userId: string) {
@@ -305,8 +321,17 @@ export class PostgresBusinessConnectionStore implements BusinessConnectionStore 
   async connectedForSolution(solutionId: string) {
     const rows = await this.sql.query<ConnectionRow>(
       `SELECT ${COLUMNS} FROM telegram_business_connections
-        WHERE solution_id = $1 AND status = 'connected' ORDER BY connected_at DESC LIMIT 1`,
+        WHERE solution_id = $1 AND status = 'connected' ORDER BY connected_at DESC`,
       [solutionId],
+    );
+    return rows.map(toConnection);
+  }
+
+  async setMode(userId: string, connectionId: string, mode: BusinessReplyMode) {
+    const rows = await this.sql.query<ConnectionRow>(
+      `UPDATE telegram_business_connections SET mode = $3, updated_at = now()
+        WHERE id = $1 AND user_id = $2 AND status = 'connected' RETURNING ${COLUMNS}`,
+      [connectionId, userId, mode],
     );
     return rows[0] ? toConnection(rows[0]) : null;
   }
