@@ -224,13 +224,23 @@ export interface ChatMessage {
   createdAt: string;
 }
 
+/**
+ * Токен вместо сессии сайта: Telegram Mini App (`/tg`) входит по initData и получает свой токен
+ * того же вида, что и вход на сайте; вкладка «Входящие» ходит с ним в `/api/solutions`.
+ */
+let tokenOverride: string | null = null;
+
+export function setBuilderAuthToken(token: string | null): void {
+  tokenOverride = token;
+}
+
 function headers(extra: Record<string, string> = {}): Record<string, string> {
   const result: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-Guest-Id': getGuestId(),
     ...extra,
   };
-  const token = getAuthToken();
+  const token = tokenOverride ?? getAuthToken();
   if (token) result.Authorization = `Bearer ${token}`;
   return result;
 }

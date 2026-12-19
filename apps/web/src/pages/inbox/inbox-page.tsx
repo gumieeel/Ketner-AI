@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -54,14 +63,60 @@ const conversationHref = (solutionId: string, conversationId: string | null) =>
  * Действия — прежние адреса кабинета. Всё, что написал клиент, показывается только текстом.
  */
 export function InboxPage() {
+  const { t } = useTranslation();
   return (
     <BuilderGate>
-      <Inbox />
+      <Page title={t('inbox.title')}>
+        <p className="t-lead mt-4">{t('inbox.lead')}</p>
+        <InboxFeed />
+      </Page>
     </BuilderGate>
   );
 }
 
-function Inbox() {
+/**
+ * Как открыть адрес кабинета из карточки. По умолчанию — ссылка внутри сайта; в Telegram Mini App
+ * (вкладка «Входящие», шаг 3a-3) — сайт во внешнем браузере (`openLink`).
+ */
+const InboxOpenContext = createContext<((path: string) => void) | null>(null);
+
+export function InboxOpenProvider({
+  open,
+  children,
+}: {
+  open: (path: string) => void;
+  children: ReactNode;
+}) {
+  return <InboxOpenContext.Provider value={open}>{children}</InboxOpenContext.Provider>;
+}
+
+/** Ссылка на адрес кабинета: внутри сайта — `Link`, в Mini App — кнопка, открывающая сайт. */
+function CabinetLink({
+  to,
+  className,
+  children,
+}: {
+  to: string;
+  className: string;
+  children: ReactNode;
+}) {
+  const open = useContext(InboxOpenContext);
+  if (open) {
+    return (
+      <button type="button" className={className} onClick={() => open(to)}>
+        {children}
+      </button>
+    );
+  }
+  return (
+    <Link to={to} className={className}>
+      {children}
+    </Link>
+  );
+}
+
+/** Лента «Входящих» без заголовка страницы: на сайте (`/inbox`) и во вкладке Mini App. */
+export function InboxFeed() {
   const { t } = useTranslation();
   const [view, setView] = useState<InboxView | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -111,8 +166,7 @@ function Inbox() {
   const human = view ? view.counts.reply + view.counts.lead : 0;
 
   return (
-    <Page title={t('inbox.title')}>
-      <p className="t-lead mt-4">{t('inbox.lead')}</p>
+    <>
       {view ? (
         <p className="mt-3 text-[14px] text-muted" aria-live="polite">
           {t('inbox.summary', { decide: waiting, human })}
@@ -145,12 +199,12 @@ function Inbox() {
         <div className="mt-8 rounded-2xl border border-stroke bg-surface px-5 py-6">
           <p className="text-[16px] text-text">{t('inbox.empty.title')}</p>
           <p className="mt-1 text-[14px] leading-6 text-muted">{t('inbox.empty.text')}</p>
-          <Link
+          <CabinetLink
             to="/solutions"
             className={`${buttonClasses({ variant: 'outline', size: 'sm' })} mt-4`}
           >
             {t('inbox.empty.agents')}
-          </Link>
+          </CabinetLink>
         </div>
       ) : null}
       {view && view.items.length > 0 ? (
@@ -169,7 +223,7 @@ function Inbox() {
       {view?.truncated ? (
         <p className="mt-4 text-[13px] text-subtle">{t('inbox.truncated')}</p>
       ) : null}
-    </Page>
+    </>
   );
 }
 
@@ -238,12 +292,12 @@ function OpenLink({
 }) {
   const { t } = useTranslation();
   return (
-    <Link
+    <CabinetLink
       to={conversationHref(solutionId, conversationId)}
       className={buttonClasses({ variant: 'ghost', size: 'sm' })}
     >
       {conversationId ? t('inbox.openConversation') : t('inbox.openAgent')}
-    </Link>
+    </CabinetLink>
   );
 }
 

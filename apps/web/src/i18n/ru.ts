@@ -691,6 +691,9 @@ export const ru = {
   'tg.navLabel': 'Разделы кабинета',
   'tg.tabHome': 'Главная',
   'tg.tabPayments': 'Платежи',
+  'tg.tabInbox': 'Входящие',
+  'tg.inboxLead':
+    'Что ждёт вас по всем агентам. Кнопки — те же, что на сайте; «Открыть разговор» откроет сайт.',
   'tg.tabProfile': 'Профиль',
   'tg.tabAdmin': 'Возвраты',
   'tg.until': 'Действует до {date} · осталось {days} дн.',

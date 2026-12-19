@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import {
   CloseIcon,
   FileTextIcon,
+  MessagesIcon,
   ShieldIcon,
   SparkleIcon,
   TelegramIcon,
@@ -20,8 +21,10 @@ import {
 import { usePreferences } from '@/features/preferences/preferences-store';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { cn } from '@/lib/cn';
+import { siteFeatures } from '@/lib/features';
 import { AdminTab } from './telegram-app/admin-tab';
 import { HomeTab } from './telegram-app/home-tab';
+import { InboxTab } from './telegram-app/inbox-tab';
 import { Onboarding } from './telegram-app/onboarding';
 import { PaymentsTab } from './telegram-app/payments-tab';
 import { ProfileTab } from './telegram-app/profile-tab';
@@ -51,6 +54,8 @@ const TABS: Array<{
   icon: (props: { className?: string }) => ReactNode;
 }> = [
   { id: 'home', label: 'tg.tabHome', icon: SparkleIcon },
+  // «Входящие» (шаг 3a-3) — только при включённой платформе решений: иначе агентов нет.
+  { id: 'inbox', label: 'tg.tabInbox', icon: MessagesIcon },
   { id: 'payments', label: 'tg.tabPayments', icon: FileTextIcon },
   { id: 'profile', label: 'tg.tabProfile', icon: UserIcon },
   { id: 'admin', label: 'tg.tabAdmin', icon: ShieldIcon },
@@ -192,7 +197,9 @@ function Cabinet({
   const { t } = useTranslation();
   const [tab, setTab] = useState<TabId>(() => {
     const first = initialTab(app);
-    return first === 'admin' && !state.user.isAdmin ? 'home' : first;
+    if (first === 'admin' && !state.user.isAdmin) return 'home';
+    if (first === 'inbox' && !siteFeatures().discovery) return 'home';
+    return first;
   });
   const [toast, setToast] = useState<Toast | null>(null);
   const toastTimer = useRef<number | null>(null);
@@ -255,11 +262,16 @@ function Cabinet({
     [app, token, state, onState, refresh, notify, goTo, openSite],
   );
 
-  const tabs = TABS.filter((item) => item.id !== 'admin' || state.user.isAdmin);
+  const tabs = TABS.filter(
+    (item) =>
+      (item.id !== 'admin' || state.user.isAdmin) &&
+      (item.id !== 'inbox' || siteFeatures().discovery),
+  );
   const name =
     state.user.name || (state.user.telegramUsername ? `@${state.user.telegramUsername}` : '');
   const titles: Record<TabId, string> = {
     home: name ? t('tg.hello', { name: name.split(' ')[0] ?? name }) : t('tg.tabHome'),
+    inbox: t('inbox.title'),
     payments: t('tg.tabPayments'),
     profile: t('tg.tabProfile'),
     admin: t('tg.adminTitle'),
@@ -277,6 +289,7 @@ function Cabinet({
 
         <div role="tabpanel" id={`tg-panel-${tab}`} aria-labelledby={`tg-tab-${tab}`}>
           {tab === 'home' ? <HomeTab /> : null}
+          {tab === 'inbox' && siteFeatures().discovery ? <InboxTab /> : null}
           {tab === 'payments' ? <PaymentsTab /> : null}
           {tab === 'profile' ? <ProfileTab onUnlinked={onUnlinked} /> : null}
           {tab === 'admin' && state.user.isAdmin ? <AdminTab /> : null}

@@ -576,8 +576,9 @@ export class TelegramBotService implements TelegramPaymentsPort {
 
   /**
    * «Черновик» (docs/DRAFT_MODE.md, раздел 5): черновик ответа агента с кнопками «Отправить» и
-   * «Исправить» (`dr:s:<id>`, `dr:e:<id>` — 31 байт) и ссылкой на разговор. `html` уже экранирован
-   * (builder/draft-mode.ts). Возвращает сообщение — снять кнопки после решения или срока.
+   * «Исправить» (`dr:s:<id>`, `dr:e:<id>` — 31 байт), ссылкой на разговор и кнопкой «Все входящие»
+   * — вкладка Mini App (docs/PRODUCT_V2.md, 3.3; в собственном чате бота `web_app` разрешён). `html`
+   * уже экранирован (builder/draft-mode.ts). Возвращает сообщение — снять кнопки после решения или срока.
    */
   async notifyDraft(
     userId: string,
@@ -594,7 +595,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
             { text: '✅ Отправить', callback_data: `dr:s:${draftId}` },
             { text: '✏️ Исправить', callback_data: `dr:e:${draftId}` },
           ],
-          ...this.linkRow(link),
+          ...this.linkRow(link, this.inboxButton()),
         ],
       },
     });
@@ -630,9 +631,23 @@ export class TelegramBotService implements TelegramPaymentsPort {
     await this.editMessage(chatId, messageId, html, this.linkRow(link));
   }
 
-  /** «Открыть в Ketner»: кнопка-ссылка только на https (Telegram не принимает localhost). */
-  private linkRow(link: string): unknown[][] {
-    return /^https:\/\//.test(link) ? [[{ text: 'Открыть в Ketner', url: link }]] : [];
+  /**
+   * «Открыть в Ketner»: кнопка-ссылка только на https (Telegram не принимает localhost); `extra` —
+   * ещё кнопки в той же строке.
+   */
+  private linkRow(link: string, ...extra: Array<Record<string, unknown> | null>): unknown[][] {
+    const row = [
+      ...(/^https:\/\//.test(link) ? [{ text: 'Открыть в Ketner', url: link }] : []),
+      ...extra.filter((button) => button !== null),
+    ];
+    return row.length > 0 ? [row] : [];
+  }
+
+  /** «Все входящие» — вкладка Mini App; Telegram открывает `web_app` только по https. */
+  private inboxButton(): Record<string, unknown> | null {
+    return /^https:\/\//.test(this.miniAppUrl)
+      ? this.openAppButton('📥 Все входящие', 'inbox')
+      : null;
   }
 
   /** Решения по черновикам (кнопки `dr:`, ответ на «Исправить»): подключает routes/index.ts. */

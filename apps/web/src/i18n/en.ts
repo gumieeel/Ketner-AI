@@ -692,6 +692,9 @@ export const en: Record<TranslationKey, string> = {
   'tg.navLabel': 'Account sections',
   'tg.tabHome': 'Home',
   'tg.tabPayments': 'Payments',
+  'tg.tabInbox': 'Inbox',
+  'tg.inboxLead':
+    'What is waiting for you across your agents. Same buttons as on the site; “Open conversation” opens the site.',
   'tg.tabProfile': 'Profile',
   'tg.tabAdmin': 'Refunds',
   'tg.until': 'Active until {date} · {days} days left',
