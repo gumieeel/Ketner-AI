@@ -48,7 +48,7 @@ describe('настройки → «Письма»: сводка заявок з�
     });
     expect(toggle).toBeChecked();
     expect(
-      within(section).getByText(/В неделю без заявок и таких вопросов письма нет\./),
+      within(section).getByText(/сколько раз агенты ответили клиентам.*письма нет\./),
     ).toBeInTheDocument();
 
     const put = vi.fn();

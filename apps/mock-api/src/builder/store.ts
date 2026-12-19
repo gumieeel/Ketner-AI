@@ -170,6 +170,12 @@ export interface BuilderStore {
    */
   unansweredCountsBetween(from: string, to: string): Promise<LeadCount[]>;
   /**
+   * Сколько раз агент ответил клиентам за `[from, to)` у каждого решения — отчёт о пользе в
+   * еженедельной сводке. Считаются ответы модели и отправленные черновики; ответы владельца,
+   * уведомления, ошибки и заготовки без модели («Сейчас я не могу ответить сам») — нет.
+   */
+  answerCountsBetween(from: string, to: string): Promise<LeadCount[]>;
+  /**
    * Вехи воронки (/admin) по аккаунтам `ownerIds`; решения `skipSolutionIds` (канарейка) не
    * считаются. Аккаунт без решений в ответ не входит. Удалённые решения не учитываются.
    */
@@ -277,6 +283,20 @@ export interface LeadCount {
 }
 
 const clone = <T>(value: T): T => structuredClone(value);
+
+/**
+ * Ответ агента для отчёта о пользе: ответ модели или отправленный черновик. Не считаются ответы
+ * владельца и уведомления (`author`), ошибки и заготовки без модели. В базе — то же условие в SQL
+ * (`answerCountsBetween`).
+ */
+export function isAgentAnswer(message: BotMessage): boolean {
+  return (
+    message.role === 'assistant' &&
+    message.status === 'complete' &&
+    !message.author &&
+    (message.model !== null || message.reviewed !== undefined)
+  );
+}
 
 export class MemoryBuilderStore implements BuilderStore {
   private readonly solutions = new Map<string, Solution>();
@@ -717,6 +737,24 @@ export class MemoryBuilderStore implements BuilderStore {
     const counts = new Map<string, LeadCount>();
     for (const message of this.botMessages) {
       if (message.role !== 'assistant' || message.noAnswer !== true) continue;
+      if (message.createdAt < from || message.createdAt >= to) continue;
+      const solution = this.solutions.get(message.solutionId);
+      if (!solution) continue;
+      const current = counts.get(solution.id) ?? {
+        ownerId: solution.ownerId,
+        solutionId: solution.id,
+        solutionName: solution.name,
+        count: 0,
+      };
+      counts.set(solution.id, { ...current, count: current.count + 1 });
+    }
+    return [...counts.values()];
+  }
+
+  async answerCountsBetween(from: string, to: string) {
+    const counts = new Map<string, LeadCount>();
+    for (const message of this.botMessages) {
+      if (!isAgentAnswer(message)) continue;
       if (message.createdAt < from || message.createdAt >= to) continue;
       const solution = this.solutions.get(message.solutionId);
       if (!solution) continue;
@@ -1886,6 +1924,30 @@ export class PostgresBuilderStore implements BuilderStore {
        FROM solutions s JOIN bot_messages a ON a.solution_id = s.id
        WHERE a.created_at >= $1::timestamptz AND a.created_at < $2::timestamptz
          AND a.role = 'assistant' AND a.data ->> 'noAnswer' = 'true'
+       GROUP BY s.user_id, s.id, s.name`,
+      [from, to],
+    );
+    return rows.map((row) => ({
+      ownerId: row.user_id,
+      solutionId: row.solution_id,
+      solutionName: row.name,
+      count: Number(row.count),
+    }));
+  }
+
+  async answerCountsBetween(from: string, to: string) {
+    // То же правило, что isAgentAnswer; от решений к сообщениям (индекс bot_messages_solution_day).
+    const rows = await this.db.query<{
+      user_id: string;
+      solution_id: string;
+      name: string;
+      count: string | number;
+    }>(
+      `SELECT s.user_id, s.id AS solution_id, s.name, count(*) AS count
+       FROM solutions s JOIN bot_messages a ON a.solution_id = s.id
+       WHERE a.created_at >= $1::timestamptz AND a.created_at < $2::timestamptz
+         AND a.role = 'assistant' AND a.status = 'complete' AND NOT (a.data ? 'author')
+         AND (jsonb_typeof(a.data -> 'model') = 'object' OR a.data ? 'reviewed')
        GROUP BY s.user_id, s.id, s.name`,
       [from, to],
     );

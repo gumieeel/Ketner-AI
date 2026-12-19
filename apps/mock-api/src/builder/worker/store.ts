@@ -76,6 +76,13 @@ export interface Booking {
  * строка и кто подтвердил перенос. Решение владельца хранится в самой новой строке
  * (`confirmed_by = 'owner'`), поэтому обход знает, чьим решением отменяется прежнее событие.
  */
+/** Записей агента за период (`BookingStore.bookingCountsBetween`). */
+export interface BookingCount {
+  ownerId: string;
+  solutionId: string;
+  count: number;
+}
+
 export interface UnsyncedBooking extends Booking {
   movedTo: { id: string; confirmedBy: 'auto' | 'owner' } | null;
 }
@@ -220,6 +227,13 @@ export interface BookingStore {
   unsynced(limit: number): Promise<UnsyncedBooking[]>;
   /** Срок хранения (180 дней после визита, раздел 10): удаляет старые строки пачкой. */
   purgeOlderThan(cutoff: number, limit: number): Promise<number>;
+  /**
+   * Сколько записей агент сделал за `[from, to)` по каждому решению — отчёт о пользе в
+   * еженедельной сводке (builder/weekly-leads.ts). Считается запись, созданная за период и
+   * подтверждённая (сама или владельцем), без переносов: перенос — та же запись. Решения без
+   * записей не попадают.
+   */
+  bookingCountsBetween(from: string, to: string): Promise<BookingCount[]>;
   /**
    * Напоминания, срок которых наступил (раздел 8). Пока по записи ждёт решение (отмена или перенос),
    * напоминание ждёт: после решения оно либо снято, либо уходит.
@@ -730,6 +744,21 @@ export class MemoryBookingStore implements BookingStore {
       updatedAt: new Date(this.clock()).toISOString(),
     });
     return true;
+  }
+
+  async bookingCountsBetween(from: string, to: string) {
+    const counts = new Map<string, BookingCount>();
+    for (const row of this.rows.values()) {
+      if (row.createdAt < from || row.createdAt >= to) continue;
+      if (row.confirmedBy === null || row.rescheduledFrom !== null) continue;
+      const current = counts.get(row.solutionId) ?? {
+        ownerId: row.userId,
+        solutionId: row.solutionId,
+        count: 0,
+      };
+      counts.set(row.solutionId, { ...current, count: current.count + 1 });
+    }
+    return [...counts.values()];
   }
 
   async purgeOlderThan(cutoff: number, limit: number) {
@@ -1442,6 +1471,26 @@ export class PostgresBookingStore implements BookingStore {
       [id, status],
     );
     return rows.length === 1;
+  }
+
+  async bookingCountsBetween(from: string, to: string) {
+    // Раз в неделю и по небольшой таблице: отдельный индекс по created_at не нужен.
+    const rows = await this.sql.query<{
+      user_id: string;
+      solution_id: string;
+      count: string | number;
+    }>(
+      `SELECT user_id, solution_id, count(*) AS count FROM agent_bookings
+        WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz
+          AND confirmed_by IS NOT NULL AND rescheduled_from IS NULL
+        GROUP BY user_id, solution_id`,
+      [from, to],
+    );
+    return rows.map((row) => ({
+      ownerId: row.user_id,
+      solutionId: row.solution_id,
+      count: Number(row.count),
+    }));
   }
 
   async purgeOlderThan(cutoff: number, limit: number) {

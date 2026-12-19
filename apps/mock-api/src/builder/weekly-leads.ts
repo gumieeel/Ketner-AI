@@ -1,5 +1,9 @@
 /**
  * Сводка заявок за неделю — письмо владельцу по понедельникам (строится в Ketner, без n8n).
+ * С 4a (docs/PRODUCT_V2.md, раздел 4) это и отчёт о пользе: сколько раз агенты ответили клиентам,
+ * сколько записей сделали, сколько заявок получили и сколько времени это примерно сэкономило
+ * (`savedMinutes`: нормы `MINUTES_PER_ANSWER`, `MINUTES_PER_BOOKING`, видны в письме). Только из
+ * событий в базе, без модели.
  * В ней же — «Вопросы без ответа»: вопросы клиентов, на которые агент не нашёл ответа в данных
  * владельца (ответ с признаком `noAnswer`, builder/bot-prompt.ts), чтобы владелец добавил ответы.
  *
@@ -8,7 +12,8 @@
  *   времени; не ушло в понедельник (сервер лежал) — уходит при следующем обходе до конца вторника.
  *   Позже письма за эту неделю нет: старая сводка не приходит, например, в среду после выкладки.
  * - Первая сводка — за неделю 07–13.12.2026, 14.12.2026 (`WEEKLY_LEADS_FIRST_WEEK`); более ранних недель нет.
- * - Только владельцам, у которых за неделю были заявки или вопросы без ответа; иначе письма нет.
+ * - Только владельцам, у которых за неделю агенты отвечали клиентам, записывали, получали заявки
+ *   или не нашли ответа; иначе письма нет.
  * - Отключается в настройках («Письма» → «Сводка заявок за неделю», `NotificationPrefs.weeklyLeads`).
  * - Одно письмо на владельца за неделю, и при нескольких процессах: отметка
  *   `weekly-leads:<userId>:<неделя>` ставится до отправки (`CounterStore.claim`, `ketner_docs`), не
@@ -25,6 +30,7 @@ import type { Mailer } from '../services/mailer.js';
 import type { UserStore } from '../store/user-store.js';
 import type { BuilderStore, LeadCount, UnansweredQuestion } from './store.js';
 import type { BotLead } from './types.js';
+import type { BookingCount, BookingStore } from './worker/store.js';
 
 /** Часовой пояс недели и времени отправки. */
 export const WEEKLY_LEADS_UTC_OFFSET_HOURS = 5;
@@ -42,6 +48,10 @@ export const WEEKLY_UNANSWERED_PER_AGENT = 5;
 export const WEEKLY_UNANSWERED_SCAN = 100;
 /** Префикс отметок «письмо за неделю ушло» в `ketner_docs` (очистка — billing/cost-counters.ts). */
 export const WEEKLY_LEADS_CLAIM_PREFIX = 'weekly-leads:';
+/** Норма отчёта о пользе: минут владельца на один ответ клиенту (PRODUCT_V2.md, 4.2). */
+export const MINUTES_PER_ANSWER = 2;
+/** Норма отчёта о пользе: минут владельца на одну запись клиента. */
+export const MINUTES_PER_BOOKING = 5;
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -119,6 +129,10 @@ function dayLabel(iso: string): string {
 export interface WeeklyAgent {
   solutionId: string;
   name: string;
+  /** Ответов агента клиентам за неделю (`BuilderStore.answerCountsBetween`). */
+  answers: number;
+  /** Записей агента за неделю (`BookingStore.bookingCountsBetween`). */
+  bookings: number;
   /** Заявок за неделю. */
   count: number;
   leads: BotLead[];
@@ -165,6 +179,18 @@ export function groupQuestions(
     .map(({ question, times }) => ({ question, times }));
 }
 
+/** Оценка сэкономленного времени, минуты: ответы и записи по нормам выше. */
+export function savedMinutes(answers: number, bookings: number): number {
+  return answers * MINUTES_PER_ANSWER + bookings * MINUTES_PER_BOOKING;
+}
+
+/** «1,5 ч» — минуты, округлённые вниз до получаса; меньше получаса — null (строки нет). */
+export function savedHoursLabel(minutes: number): string | null {
+  const halves = Math.floor(minutes / 30);
+  if (halves < 1) return null;
+  return `${String(halves / 2).replace('.', ',')} ч`;
+}
+
 export interface WeeklyLetter {
   subject: string;
   text: string;
@@ -172,8 +198,8 @@ export interface WeeklyLetter {
 }
 
 /**
- * Письмо сводки: число по агентам, заявки (имя, контакт, вопрос), вопросы без ответа, ссылки в
- * кабинет.
+ * Письмо сводки: что сделали агенты за неделю (ответы, записи, заявки, оценка времени), число по
+ * агентам, заявки (имя, контакт, вопрос), вопросы без ответа, ссылки в кабинет.
  */
 export function weeklyLeadsLetter(input: {
   userName?: string;
@@ -182,36 +208,48 @@ export function weeklyLeadsLetter(input: {
   site: string;
 }): WeeklyLetter {
   const site = input.site.replace(/\/+$/, '');
-  const total = input.agents.reduce((sum, agent) => sum + agent.count, 0);
-  const unanswered = input.agents.reduce((sum, agent) => sum + agent.unanswered, 0);
+  const sum = (field: 'answers' | 'bookings' | 'count' | 'unanswered') =>
+    input.agents.reduce((total, agent) => total + agent[field], 0);
+  const answers = sum('answers');
+  const bookings = sum('bookings');
+  const total = sum('count');
+  const unanswered = sum('unanswered');
   const period = `с ${dayLabel(input.week.from)} по ${dayLabel(
     new Date(Date.parse(input.week.to) - DAY).toISOString(),
   )}`;
   const name = input.userName ? oneLine(input.userName, 60) : '';
+  const agentName = (agent: WeeklyAgent) => `«${oneLine(agent.name, 80) || 'Агент'}»`;
   // Абзацы: строки абзаца — через перевод строки в тексте и <br> в HTML.
-  const intro: string[] = [];
-  if (total > 0 || unanswered === 0) {
-    intro.push(`За неделю ${period} ваши агенты получили заявок: ${total}.`);
-  }
-  if (unanswered > 0) {
-    intro.push(
-      `${total > 0 ? 'Вопросов' : `За неделю ${period} вопросов`}, на которые агенты не нашли ответа в ваших данных: ${unanswered}.`,
+  // Ответы и заявки — всегда (ноль — тоже ответ); записи и вопросы без ответа — если были.
+  const done = [
+    `За неделю ${period} ваши агенты:`,
+    `— ответили клиентам: ${answers}`,
+    ...(bookings > 0 ? [`— записали клиентов: ${bookings}`] : []),
+    `— получили заявок: ${total}`,
+    ...(unanswered > 0 ? [`— не нашли ответа в ваших данных: ${unanswered}`] : []),
+  ];
+  const hours = savedHoursLabel(savedMinutes(answers, bookings));
+  if (hours) {
+    done.push(
+      `Это примерно ${hours} вашего времени (оценка: ${MINUTES_PER_ANSWER} мин на ответ${
+        bookings > 0 ? `, ${MINUTES_PER_BOOKING} мин на запись` : ''
+      }).`,
     );
   }
   const paragraphs: string[][] = [
     [`Здравствуйте${name ? `, ${name}` : ''}!`],
-    intro,
-    // Без вопросов без ответа — как раньше: «Агент» — число заявок.
-    input.agents.map(
-      (agent) =>
-        `«${oneLine(agent.name, 80)}» — ${
-          unanswered > 0 ? `заявок: ${agent.count}, без ответа: ${agent.unanswered}` : agent.count
-        }`,
-    ),
+    done,
+    input.agents.map((agent) => {
+      const parts = [`ответов: ${agent.answers}`];
+      if (bookings > 0) parts.push(`записей: ${agent.bookings}`);
+      parts.push(`заявок: ${agent.count}`);
+      if (unanswered > 0) parts.push(`без ответа: ${agent.unanswered}`);
+      return `${agentName(agent)} — ${parts.join(', ')}`;
+    }),
   ];
   for (const agent of input.agents) {
     const link = `${site}/solutions/${agent.solutionId}`;
-    const lines = [`«${oneLine(agent.name, 80)}»:`];
+    const lines = [`${agentName(agent)}:`];
     if (agent.count > 0) {
       agent.leads.forEach((lead, index) => {
         const parts = [oneLine(lead.name, 80) || 'Без имени', oneLine(lead.contact, 120)];
@@ -231,20 +269,19 @@ export function weeklyLeadsLetter(input: {
         `Добавьте ответы — и агент будет отвечать сам: в «Диалогах» или в «Исправленных ответах»: ${link}`,
       );
     }
-    paragraphs.push(lines);
+    // Ни заявок, ни вопросов без ответа — отдельного абзаца у агента нет.
+    if (lines.length > 1) paragraphs.push(lines);
   }
   paragraphs.push([
-    'Сводка приходит по понедельникам, если за неделю были заявки или вопросы без ответа.',
+    'Отчёт приходит по понедельникам, если за неделю агенты отвечали клиентам, записывали или получали заявки.',
     `Отключить: ${site}/settings`,
   ]);
-  const subject =
-    total > 0 && unanswered > 0
-      ? `Заявки за неделю: ${total}, вопросов без ответа: ${unanswered}`
-      : total > 0
-        ? `Заявки за неделю: ${total}`
-        : `Вопросы без ответа за неделю: ${unanswered}`;
+  const subjectParts = [`ответов ${answers}`];
+  if (bookings > 0) subjectParts.push(`записей ${bookings}`);
+  subjectParts.push(`заявок ${total}`);
+  if (unanswered > 0) subjectParts.push(`без ответа ${unanswered}`);
   return {
-    subject,
+    subject: `Агенты за неделю: ${subjectParts.join(', ')}`,
     text: paragraphs.map((lines) => lines.join('\n')).join('\n\n'),
     html: paragraphs.map((lines) => `<p>${lines.map(escapeHtml).join('<br>')}</p>`).join(''),
   };
@@ -254,8 +291,14 @@ export interface WeeklyLeadsDeps {
   /** Хранилище решений и заявок; нет базы — `null`, обход ничего не делает. */
   store: () => Pick<
     BuilderStore,
-    'leadCountsBetween' | 'listLeadsBetween' | 'unansweredCountsBetween' | 'listUnansweredBetween'
+    | 'leadCountsBetween'
+    | 'listLeadsBetween'
+    | 'unansweredCountsBetween'
+    | 'listUnansweredBetween'
+    | 'answerCountsBetween'
   > | null;
+  /** Записи агентов (`agent_bookings`); нет — строки «записали» в отчёте нет. */
+  bookings?: () => Pick<BookingStore, 'bookingCountsBetween'> | null;
   /** Отметки «уже отправлено» (`CounterStore` из хранилищ платформы). */
   claims: () => Pick<CounterStore, 'claim' | 'release'> | null;
   users: Pick<UserStore, 'findById'>;
@@ -279,30 +322,43 @@ export interface WeeklyLeadsResult {
 interface AgentCounts {
   solutionId: string;
   name: string;
+  answers: number;
+  bookings: number;
   leads: number;
   unanswered: number;
 }
 
-/** Агенты владельцев: заявки и вопросы без ответа вместе, по решению. */
-function byOwner(
-  leads: readonly LeadCount[],
-  unanswered: readonly LeadCount[],
-): Map<string, AgentCounts[]> {
+/** Агенты владельцев: ответы, записи, заявки и вопросы без ответа вместе, по решению. */
+function byOwner(counts: {
+  answers: readonly LeadCount[];
+  bookings: readonly BookingCount[];
+  leads: readonly LeadCount[];
+  unanswered: readonly LeadCount[];
+}): Map<string, AgentCounts[]> {
   const owners = new Map<string, Map<string, AgentCounts>>();
-  const add = (count: LeadCount, field: 'leads' | 'unanswered') => {
+  const add = (
+    count: Omit<LeadCount, 'solutionName'> & { solutionName?: string },
+    field: 'answers' | 'bookings' | 'leads' | 'unanswered',
+  ) => {
     const agents = owners.get(count.ownerId) ?? new Map<string, AgentCounts>();
     const agent = agents.get(count.solutionId) ?? {
       solutionId: count.solutionId,
-      name: count.solutionName,
+      name: '',
+      answers: 0,
+      bookings: 0,
       leads: 0,
       unanswered: 0,
     };
+    // У записей имени решения нет: имя — из других счётчиков того же решения.
+    if (!agent.name && count.solutionName) agent.name = count.solutionName;
     agent[field] += count.count;
     agents.set(count.solutionId, agent);
     owners.set(count.ownerId, agents);
   };
-  for (const count of leads) add(count, 'leads');
-  for (const count of unanswered) add(count, 'unanswered');
+  for (const count of counts.answers) add(count, 'answers');
+  for (const count of counts.leads) add(count, 'leads');
+  for (const count of counts.unanswered) add(count, 'unanswered');
+  for (const count of counts.bookings) add(count, 'bookings');
   return new Map([...owners].map(([ownerId, agents]) => [ownerId, [...agents.values()]]));
 }
 
@@ -322,11 +378,15 @@ export async function sendWeeklyLeadSummaries(
 
   const result: WeeklyLeadsResult = { week: week.key, sent: 0, skipped: 0, failed: 0 };
   const skip = (await deps.skipSolutions?.()) ?? new Set<string>();
-  const kept = (counts: LeadCount[]) => counts.filter((count) => !skip.has(count.solutionId));
-  const owners = byOwner(
-    kept(await store.leadCountsBetween(week.from, week.to)),
-    kept(await store.unansweredCountsBetween(week.from, week.to)),
-  );
+  const kept = <T extends { solutionId: string }>(counts: T[]) =>
+    counts.filter((count) => !skip.has(count.solutionId));
+  const bookings = deps.bookings?.() ?? null;
+  const owners = byOwner({
+    answers: kept(await store.answerCountsBetween(week.from, week.to)),
+    bookings: bookings ? kept(await bookings.bookingCountsBetween(week.from, week.to)) : [],
+    leads: kept(await store.leadCountsBetween(week.from, week.to)),
+    unanswered: kept(await store.unansweredCountsBetween(week.from, week.to)),
+  });
   for (const [ownerId, counts] of owners) {
     const user = deps.users.findById(ownerId);
     if (!user?.email || NO_EMAIL.test(user.email) || deps.optedOut(ownerId)) {
@@ -340,11 +400,15 @@ export async function sendWeeklyLeadSummaries(
     }
     try {
       const agents: WeeklyAgent[] = [];
-      const sorted = [...counts].sort((a, b) => b.leads - a.leads || b.unanswered - a.unanswered);
+      const sorted = [...counts].sort(
+        (a, b) => b.leads - a.leads || b.answers - a.answers || b.unanswered - a.unanswered,
+      );
       for (const count of sorted) {
         agents.push({
           solutionId: count.solutionId,
           name: count.name,
+          answers: count.answers,
+          bookings: count.bookings,
           count: count.leads,
           leads:
             count.leads > 0

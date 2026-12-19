@@ -599,6 +599,8 @@ export function createApiRouter(deps: ApiDeps): Router {
     startWeeklyLeadsSweep(
       {
         store: () => platformStores()?.builder ?? null,
+        // Записи агентов — строка «записали» отчёта о пользе (4a).
+        bookings: () => platformStores()?.bookings ?? null,
         claims: () => platformStores()?.counters ?? null,
         users: activeUserStore,
         optedOut: (userId) => activeBilling.prefsOf(userId).weeklyLeads === false,

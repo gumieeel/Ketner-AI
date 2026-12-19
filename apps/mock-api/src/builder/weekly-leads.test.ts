@@ -5,11 +5,14 @@ import type { Mailer, MailMessage } from '../services/mailer.js';
 import { defaultConfig } from './service.js';
 import { MemoryBuilderStore } from './store.js';
 import type { Solution } from './types.js';
+import { MemoryBookingStore, type Booking } from './worker/store.js';
 import {
   WEEKLY_LEADS_PER_AGENT,
   WEEKLY_UNANSWERED_PER_AGENT,
   groupQuestions,
   previousWeek,
+  savedHoursLabel,
+  savedMinutes,
   sendWeeklyLeadSummaries,
   weeklyLeadsLetter,
   type WeeklyLeadsDeps,
@@ -215,16 +218,24 @@ test('сводка: одно письмо владельцу с заявками
   assert.equal(mails.length, 1);
   const [mail] = mails;
   assert.equal(mail?.to, 'alice@example.com');
-  assert.equal(mail?.subject, 'Заявки за неделю: 3');
+  assert.equal(mail?.subject, 'Агенты за неделю: ответов 0, заявок 3');
   const text = mail!.text;
   assert.match(text, /^Здравствуйте, Алиса!/);
-  assert.match(text, /За неделю с 7 декабря по 13 декабря ваши агенты получили заявок: 3\./);
-  assert.match(text, /«Цветы <Лиза>» — 2\n«Доставка» — 1/);
+  assert.match(
+    text,
+    /За неделю с 7 декабря по 13 декабря ваши агенты:\n— ответили клиентам: 0\n— получили заявок: 3\n\n/,
+  );
+  // Записей и вопросов без ответа не было — их строк нет; ответов нет — нет и оценки времени.
+  assert.doesNotMatch(text, /записали|записей|без ответа|примерно/);
+  assert.match(text, /«Цветы <Лиза>» — ответов: 0, заявок: 2\n«Доставка» — ответов: 0, заявок: 1/);
   assert.match(text, /1\. Анна · \+7 701 111 22 33 · Сколько стоит\?\n2\. Иван · @ivan\n/);
   assert.match(text, /Заявки в кабинете: https:\/\/ketner\.org\/solutions\/s1/);
   assert.match(text, /1\. Ольга · olga@example\.com · Есть доставка\?/);
   assert.match(text, /Отключить: https:\/\/ketner\.org\/settings$/);
-  assert.match(mail!.html, /«Цветы &#60;Лиза&#62;» — 2<br>«Доставка» — 1/);
+  assert.match(
+    mail!.html,
+    /«Цветы &#60;Лиза&#62;» — ответов: 0, заявок: 2<br>«Доставка» — ответов: 0, заявок: 1/,
+  );
 
   // Повторный обход той же недели — второго письма нет.
   assert.deepEqual(await sendWeeklyLeadSummaries(deps), {
@@ -284,18 +295,32 @@ test('сводка: что ввёл посетитель — в одну стр�
   assert.match(mail.html, /&#60;img src=x onerror=alert\(1\)&#62;/);
   const question = mail.text.match(/· (Вопрос длинный[^\n]*)/)?.[1] ?? '';
   assert.ok(question.length <= 200 && question.endsWith('…'));
-  assert.match(mail.text, /«Цветы <Лиза>» — 24/);
+  assert.match(mail.text, /«Цветы <Лиза>» — ответов: 0, заявок: 24/);
   assert.match(mail.text, /20\. Анна/);
   assert.doesNotMatch(mail.text, /21\. Анна/);
   assert.match(mail.text, /И ещё 4 — в кабинете: https:\/\/ketner\.org\/solutions\/s1/);
   // Агент с бо́льшим числом заявок — первым.
-  assert.ok(mail.text.indexOf('«Цветы <Лиза>» — 24') < mail.text.indexOf('«Доставка» — 1'));
+  assert.ok(
+    mail.text.indexOf('«Цветы <Лиза>» — ответов: 0, заявок: 24') <
+      mail.text.indexOf('«Доставка» — ответов: 0, заявок: 1'),
+  );
 });
 
 test('письмо сводки без имени владельца и без заявок у агента в списке', () => {
   const letter = weeklyLeadsLetter({
     week: { from: '2026-12-06T19:00:00.000Z', to: '2026-12-13T19:00:00.000Z' },
-    agents: [{ solutionId: 's9', name: 'Бот', count: 1, leads: [], unanswered: 0, questions: [] }],
+    agents: [
+      {
+        solutionId: 's9',
+        name: 'Бот',
+        answers: 0,
+        bookings: 0,
+        count: 1,
+        leads: [],
+        unanswered: 0,
+        questions: [],
+      },
+    ],
     site: 'https://ketner.org',
   });
   assert.match(letter.text, /^Здравствуйте!/);
@@ -317,13 +342,13 @@ test('сводка: владелец без заявок, но с вопроса
   assert.deepEqual(result, { week: '2026-12-07', sent: 1, skipped: 1, failed: 0 });
   const mail = mails[0]!;
   assert.equal(mail.to, 'dave@example.com');
-  assert.equal(mail.subject, 'Вопросы без ответа за неделю: 3');
+  // Ответов в неделе — 4 (три «нет в данных» и один обычный).
+  assert.equal(mail.subject, 'Агенты за неделю: ответов 4, заявок 0, без ответа 3');
   assert.match(
     mail.text,
-    /За неделю с 7 декабря по 13 декабря вопросов, на которые агенты не нашли ответа в ваших данных: 3\./,
+    /ваши агенты:\n— ответили клиентам: 4\n— получили заявок: 0\n— не нашли ответа в ваших данных: 3\n\n/,
   );
-  assert.doesNotMatch(mail.text, /получили заявок/);
-  assert.match(mail.text, /«Бот без заявок» — заявок: 0, без ответа: 3/);
+  assert.match(mail.text, /«Бот без заявок» — ответов: 4, заявок: 0, без ответа: 3/);
   assert.match(
     mail.text,
     /Вопросы без ответа \(3\):\n— Возите в Астану\? ×2\n— Есть парковка\?\nДобавьте ответы/,
@@ -334,7 +359,10 @@ test('сводка: владелец без заявок, но с вопроса
     mail.text,
     /в «Диалогах» или в «Исправленных ответах»: https:\/\/ketner\.org\/solutions\/s5/,
   );
-  assert.match(mail.text, /если за неделю были заявки или вопросы без ответа\./);
+  assert.match(
+    mail.text,
+    /если за неделю агенты отвечали клиентам, записывали или получали заявки\./,
+  );
 });
 
 test('сводка: заявки и вопросы без ответа — в одном письме; вопрос посетителя экранирован', async () => {
@@ -346,14 +374,14 @@ test('сводка: заявки и вопросы без ответа — в о
   await sendWeeklyLeadSummaries(deps);
   assert.equal(mails.length, 1);
   const mail = mails[0]!;
-  assert.equal(mail.subject, 'Заявки за неделю: 2, вопросов без ответа: 1');
+  assert.equal(mail.subject, 'Агенты за неделю: ответов 1, заявок 2, без ответа 1');
   assert.match(
     mail.text,
-    /ваши агенты получили заявок: 2\.\nВопросов, на которые агенты не нашли ответа в ваших данных: 1\./,
+    /— ответили клиентам: 1\n— получили заявок: 2\n— не нашли ответа в ваших данных: 1/,
   );
   assert.match(
     mail.text,
-    /«Цветы <Лиза>» — заявок: 1, без ответа: 1\n«Доставка» — заявок: 1, без ответа: 0/,
+    /«Цветы <Лиза>» — ответов: 1, заявок: 1, без ответа: 1\n«Доставка» — ответов: 0, заявок: 1, без ответа: 0/,
   );
   assert.match(
     mail.text,
@@ -403,6 +431,158 @@ test('сводка: служебный бот-канарейка (skipSolutions)
   assert.deepEqual(result, { week: '2026-12-07', sent: 1, skipped: 0, failed: 0 });
   assert.equal(mails.length, 1);
   assert.equal(mails[0]!.to, 'alice@example.com');
-  assert.equal(mails[0]!.subject, 'Заявки за неделю: 1');
+  assert.equal(mails[0]!.subject, 'Агенты за неделю: ответов 0, заявок 1');
   assert.doesNotMatch(mails[0]!.text, /Доставка|канарейк/);
+});
+
+// ── Отчёт о пользе (4a) ───────────────────────────────────────────────────────────────────────
+
+test('отчёт о пользе: оценка времени — по нормам, вниз до получаса; меньше получаса — без строки', () => {
+  assert.equal(savedMinutes(40, 3), 95);
+  assert.equal(savedHoursLabel(29), null);
+  assert.equal(savedHoursLabel(30), '0,5 ч');
+  assert.equal(savedHoursLabel(59), '0,5 ч');
+  assert.equal(savedHoursLabel(60), '1 ч');
+  assert.equal(savedHoursLabel(95), '1,5 ч');
+});
+
+test('отчёт о пользе: только ответы и записи, без заявок — письмо с ответами, записями и оценкой', async () => {
+  const { store, deps, mails, unanswered } = await world();
+  // 40 обычных ответов агента у Дейва за неделю.
+  for (let index = 0; index < 40; index += 1)
+    await unanswered('s5', 'dave', `Вопрос ${index}`, { noAnswer: false });
+  // Ответ владельца и уведомление — не ответы агента.
+  for (const [id, author] of [
+    ['own', 'owner'],
+    ['note', 'notice'],
+  ] as const) {
+    await store.addBotMessage({
+      id,
+      conversationId: 'c1',
+      solutionId: 's5',
+      ownerId: 'dave',
+      role: 'assistant',
+      content: 'Здравствуйте, это владелец.',
+      model: null,
+      offerContact: false,
+      author,
+      creditsUsd: 0,
+      status: 'complete',
+      createdAt: IN_WEEK,
+    });
+  }
+  const bookings = new MemoryBookingStore();
+  const booking = (id: string, over: Partial<Booking>): Booking => ({
+    id,
+    userId: 'dave',
+    solutionId: 's5',
+    conversationId: null,
+    channel: 'telegram',
+    serviceKey: 'cut',
+    serviceName: 'Стрижка',
+    startsAt: '2026-12-20T10:00:00.000Z',
+    endsAt: '2026-12-20T11:00:00.000Z',
+    customerName: 'Анна',
+    customerContact: null,
+    status: 'confirmed',
+    confirmedBy: 'auto',
+    rescheduledFrom: null,
+    pendingChange: null,
+    decisionUntil: null,
+    calendarSynced: true,
+    reminderStatus: 'none',
+    remindAt: null,
+    createdAt: IN_WEEK,
+    updatedAt: IN_WEEK,
+    ...over,
+  });
+  for (const row of [
+    booking('b1', {}),
+    booking('b2', { confirmedBy: 'owner' }),
+    booking('b3', { status: 'cancelled' }), // записал, потом отменили — запись всё равно была
+    booking('b4', { confirmedBy: null, status: 'declined' }), // владелец отказал
+    booking('b5', { rescheduledFrom: 'b1' }), // перенос — та же запись
+    booking('b6', { createdAt: '2026-12-06T18:00:00.000Z' }), // до недели
+  ])
+    bookings.rows.set(row.id, row);
+  deps.bookings = () => bookings;
+
+  assert.deepEqual(await sendWeeklyLeadSummaries(deps), {
+    week: '2026-12-07',
+    sent: 1,
+    skipped: 0,
+    failed: 0,
+  });
+  const mail = mails[0]!;
+  assert.equal(mail.to, 'dave@example.com');
+  assert.equal(mail.subject, 'Агенты за неделю: ответов 40, записей 3, заявок 0');
+  assert.match(
+    mail.text,
+    /ваши агенты:\n— ответили клиентам: 40\n— записали клиентов: 3\n— получили заявок: 0\nЭто примерно 1,5 ч вашего времени \(оценка: 2 мин на ответ, 5 мин на запись\)\.\n\n/,
+  );
+  assert.match(mail.text, /«Бот без заявок» — ответов: 40, записей: 3, заявок: 0\n\n/);
+  // Ни заявок, ни вопросов без ответа — отдельного абзаца агента нет.
+  assert.doesNotMatch(mail.text, /«Бот без заявок»:/);
+});
+
+test('отчёт о пользе: записи без других событий — имя агента «Агент», канарейка не считается', async () => {
+  const { deps, mails } = await world();
+  const bookings = new MemoryBookingStore();
+  const base = {
+    userId: 'dave',
+    conversationId: null,
+    channel: 'telegram',
+    serviceKey: 'cut',
+    serviceName: 'Стрижка',
+    startsAt: '2026-12-20T10:00:00.000Z',
+    endsAt: '2026-12-20T11:00:00.000Z',
+    customerName: 'Анна',
+    customerContact: null,
+    status: 'confirmed',
+    confirmedBy: 'auto',
+    rescheduledFrom: null,
+    pendingChange: null,
+    decisionUntil: null,
+    calendarSynced: true,
+    reminderStatus: 'none',
+    remindAt: null,
+    createdAt: IN_WEEK,
+    updatedAt: IN_WEEK,
+  } satisfies Omit<Booking, 'id' | 'solutionId'>;
+  bookings.rows.set('b1', { ...base, id: 'b1', solutionId: 's5' });
+  bookings.rows.set('b2', { ...base, id: 'b2', solutionId: 'canary' });
+  deps.bookings = () => bookings;
+  deps.skipSolutions = async () => new Set(['canary']);
+
+  await sendWeeklyLeadSummaries(deps);
+  assert.equal(mails.length, 1);
+  assert.equal(mails[0]!.subject, 'Агенты за неделю: ответов 0, записей 1, заявок 0');
+  assert.match(mails[0]!.text, /«Агент» — ответов: 0, записей: 1, заявок: 0/);
+  // 5 минут — меньше получаса: оценки нет.
+  assert.doesNotMatch(mails[0]!.text, /примерно/);
+});
+
+test('отчёт о пользе: имя и всё, что ввёл посетитель, экранировано в HTML', () => {
+  const letter = weeklyLeadsLetter({
+    userName: '<b>Алиса</b>',
+    week: { from: '2026-12-06T19:00:00.000Z', to: '2026-12-13T19:00:00.000Z' },
+    agents: [
+      {
+        solutionId: 's1',
+        name: '<a href="https://evil.test">Бот</a>',
+        answers: 15,
+        bookings: 1,
+        count: 0,
+        leads: [],
+        unanswered: 0,
+        questions: [],
+      },
+    ],
+    site: 'https://ketner.org',
+  });
+  assert.ok(!letter.html.includes('<a href') && !letter.html.includes('<b>'));
+  assert.match(letter.html, /&#60;a href=&#34;https:\/\/evil\.test&#34;&#62;Бот&#60;\/a&#62;/);
+  assert.match(letter.html, /Здравствуйте, &#60;b&#62;Алиса&#60;\/b&#62;!/);
+  // 15 × 2 + 1 × 5 = 35 минут — полчаса.
+  assert.match(letter.text, /Это примерно 0,5 ч вашего времени/);
 });
