@@ -1,7 +1,8 @@
 -- =================================================================================================
 -- 0026_telegram_business — агент продаж в личном Telegram владельца (Telegram Business)
--- (docs/PRODUCT_V2.md, часть 1, раздел 1.3). ПРЕДЛОЖЕНИЕ: в migration-list.ts — только после
--- одобрения владельца; тест на Postgres и номер — в PR с кодом.
+-- (docs/PRODUCT_V2.md, часть 1, раздел 1.3). ПРЕДЛОЖЕНИЕ: одобрено владельцем в принципе 19.12.2026
+-- (PR #228); в migration-list.ts — отдельным PR «migration 0026» после резервной копии владельца и
+-- проверки 1b. Тест предложения на Postgres: apps/mock-api/src/db/telegram-business-proposal.test.ts.
 -- =================================================================================================
 
 -- 1. Подключение бота Ketner к аккаунту владельца. Строка на каждый business_connection_id.
@@ -15,6 +16,9 @@ CREATE TABLE telegram_business_connections (
   solution_id text REFERENCES solutions (id) ON DELETE SET NULL,
   -- Telegram-аккаунт владельца (BusinessConnection.user.id).
   tg_user_id bigint NOT NULL,
+  -- Личный чат владельца с ботом Ketner (BusinessConnection.user_chat_id): сюда черновики, кнопки
+  -- и подсказки, в том числе при 'pending_link', когда пользователя Ketner ещё нет.
+  user_chat_id bigint NOT NULL,
   -- Права из BusinessConnection.rights на момент последнего обновления.
   can_reply boolean NOT NULL DEFAULT false,
   can_read_messages boolean NOT NULL DEFAULT false,
@@ -42,8 +46,13 @@ CREATE TABLE telegram_business_chats (
   conversation_id text REFERENCES bot_conversations (id) ON DELETE CASCADE,
   -- Последнее входящее от клиента: окно 24 часа права can_reply (раздел 1.2).
   last_inbound_at timestamptz,
-  -- Последнее сообщение, которое владелец написал сам (если Telegram их присылает, 1.2, п. 4).
+  -- Последнее сообщение, которое владелец написал сам (если Telegram их присылает, 1.2, п. 8 —
+  -- проверка 1b). Владелец написал — агент молчит в чате 30 минут (1.6, п. 5).
   owner_outbound_at timestamptz,
+  -- Первый ответ бота в этом чате ушёл с подписью «— ИИ-помощник <бизнес>» (решение владельца
+  -- 19.12.2026, раздел 7, п. 1). Ставится тем же UPDATE … WHERE ai_signed_at IS NULL, что решает,
+  -- добавлять ли подпись: повторная отправка подписи не дублирует.
+  ai_signed_at timestamptz,
   -- «Не отвечать в этом чате»: владелец исключил чат или агент решил, что чат личный.
   ignored_at timestamptz,
   ignore_reason text CHECK (ignore_reason IN ('owner', 'personal')),
