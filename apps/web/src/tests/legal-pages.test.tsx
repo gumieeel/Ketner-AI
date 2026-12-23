@@ -84,10 +84,10 @@ describe('правовые страницы и контакты', () => {
   });
 
   it.each([
-    ['/privacy', 'Privacy Policy', 'December 17, 2026'],
+    ['/privacy', 'Privacy Policy', 'December 24, 2026'],
     ['/terms', 'Terms of Service and Public Offer', 'December 17, 2026'],
     ['/payment-terms', 'Payments and Refunds', 'November 20, 2026'],
-    ['/data-deletion', 'Data Deletion', 'December 17, 2026'],
+    ['/data-deletion', 'Data Deletion', 'December 24, 2026'],
   ])('%s на английском: заголовок, дата редакции и навигация переведены', (path, title, date) => {
     usePreferences.setState({ language: 'en' });
     renderRoute(path);
@@ -289,6 +289,42 @@ describe('правовые страницы и контакты', () => {
     }
   });
 
+  it('политика: почта и личный Telegram — что хранится, сколько, кто видит, как удаляется', () => {
+    for (const [language, patterns] of [
+      [
+        'ru',
+        [
+          /Ваша почта — .*пароль приложения \(в зашифрованном виде\).*Вложения мы не разбираем и не сохраняем\. Ketner не отправляет письма/,
+          /Ваш личный Telegram — .*Личный чат исключается, и его текст мы не сохраняем/,
+          /личного Telegram и письма из подключённой почты получают только те поставщики моделей, которые не хранят запросы и не обучаются/,
+          /текст письма хранится 30 дней .*разбор и черновик — 180 дней/,
+          /отключаете ящик, пароль приложения стирается сразу/,
+        ],
+      ],
+      [
+        'en',
+        [
+          /Your email — .*app password \(encrypted\).*do not process or keep attachments\. Ketner does not send emails/,
+          /Your personal Telegram — .*personal chat is excluded, and we do not keep its text/,
+          /personal Telegram, and emails from a connected mailbox, are sent only to model providers that do not keep requests or train/,
+          /text of an email is kept for 30 days .*the draft for 180 days/,
+          /disconnect the mailbox, the app password is erased at once/,
+        ],
+      ],
+    ] as const) {
+      const items = getLegalDocument('privacy', language).sections.flatMap((section) => [
+        ...(section.paragraphs ?? []),
+        ...(section.items ?? []),
+      ]);
+      for (const pattern of patterns) {
+        expect(
+          items.some((item) => pattern.test(item)),
+          String(pattern),
+        ).toBe(true);
+      }
+    }
+  });
+
   it('политика: Notion и n8n — что уходит, где работает n8n, шифрование, сроки и удаление', () => {
     for (const [language, patterns] of [
       [
@@ -340,7 +376,7 @@ describe('правовые страницы и контакты', () => {
         [
           /Канал WhatsApp вашего агента.*Имя профиля WhatsApp мы не сохраняем.*по его поручению/,
           /Meta Platforms \(WhatsApp Business Platform\).*не использует их для рекламы и обучения моделей/,
-          /Ответы агента в WhatsApp получают только те поставщики моделей, которые не хранят запросы/,
+          /Сообщения из WhatsApp и из вашего личного Telegram и письма из подключённой почты получают только те поставщики моделей, которые не хранят запросы/,
           /Записи клиентов — если вы включили у агента запись/,
           /не дольше 180 дней после времени визита/,
           /amoCRM — только если вы сами подключите amoCRM.*Переписка с клиентом в amoCRM не передаётся/,
@@ -355,7 +391,7 @@ describe('правовые страницы и контакты', () => {
         [
           /Your agent’s WhatsApp channel.*We do not keep the WhatsApp profile name.*on their behalf/,
           /Meta Platforms \(WhatsApp Business Platform\).*does not use them for advertising or for training models/,
-          /Agent replies in WhatsApp are sent only to model providers that do not keep requests/,
+          /Messages from WhatsApp and from your personal Telegram, and emails from a connected mailbox, are sent only to model providers that do not keep requests/,
           /Customer bookings — if you turned on bookings for an agent/,
           /no more than 180 days after the visit time/,
           /amoCRM — only if you connect amoCRM yourself.*The conversation with the customer is not sent to amoCRM/,
