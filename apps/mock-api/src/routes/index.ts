@@ -9,7 +9,10 @@ import { LowCreditsNotifier } from '../services/low-credits-notifier.js';
 import { siteUrl } from '../seo/pages.js';
 import { BusinessConnections } from '../telegram/business-connections.js';
 import { BusinessReplies, startBusinessRepliesSweep } from '../telegram/business-replies.js';
-import { telegramBusinessEnabled } from '../telegram/business-observer.js';
+import {
+  telegramBusinessAutoEnabled,
+  telegramBusinessEnabled,
+} from '../telegram/business-observer.js';
 import { PostgresCounterStore } from '../billing/cost-counters.js';
 import { startWeeklyLeadsSweep } from '../builder/weekly-leads.js';
 import { activationSwitch, startActivationSweep } from '../builder/activation-emails.js';
@@ -1240,6 +1243,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       bots: builderRuntime.bots,
       journal: () => platformStores()?.journal ?? null,
       send: (connectionId, chatId, text) => bot.sendBusinessMessage(connectionId, chatId, text),
+      autoEnabled: telegramBusinessAutoEnabled,
     });
     customerChannels.business = business;
     bot.attachBusinessReplies(business);
@@ -1252,6 +1256,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         solutions: () => platformStores()?.builder ?? null,
         replies: () => business,
         botUsername: () => bot.botUsername,
+        autoEnabled: telegramBusinessAutoEnabled,
       }),
     );
     if (telegramBusinessEnabled()) {

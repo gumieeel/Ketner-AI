@@ -17,6 +17,7 @@ import {
 } from './business-chat-store.js';
 import type { TelegramBusinessMessage } from './business-observer.js';
 import {
+  AUTO_PER_CHAT,
   BusinessReplies,
   OWNER_PAUSE_MS,
   REPLY_WINDOW_MS,
@@ -61,7 +62,9 @@ function solution(id = 'bot-1', name = 'Салон «Лотос»'): Solution {
   };
 }
 
-async function setup(options: { canReply?: boolean } = {}) {
+async function setup(options: { canReply?: boolean; auto?: boolean } = {}) {
+  /** Выключатель «Сам» (`TELEGRAM_BUSINESS_AUTO`) и сбой модели агента (не проверки «личное»). */
+  const switches = { auto: options.auto ?? false, agentFails: false };
   const store = new MemoryBuilderStore();
   const clock = { now: NOW.getTime() };
   const requests: GatewayRequest[] = [];
@@ -76,6 +79,10 @@ async function setup(options: { canReply?: boolean } = {}) {
       if (check && verdict.busy > 0) {
         verdict.busy -= 1;
         callbacks.onError({ code: 'concurrency_limit', message: 'busy' });
+        return;
+      }
+      if (!check && switches.agentFails) {
+        callbacks.onError({ code: 'provider_error', message: 'down' });
         return;
       }
       callbacks.onDelta(
@@ -168,6 +175,7 @@ async function setup(options: { canReply?: boolean } = {}) {
     sleep: async (ms) => {
       sleeps.push(ms);
     },
+    autoEnabled: () => switches.auto,
   });
   let updateId = 100;
   const message = (
@@ -208,6 +216,7 @@ async function setup(options: { canReply?: boolean } = {}) {
     verdict,
     sleeps,
     clock,
+    switches,
     receive,
     failSend: (value: boolean) => {
       sendOk = !value;
@@ -413,6 +422,89 @@ test('тишина без черновика: не текст, не личный
   assert.equal(await h.receive('Привет'), 'no_agent');
 });
 
+test('1d «Сам»: ответ уходит сразу, первый — с подписью; черновика нет; доставка записана', async () => {
+  const h = await setup({ auto: true });
+  await h.connections.setMode(OWNER, CONNECTION, 'auto');
+  assert.equal(await h.receive(HOSTILE), 'accepted');
+  assert.equal(h.notified.length, 0, 'черновика владельцу нет');
+  assert.equal(h.sent.length, 1);
+  assert.equal(
+    h.sent[0]!.text,
+    `Стрижка — 2000 ₸. Записать вас?\n\n${aiSignature('Салон «Лотос»')}`,
+  );
+  assert.equal(h.sent[0]!.connectionId, CONNECTION);
+  assert.equal(h.sent[0]!.chatId, CUSTOMER);
+  await h.receive('А в субботу?');
+  assert.equal(h.sent.length, 2);
+  assert.equal(h.sent[1]!.text, 'Стрижка — 2000 ₸. Записать вас?', 'второй ответ без подписи');
+
+  const chat = (await h.chats.get(CONNECTION, CUSTOMER))!;
+  const history = await h.store.botHistory('bot-1', chat.conversationId!, 10);
+  const answers = history.filter((item) => item.role === 'assistant');
+  assert.deepEqual(
+    answers.map((item) => item.delivery),
+    ['sent', 'sent'],
+  );
+  // Исполнения закрыты успехом с пометкой «Сам», отправка — шаг журнала (один на исполнение).
+  const done = [...h.journal.executions.values()].filter((row) => row.status === 'succeeded');
+  assert.equal(done.length, 2);
+  assert.ok(done.every((row) => row.outputMeta?.auto === true));
+  const sends = [...h.journal.effects.entries()].filter(([key]) =>
+    key.endsWith(':telegram_business_send'),
+  );
+  assert.equal(sends.length, 2);
+  assert.ok(sends.every(([, effect]) => effect.status === 'committed'));
+  assert.ok(h.logs.every((line) => !line.includes(CONNECTION) && !line.includes(String(CUSTOMER))));
+});
+
+test('1d «Сам» → черновик: выключатель выключен, нет права отвечать, сверх частоты', async () => {
+  // Выключатель выключен: режим «Сам» в базе, а ответ — черновиком.
+  const off = await setup({ auto: false });
+  await off.connections.setMode(OWNER, CONNECTION, 'auto');
+  await off.receive('Сколько стоит?');
+  assert.equal(off.sent.length, 0);
+  assert.equal(off.notified.length, 1);
+
+  // Нет права отвечать — черновик (владелец может дать право и отправить).
+  const rights = await setup({ auto: true, canReply: false });
+  await rights.connections.setMode(OWNER, CONNECTION, 'auto');
+  await rights.receive('Сколько стоит?');
+  assert.equal(rights.sent.length, 0);
+  assert.equal(rights.notified.length, 1);
+
+  // Частота: AUTO_PER_CHAT ответов за 10 минут сами, следующий — черновиком.
+  const busy = await setup({ auto: true });
+  await busy.connections.setMode(OWNER, CONNECTION, 'auto');
+  for (let i = 0; i < AUTO_PER_CHAT + 1; i++) await busy.receive(`Вопрос ${i}`);
+  assert.equal(busy.sent.length, AUTO_PER_CHAT);
+  assert.equal(busy.notified.length, 1);
+  assert.ok(busy.logs.some((line) => line.includes('«Сам» — частота')));
+  // Окно прошло — снова сам.
+  busy.clock.now += 10 * 60_000 + 1;
+  await busy.receive('Ещё вопрос');
+  assert.equal(busy.sent.length, AUTO_PER_CHAT + 1);
+});
+
+test('1d «Сам»: сбой модели — клиенту ничего; Telegram не принял — доставка с кодом', async () => {
+  const h = await setup({ auto: true });
+  await h.connections.setMode(OWNER, CONNECTION, 'auto');
+  // Первое сообщение заводит разговор (проверка «личное» — по делу).
+  await h.receive('Сколько стоит?');
+  assert.equal(h.sent.length, 1);
+  h.switches.agentFails = true;
+  await h.receive('А скидки есть?');
+  assert.equal(h.sent.length, 1, 'фраза о сбое в личный чат не уходит');
+  assert.equal(h.notified.length, 0);
+  h.switches.agentFails = false;
+  h.failSend(true);
+  await h.receive('А в субботу?');
+  const chat = (await h.chats.get(CONNECTION, CUSTOMER))!;
+  const last = (await h.store.botHistory('bot-1', chat.conversationId!, 10)).at(-1)!;
+  assert.equal(last.role, 'assistant');
+  assert.equal(last.delivery, 'error');
+  assert.ok(h.logs.some((line) => line.includes('«Сам» — не отправлено (error)')));
+});
+
 test('агента сменили — новый разговор; «Ответить самому» в личном чате без уведомления клиенту', async () => {
   const h = await setup();
   await h.receive('Сколько стоит?');
@@ -585,8 +677,12 @@ async function chatRules(store: TelegramBusinessChatStore): Promise<void> {
     ignoredAt: null,
     ignoreReason: null,
   });
+  // Своих сообщений владельца Ketner ещё не видел — «Сам» включать нельзя.
+  assert.equal(await store.ownerSeen('bc-1'), false);
   await store.noteOwnerOutbound('bc-1', 42, '2026-12-19T09:05:00.000Z');
   await store.noteOwnerOutbound('bc-1', 43, '2026-12-19T09:06:00.000Z');
+  assert.equal(await store.ownerSeen('bc-1'), true);
+  assert.equal(await store.ownerSeen('bc-2'), false);
   assert.equal((await store.get('bc-1', 43))?.lastInboundAt, null);
   await store.setConversation('bc-1', 42, 'conv-1');
   assert.equal((await store.byConversation('conv-1'))?.chatId, 42);

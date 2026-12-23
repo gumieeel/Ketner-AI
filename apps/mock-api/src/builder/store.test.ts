@@ -1099,7 +1099,8 @@ async function draftContract(store: BuilderStore): Promise<void> {
       id,
       solutionId: 'd1',
       ownerId: 'alice',
-      visitorId: `v-${id}`,
+      // dc2 — личный Telegram владельца: порог режима «Сам» считает только такие разговоры.
+      visitorId: id === 'dc2' ? 'tgb:42' : `v-${id}`,
       messageCount: 0,
       createdAt: NOW,
       updatedAt: NOW,
@@ -1214,6 +1215,9 @@ async function draftContract(store: BuilderStore): Promise<void> {
   // За период: 5 черновиков, без правок — ни одного (b исправлен).
   assert.deepEqual(await store.draftStats('d1', at(0)), { total: 5, sentAsIs: 0 });
   assert.deepEqual(await store.draftStats('d1', at(6)), { total: 2, sentAsIs: 0 });
+  // Только личный Telegram (`tgb:`): в dc2 был один черновик (d).
+  assert.deepEqual(await store.draftStats('d1', at(0), 'tgb:'), { total: 1, sentAsIs: 0 });
+  assert.deepEqual(await store.draftStats('d1', at(0), 'v-'), { total: 4, sentAsIs: 0 });
 
   // Удаление разговора и решения удаляет черновики.
   await store.createDraft(draft('f', 'dc2', 23));
