@@ -11,6 +11,7 @@ import { DocStore } from '../store/doc-store.js';
 import type { TierId } from '../services/tiers.js';
 import { MemoryMailStore } from './mail-store.js';
 import { MailWorker, businessOf } from './mail-worker.js';
+import type { MailStyle } from './style.js';
 import { TRIAGE_MODEL_ID } from './triage.js';
 
 /** Разбор очереди писем (docs/PRODUCT_V2.md, 2.5); модель — подделка. */
@@ -57,6 +58,7 @@ async function setup(tier: TierId | null = 'start') {
     now: Date.now(),
     enabled: true,
     block: null as CostBlock | null,
+    style: null as MailStyle | null,
     /** Ответ модели: текст или код ошибки шлюза. */
     answer: (request: GatewayRequest): string | { error: string } =>
       request.modelId === TRIAGE_MODEL_ID ? TRIAGE : DRAFT,
@@ -102,6 +104,7 @@ async function setup(tier: TierId | null = 'start') {
       owner: (userId) => ({ userId, plan: 'free', isVip: false, anonymous: false }),
       tierUsage,
       costCheck: () => state.block,
+      styleOf: (userId) => (userId === 'u-a' ? state.style : null),
       enabled: () => state.enabled,
       tierAlert: async (_userId, decision) => void tierAlerts.push(decision),
       costAlert: async (block) => void costAlerts.push(block),
@@ -158,6 +161,18 @@ test('письмо разобрано: одно обращение, чернов
   assert.equal(await s.tierUsage.used('u-a'), 1, 'и столько же — по письмам');
   await s.worker.sweep();
   assert.equal(s.requests.length, 2, 'второй раз не разбирается');
+});
+
+test('как пишет владелец — только в черновик, не в разбор', async () => {
+  const s = await setup();
+  s.state.style = { note: '', samples: ['Приветствую! Всё сделаем.'] };
+  await s.add('<1@x>');
+  await s.worker.sweep();
+  const texts = s.requests.map((request) => String(request.messages[0]!.content));
+  assert.deepEqual(
+    texts.map((text) => text.includes('Приветствую!')),
+    [false, true],
+  );
 });
 
 test('ответ — на Reply-To: у заявки с no-reply есть черновик', async () => {
