@@ -9,9 +9,11 @@ import { LowCreditsNotifier } from '../services/low-credits-notifier.js';
 import { siteUrl } from '../seo/pages.js';
 import { BusinessConnections } from '../telegram/business-connections.js';
 import { BusinessReplies, startBusinessRepliesSweep } from '../telegram/business-replies.js';
+import { BusinessFollowups, startFollowupSweep } from '../telegram/business-followups.js';
 import {
   telegramBusinessAutoEnabled,
   telegramBusinessEnabled,
+  telegramBusinessFollowupsEnabled,
 } from '../telegram/business-observer.js';
 import { PostgresCounterStore } from '../billing/cost-counters.js';
 import { startWeeklyLeadsSweep } from '../builder/weekly-leads.js';
@@ -1042,6 +1044,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     telegram?: TelegramChannelRuntime;
     whatsapp?: WhatsAppChannelRuntime;
     business?: BusinessReplies;
+    followups?: BusinessFollowups;
   } = {};
   // Сообщение клиенту не в ответ на его сообщение: итог решения по записи и «Ответить самому».
   const notifyCustomer = async (
@@ -1112,6 +1115,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     },
     // «Ответить самому» (docs/OWNER_TAKEOVER.md): ответ владельца — в канал клиента.
     customers: notifyCustomer,
+    followups: () => customerChannels.followups ?? null,
     ...(deps.autoCheckDelayMs !== undefined ? { autoCheckDelayMs: deps.autoCheckDelayMs } : {}),
     accountTiers: activeAccountTiers,
     userStore: activeUserStore,
@@ -1247,6 +1251,20 @@ export function createApiRouter(deps: ApiDeps): Router {
     });
     customerChannels.business = business;
     bot.attachBusinessReplies(business);
+    // Шаг 1e-2: напоминания замолчавшему клиенту. Клиент ответил — ждущие шаги снимаются и при
+    // выключенном выключателе; новые цепочки и обход — только с ним.
+    const followups = new BusinessFollowups({
+      followups: () => platformStores()?.followups ?? null,
+      solutions: () => platformStores()?.builder ?? null,
+      connections: () => platformStores()?.businessConnections ?? null,
+      chats: () => platformStores()?.businessChats ?? null,
+      send: (solutionId, visitorId, text) =>
+        business.notifyCustomer(solutionId, visitorId, text, { agent: true }),
+      enabled: () => telegramBusinessEnabled() && telegramBusinessFollowupsEnabled(),
+      autoEnabled: telegramBusinessAutoEnabled,
+      timeZoneOf: (userId) => activeGooglePrefs.timeZoneOf(userId),
+    });
+    customerChannels.followups = followups;
     // Шаг 1c-3: карточка «Мой Telegram» — агент, режим, исключённые чаты.
     router.use(
       createTelegramBusinessRouter({
@@ -1264,6 +1282,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         () => (telegramBusinessEnabled() ? business : null),
         () => platformStores()?.journal ?? null,
       );
+      startFollowupSweep(() => followups);
     }
   }
   // «Ответить самому» из Telegram (docs/OWNER_TAKEOVER.md, раздел 13): ответ на уведомление или на

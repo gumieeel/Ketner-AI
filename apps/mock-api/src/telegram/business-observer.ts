@@ -69,6 +69,21 @@ export function telegramBusinessAutoEnabled(): boolean {
   return autoOverride ?? parseTelegramBusinessEnabled(process.env.TELEGRAM_BUSINESS_AUTO);
 }
 
+let followupsOverride: boolean | null = null;
+
+/** Только для тестов: напоминания включены / выключены; `null` — по окружению. */
+export function setTelegramBusinessFollowupsForTests(value: boolean | null): void {
+  followupsOverride = value;
+}
+
+/**
+ * Выключатель напоминаний замолчавшему клиенту (шаг 1e-2): `TELEGRAM_BUSINESS_FOLLOWUPS` = `on`.
+ * Выключен — цепочки не создаются, обход не идёт. По умолчанию выключен.
+ */
+export function telegramBusinessFollowupsEnabled(): boolean {
+  return followupsOverride ?? parseTelegramBusinessEnabled(process.env.TELEGRAM_BUSINESS_FOLLOWUPS);
+}
+
 /** `allowed_updates` для setWebhook и getUpdates. */
 export function botAllowedUpdates(businessEnabled: boolean): string[] {
   return businessEnabled

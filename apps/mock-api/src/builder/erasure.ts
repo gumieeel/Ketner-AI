@@ -5,7 +5,8 @@
  *
  * - конструктор: solution_versions, solution_version_specs, solution_test_cases, solution_test_runs,
  *   solution_threads → solution_messages, solution_materials, solution_runs → solution_attempts;
- * - боты: bot_conversations → bot_messages, bot_reply_drafts, telegram_chats, whatsapp_chats;
+ * - боты: bot_conversations → bot_messages, bot_reply_drafts, conversation_followups, telegram_chats,
+ *   whatsapp_chats;
  *   bot_leads, agent_bookings;
  * - каналы и шаблоны: telegram_channels, whatsapp_channels, automation_deployments (их внешние
  *   действия — снятие вебхуков, процессы n8n — делают шаги `telegram_channel`, `whatsapp_channel` и

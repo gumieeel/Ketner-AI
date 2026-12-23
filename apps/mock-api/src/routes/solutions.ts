@@ -70,7 +70,12 @@ import { BotAgentRuntime } from '../builder/bot-agent.js';
 import { AGENT_SPEC_MAX_TIMEOUT_MS } from '../platform/agent-spec.js';
 import { ensureExecutionReaper } from '../platform/execution-reaper.js';
 import type { ConnectionState } from '../builder/diagram.js';
-import { BotService, draftView, type BotOwner } from '../builder/bot-service.js';
+import {
+  BotService,
+  draftView,
+  type BotOwner,
+  type BotServiceDeps,
+} from '../builder/bot-service.js';
 import {
   conversationChannel,
   conversationLink,
@@ -178,6 +183,8 @@ export interface SolutionsRouterDeps {
   onLeadCreated?: (lead: BotLead) => Promise<void>;
   /** Разговор удалён владельцем: забыть чат Telegram этого разговора. */
   onConversationDeleted?: (conversationId: string) => Promise<void>;
+  /** Напоминания замолчавшему клиенту (telegram/business-followups.ts). */
+  followups?: BotServiceDeps['followups'];
   /**
    * «Ответить самому» (docs/OWNER_TAKEOVER.md): сообщение клиенту в его канал (Telegram, WhatsApp) —
    * `notifyCustomer` канала, код доставки.
@@ -354,6 +361,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
         ? { telegramLinked: (userId: string) => deps.ownerTelegram!.canNotify(userId) }
         : {}),
       ...(deps.customers ? { customers: deps.customers } : {}),
+      ...(deps.followups ? { followups: deps.followups } : {}),
       // «Ответить самому»: клиент написал, пока разговор у владельца — Telegram владельцу.
       ...(deps.ownerTelegram
         ? {
