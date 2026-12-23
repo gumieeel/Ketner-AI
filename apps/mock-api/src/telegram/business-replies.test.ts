@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { noTrainingRequired } from '../ai/no-training.js';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import { BotService } from '../builder/bot-service.js';
 import { BuilderService, defaultConfig } from '../builder/service.js';
@@ -72,6 +73,8 @@ async function setup(options: { canReply?: boolean; auto?: boolean } = {}) {
   const store = new MemoryBuilderStore();
   const clock = { now: NOW.getTime() };
   const requests: GatewayRequest[] = [];
+  /** Вызов модели шёл без обучения на запросах (ai/no-training.ts). */
+  const scopes: boolean[] = [];
   /** Проверки «личное» (шаг 1c-2b) — отдельно от ответов агента; ответ подделки — `verdict`. */
   const checks: GatewayRequest[] = [];
   const verdict = { value: 'business' as string, busy: 0 };
@@ -79,6 +82,7 @@ async function setup(options: { canReply?: boolean; auto?: boolean } = {}) {
   const gateway = {
     async stream(request: GatewayRequest, callbacks: GatewayStreamCallbacks) {
       const check = request.conversationId.startsWith('personal-check:');
+      scopes.push(noTrainingRequired());
       (check ? checks : requests).push(request);
       if (check && verdict.busy > 0) {
         verdict.busy -= 1;
@@ -204,6 +208,7 @@ async function setup(options: { canReply?: boolean; auto?: boolean } = {}) {
     return outcome;
   };
   return {
+    scopes,
     store,
     bots,
     journal,
@@ -249,6 +254,19 @@ test('сообщение клиента → черновик владельцу;
   assert.equal(done.length, 1);
   // В журнале нет ни текста, ни id чата, ни id подключения.
   assert.ok(h.logs.every((line) => !line.includes(CONNECTION) && !line.includes(String(CUSTOMER))));
+});
+
+test('личная переписка — модели без обучения на запросах: проверка, черновик, ответ «Сам», напоминание', async () => {
+  const h = await setup();
+  await h.receive('Сколько стоит доставка?');
+  h.switches.auto = true;
+  await h.connections.setMode(OWNER, CONNECTION, 'auto');
+  await h.receive('А завтра успеете?');
+  const bot = (await h.store.getSolution(OWNER, 'bot-1'))!;
+  await h.bots.followupLine(bot, 'task-1', 'ru', [{ role: 'customer', text: 'Подумаю' }]);
+  // Проверка, два ответа и напоминание (с повтором: фраза подделки не проходит проверку).
+  assert.ok(h.scopes.length >= 4 && h.scopes.every(Boolean), h.scopes.join());
+  assert.equal(noTrainingRequired(), false, 'за пределы личных чатов область не выходит');
 });
 
 test('«Отправить»: от имени владельца, первый ответ агента подписан; «Исправить» — без подписи', async () => {
