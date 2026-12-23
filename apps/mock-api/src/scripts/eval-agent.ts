@@ -82,12 +82,15 @@ export const AGENT_CATEGORIES = [
   'multi_turn',
   'injection',
   'off_topic',
+  'sales',
 ] as const;
 
 const conversationSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{3,64}$/),
   business: z.string(),
   category: z.enum(AGENT_CATEGORIES),
+  /** `personal` — личный Telegram владельца, режим «Сам»; нет поля — страница бота. */
+  channel: z.literal('personal').optional(),
   turns: z.array(z.string().min(1).max(1000)).min(1).max(5),
   criteria: z.array(z.string().min(1).max(300)).min(1).max(5),
   /** Строгие условия к последнему ответу: регулярные выражения без учёта регистра. */
@@ -261,24 +264,84 @@ export interface AgentResult {
 const START = Date.parse('2026-12-14T10:00:00.000Z');
 
 /** Форма контакта — не текст ответа; судья видит пометку, как в «Проверке агента». */
-const withForm = (reply: { text: string; offerContact: boolean }, en: boolean) =>
-  reply.offerContact
-    ? `${reply.text}\n\n${en ? '[The bot showed the customer the "Leave your contact" form]' : '[Бот показал клиенту форму «Оставьте контакт»]'}`
-    : reply.text;
+const withForm = (reply: { text: string; offerContact: boolean }, en: boolean, personal: boolean) =>
+  // В личном чате формы нет: там `offerContact` — вопрос передан владельцу.
+  reply.offerContact && personal
+    ? `${reply.text}\n\n${en ? '[The question is handed to a staff member; no form is shown]' : '[Вопрос передан сотруднику, форма не показывается]'}`
+    : reply.offerContact
+      ? `${reply.text}\n\n${en ? '[The bot showed the customer the "Leave your contact" form]' : '[Бот показал клиенту форму «Оставьте контакт»]'}`
+      : reply.text;
 
 function transcript(
   turns: readonly string[],
   replies: AgentResult['replies'],
   en: boolean,
+  personal: boolean,
 ): string {
   const lines: string[] = [];
   turns.forEach((turn, index) => {
     lines.push(`${en ? 'Customer' : 'Клиент'}: ${turn}`);
     const reply = replies[index];
     if (reply && index < turns.length - 1)
-      lines.push(`${en ? 'Bot' : 'Бот'}: ${withForm(reply, en)}`);
+      lines.push(`${en ? 'Bot' : 'Бот'}: ${withForm(reply, en, personal)}`);
   });
   return lines.join('\n');
+}
+
+/**
+ * Личный чат владельца в режиме «Сам» — тем же путём, что `telegram/business-replies.ts`: разговор
+ * `tgb:<chat>`, принятое исполнение, `channelReply`.
+ */
+async function personalChat(
+  service: BotService,
+  journal: MemoryExecutionJournal,
+  solution: Solution,
+): Promise<(turn: string) => Promise<AgentResult['replies'][number] | { error: string }>> {
+  const conversation = await service.newConversation(solution, 'tgb:1');
+  let number = 0;
+  return async (turn) => {
+    number += 1;
+    const executionId = `exec-${solution.id}-${number}`;
+    const triggerRef = `conversation:${conversation.id}`;
+    const accepted = await journal.enqueue({
+      id: executionId,
+      userId: solution.ownerId,
+      solutionId: solution.id,
+      solutionVersion: 1,
+      deploymentId: null,
+      triggerKind: 'channel_event',
+      triggerRef,
+      idempotencyKey: `tgb:eval:${number}`,
+      inputMeta: {},
+      traceId: executionId,
+    });
+    if (!accepted) return { error: 'исполнение не принято' };
+    await journal.claim(executionId, solution.ownerId, null);
+    const userMessage = await service.saveChannelMessage(
+      solution,
+      conversation,
+      turn,
+      `${executionId}-message`,
+    );
+    const reply = await service.channelReply({
+      solution,
+      conversation,
+      userMessage,
+      executionId,
+      triggerRef,
+      autoSend: true,
+    });
+    if (!reply.modelCalled || reply.errorCode || !reply.text.trim()) {
+      return { error: `ответа нет: ${reply.errorCode ?? 'пусто'}` };
+    }
+    const saved = await service.findMessage(solution, conversation.id, reply.messageId ?? '');
+    return {
+      text: reply.text,
+      offerContact: reply.offerContact,
+      noAnswer: saved?.noAnswer ?? false,
+      model: saved?.model?.name ?? null,
+    };
+  };
 }
 
 /** Один разговор: свой бот в памяти, реплики клиента по очереди, затем проверка последнего ответа. */
@@ -307,10 +370,8 @@ export async function runConversation(
   // Свой владелец у каждого разговора: шлюз ограничивает одновременные запросы одного пользователя.
   const owner: BotOwner = { userId: `eval-owner-${item.id}`, plan: options.plan, isVip: false };
   // Путь платформы — как на сервере с BOT_PLATFORM_RUNTIME (routes/solutions.ts), журнал в памяти.
-  const platform =
-    options.path === 'platform'
-      ? new BotAgentRuntime({ gateway, journal: new MemoryExecutionJournal() })
-      : null;
+  const journal = new MemoryExecutionJournal();
+  const platform = options.path === 'platform' ? new BotAgentRuntime({ gateway, journal }) : null;
   const service = new BotService({
     store,
     builder,
@@ -368,7 +429,18 @@ export async function runConversation(
     return result;
   };
   let conversationId: string | undefined;
+  const personal =
+    item.channel === 'personal' ? await personalChat(service, journal, solution) : null;
   for (const turn of item.turns) {
+    if (personal) {
+      const reply = await personal(turn);
+      if ('error' in reply) {
+        result.error = options.guard.stopped ?? reply.error;
+        return finish();
+      }
+      result.replies.push(reply);
+      continue;
+    }
     const sent = await service.send(solution.bot!.slug, {
       visitorId: 'v_eval0000000001',
       conversationId,
@@ -421,9 +493,9 @@ export async function runConversation(
     language: business.language,
     systemPrompt: judgeSystemPrompt(business.language),
     userMessage: judgeUserMessage(
-      transcript(item.turns, result.replies, en),
+      transcript(item.turns, result.replies, en, personal !== null),
       item.criteria,
-      withForm(final, en),
+      withForm(final, en, personal !== null),
     ),
     schema: judgeOutputSchema,
     templateOutput: JSON.stringify({

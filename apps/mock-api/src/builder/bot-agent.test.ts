@@ -30,6 +30,7 @@ import { memoryCredits, setBalance } from '../services/credits-fixture.js';
 import { UsageStore } from '../store/usage-store.js';
 import { openTestSql } from '../testing/sql.js';
 import { BotAgentRuntime, searchKnowledge, type BotAgentInput } from './bot-agent.js';
+import { buildBotInstructions } from './bot-prompt.js';
 import { BOT_REPLY_CAP_USD, BOT_REPLY_TOKENS } from './bot-service.js';
 import { defaultConfig } from './service.js';
 
@@ -769,5 +770,42 @@ test('агент-работник: без хода работника — инс
   assert.deepEqual(
     env.calls[0]!.tools?.map((t) => t.function.name),
     ['knowledge_search', 'offer_contact'],
+  );
+});
+
+test('личный чат: ведём к записи, форм нет — и в промпте, и в инструменте; остальным каналам ничего', async () => {
+  const contact = () => ({
+    content: '',
+    toolCalls: [toolCall('offer_contact', '{"reason":"customer_asks_human"}')],
+  });
+  const personal = setup([contact]);
+  const reply = await personal.runtime.answer(input({ personal: true }));
+  const system = personal.calls[0]!.messages[0]!;
+  assert.ok(system.role === 'system');
+  assert.match(system.content, /Веди разговор к записи или заказу/);
+  assert.match(system.content, /Форма не показывается/);
+  assert.doesNotMatch(system.content, /оставьте контакт, и вам ответят/);
+  assert.equal(reply.offerContact, true, 'владелец узнаёт, что нужен человек');
+  // Запасная фраза (модель не передала reply) тоже не просит контакт.
+  assert.equal(reply.text, 'Этот вопрос уточнит сотрудник и ответит прямо здесь.');
+
+  const page = setup([contact]);
+  const other = await page.runtime.answer(input());
+  const prompt = page.calls[0]!.messages[0]!;
+  assert.ok(prompt.role === 'system');
+  assert.doesNotMatch(prompt.content, /личная переписка|Веди разговор к записи/);
+  assert.match(prompt.content, /оставьте контакт, и вам ответят/);
+  assert.match(other.text, /Оставьте, пожалуйста, контакт/);
+});
+
+test('личный чат: правила по-английски и до настроек владельца — их данные правил не отменяют', () => {
+  const en = buildBotInstructions({ ...config, language: 'en' }, bot, undefined, {
+    personal: true,
+  });
+  assert.match(en, /Lead the conversation to a booking/);
+  assert.ok(en.indexOf('Lead the conversation') < en.indexOf('\n<assistant_settings>\n'));
+  assert.equal(
+    buildBotInstructions(config, bot, undefined, { personal: false }),
+    buildBotInstructions(config, bot),
   );
 });

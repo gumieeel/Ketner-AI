@@ -64,7 +64,11 @@ function solution(id = 'bot-1', name = 'Салон «Лотос»'): Solution {
 
 async function setup(options: { canReply?: boolean; auto?: boolean } = {}) {
   /** Выключатель «Сам» (`TELEGRAM_BUSINESS_AUTO`) и сбой модели агента (не проверки «личное»). */
-  const switches = { auto: options.auto ?? false, agentFails: false };
+  const switches = {
+    auto: options.auto ?? false,
+    agentFails: false,
+    answer: 'Стрижка — 2000 ₸. Записать вас?',
+  };
   const store = new MemoryBuilderStore();
   const clock = { now: NOW.getTime() };
   const requests: GatewayRequest[] = [];
@@ -90,7 +94,7 @@ async function setup(options: { canReply?: boolean; auto?: boolean } = {}) {
           ? verdict.value === 'garbage'
             ? 'не JSON'
             : JSON.stringify({ verdict: verdict.value })
-          : 'Стрижка — 2000 ₸. Записать вас?',
+          : switches.answer,
       );
       callbacks.onDone({
         inputTokens: 1,
@@ -831,4 +835,24 @@ test('чаты Telegram Business в Postgres (0026): те же правила, �
   await q(`DELETE FROM bot_conversations WHERE id = 'conv-1'`);
   assert.equal(await store.get('bc-1', 42), null);
   assert.ok(await store.get('bc-1', 43));
+});
+
+test('1e-3: личный чат — свой промпт; контакт кнопкой не предлагается, даже если нужен человек дважды', async () => {
+  const h = await setup({ auto: true });
+  await h.connections.setMode(OWNER, CONNECTION, 'auto');
+  h.switches.answer = 'Сотрудник уточнит и ответит прямо в этом чате.\n[[CONTACT]]';
+  await h.receive('А отбеливание сколько стоит?');
+  await h.receive('А каппы?');
+  assert.match(h.requests[0]!.assistant!.instructions, /Веди разговор к записи или заказу/);
+  // Второй раз на странице бота была бы фраза про кнопку «Оставить заявку» — в чате такой кнопки нет.
+  assert.equal(h.sent.length, 2);
+  assert.ok(h.sent.every((item) => !item.text.includes('Оставить заявку')));
+  assert.ok(h.requests.every((item) => !item.assistant!.instructions.includes('форма заявки уже')));
+  // Человек нужен оба раза: этап — «передан вам», напоминаний агента не будет.
+  const chat = (await h.chats.get(CONNECTION, CUSTOMER))!;
+  const history = await h.store.botHistory('bot-1', chat.conversationId!, 10);
+  assert.deepEqual(
+    history.filter((item) => item.role === 'assistant').map((item) => item.offerContact),
+    [true, true],
+  );
 });

@@ -36,6 +36,7 @@ import {
   applyContactNote,
   decideContact,
   handsOverInText,
+  type ContactDecision,
   type ContactState,
 } from './contact-policy.js';
 import type { BuilderCaller, BuilderService } from './service.js';
@@ -847,8 +848,12 @@ export class BotService {
     // Была ли уже форма заявки и оставлена ли заявка: показывать форму решает сервер
     // (builder/contact-policy.ts), модель только говорит, что нужен человек.
     const contactState = await this.deps.store.contactState(solution.id, conversation.id);
-    const contact = (wantsOffer: boolean) =>
-      decideContact(wantsOffer, contactState, userMessage.content);
+    // Личный чат владельца: ни формы, ни кнопки «Оставить заявку» там нет — просить контакт нечем.
+    const personal = isBusinessChat(conversation);
+    const contact = (wantsOffer: boolean): ContactDecision =>
+      personal
+        ? { offerContact: wantsOffer, note: null }
+        : decideContact(wantsOffer, contactState, userMessage.content);
 
     // До вызова модели: суточный потолок бота (по стоимости ответов, из журнала), тариф и счётчик
     // обращений (P3). Тарифы выключены — решение только в лог «как было бы», а ответ оплачивает
@@ -955,10 +960,11 @@ export class BotService {
       dialog,
       trigger,
       tierFunded ? 'tier' : undefined,
-      contactState,
+      personal ? undefined : contactState,
       runningExecutionId,
       strictTopic,
       worker,
+      personal,
     );
     // На тарифе баланс не списывается; суточный потолок бота считается по стоимости ответа.
     const replyCostUsd = tierFunded ? answer.costUsd : answer.creditsUsd;
@@ -1022,7 +1028,7 @@ export class BotService {
     // Личный чат владельца (Telegram Business, шаг 1c-2a) — «Черновик» с самым долгим сроком:
     // истёкший черновик там клиенту ничего не шлёт (docs/PRODUCT_V2.md, 1.6). Режим «Сам» (1d) —
     // ответ сразу.
-    const draftMode = isBusinessChat(conversation)
+    const draftMode = personal
       ? autoSend
         ? null
         : { enabled: true as const, minutes: DRAFT_MAX_MINUTES }
@@ -1129,6 +1135,7 @@ export class BotService {
     runningExecutionId?: string,
     strictTopic = false,
     worker: WorkerTurn | null = null,
+    personal = false,
   ): Promise<BotAnswer> {
     const platform = this.deps.platform;
     if (platform && solution.bot && platform.enabled(solution.id)) {
@@ -1148,6 +1155,7 @@ export class BotService {
           ...(contactState ? { contactState } : {}),
           ...(runningExecutionId ? { runningExecutionId } : {}),
           ...(strictTopic ? { strictTopic } : {}),
+          ...(personal ? { personal } : {}),
           ...(worker ? { worker } : {}),
         });
         // Путь платформы сам закрывает исполнение (в том числе принятое каналом).
@@ -1169,7 +1177,7 @@ export class BotService {
         caller,
         null,
         gatewayConversationId,
-        buildBotInstructions(config, solution.bot!, contactState, { strictTopic }),
+        buildBotInstructions(config, solution.bot!, contactState, { strictTopic, personal }),
         messages,
         {
           solutionId: solution.id,
