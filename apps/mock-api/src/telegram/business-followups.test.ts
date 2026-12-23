@@ -552,7 +552,11 @@ test('уведомление: текст клиента и название эк
   assert.match(refused({ ok: false, code: 'not_sent', reason: 'opt_out' }).message, /не писать/);
 });
 
-async function storeContract(store: FollowupStore): Promise<void> {
+async function storeContract(
+  store: FollowupStore,
+  /** «Не пишите» в разговоре — отметка вне таблицы напоминаний. */
+  optOut: (conversationId: string, at: string) => Promise<unknown>,
+): Promise<void> {
   const at = (hours: number) => new Date(NOW + hours * HOUR).toISOString();
   const chain = (conversationId: string, anchorMessageId = 'm-1') =>
     ([1, 2, 3] as const).map((step) => ({
@@ -612,6 +616,15 @@ async function storeContract(store: FollowupStore): Promise<void> {
   await store.inbound('c1', at(8));
   assert.equal((await store.get(OWNER, two.id))?.repliedAt, at(7));
 
+  // Отчёт о пользе (4b): бот отправил в 4, клиент вернулся в 7; отправленное владельцем — не «бот».
+  const count = (sent: number, returned: number) => [
+    { ownerId: OWNER, solutionId: 'bot-1', sent, returned },
+  ];
+  assert.deepEqual(await store.followupCountsBetween(at(0), at(20)), count(1, 1));
+  assert.deepEqual(await store.followupCountsBetween(at(4), at(7)), count(1, 0));
+  assert.deepEqual(await store.followupCountsBetween(at(5), at(20)), count(0, 1));
+  assert.deepEqual(await store.followupCountsBetween(at(8), at(20)), []);
+
   // Точный отказ, сроки готовых текстов, владелец написал сам, стоп.
   await store.plan(chain('c2'), at(0));
   const second = await store.due(at(3), 10);
@@ -629,10 +642,15 @@ async function storeContract(store: FollowupStore): Promise<void> {
   await store.plan(chain('c2', 'm-2'), at(9));
   assert.equal(await store.stop('c2', 'opt_out', at(9)), 3);
   assert.equal(await store.stop('c2', 'opt_out', at(9)), 0);
+  // Ответ на напоминание — «не пишите»: клиент не вернулся.
+  await optOut('c2', at(9));
+  await store.inbound('c2', at(9));
+  assert.equal((await store.get(OWNER, second[2]!.id))?.repliedAt, at(9));
+  assert.deepEqual(await store.followupCountsBetween(at(8), at(20)), []);
 }
 
 test('хранилище напоминаний в памяти', async () => {
-  await storeContract(new MemoryFollowupStore());
+  await storeContract(new MemoryFollowupStore(), async () => {});
 });
 
 test('хранилище напоминаний в Postgres (0027): та же логика; уходит вместе с разговором', async (t) => {
@@ -666,7 +684,9 @@ test('хранилище напоминаний в Postgres (0027): та же л
       updatedAt: item.createdAt,
     });
   }
-  await storeContract(new PostgresFollowupStore(sql.runner));
+  await storeContract(new PostgresFollowupStore(sql.runner), (id, at) =>
+    builder.optOutFollowups(item.id, id, at),
+  );
   await builder.deleteConversation(OWNER, item.id, 'c1');
   await builder.deleteConversation(OWNER, item.id, 'c2');
   assert.equal((await sql.runner.query(`SELECT 1 FROM conversation_followups`, [])).length, 0);

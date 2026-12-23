@@ -615,6 +615,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       store: () => platformStores()?.builder ?? null,
       // Записи агентов — строка «записали» отчёта о пользе (4a).
       bookings: () => platformStores()?.bookings ?? null,
+      followups: () => platformStores()?.followups ?? null,
       claims: () => platformStores()?.counters ?? null,
       users: activeUserStore,
       optedOut: (userId) => activeBilling.prefsOf(userId).weeklyLeads === false,

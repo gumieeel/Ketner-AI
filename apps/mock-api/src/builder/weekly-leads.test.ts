@@ -327,6 +327,8 @@ test('письмо сводки без имени владельца и без �
         name: 'Бот',
         answers: 0,
         bookings: 0,
+        reminders: 0,
+        returned: 0,
         count: 1,
         leads: [],
         unanswered: 0,
@@ -380,7 +382,7 @@ test('сводка: владелец без заявок, но с вопроса
   );
   assert.match(
     mail.text,
-    /если за неделю агенты отвечали клиентам, записывали или получали заявки\./,
+    /если за неделю агенты отвечали клиентам, записывали, напоминали или получали заявки\./,
   );
 });
 
@@ -465,6 +467,7 @@ test('сводка: служебный бот-канарейка (skipSolutions)
 
 test('отчёт о пользе: оценка времени — по нормам, вниз до получаса; меньше получаса — без строки', () => {
   assert.equal(savedMinutes(40, 3), 95);
+  assert.equal(savedMinutes(40, 3, 7), 102);
   assert.equal(savedHoursLabel(29), null);
   assert.equal(savedHoursLabel(30), '0,5 ч');
   assert.equal(savedHoursLabel(59), '0,5 ч');
@@ -600,6 +603,8 @@ test('отчёт о пользе: имя и всё, что ввёл посети
         name: '<a href="https://evil.test">Бот</a>',
         answers: 15,
         bookings: 1,
+        reminders: 0,
+        returned: 0,
         count: 0,
         leads: [],
         unanswered: 0,
@@ -615,6 +620,39 @@ test('отчёт о пользе: имя и всё, что ввёл посети
   assert.match(letter.text, /Это примерно 0,5 ч вашего времени/);
 });
 
+test('4b: напоминания и вернувшиеся клиенты — в письме и в боте; нулей нет; канарейка не считается', async () => {
+  const { deps, mails } = await world();
+  const sent: string[] = [];
+  deps.telegram = {
+    canNotify: () => true,
+    notifyOwner: async (_userId, html) => {
+      sent.push(html);
+    },
+  };
+  deps.skipSolutions = async () => new Set(['canary']);
+  let counts = [
+    { ownerId: 'dave', solutionId: 's5', sent: 35, returned: 4 },
+    { ownerId: 'dave', solutionId: 'canary', sent: 9, returned: 9 },
+  ];
+  deps.followups = () => ({ followupCountsBetween: async () => counts });
+  await sendWeeklyLeadSummaries(deps);
+  assert.equal(mails[0]!.subject, 'Агенты за неделю: ответов 0, вернулись 4, заявок 0');
+  assert.match(
+    mails[0]!.text,
+    /— ответили клиентам: 0\n— напомнили замолчавшим клиентам: 35\n— вернули замолчавших клиентов: 4\n— получили заявок: 0\nЭто примерно 0,5 ч вашего времени \(оценка: 2 мин на ответ, 1 мин на напоминание\)\./,
+  );
+  assert.match(mails[0]!.text, /«Агент» — ответов: 0, вернулись: 4, заявок: 0/);
+  assert.match(sent[0]!, /Напомнили замолчавшим клиентам: 35\nВернули замолчавших клиентов: 4\n/);
+
+  // Напомнили, но никто не вернулся: «вернули: 0» не пишем.
+  const quiet = await world();
+  counts = [{ ownerId: 'dave', solutionId: 's5', sent: 2, returned: 0 }];
+  quiet.deps.followups = () => ({ followupCountsBetween: async () => counts });
+  await sendWeeklyLeadSummaries(quiet.deps);
+  assert.match(quiet.mails[0]!.text, /напомнили замолчавшим клиентам: 2/);
+  assert.doesNotMatch(quiet.mails[0]!.text, /верну/);
+});
+
 // ── Короткий отчёт в боте Ketner (4a-2) ───────────────────────────────────────────────────────
 
 test('отчёт в боте: числа недели, агенты строкой, имена экранированы для Telegram HTML', () => {
@@ -622,6 +660,8 @@ test('отчёт в боте: числа недели, агенты строко
     name,
     answers,
     bookings,
+    reminders: 0,
+    returned: 0,
     count,
     unanswered,
   });
@@ -643,7 +683,7 @@ test('отчёт в боте: числа недели, агенты строко
       'Не нашли ответа в ваших данных: 1',
       'Это примерно 1,5 ч вашего времени (оценка: 2 мин на ответ, 5 мин на запись).',
       '',
-      '«&lt;a href="https://evil.test"&gt;Цветы&lt;/a&gt; &amp; &lt;b&gt;Ко&lt;/b&gt;» — ответов 30, записей 3, заявок 2',
+      '«&#60;a href=&#34;https://evil.test&#34;&#62;Цветы&#60;/a&#62; &#38; &#60;b&#62;Ко&#60;/b&#62;» — ответов 30, записей 3, заявок 2',
       '«Агент» — ответов 10, записей 0, заявок 0',
       '«Бот 0» — ответов 0, записей 0, заявок 0',
       '«Бот 1» — ответов 0, записей 0, заявок 0',
