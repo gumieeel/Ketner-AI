@@ -2581,6 +2581,23 @@ export const ru = {
   'telegramBusiness.onNotice': 'Черновики включены.',
   'telegramBusiness.turnOff': 'Выключить',
   'telegramBusiness.offNotice': 'Выключено: агент молчит в личном Telegram.',
+  'telegramBusiness.mineAuto': 'В вашем личном Telegram этот агент отвечает клиентам сам.',
+  'telegramBusiness.auto.title': 'Агент может отвечать сам',
+  'telegramBusiness.auto.about':
+    'Ответ уходит клиенту сразу, от вашего имени. Напишете клиенту сами — агент замолчит в этом чате на 30 минут. Все ответы — в «Диалогах».',
+  'telegramBusiness.auto.progress': 'Черновиков отправлено без правок: {count} из {needed}.',
+  'telegramBusiness.auto.proven': 'Черновиков отправлено без правок: {count}.',
+  'telegramBusiness.auto.warning':
+    'Клиент получит ответ сразу, без вашей проверки, и агент может ошибиться. Вернуть черновики можно в любой момент.',
+  'telegramBusiness.auto.confirm': 'Понимаю: агент будет отвечать от моего имени без проверки.',
+  'telegramBusiness.auto.ownerUnseen':
+    'Сначала ответьте любому клиенту сами в Telegram. Так Ketner убедится, что видит ваши сообщения и агент будет замолкать, когда пишете вы.',
+  'telegramBusiness.auto.turnOn': 'Пусть отвечает сам',
+  'telegramBusiness.auto.onNotice': 'Готово: агент отвечает клиентам сам.',
+  'telegramBusiness.auto.turnOff': 'Вернуть черновики',
+  'telegramBusiness.auto.offNotice': 'Готово: агент снова готовит черновики.',
+  'telegramBusiness.auto.paused':
+    'Самостоятельные ответы сейчас выключены в Ketner: агент готовит черновики.',
   'telegramBusiness.problem.notLinked':
     'Ketner не нашёл аккаунт для этого Telegram. Войдите через Telegram или привяжите его в настройках.',
   'telegramBusiness.problem.noRights':
