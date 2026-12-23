@@ -759,8 +759,8 @@ Mini App.
 продаёт в черновиках.
 
 Каждый PR с кодом — с тестами без настоящих моделей, по правилам безопасности WORKFLOW (раздел 3)
-и с выключателем: `TELEGRAM_BUSINESS_ENABLED`, `TELEGRAM_BUSINESS_AUTO`, `TELEGRAM_BUSINESS_FOLLOWUPS`, `MAIL_TRIAGE_ENABLED`,
-`FOLLOWUPS_ENABLED`.
+и с выключателем: `TELEGRAM_BUSINESS_ENABLED`, `TELEGRAM_BUSINESS_AUTO`,
+`TELEGRAM_BUSINESS_FOLLOWUPS`, `MAIL_TRIAGE_ENABLED`.
 
 ---
 
