@@ -1843,6 +1843,9 @@ CREATE TABLE email_accounts (
   -- Адрес ящика владельца: для imap — логин и адрес ответа; для forward — адрес, с которого
   -- пересылают (подтверждается письмом-подтверждением провайдера, раздел 2.2).
   address text CHECK (address IS NULL OR char_length(address) BETWEEN 3 AND 320),
+  -- Чьими данными (знания, тон) пишется черновик: агент владельца. NULL — не выбран; агент удалён —
+  -- ящик остаётся.
+  solution_id text REFERENCES solutions (id) ON DELETE SET NULL,
   -- Пароль приложения: sealToken(…, 'mail-app-password'), формат как у google_connections.
   secret_enc text CHECK (
     secret_enc IS NULL OR secret_enc ~ '^v1\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$'
