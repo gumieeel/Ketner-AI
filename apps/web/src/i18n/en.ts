@@ -3976,4 +3976,59 @@ export const en: Record<TranslationKey, string> = {
     'Reply drafts, bookings to confirm, conversations where a customer needs a person and new leads will show up here. The page refreshes by itself.',
   'inbox.empty.agents': 'My agents',
   'inbox.truncated': 'Showing the first 100. The rest are in the agent pages.',
+  'mail.title': 'Email',
+  'mail.lead':
+    'Ketner reads new emails, sums them up and drafts replies. It never sends anything on its own.',
+  'mail.noTier':
+    'Without a plan, emails arrive but are not sorted: choose a plan on the Pricing page.',
+  'mail.add': 'Connect email',
+  'mail.addMore': 'Connect another mailbox',
+  'mail.status.ok': 'Read {time}',
+  'mail.status.first': 'Connected. The first emails will appear in a few minutes.',
+  'mail.status.retry': 'The mail service is not responding. Ketner will try again on its own.',
+  'mail.status.dailyLimit':
+    '200 emails read today, which is the daily limit. Ketner will read the rest tomorrow.',
+  'mail.status.authFailed':
+    'The mail service no longer accepts the app password, so new emails are not read. Create a new password and enter it here.',
+  'mail.agent': 'Whose facts to use in drafts',
+  'mail.agentHint': 'Prices and terms in drafts come from this agent’s knowledge.',
+  'mail.agentAuto': 'Choose automatically',
+  'mail.agentNotice': 'Saved. Applies to new emails.',
+  'mail.newPassword': 'New app password',
+  'mail.disconnect': 'Disconnect',
+  'mail.disconnectAbout':
+    'Ketner will erase the password and stop reading the mailbox at once. Emails already received stay until their storage period ends. Delete the app password itself in your mail settings.',
+  'mail.disconnectConfirm': 'Disconnect email',
+  'mail.disconnectNotice': 'Email disconnected, the password is erased.',
+  'mail.cancel': 'Cancel',
+  'mail.provider': 'Mail service',
+  'mail.provider.gmail': 'Gmail',
+  'mail.provider.yandex': 'Yandex Mail',
+  'mail.provider.mailru': 'Mail.ru',
+  'mail.passwordWhy':
+    'You need an app password: a separate password just for Ketner. Your regular mail password will not work, and you should not enter it here.',
+  'mail.openPasswords': 'Open the app passwords page',
+  'mail.step1.gmail': 'Turn on 2-Step Verification in your Google Account if it is off.',
+  'mail.step2.gmail': 'Name the password, for example Ketner, and press Create.',
+  'mail.step3.gmail':
+    'Copy the 16 letters and paste them below. For work accounts, the administrator may have turned app passwords off.',
+  'mail.step1.yandex':
+    'In Yandex Mail settings, under Email clients, turn on access from the imap.yandex.ru server and app passwords.',
+  'mail.step2.yandex': 'Create a password for mail and copy it: Yandex shows it only once.',
+  'mail.step3.yandex':
+    'Wait 2–3 hours: Yandex does not turn a new password on right away. Then paste it below.',
+  'mail.step1.mailru': 'Link a phone number to the mailbox if there is none.',
+  'mail.step2.mailru': 'Press Create and choose full access to Mail.',
+  'mail.step3.mailru':
+    'Copy the password and paste it below. For some mailboxes Mail.ru asks for a paid subscription; connect another mailbox then.',
+  'mail.address': 'Email address',
+  'mail.password': 'App password',
+  'mail.passwordHint': 'Stored encrypted. You can leave the spaces in.',
+  'mail.privacy':
+    'Ketner reads only the Inbox folder, starting from the last three days, and does not mark emails as read. The text is processed by an AI model at a provider that does not train on requests. Text is kept for 30 days, summaries for 180.',
+  'mail.connect': 'Check and connect',
+  'mail.savePassword': 'Check and save',
+  'mail.connectedNotice': 'Email connected.',
+  'mail.passwordNotice': 'The new password works, Ketner is reading your email again.',
+  'mail.error': 'That did not work. Please try again.',
 };

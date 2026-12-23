@@ -31,6 +31,7 @@ import { copyText } from '@/lib/clipboard';
 import { formatDateTime } from '@/lib/format-date';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
+import { MailCard } from './mail-card';
 
 /** Свежесть ленты: опрос раз в 15 секунд, пока вкладка видима (docs/PRODUCT_V2.md, 3.3). */
 export const INBOX_POLL_MS = 15_000;
@@ -72,6 +73,7 @@ export function InboxPage() {
       <Page title={t('inbox.title')}>
         <p className="t-lead mt-4">{t('inbox.lead')}</p>
         <InboxFeed />
+        <MailCard />
       </Page>
     </BuilderGate>
   );
