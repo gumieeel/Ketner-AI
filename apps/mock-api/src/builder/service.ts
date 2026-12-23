@@ -11,6 +11,11 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
+import {
+  writeFollowupLine,
+  type FollowupLineResult,
+  type FollowupTurn,
+} from './followup-writer.js';
 import { checkPersonal, type PersonalCheckResult } from './personal-check.js';
 import { newBotAutomations, templatesFromFlow } from './automations.js';
 import { placeholdersLeft, starterDraft, type StarterId } from './starters.js';
@@ -1281,6 +1286,20 @@ export class BuilderService {
       language: caller.language,
       ...input,
     });
+  }
+
+  /** Фраза напоминания замолчавшему клиенту (builder/followup-writer.ts, шаг 1e-3b). */
+  async followupLine(
+    caller: BuilderCaller,
+    input: {
+      taskId: string;
+      language: Language;
+      agentName: string;
+      purpose: string;
+      turns: readonly FollowupTurn[];
+    },
+  ): Promise<FollowupLineResult> {
+    return writeFollowupLine({ gateway: this.deps.gateway, caller, ...input });
   }
 
   /** Ответ помощника через общий шлюз: Auto, настройки поверх правил чата. */
