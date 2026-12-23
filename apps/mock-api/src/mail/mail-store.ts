@@ -77,7 +77,7 @@ export interface MailStore {
   accountsOf(userId: string): Promise<MailAccount[]>;
   /** Стирает пароль. `false` — такого действующего ящика у владельца нет. */
   disconnect(userId: string, accountId: string): Promise<boolean>;
-  /** Кого обходить: `connected`, давно не читанные — первыми. */
+  /** Кого обходить: `connected`, давно не тронутые — первыми (сбойный ящик не держит очередь). */
   toPoll(limit: number): Promise<MailAccount[]>;
   /** `null` — ящик отключён или пароль не расшифровать (сменился BETTER_AUTH_SECRET). */
   password(accountId: string): Promise<string | null>;
@@ -147,7 +147,7 @@ const daysBefore = (now: string, days: number) =>
 
 // ─── Память (тесты, локальный запуск без базы) ────────────────────────────────────────────────
 
-type AccountState = MailAccount & { sealed: string | null };
+type AccountState = MailAccount & { sealed: string | null; touched: number };
 type MessageState = MailMessage & {
   key: string;
   status: 'queued' | 'done' | 'skipped' | 'failed';
@@ -159,6 +159,8 @@ export class MemoryMailStore implements MailStore {
   readonly accounts = new Map<string, AccountState>();
   readonly messages = new Map<string, MessageState>();
 
+  private ticks = 0;
+
   constructor(
     private readonly secret: string,
     private readonly clock: () => number = Date.now,
@@ -168,7 +170,7 @@ export class MemoryMailStore implements MailStore {
     return new Date(this.clock()).toISOString();
   }
 
-  private view({ sealed: _sealed, ...account }: AccountState): MailAccount {
+  private view({ sealed: _sealed, touched: _touched, ...account }: AccountState): MailAccount {
     return structuredClone(account);
   }
 
@@ -187,6 +189,7 @@ export class MemoryMailStore implements MailStore {
       cursor: previous && previous.status !== 'disconnected' ? previous.cursor : null,
       lastOkAt: previous?.lastOkAt ?? null,
       sealed: sealToken(input.password, this.secret, 'mail-app-password'),
+      touched: (this.ticks += 1),
     };
     this.accounts.set(row.id, row);
     return this.view(row);
@@ -208,7 +211,7 @@ export class MemoryMailStore implements MailStore {
   async toPoll(limit: number) {
     return [...this.accounts.values()]
       .filter((row) => row.status === 'connected')
-      .sort((a, b) => (a.lastOkAt ?? '').localeCompare(b.lastOkAt ?? ''))
+      .sort((a, b) => a.touched - b.touched)
       .slice(0, limit)
       .map((row) => this.view(row));
   }
@@ -222,12 +225,14 @@ export class MemoryMailStore implements MailStore {
     const row = this.accounts.get(accountId);
     if (row?.status !== 'connected') return;
     Object.assign(row, { cursor: { ...cursor }, lastOkAt: this.now(), lastErrorCode: null });
+    row.touched = this.ticks += 1;
   }
 
   async pollFailed(accountId: string, code: string, auth: boolean) {
     const row = this.accounts.get(accountId);
     if (row?.status !== 'connected') return false;
     row.lastErrorCode = clip(code, 64);
+    row.touched = this.ticks += 1;
     if (auth) row.status = 'auth_failed';
     return auth;
   }
@@ -419,7 +424,7 @@ export class PostgresMailStore implements MailStore {
     const rows = await this.sql.query<AccountRow>(
       `SELECT ${ACCOUNT_COLUMNS} FROM email_accounts
         WHERE kind = 'imap' AND status = 'connected'
-        ORDER BY last_ok_at NULLS FIRST, id LIMIT $1`,
+        ORDER BY updated_at, id LIMIT $1`,
       [limit],
     );
     return rows.map(toAccount);

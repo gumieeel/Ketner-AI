@@ -125,7 +125,7 @@ test('ящик: подключить, заменить пароль, отклю�
   });
 });
 
-test('обход: давно не читанный ящик — первым', async (t) => {
+test('обход: давно не тронутый ящик — первым, сбойный не держит очередь', async (t) => {
   await eachStore(t, async (store) => {
     const read = await store.connect(box('u-a', 'a@example.com'));
     const fresh = await store.connect(box('u-b', 'b@example.com'));
@@ -134,7 +134,11 @@ test('обход: давно не читанный ящик — первым', a
       (await store.toPoll(10)).map((row) => row.id),
       [fresh.id, read.id],
     );
-    assert.equal((await store.toPoll(1)).length, 1);
+    await store.pollFailed(fresh.id, 'ETIMEDOUT', false);
+    assert.deepEqual(
+      (await store.toPoll(1)).map((row) => row.id),
+      [read.id],
+    );
   });
 });
 

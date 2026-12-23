@@ -22,6 +22,8 @@ import {
   PostgresFollowupStore,
   type FollowupStore,
 } from '../telegram/followup-store.js';
+import { config } from '../config.js';
+import { MemoryMailStore, PostgresMailStore, type MailStore } from '../mail/mail-store.js';
 import { MemoryBudgetStore, PostgresBudgetStore, type BudgetStore } from './budget.js';
 import {
   MemoryDeliveryJournal,
@@ -110,6 +112,8 @@ export interface DiscoveryStores {
   businessChats?: TelegramBusinessChatStore;
   /** Напоминания замолчавшему клиенту — таблица 0027. */
   followups?: FollowupStore;
+  /** Почтовые ящики владельцев и письма — таблицы 0028. */
+  mail?: MailStore;
 }
 
 let databaseExpected = false;
@@ -138,6 +142,7 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
     businessConnections: new PostgresBusinessConnectionStore(runner),
     businessChats: new PostgresBusinessChatStore(runner),
     followups: new PostgresFollowupStore(runner),
+    mail: new PostgresMailStore(runner, config.betterAuthSecret),
     n8nDeliveries: new PostgresDeliveryJournal(runner, N8N_DELIVERY, transaction),
     ...(transaction
       ? {
@@ -188,6 +193,7 @@ export function getDiscoveryStores(): DiscoveryStores | null {
       businessConnections: new MemoryBusinessConnectionStore(),
       businessChats: new MemoryBusinessChatStore(),
       followups: new MemoryFollowupStore(),
+      mail: new MemoryMailStore(config.betterAuthSecret),
     };
   }
   return memory;

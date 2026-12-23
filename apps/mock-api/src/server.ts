@@ -11,6 +11,8 @@ import { telegramSupportBotService } from './telegram/support-bot.js';
 import { hasPostgresConfig, initDatabaseSync } from './db/sync.js';
 import { getMigrationState } from './db/migrate.js';
 import { getDiscoverySql, getDiscoveryStores } from './discovery/runtime.js';
+import { ImapMailbox } from './mail/mailbox.js';
+import { MailSweep, mailInboxEnabled, startMailSweep } from './mail/mail-sweep.js';
 import { n8nAdapter } from './n8n/runtime.js';
 import { openRouterRemaining, opsMonitor, startCanary, startOpsSweep } from './ops/runtime.js';
 import { usageStore, userStore } from './store/index.js';
@@ -125,6 +127,15 @@ async function startOpsAlerts(): Promise<void> {
     blocked: (block) => void opsMonitor.costCeiling(block),
     spendWarning: (warning) => void opsMonitor.spendWarning(warning),
   });
+  // Почта владельцев (docs/PRODUCT_V2.md, 2.3): чтение — за MAIL_INBOX_ENABLED, сроки хранения — всегда.
+  startMailSweep(
+    new MailSweep({
+      store: () => getDiscoveryStores()?.mail ?? null,
+      counters: () => getDiscoveryStores()?.counters ?? null,
+      mailbox: new ImapMailbox(),
+      enabled: () => mailInboxEnabled(),
+    }),
+  );
   startOpsSweep({
     modelSpend: () =>
       config.costGuard.serviceDailyUsd > 0
