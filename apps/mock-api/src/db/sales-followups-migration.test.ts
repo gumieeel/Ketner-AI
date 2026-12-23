@@ -5,40 +5,63 @@ import { openTestSql } from '../testing/sql.js';
 import { runMigrations } from './migrate.js';
 import { MIGRATIONS } from './migration-list.js';
 
-// 0027 (docs/product-v2/0027_sales_followups.proposal.sql) одобрена владельцем в принципе 19.12.2026,
-// но в migration-list.ts её ещё нет: туда — отдельным PR «migration 0027» после резервной копии
-// (docs/PRODUCT_V2.md, 1.9, шаг 1e). Тест: предложение применяется поверх списка миграций; этапы
-// продажи; напоминания — бот только шаг 1 (решение владельца), остальное отправляет владелец; один
-// шаг цепочки — одна строка; откат и повторное применение.
+// 0027 (docs/product-v2/0027_sales_followups.proposal.sql, docs/PRODUCT_V2.md, 1.4, шаг 1e) одобрена
+// владельцем в принципе 19.12.2026. Тест: запись в списке дословно совпадает с предложением; в
+// Postgres — строки до миграции целы, этапы продажи, напоминания — бот только шаг 1 (решение
+// владельца), остальное отправляет владелец; один шаг цепочки — одна строка; откат и повторное
+// применение.
 const doc = (name: string) =>
   readFileSync(new URL(`../../../../docs/product-v2/${name}`, import.meta.url), 'utf8');
 const proposal = doc('0027_sales_followups.proposal.sql');
 const rollback = doc('0027_sales_followups.rollback.sql');
 
-test('0027: в migration-list.ts её нет — только предложение', () => {
-  assert.ok(
-    !MIGRATIONS.some((migration) => /conversation_followups|sales_stage/.test(migration.sql)),
+const MARKER = '-- 1. Этап продажи и отказ клиента от напоминаний — у разговора.';
+
+test('0027: после 0026 и последняя, текст дословно совпадает с одобренным', () => {
+  const index = MIGRATIONS.findIndex((migration) => migration.id === '0027_sales_followups');
+  const entry = MIGRATIONS[index]!;
+  assert.equal(MIGRATIONS[index - 1]?.id, '0026_telegram_business');
+  assert.equal(index, MIGRATIONS.length - 1);
+  assert.ok(proposal.includes(MARKER));
+  const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
+  assert.equal(entry.sql.slice(entry.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);
+  // Других миграций с этой таблицей и этапами нет.
+  assert.equal(
+    MIGRATIONS.filter((migration) => /conversation_followups|sales_stage/.test(migration.sql))
+      .length,
+    1,
   );
-  assert.ok(!MIGRATIONS.some((migration) => migration.id.startsWith('0027')));
 });
 
-test('0027 в Postgres (предложение поверх списка миграций): этапы продажи и напоминания; откат', async (t) => {
+test('0027 в Postgres: прежние разговоры целы, этапы продажи и напоминания; откат', async (t) => {
   const sql = await openTestSql();
   if (!sql) {
     t.skip('нет PGlite и TEST_DATABASE_URL');
     return;
   }
   t.after(() => sql.close());
-  await runMigrations(sql.db, MIGRATIONS);
+  // База до 0027 с разговорами — как в продакшене: миграция их не трогает.
+  const before = MIGRATIONS.findIndex((migration) => migration.id === '0027_sales_followups');
+  await runMigrations(sql.db, MIGRATIONS.slice(0, before));
   const q = <T = Record<string, unknown>>(text: string) => sql.runner.query<T>(text, []);
   const rejects = (label: string, text: string) =>
     assert.rejects(() => q(text), /violates|duplicate key|invalid input/, label);
 
-  await q(proposal);
   await q(`INSERT INTO solutions (id, user_id, type, status, name, current_version, active_version, template)
            VALUES ('sol-a', 'u-a', 'customer_bot', 'active', 'A', 1, 1, 'customer_bot')`);
   await q(`INSERT INTO bot_conversations (id, solution_id, user_id, visitor_id)
            VALUES ('conv-1', 'sol-a', 'u-a', 'tgb:9001'), ('conv-2', 'sol-a', 'u-a', 'tgb:9002')`);
+  await runMigrations(sql.db, MIGRATIONS);
+  const old = await q(
+    `SELECT id, sales_stage, sales_stage_at, followups_opt_out_at FROM bot_conversations ORDER BY id`,
+  );
+  assert.deepEqual(
+    [...old],
+    [
+      { id: 'conv-1', sales_stage: null, sales_stage_at: null, followups_opt_out_at: null },
+      { id: 'conv-2', sales_stage: null, sales_stage_at: null, followups_opt_out_at: null },
+    ],
+  );
 
   // Этап продажи — всегда со временем; неизвестного этапа нет.
   await q(
