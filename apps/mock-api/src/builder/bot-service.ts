@@ -105,7 +105,13 @@ function requestsView(decision: TierDecision) {
 
 /** С владельца за один ответ бота не списывается больше, $ (≈ 30 кредитов). */
 export const BOT_REPLY_CAP_USD = 0.03;
-export const BOT_REPLY_TOKENS = 600;
+/**
+ * Потолок ответа модели, токенов — вместе с рассуждениями. При 600 рассуждающая модель (GLM-5.3)
+ * тратила весь потолок на рассуждения, и клиент видел «Не получилось ответить». Не меньше, чем в
+ * «Проверке агента» (`TEST_ANSWER_TOKENS`): иначе в проверке ответ есть, а у клиента нет. Краткость
+ * ответа задаёт промпт, цену — `BOT_REPLY_CAP_USD`.
+ */
+export const BOT_REPLY_TOKENS = 1500;
 /** Сколько последних сообщений диалога видит бот. */
 export const BOT_HISTORY = 12;
 export const BOT_LIMITS = {
@@ -282,6 +288,8 @@ export interface ChannelReply {
    * или пусто: отправлять нечего, диалог заявки не начинается.
    */
   awaitingReview?: boolean;
+  /** Сохранённый ответ агента (`bot_messages.id`): код доставки канала записывается к нему. */
+  messageId?: string;
   costUsd: number;
   creditsUsd: number;
   errorCode: string | null;
@@ -536,6 +544,11 @@ export class BotService {
     );
   }
 
+  /** Код доставки ответа агента, отправленного каналом (личный чат в режиме «Сам», шаг 1d). */
+  async recordDelivery(solution: Solution, messageId: string, delivery: string): Promise<void> {
+    await this.deps.store.setBotMessageDelivery(solution.id, messageId, delivery);
+  }
+
   /** Сообщение диалога по id (обработчик канала после перезапуска). */
   async findMessage(
     solution: Solution,
@@ -607,6 +620,11 @@ export class BotService {
     triggerRef: string;
     /** Строго по теме бизнеса (WhatsApp, docs/WHATSAPP_CHANNEL.md, раздел 9a). */
     strictTopic?: boolean;
+    /**
+     * Личный чат владельца в режиме «Сам» (docs/PRODUCT_V2.md, 1.6, шаг 1d): ответ агента
+     * сохраняется и уходит сразу, без черновика. Без флага личный чат — всегда «Черновик».
+     */
+    autoSend?: boolean;
   }): Promise<ChannelReply> {
     const { solution, conversation, userMessage } = input;
     const config = await this.activeConfig(solution);
@@ -659,6 +677,8 @@ export class BotService {
       { triggerKind: 'channel_event', triggerRef: input.triggerRef },
       input.executionId,
       input.strictTopic === true,
+      undefined,
+      input.autoSend === true,
     );
     noteReplyOutcome(reply);
     // «Черновик»: ответ ждёт владельца; клиенту — «Ответ проверяет сотрудник» раз в час.
@@ -693,6 +713,7 @@ export class BotService {
     return {
       text: withNotice(reply.saved.content),
       offerContact: reply.saved.offerContact,
+      messageId: reply.saved.id,
       modelCalled: reply.modelCalled,
       journaled: reply.journaled,
       costUsd: reply.costUsd,
@@ -717,6 +738,7 @@ export class BotService {
     runningExecutionId?: string,
     strictTopic = false,
     visitorIp?: string,
+    autoSend = false,
   ): Promise<{
     /** `null` — владелец взял разговор, пока модель отвечала, или ответ ждёт владельца (`draft`). */
     saved: BotMessage | null;
@@ -914,10 +936,13 @@ export class BotService {
     const noAnswer = parsed.noAnswer || answer.noAnswer === true;
     // «Черновик» (docs/DRAFT_MODE.md): ответ модели не сохраняется и не уходит, а ждёт владельца.
     // Обращение засчитывается: модель работала.
-    // Личный чат владельца (Telegram Business, шаг 1c-2a) — всегда «Черновик», с самым долгим сроком:
-    // истёкший черновик там клиенту ничего не шлёт (docs/PRODUCT_V2.md, 1.6).
+    // Личный чат владельца (Telegram Business, шаг 1c-2a) — «Черновик» с самым долгим сроком:
+    // истёкший черновик там клиенту ничего не шлёт (docs/PRODUCT_V2.md, 1.6). Режим «Сам» (1d) —
+    // ответ сразу.
     const draftMode = isBusinessChat(conversation)
-      ? { enabled: true as const, minutes: DRAFT_MAX_MINUTES }
+      ? autoSend
+        ? null
+        : { enabled: true as const, minutes: DRAFT_MAX_MINUTES }
       : draftModeOf(bot);
     if (draftMode) {
       const started = await this.startDraft(

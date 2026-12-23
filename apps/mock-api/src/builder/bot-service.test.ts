@@ -12,12 +12,18 @@ import {
 } from './bot-prompt.js';
 import {
   BOT_REPLY_CAP_USD,
+  BOT_REPLY_TOKENS,
   BotService,
   type BotOwner,
   type BotServiceDeps,
 } from './bot-service.js';
 import type { CostBlock } from '../billing/cost-guard.js';
-import { BuilderService, defaultConfig, type BuilderCaller } from './service.js';
+import {
+  BuilderService,
+  TEST_ANSWER_TOKENS,
+  defaultConfig,
+  type BuilderCaller,
+} from './service.js';
 import { MemoryBuilderStore } from './store.js';
 import { BotAgentRuntime } from './bot-agent.js';
 import { MemoryExecutionJournal } from '../platform/journal.js';
@@ -266,6 +272,9 @@ test('диалог: ответ за счёт владельца, своя ист
   assert.equal(request.userId, OWNER.userId);
   assert.equal(request.assistant?.replaceSystemPrompt, true);
   assert.equal(request.assistant?.maxChargeUsd, BOT_REPLY_CAP_USD);
+  // Рассуждения входят в потолок: у клиента он не меньше, чем в «Проверке агента».
+  assert.equal(request.assistant?.maxOutputTokens, BOT_REPLY_TOKENS);
+  assert.ok(BOT_REPLY_TOKENS >= TEST_ANSWER_TOKENS);
   assert.match(request.assistant?.instructions ?? '', /Доставка по Алматы — 1 500 ₸/);
 
   const second = await service.send('lisa-shop', {
