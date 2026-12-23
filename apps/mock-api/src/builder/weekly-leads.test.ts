@@ -653,6 +653,60 @@ test('4b: напоминания и вернувшиеся клиенты — в
   assert.doesNotMatch(quiet.mails[0]!.text, /верну/);
 });
 
+test('почта в отчёте: строка, оценка времени; без агентов — письмо только о почте; сбой почты не мешает', async () => {
+  const { lead, deps, mails, logs } = await world();
+  await lead('s1', 'alice');
+  const sent: string[] = [];
+  deps.telegram = {
+    canNotify: () => true,
+    notifyOwner: async (_userId, html) => void sent.push(html),
+  };
+  deps.mail = () => ({
+    weekCounts: async (from, to) => {
+      assert.deepEqual([from, to], ['2026-12-06T19:00:00.000Z', '2026-12-13T19:00:00.000Z']);
+      return [
+        { userId: 'alice', triaged: 40, answered: 7 },
+        { userId: 'dave', triaged: 31, answered: 0 },
+        { userId: 'bob', triaged: 5, answered: 0 }, // выключил сводку
+      ];
+    },
+  });
+  await sendWeeklyLeadSummaries(deps);
+  assert.deepEqual(mails.map((mail) => mail.to).sort(), ['alice@example.com', 'dave@example.com']);
+  const alice = mails.find((mail) => mail.to === 'alice@example.com')!;
+  assert.equal(alice.subject, 'Агенты за неделю: ответов 0, заявок 1, писем разобрано 40');
+  assert.match(
+    alice.text,
+    /— получили заявок: 1\nПочта: разобрано писем — 40, ваших ответов по готовым черновикам — 7\.\nЭто примерно 1 ч вашего времени \(оценка: 1 мин на письмо, 3 мин на ответ письмом\)\./,
+  );
+  const dave = mails.find((mail) => mail.to === 'dave@example.com')!;
+  assert.equal(dave.subject, 'Почта за неделю: разобрано писем 31, ответов 0');
+  assert.match(
+    dave.text,
+    /^Здравствуйте, Дейв!\n\nИтоги недели с 7 декабря по 13 декабря\.\nПочта: разобрано писем — 31, [^\n]+ — 0\.\nЭто примерно 0,5 ч вашего времени \(оценка: 1 мин на письмо\)\.\n\nОтчёт приходит/,
+  );
+  assert.doesNotMatch(dave.text, /агенты:|заявок:/);
+  assert.equal(
+    sent[1],
+    '📊 <b>Итоги недели</b> — с 7 декабря по 13 декабря\nПочта: разобрано писем — 31, ваших ответов по готовым черновикам — 0\nЭто примерно 0,5 ч вашего времени (оценка: 1 мин на письмо).',
+  );
+
+  const broken = await world();
+  await broken.lead('s1', 'alice');
+  broken.deps.mail = () => ({
+    weekCounts: async () => {
+      throw Object.assign(new Error('нет таблицы'), { code: '42P01' });
+    },
+  });
+  assert.equal((await sendWeeklyLeadSummaries(broken.deps))?.sent, 1);
+  assert.doesNotMatch(broken.mails[0]!.text, /Почта/);
+  assert.ok(broken.logs.some((line) => line.includes('42P01')));
+  assert.equal(
+    logs.some((line) => line.includes('не посчитана')),
+    false,
+  );
+});
+
 // ── Короткий отчёт в боте Ketner (4a-2) ───────────────────────────────────────────────────────
 
 test('отчёт в боте: числа недели, агенты строкой, имена экранированы для Telegram HTML', () => {

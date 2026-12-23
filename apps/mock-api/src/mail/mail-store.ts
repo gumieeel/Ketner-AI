@@ -168,8 +168,19 @@ export interface MailStore {
   ): Promise<MailDigestData>;
   /** Обращения тарифа за период: письма, пришедшие в `[since, until)` и разобранные моделью. */
   countTriaged(since: string, until: string, userId?: string): Promise<RequestCount[]>;
+  /**
+   * Для недельного отчёта: сколько писем разобрала модель (пришли в `[from, to)`) и на сколько писем с
+   * черновиком владелец ответил в эти дни. У кого обоих чисел нет — того нет в списке.
+   */
+  weekCounts(from: string, to: string): Promise<MailWeekCount[]>;
   /** Срок хранения: стереть тексты старше 30 дней, удалить строки старше 180. */
   purge(now: string): Promise<{ bodies: number; rows: number }>;
+}
+
+export interface MailWeekCount {
+  userId: string;
+  triaged: number;
+  answered: number;
 }
 
 const base32hexId = (prefix: string) => `${prefix}${newDraftId().slice(2)}`;
@@ -231,6 +242,7 @@ type MessageState = Omit<MailMessage, 'solutionId'> & {
   draft: string | null;
   createdAt: string;
   closed: 'replied' | 'dismissed' | null;
+  closedAt: string | null;
 };
 
 export class MemoryMailStore implements MailStore {
@@ -366,6 +378,7 @@ export class MemoryMailStore implements MailStore {
       draft: null,
       createdAt: this.now(),
       closed: null,
+      closedAt: null,
     });
     return true;
   }
@@ -389,6 +402,7 @@ export class MemoryMailStore implements MailStore {
           draft: _d,
           createdAt: _c,
           closed: _x,
+          closedAt: _at,
           ...message
         }) => ({
           ...structuredClone(message),
@@ -444,6 +458,7 @@ export class MemoryMailStore implements MailStore {
     const row = this.messages.get(messageId);
     if (!this.open(row, userId)) return false;
     row.closed = replied ? 'replied' : 'dismissed';
+    row.closedAt = this.now();
     return true;
   }
 
@@ -502,6 +517,23 @@ export class MemoryMailStore implements MailStore {
       }
     }
     return [...counts].map(([id, count]) => ({ userId: id, count }));
+  }
+
+  async weekCounts(from: string, to: string) {
+    const counts = new Map<string, MailWeekCount>();
+    const add = (userId: string, field: 'triaged' | 'answered') => {
+      const count = counts.get(userId) ?? { userId, triaged: 0, answered: 0 };
+      count[field] += 1;
+      counts.set(userId, count);
+    };
+    for (const row of this.messages.values()) {
+      if (row.status === 'done' && row.createdAt >= from && row.createdAt < to) {
+        add(row.userId, 'triaged');
+      }
+      const at = row.closed === 'replied' && row.draft !== null ? row.closedAt : null;
+      if (at && at >= from && at < to) add(row.userId, 'answered');
+    }
+    return [...counts.values()];
   }
 
   async purge(now: string) {
@@ -890,6 +922,25 @@ export class PostgresMailStore implements MailStore {
       [since, until, userId ?? null],
     );
     return rows.map((row) => ({ userId: row.user_id, count: Number(row.count) }));
+  }
+
+  async weekCounts(from: string, to: string) {
+    const rows = await this.sql.query<{ user_id: string; triaged: number; answered: number }>(
+      `SELECT * FROM (
+         SELECT user_id,
+                (count(*) FILTER (WHERE triage_status = 'done' AND created_at >= $1::timestamptz
+                                    AND created_at < $2::timestamptz))::int AS triaged,
+                (count(*) FILTER (WHERE replied_at >= $1::timestamptz
+                                    AND replied_at < $2::timestamptz))::int AS answered
+           FROM email_messages GROUP BY user_id) c
+        WHERE triaged > 0 OR answered > 0`,
+      [from, to],
+    );
+    return rows.map((row) => ({
+      userId: row.user_id,
+      triaged: Number(row.triaged),
+      answered: Number(row.answered),
+    }));
   }
 
   async purge(now: string) {
