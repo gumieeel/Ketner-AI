@@ -20,7 +20,9 @@ export type TokenPurpose =
   | 'telegram-bot-token'
   // Токены подключений шаблонов n8n (docs/N8N_TEMPLATES.md, 3.3) и секреты вебхуков их копий.
   | 'n8n-connection'
-  | 'n8n-webhook-secret';
+  | 'n8n-webhook-secret'
+  // Пароль приложения почтового ящика владельца (docs/PRODUCT_V2.md, 2.3).
+  | 'mail-app-password';
 
 /** Та же форма, что проверяет ограничение базы `google_connections_token_format`. */
 export const SEALED_TOKEN_FORMAT = /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
