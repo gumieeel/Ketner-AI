@@ -70,7 +70,8 @@ test('демо: каталог без настроек; ответ — гост�
   assert.equal(call.userPlan, 'free');
   assert.equal(call.modelId, 'auto');
   assert.match(call.userId, /^guest_demo_[a-f0-9]{24}$/);
-  assert.doesNotMatch(call.userId, /127|::1/);
+  // Адрес целиком: «127» случайно встречается и в самом хэше.
+  assert.doesNotMatch(call.userId, /127\.0\.0\.1|::1/);
   assert.equal(call.assistant?.replaceSystemPrompt, true);
   assert.equal(call.assistant?.maxChargeUsd, 0);
   assert.equal(call.assistant?.maxOutputTokens, DEMO_LIMITS.replyTokens);

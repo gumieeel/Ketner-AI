@@ -17,6 +17,7 @@ import {
 } from '../telegram/business-observer.js';
 import { PostgresCounterStore } from '../billing/cost-counters.js';
 import { startWeeklyLeadsSweep } from '../builder/weekly-leads.js';
+import { conversationLink } from '../builder/owner-takeover.js';
 import { activationSwitch, startActivationSweep } from '../builder/activation-emails.js';
 import { createEmailRouter } from './email.js';
 import { config, isProduction } from '../config.js';
@@ -1260,11 +1261,18 @@ export function createApiRouter(deps: ApiDeps): Router {
       chats: () => platformStores()?.businessChats ?? null,
       send: (solutionId, visitorId, text) =>
         business.notifyCustomer(solutionId, visitorId, text, { agent: true }),
+      notify: (userId, notice) =>
+        bot.notifyFollowup(
+          userId,
+          notice,
+          conversationLink(siteUrl(), notice.solutionId, notice.conversationId),
+        ),
       enabled: () => telegramBusinessEnabled() && telegramBusinessFollowupsEnabled(),
       autoEnabled: telegramBusinessAutoEnabled,
       timeZoneOf: (userId) => activeGooglePrefs.timeZoneOf(userId),
     });
     customerChannels.followups = followups;
+    bot.attachFollowups(followups);
     // Шаг 1c-3: карточка «Мой Telegram» — агент, режим, исключённые чаты.
     router.use(
       createTelegramBusinessRouter({

@@ -18,6 +18,7 @@ import {
 } from './business-followups.js';
 import type { BusinessDelivery } from './business-replies.js';
 import { MemoryBusinessConnectionStore } from './business-store.js';
+import { followupAnswer, followupOwnerText, type FollowupNotice } from './followup-notice.js';
 import {
   MemoryFollowupStore,
   PostgresFollowupStore,
@@ -95,6 +96,8 @@ async function setup(mode: 'draft' | 'auto' = 'auto') {
   const rows = new MemoryFollowupStore();
   const sent: string[] = [];
   const delivery = { value: 'sent' as BusinessDelivery };
+  const notices: FollowupNotice[] = [];
+  const telegram = { up: true };
   const followups = new BusinessFollowups({
     followups: () => rows,
     solutions: () => store,
@@ -104,6 +107,11 @@ async function setup(mode: 'draft' | 'auto' = 'auto') {
       assert.equal(visitorId, `tgb:${CUSTOMER}`);
       if (delivery.value === 'sent') sent.push(text);
       return delivery.value;
+    },
+    notify: async (userId, notice) => {
+      assert.equal(userId, OWNER);
+      if (!telegram.up) throw new Error('Telegram не принял сообщение');
+      notices.push(notice);
     },
     enabled: () => switches.enabled,
     autoEnabled: () => switches.auto,
@@ -151,6 +159,8 @@ async function setup(mode: 'draft' | 'auto' = 'auto') {
     rows,
     sent,
     delivery,
+    notices,
+    telegram,
     followups,
     bots,
     conversation,
@@ -231,6 +241,16 @@ test('«Сам»: шаг 1 уходит один раз и виден в раз�
   assert.equal(h.sent.length, 1, 'бот сам больше не пишет');
   assert.deepEqual(h.list(), ['1:bot:sent', '2:owner:drafted', '3:owner:drafted']);
   assert.match(h.step(3).content!, /не будем/);
+  // Владельцу — только его шаги: по одному сообщению на готовый текст.
+  assert.deepEqual(
+    h.notices.map((notice) => [notice.id, notice.delivery]),
+    [
+      [h.step(2).id, 'owner'],
+      [h.step(3).id, 'owner'],
+    ],
+  );
+  assert.ok(h.notices[0]!.html.includes(h.step(2).content!));
+  assert.match(h.notices[0]!.html, /tg:\/\/user\?id=777.*Сколько стоит стрижка\?/);
 });
 
 test('клиент ответил: ждущие шаги отменены, ответ отмечен; новая цепочка — без шага бота', async () => {
@@ -356,6 +376,9 @@ test('«Черновик»: шаг 1 ждёт владельца; «Отправ
   assert.equal(h.sent.length, 0);
   const { id } = h.step(1);
   assert.equal(h.step(1).status, 'drafted');
+  // Срок — 12:00 по Алматы, ждёт 2 часа.
+  assert.equal(h.notices.length, 1);
+  assert.match(h.notices[0]!.html, /Отправить можно до 14:00/);
   assert.deepEqual(await h.followups.send('other', id), { ok: false, code: 'not_found' });
   const [first, second] = await Promise.all([
     h.followups.send(OWNER, id),
@@ -373,6 +396,7 @@ test('«Черновик»: шаг 1 ждёт владельца; «Отправ
   assert.deepEqual(await late.followups.send(OWNER, late.step(1).id), {
     ok: false,
     code: 'decided',
+    status: 'skipped',
   });
 
   // Окно закрылось, пока текст ждал владельца.
@@ -409,6 +433,7 @@ test('шаги владельца: «Отправил сам» кнопкой и
   assert.deepEqual(await h.followups.ownerSent(OWNER, h.step(3).id), {
     ok: false,
     code: 'decided',
+    status: 'owner_sent',
   });
 
   const own = await setup();
@@ -423,6 +448,42 @@ test('шаги владельца: «Отправил сам» кнопкой и
   await dismissed.after(22 * HOUR);
   assert.deepEqual(await dismissed.followups.dismiss(OWNER, dismissed.step(1).id), { ok: true });
   assert.deepEqual(dismissed.list(), ['1:bot:closed', '2:owner:closed', '3:owner:closed']);
+});
+
+test('сообщение владельцу не ушло — текст готов и решается; второго сообщения нет', async () => {
+  const h = await setup('draft');
+  await h.customer('Сколько?');
+  await h.agent();
+  h.telegram.up = false;
+  await h.after(22 * HOUR);
+  h.telegram.up = true;
+  await h.after(22 * HOUR + 60_000);
+  assert.equal(h.notices.length, 0);
+  assert.deepEqual(await h.followups.send(OWNER, h.step(1).id), { ok: true });
+});
+
+test('уведомление: текст клиента и название экранированы, ответы на нажатия понятны', () => {
+  const html = followupOwnerText({
+    agentName: 'Лотос <b>',
+    delivery: 'owner',
+    chatId: 777,
+    question: `<a href="https://evil.test">1 < 2</a>${'я'.repeat(400)}`,
+    content: 'Текст & <i>',
+  });
+  assert.doesNotMatch(html, /<a href="https|<i>|«Лотос <b>/);
+  assert.equal(html.match(/<a /g)?.length, 1);
+  assert.ok(html.length < 4096);
+
+  const refused = (decision: Parameters<typeof followupAnswer>[1]) => followupAnswer('s', decision);
+  assert.deepEqual(followupAnswer('x', { ok: true }).closed, true);
+  assert.equal(refused({ ok: false, code: 'not_found' }).closed, false);
+  assert.match(refused({ ok: false, code: 'decided', status: 'cancelled' }).message, /уже написал/);
+  assert.match(refused({ ok: false, code: 'decided', status: 'failed' }).message, /проверьте чат/);
+  assert.match(
+    refused({ ok: false, code: 'not_sent', reason: 'window_closed' }).message,
+    /24 часа/,
+  );
+  assert.match(refused({ ok: false, code: 'not_sent', reason: 'opt_out' }).message, /не писать/);
 });
 
 async function storeContract(store: FollowupStore): Promise<void> {
