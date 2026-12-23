@@ -1732,39 +1732,39 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
   );
 
   // Напоминание замолчавшему клиенту (docs/PRODUCT_V2.md, 3.2): те же решения, что кнопки в боте.
-  const FOLLOWUP_ACTIONS = { send: 's', 'owner-sent': 'o', dismiss: 'x' } as const;
-  router.post(
-    '/:id/followups/:followupId/:action',
-    handle(async (_builder, caller, request, response) => {
-      const name = String(request.params.action);
-      const action = Object.hasOwn(FOLLOWUP_ACTIONS, name)
-        ? FOLLOWUP_ACTIONS[name as keyof typeof FOLLOWUP_ACTIONS]
-        : null;
-      const followups = deps.followupDecisions?.();
-      if (!action || !followups) {
-        sendError(response, 404, 'followup_not_found', 'Напоминание не найдено');
-        return;
-      }
-      if (limited(editLimiter, response, caller.userId)) return;
-      const decide = { s: 'send', o: 'ownerSent', x: 'dismiss' } as const;
-      const decision = await followups[decide[action]](
-        caller.userId,
-        String(request.params.followupId),
-        String(request.params.id),
-      );
-      const answer = followupAnswer(action, decision);
-      if (!decision.ok) {
-        sendError(
-          response,
-          decision.code === 'not_found' ? 404 : decision.reason === 'error' ? 502 : 409,
-          `followup_${decision.code}`,
-          answer.message,
+  for (const [path, action, decide] of [
+    ['send', 's', 'send'],
+    ['owner-sent', 'o', 'ownerSent'],
+    ['dismiss', 'x', 'dismiss'],
+  ] as const) {
+    router.post(
+      `/:id/followups/:followupId/${path}`,
+      handle(async (_builder, caller, request, response) => {
+        const followups = deps.followupDecisions?.();
+        if (!followups) {
+          sendError(response, 404, 'followup_not_found', 'Напоминание не найдено');
+          return;
+        }
+        if (limited(editLimiter, response, caller.userId)) return;
+        const decision = await followups[decide](
+          caller.userId,
+          String(request.params.followupId),
+          String(request.params.id),
         );
-        return;
-      }
-      response.json({ ok: true, message: answer.message });
-    }),
-  );
+        const answer = followupAnswer(action, decision);
+        if (!decision.ok) {
+          sendError(
+            response,
+            decision.code === 'not_found' ? 404 : decision.reason === 'error' ? 502 : 409,
+            `followup_${decision.code}`,
+            answer.message,
+          );
+          return;
+        }
+        response.json({ ok: true, message: answer.message });
+      }),
+    );
+  }
 
   // «Ответить самому» (docs/OWNER_TAKEOVER.md): взять разговор, вернуть агенту, ответить клиенту.
   const takeoverFail = (

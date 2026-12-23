@@ -450,7 +450,6 @@ test('напоминания: настройка агента, карточка 
     await act(stranger, 'owner-sent'),
     await act(owner, 'owner-sent', other),
     await act(owner, 'send'),
-    await act(owner, 'constructor'),
   ]) {
     assert.equal(refused.status, 404);
     assert.equal((await readJson<Refusal>(refused)).error.code, 'followup_not_found');
