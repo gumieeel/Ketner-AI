@@ -92,6 +92,20 @@ test('0028 в Postgres: ящики и письма, сроки хранения;
   );
   await q(again('e', 'u-b'));
 
+  // Агент ящика — только существующий; удалили агента — ящик остаётся без него.
+  await q(`INSERT INTO solutions (id, user_id, type, status, name, current_version, template)
+           VALUES ('sol-1', 'u-a', 'customer_bot', 'draft', 'Агент', 1, 'support_bot')`);
+  await rejects(
+    'несуществующий агент',
+    `UPDATE email_accounts SET solution_id = 'sol-none' WHERE id = '${IMAP}'`,
+  );
+  await q(`UPDATE email_accounts SET solution_id = 'sol-1' WHERE id = '${IMAP}'`);
+  await q(`DELETE FROM solutions WHERE id = 'sol-1'`);
+  const [orphan] = await q<{ solution_id: string | null; status: string }>(
+    `SELECT solution_id, status FROM email_accounts WHERE id = '${IMAP}'`,
+  );
+  assert.deepEqual(orphan, { solution_id: null, status: 'connected' });
+
   // Письма: повторная доставка — одна строка; черновик только вместе с состоянием ответа.
   const message = (id: string, key: string, receivedDaysAgo: number, extra = `'none', NULL`) =>
     `INSERT INTO email_messages (id, account_id, user_id, message_key, received_at, from_address,
