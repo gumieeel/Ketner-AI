@@ -7,6 +7,7 @@ import {
   ImapMailbox,
   LETTERS_PER_READ,
   MailboxError,
+  imapUser,
 } from './mailbox.js';
 import { parseLetter } from './mime.js';
 
@@ -110,4 +111,14 @@ test('ошибки: пароль, временный отказ, молчани�
   await assert.rejects(mailbox.read(LOGIN, null, NOW), code('timeout'));
   await server.close();
   await assert.rejects(mailbox.read(LOGIN, null, NOW), code('ECONNREFUSED'));
+});
+
+test('логин: у Яндекса — часть до «@», у своего домена и других — весь адрес', () => {
+  const user = (provider: 'gmail' | 'yandex' | 'mailru', address: string) =>
+    imapUser({ provider, address });
+  assert.equal(user('yandex', 'salon@yandex.ru'), 'salon');
+  assert.equal(user('yandex', 'salon@ya.ru'), 'salon');
+  assert.equal(user('yandex', 'info@salon.example'), 'info@salon.example');
+  assert.equal(user('gmail', 'salon@gmail.com'), 'salon@gmail.com');
+  assert.equal(user('mailru', 'salon@mail.ru'), 'salon@mail.ru');
 });

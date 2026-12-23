@@ -3,7 +3,8 @@ import test from 'node:test';
 import { MemoryCounterStore } from '../billing/cost-counters.js';
 import { AUTH_CODE, MailboxError, type Mailbox, type MailboxLetter } from './mailbox.js';
 import { MemoryMailStore, type MailCursor } from './mail-store.js';
-import { DAILY_LIMIT_CODE, LETTERS_PER_DAY, MailSweep, mailInboxEnabled } from './mail-sweep.js';
+import { DAILY_LIMIT_CODE, LETTERS_PER_DAY, MailSweep } from './mail-sweep.js';
+import { mailInboxEnabled, mailInboxEnabledFor, setMailInboxPilotForTests } from './switch.js';
 
 const DAY = 86_400_000;
 
@@ -165,4 +166,39 @@ test('испорченное письмо пропускается, ящик ч�
   await sweep.sweep();
   assert.equal(store.messages.size, 1);
   assert.equal((await store.accountsOf('u-a'))[0]!.cursor!.lastUid, 2);
+});
+
+test('почта открыта только пилоту и только при общем выключателе', async (t) => {
+  t.after(() => {
+    delete process.env.MAIL_INBOX_ENABLED;
+    setMailInboxPilotForTests(null);
+  });
+  setMailInboxPilotForTests(['u-a']);
+  assert.equal(mailInboxEnabledFor('u-a'), false);
+  process.env.MAIL_INBOX_ENABLED = 'on';
+  assert.equal(mailInboxEnabledFor('u-a'), true);
+  assert.equal(mailInboxEnabledFor('u-b'), false);
+
+  // Аккаунт убрали из пилота — его ящик больше не читается.
+  const { store, counters, reads, connect } = setup();
+  await connect('a@example.com', 'u-a');
+  await connect('b@example.com', 'u-b');
+  const sweep = new MailSweep({
+    store: () => store,
+    counters: () => counters,
+    mailbox: {
+      check: async () => {},
+      read: async (login) => {
+        reads.push({ address: login.address, password: login.password, cursor: null });
+        return { letters: [], uidValidity: 1, lastUid: 0 };
+      },
+    },
+    enabled: () => true,
+    allowed: mailInboxEnabledFor,
+  });
+  await sweep.sweep();
+  assert.deepEqual(
+    reads.map((read) => read.address),
+    ['a@example.com'],
+  );
 });

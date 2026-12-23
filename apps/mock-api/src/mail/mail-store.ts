@@ -39,6 +39,8 @@ export interface MailAccount {
   address: string;
   status: MailAccountStatus;
   lastErrorCode: string | null;
+  /** Чьими данными писать черновики; `null` — не выбран. */
+  solutionId: string | null;
   /** `null` — ящик ещё не читали: берутся письма за последние дни. */
   cursor: MailCursor | null;
   lastOkAt: string | null;
@@ -48,6 +50,8 @@ export interface MailMessage {
   id: string;
   accountId: string;
   userId: string;
+  /** Агент ящика. */
+  solutionId: string | null;
   /** Для `In-Reply-To` ответа. */
   headerMessageId: string | null;
   receivedAt: string;
@@ -77,6 +81,12 @@ export interface MailStore {
   }): Promise<MailAccount>;
   /** Действующие ящики владельца, в том числе с неверным паролем. */
   accountsOf(userId: string): Promise<MailAccount[]>;
+  /** Агент для черновиков (проверен вызывающим). `null` — такого действующего ящика у владельца нет. */
+  setAgent(
+    userId: string,
+    accountId: string,
+    solutionId: string | null,
+  ): Promise<MailAccount | null>;
   /** Стирает пароль. `false` — такого действующего ящика у владельца нет. */
   disconnect(userId: string, accountId: string): Promise<boolean>;
   /** Кого обходить: `connected`, давно не тронутые — первыми (сбойный ящик не держит очередь). */
@@ -152,7 +162,7 @@ const daysBefore = (now: string, days: number) =>
 // ─── Память (тесты, локальный запуск без базы) ────────────────────────────────────────────────
 
 type AccountState = MailAccount & { sealed: string | null; touched: number };
-type MessageState = MailMessage & {
+type MessageState = Omit<MailMessage, 'solutionId'> & {
   key: string;
   status: 'queued' | 'done' | 'skipped' | 'failed';
   triage: MailTriage | null;
@@ -191,6 +201,7 @@ export class MemoryMailStore implements MailStore {
       address,
       status: 'connected',
       lastErrorCode: null,
+      solutionId: previous?.solutionId ?? null,
       cursor: previous && previous.status !== 'disconnected' ? previous.cursor : null,
       lastOkAt: previous?.lastOkAt ?? null,
       sealed: sealToken(input.password, this.secret, 'mail-app-password'),
@@ -204,6 +215,13 @@ export class MemoryMailStore implements MailStore {
     return [...this.accounts.values()]
       .filter((row) => row.userId === userId && row.status !== 'disconnected')
       .map((row) => this.view(row));
+  }
+
+  async setAgent(userId: string, accountId: string, solutionId: string | null) {
+    const row = this.accounts.get(accountId);
+    if (!row || row.userId !== userId || row.status === 'disconnected') return null;
+    row.solutionId = solutionId;
+    return this.view(row);
   }
 
   async disconnect(userId: string, accountId: string) {
@@ -276,9 +294,10 @@ export class MemoryMailStore implements MailStore {
         return count <= perAccount;
       })
       .slice(0, limit)
-      .map(({ key: _k, status: _s, triage: _t, draft: _d, createdAt: _c, ...message }) =>
-        structuredClone(message),
-      );
+      .map(({ key: _k, status: _s, triage: _t, draft: _d, createdAt: _c, ...message }) => ({
+        ...structuredClone(message),
+        solutionId: this.accounts.get(message.accountId)?.solutionId ?? null,
+      }));
   }
 
   async finish(messageId: string, triage: MailTriage, draft: string | null) {
@@ -332,6 +351,7 @@ interface AccountRow {
   address: string;
   status: MailAccountStatus;
   last_error_code: string | null;
+  solution_id: string | null;
   imap_uidvalidity: string | number | null;
   imap_last_uid: string | number | null;
   last_ok_at: string | Date | null;
@@ -341,6 +361,7 @@ interface MessageRow {
   id: string;
   account_id: string;
   user_id: string;
+  solution_id: string | null;
   header_message_id: string | null;
   received_at: string | Date;
   from_address: string;
@@ -351,9 +372,9 @@ interface MessageRow {
 }
 
 const ACCOUNT_COLUMNS =
-  'id, user_id, provider, address, status, last_error_code, imap_uidvalidity, imap_last_uid, last_ok_at';
+  'id, user_id, provider, address, status, last_error_code, solution_id, imap_uidvalidity, imap_last_uid, last_ok_at';
 const MESSAGE_COLUMNS =
-  'id, account_id, user_id, header_message_id, received_at, from_address, from_name, reply_to, subject, body_text';
+  'id, account_id, user_id, solution_id, header_message_id, received_at, from_address, from_name, reply_to, subject, body_text';
 
 const toAccount = (row: AccountRow): MailAccount => ({
   id: row.id,
@@ -362,6 +383,7 @@ const toAccount = (row: AccountRow): MailAccount => ({
   address: row.address,
   status: row.status,
   lastErrorCode: row.last_error_code,
+  solutionId: row.solution_id,
   cursor:
     row.imap_uidvalidity === null || row.imap_last_uid === null
       ? null
@@ -373,6 +395,7 @@ const toMessage = (row: MessageRow): MailMessage => ({
   id: row.id,
   accountId: row.account_id,
   userId: row.user_id,
+  solutionId: row.solution_id,
   headerMessageId: row.header_message_id,
   receivedAt: new Date(row.received_at).toISOString(),
   fromAddress: row.from_address,
@@ -426,6 +449,16 @@ export class PostgresMailStore implements MailStore {
       [userId],
     );
     return rows.map(toAccount);
+  }
+
+  async setAgent(userId: string, accountId: string, solutionId: string | null) {
+    const rows = await this.sql.query<AccountRow>(
+      `UPDATE email_accounts SET solution_id = $3::text
+        WHERE id = $1 AND user_id = $2 AND kind = 'imap' AND status <> 'disconnected'
+        RETURNING ${ACCOUNT_COLUMNS}`,
+      [accountId, userId, solutionId],
+    );
+    return rows[0] ? toAccount(rows[0]) : null;
   }
 
   async disconnect(userId: string, accountId: string) {
@@ -509,7 +542,8 @@ export class PostgresMailStore implements MailStore {
   async queued(limit: number, perAccount: number) {
     const rows = await this.sql.query<MessageRow>(
       `SELECT ${MESSAGE_COLUMNS} FROM (
-         SELECT m.*, row_number() OVER (PARTITION BY m.account_id ORDER BY m.created_at, m.id) AS place
+         SELECT m.*, a.solution_id,
+                row_number() OVER (PARTITION BY m.account_id ORDER BY m.created_at, m.id) AS place
            FROM email_messages m JOIN email_accounts a ON a.id = m.account_id
           WHERE m.triage_status = 'queued' AND a.status <> 'disconnected'
        ) q WHERE place <= $2 ORDER BY created_at, id LIMIT $1`,
