@@ -22,6 +22,7 @@
     "eval:agent": "tsx src/scripts/eval-agent.ts",
     "eval:personal": "tsx src/scripts/eval-personal.ts",
     "eval:followup": "tsx src/scripts/eval-followup.ts",
+    "eval:mail": "tsx src/scripts/eval-mail.ts",
     "erase-account": "tsx src/scripts/erase-account.ts",
     "strip-stored-reasoning": "tsx src/scripts/strip-stored-reasoning.ts",
     "niche-facts": "tsx src/scripts/niche-facts.ts"
