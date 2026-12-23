@@ -2596,6 +2596,25 @@ export const en: Record<TranslationKey, string> = {
   'telegramBusiness.onNotice': 'Drafts are on.',
   'telegramBusiness.turnOff': 'Turn off',
   'telegramBusiness.offNotice': 'Turned off: the agent stays silent in your personal Telegram.',
+  'telegramBusiness.mineAuto':
+    'This agent replies to customers in your personal Telegram by itself.',
+  'telegramBusiness.auto.title': 'The agent can reply by itself',
+  'telegramBusiness.auto.about':
+    'The reply goes to the customer right away, from you. If you write to the customer yourself, the agent stays silent in that chat for 30 minutes. Every reply is in Conversations.',
+  'telegramBusiness.auto.progress': 'Drafts sent without edits: {count} of {needed}.',
+  'telegramBusiness.auto.proven': 'Drafts sent without edits: {count}.',
+  'telegramBusiness.auto.warning':
+    'The customer gets the reply right away, without your check, and the agent can make mistakes. You can go back to drafts at any time.',
+  'telegramBusiness.auto.confirm':
+    'I understand: the agent will reply on my behalf without a check.',
+  'telegramBusiness.auto.ownerUnseen':
+    'First reply to any customer yourself in Telegram. This shows Ketner can see your messages, so the agent goes silent when you write.',
+  'telegramBusiness.auto.turnOn': 'Let it reply by itself',
+  'telegramBusiness.auto.onNotice': 'Done: the agent now replies to customers by itself.',
+  'telegramBusiness.auto.turnOff': 'Back to drafts',
+  'telegramBusiness.auto.offNotice': 'Done: the agent drafts replies again.',
+  'telegramBusiness.auto.paused':
+    'Replies without a check are currently switched off in Ketner: the agent prepares drafts.',
   'telegramBusiness.problem.notLinked':
     'Ketner found no account for this Telegram. Sign in with Telegram or link it in settings.',
   'telegramBusiness.problem.noRights':

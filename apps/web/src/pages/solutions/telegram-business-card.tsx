@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -15,7 +15,7 @@ import { formatDateTime } from '@/lib/format-date';
 
 /**
  * «Мой Telegram» (docs/PRODUCT_V2.md, 1.3, шаг 1c-3b): агент отвечает клиентам, которые пишут
- * владельцу в личный Telegram (Telegram Business), — пока только черновиками.
+ * владельцу в личный Telegram (Telegram Business), — черновиками или сам (шаг 1d-2).
  *
  * Подключений нет — три шага настройки в Telegram. Есть — для каждого: какой агент отвечает,
  * «Отвечать этим агентом», «Черновик» / «Выкл.», что мешает отвечать, исключённые чаты с «Открыть в
@@ -158,6 +158,9 @@ function ConnectionBlock({
   const ref = connection.ref;
   const linked = connection.status === 'connected';
   const mine = connection.agent?.id === solutionId;
+  const auto = connection.mode === 'auto';
+  // Выключатель Ketner выключен: режим «Сам» выбран, а отвечает агент черновиками.
+  const paused = auto && connection.auto.blocked === 'switched_off';
 
   return (
     <div
@@ -168,13 +171,22 @@ function ConnectionBlock({
         {mine
           ? connection.mode === 'off'
             ? t('telegramBusiness.mineOff')
-            : t('telegramBusiness.mine')
+            : auto && !paused
+              ? t('telegramBusiness.mineAuto')
+              : t('telegramBusiness.mine')
           : connection.agent
             ? t('telegramBusiness.other', { name: connection.agent.name })
             : t('telegramBusiness.none')}
       </p>
       {mine && connection.mode !== 'off' ? (
-        <p className="text-[13px] leading-5 text-subtle">{t('telegramBusiness.draftAbout')}</p>
+        <p className="text-[13px] leading-5 text-subtle">
+          {auto && !paused ? t('telegramBusiness.auto.about') : t('telegramBusiness.draftAbout')}
+        </p>
+      ) : null}
+      {mine && paused ? (
+        <p role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3 text-[14px] leading-6">
+          {t('telegramBusiness.auto.paused')}
+        </p>
       ) : null}
 
       {connection.problem === 'not_linked' ? (
@@ -219,21 +231,42 @@ function ConnectionBlock({
               {t('telegramBusiness.turnOn')}
             </Button>
           ) : (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onClick={() =>
-                void onRun(
-                  () => telegramBusinessApi.update(ref, { mode: 'off' }),
-                  t('telegramBusiness.offNotice'),
-                )
-              }
-            >
-              {t('telegramBusiness.turnOff')}
-            </Button>
+            <>
+              {auto ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void onRun(
+                      () => telegramBusinessApi.update(ref, { mode: 'draft' }),
+                      t('telegramBusiness.auto.offNotice'),
+                    )
+                  }
+                >
+                  {t('telegramBusiness.auto.turnOff')}
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() =>
+                  void onRun(
+                    () => telegramBusinessApi.update(ref, { mode: 'off' }),
+                    t('telegramBusiness.offNotice'),
+                  )
+                }
+              >
+                {t('telegramBusiness.turnOff')}
+              </Button>
+            </>
           )}
         </div>
+      ) : null}
+
+      {linked && mine && connection.mode === 'draft' ? (
+        <AutoOffer connection={connection} busy={busy} onRun={onRun} />
       ) : null}
 
       {linked && connection.ignoredChats.length > 0 ? (
@@ -283,6 +316,81 @@ function ConnectionBlock({
           </ul>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Предложение «Сам»: пока выключатель Ketner выключен — ничего; Ketner не видел ваших сообщений
+ * клиентам — что сделать; черновиков без правок хватает — кнопка; не хватает — кнопка после галочки
+ * под предупреждением. Условия ещё раз проверяет сервер.
+ */
+function AutoOffer({
+  connection,
+  busy,
+  onRun,
+}: {
+  connection: TelegramBusinessConnectionView;
+  busy: boolean;
+  onRun: (action: () => Promise<unknown>, notice: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const confirmId = useId();
+  const [confirmed, setConfirmed] = useState(false);
+  const { blocked, approvedDrafts, needed } = connection.auto;
+  if (blocked === 'switched_off' || blocked === 'no_agent') return null;
+  const proven = approvedDrafts >= needed;
+
+  return (
+    <div className="mt-4 rounded-lg bg-surface-2/60 px-4 py-3" data-testid="telegram-business-auto">
+      <p className="text-[14px] font-medium text-text">{t('telegramBusiness.auto.title')}</p>
+      <p className="text-[13px] leading-5 text-subtle">
+        {proven
+          ? t('telegramBusiness.auto.proven', { count: approvedDrafts })
+          : t('telegramBusiness.auto.progress', { count: approvedDrafts, needed })}
+      </p>
+      {blocked === 'owner_unseen' ? (
+        <p className="mt-2 text-[14px] leading-6 text-text">
+          {t('telegramBusiness.auto.ownerUnseen')}
+        </p>
+      ) : (
+        <>
+          <p className="mt-2 text-[14px] leading-6 text-text">
+            {t('telegramBusiness.auto.warning')}
+          </p>
+          {!proven ? (
+            <div className="mt-2 flex items-start gap-3">
+              <input
+                id={confirmId}
+                type="checkbox"
+                checked={confirmed}
+                onChange={(event) => setConfirmed(event.target.checked)}
+                className="mt-1 size-5 accent-accent"
+              />
+              <label htmlFor={confirmId} className="text-[14px] leading-6 text-text">
+                {t('telegramBusiness.auto.confirm')}
+              </label>
+            </div>
+          ) : null}
+          <Button
+            size="sm"
+            className="mt-3"
+            disabled={busy || (!proven && !confirmed)}
+            onClick={() =>
+              void onRun(
+                () =>
+                  telegramBusinessApi.update(connection.ref, {
+                    mode: 'auto',
+                    ...(proven ? {} : { confirm: true }),
+                  }),
+                t('telegramBusiness.auto.onNotice'),
+              )
+            }
+          >
+            {t('telegramBusiness.auto.turnOn')}
+          </Button>
+        </>
+      )}
     </div>
   );
 }
