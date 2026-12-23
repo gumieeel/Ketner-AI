@@ -219,6 +219,13 @@ export interface BotServiceDeps {
    * же сообщении; без Telegram — письмо со ссылкой. Нет — черновики ждут только в кабинете.
    */
   drafts?: DraftNotices;
+  /** Напоминания замолчавшему клиенту в личном чате (telegram/business-followups.ts). */
+  followups?: () => {
+    replied(ownerId: string, solutionId: string, conversationId: string): Promise<void>;
+    inbound(conversationId: string, optOut: boolean): Promise<void>;
+    ownerWrote(conversationId: string): Promise<boolean>;
+    handedOver(conversationId: string): Promise<void>;
+  } | null;
   /** Уведомление владельцу в Telegram (бот Ketner): клиент написал, пока разговор у владельца. */
   ownerAlert?: {
     canNotify: (userId: string) => boolean;
@@ -558,8 +565,9 @@ export class BotService {
    */
   async noteSalesInbound(solutionId: string, conversationId: string, text: string): Promise<void> {
     const at = this.now().toISOString();
+    const optOut = asksNotToWrite(text);
     await this.noteSales(async () => {
-      if (asksNotToWrite(text)) {
+      if (optOut) {
         await this.deps.store.optOutFollowups(solutionId, conversationId, at);
         await this.setStage(solutionId, conversationId, 'closed', at);
       } else {
@@ -567,23 +575,43 @@ export class BotService {
         await store.setSalesStage(solutionId, conversationId, 'qualify', ['closed'], at);
       }
     });
+    // Отдельно: сбой этапа не должен оставить ждущее напоминание тому, кто уже ответил.
+    await this.noteSales(async () => {
+      await this.deps.followups?.()?.inbound(conversationId, optOut);
+    });
   }
 
   /** Ответ агента (или правка владельца) ушёл клиенту: уточняем, назвали цену или передали человеку. */
   async noteSalesReply(
-    solutionId: string,
+    solution: Solution,
     conversationId: string,
     text: string,
     offerContact: boolean,
   ): Promise<void> {
-    await this.noteSales(() =>
-      this.setStage(solutionId, conversationId, stageOfReply(text, offerContact)),
-    );
+    await this.noteSales(async () => {
+      await this.setStage(solution.id, conversationId, stageOfReply(text, offerContact));
+      await this.deps.followups?.()?.replied(solution.ownerId, solution.id, conversationId);
+    });
   }
 
   /** Владелец ведёт личный чат сам: написал клиенту из Telegram или нажал «Ответить самому». */
   async noteSalesHandover(solutionId: string, conversationId: string): Promise<void> {
-    await this.noteSales(() => this.setStage(solutionId, conversationId, 'handed_over'));
+    await this.noteSales(async () => {
+      await this.setStage(solutionId, conversationId, 'handed_over');
+      await this.deps.followups?.()?.handedOver(conversationId);
+    });
+  }
+
+  /**
+   * Владелец написал клиенту из Telegram: отправил готовое напоминание — этап прежний, иначе —
+   * разговор передан ему.
+   */
+  async noteOwnerWrote(solutionId: string, conversationId: string): Promise<void> {
+    let reminded = false;
+    await this.noteSales(async () => {
+      reminded = (await this.deps.followups?.()?.ownerWrote(conversationId)) ?? false;
+    });
+    if (!reminded) await this.noteSalesHandover(solutionId, conversationId);
   }
 
   private async setStage(
@@ -1887,7 +1915,7 @@ export class BotService {
     if (delivery !== 'in_chat')
       await this.deps.store.setBotMessageDelivery(solution.id, message.id, delivery);
     if (delivery === 'sent' && isBusinessChat(conversation))
-      await this.noteSalesReply(solution.id, conversation.id, content, offerContact);
+      await this.noteSalesReply(solution, conversation.id, content, offerContact);
     await this.closeOwnerMessage(solution, result.draft);
     return {
       ok: true,

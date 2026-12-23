@@ -220,7 +220,7 @@ export class BusinessReplies {
         await chats.noteOwnerOutbound(connection.id, chatId, at);
         const own = await chats.get(connection.id, chatId);
         if (own?.conversationId) {
-          await this.deps.bots()?.noteSalesHandover(connection.solutionId, own.conversationId);
+          await this.deps.bots()?.noteOwnerWrote(connection.solutionId, own.conversationId);
         }
       }
       return 'owner_message';
@@ -456,7 +456,7 @@ export class BusinessReplies {
       );
       await bots.recordDelivery(solution, reply.messageId, delivery);
       if (delivery === 'sent') {
-        await bots.noteSalesReply(solution.id, conversation.id, reply.text, reply.offerContact);
+        await bots.noteSalesReply(solution, conversation.id, reply.text, reply.offerContact);
       }
       if (delivery !== 'sent') {
         this.log(

@@ -107,6 +107,11 @@ export interface BotSettings {
    */
   draftMode?: DraftModeSettings;
   /**
+   * Напоминания замолчавшему клиенту в личном чате владельца (telegram/business-followups.ts). Нет
+   * поля — выключены: сам клиентам агент не напоминает, пока владелец не включил.
+   */
+  followups?: { enabled: boolean };
+  /**
    * Старое поле шага «заявка → менеджер» (PR #80). Читается, пока нет `automations`; при первой
    * записи настроек переносится в `automations.lead_to_manager`. Нет и его — письмо да, Telegram нет.
    */

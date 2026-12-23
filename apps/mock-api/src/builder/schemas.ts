@@ -201,6 +201,8 @@ export const botSettingsBodySchema = z
       enabled: z.boolean(),
       minutes: z.number().int().min(5).max(120),
     }),
+    /** Напоминания замолчавшему клиенту в личном чате (telegram/business-followups.ts). */
+    followups: z.strictObject({ enabled: z.boolean() }),
     // Переключатели каталога автоматизаций (builder/automations.ts).
     automations: z
       .object({
