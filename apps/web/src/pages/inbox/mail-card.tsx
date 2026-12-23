@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/input';
 import {
@@ -6,6 +7,7 @@ import {
   mailApi,
   type MailAccountView,
   type MailCardState,
+  type MailDigestSettings,
   type MailProvider,
 } from '@/features/mail/api';
 import { useTranslation, type TranslationKey } from '@/i18n';
@@ -16,6 +18,9 @@ const PROVIDERS: ReadonlyArray<{ id: MailProvider; password: string }> = [
   { id: 'yandex', password: 'https://id.yandex.ru/security/app-passwords' },
   { id: 'mailru', password: 'https://account.mail.ru/user/2-step-auth/passwords/' },
 ];
+
+/** Часы сводки (сервер: `DIGEST_HOURS`, mail/digest.ts). */
+const DIGEST_HOURS = [5, 6, 7, 8, 9, 10, 11, 12];
 
 const selectClass =
   'h-12 w-full rounded-xl border border-stroke bg-surface px-3 text-base text-text md:h-11 md:text-[15px]';
@@ -100,6 +105,8 @@ export function MailCard() {
           }}
         />
       ))}
+
+      {state.accounts.length > 0 ? <Digest digest={state.digest} busy={busy} onRun={run} /> : null}
 
       {form ? (
         <ConnectForm
@@ -246,6 +253,64 @@ function Account({
   );
 }
 
+/** Утренняя сводка в боте Ketner (docs/PRODUCT_V2.md, 2.6, шаг 2b): во сколько присылать. */
+function Digest({
+  digest,
+  busy,
+  onRun,
+}: {
+  digest: MailDigestSettings;
+  busy: boolean;
+  onRun: Run;
+}) {
+  const { t } = useTranslation();
+  const hourId = useId();
+  return (
+    <div className="mt-4 max-w-md">
+      <Field
+        id={hourId}
+        label={t('mail.digest')}
+        hint={t('mail.digestHint', { zone: digest.timeZone })}
+      >
+        {({ id, 'aria-describedby': describedBy }) => (
+          <select
+            id={id}
+            aria-describedby={describedBy}
+            className={selectClass}
+            value={digest.hour ?? ''}
+            disabled={busy}
+            onChange={(event) => {
+              const { value } = event.target;
+              void onRun(
+                () => mailApi.setDigestHour(value ? Number(value) : null),
+                t(value ? 'mail.digestNotice' : 'mail.digestOffNotice'),
+              );
+            }}
+          >
+            {DIGEST_HOURS.map((hour) => (
+              <option key={hour} value={hour}>
+                {t('mail.digestAt', { hour })}
+              </option>
+            ))}
+            <option value="">{t('mail.digestOff')}</option>
+          </select>
+        )}
+      </Field>
+      {digest.hour !== null && !digest.telegram ? (
+        <p className="mt-2 text-[14px] leading-6 text-text">
+          {t('mail.digestNoTelegram')}{' '}
+          <Link
+            to="/settings"
+            className="font-medium text-accent underline-offset-4 hover:underline"
+          >
+            {t('mail.digestLink')}
+          </Link>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** Новый ящик или новый пароль подключённого (`account`): адрес и сервис тогда не меняются. */
 function ConnectForm({
   account,
@@ -336,7 +401,7 @@ function ConnectForm({
           <Input
             id={id}
             type="password"
-            autoComplete="off"
+            autoComplete="new-password"
             maxLength={200}
             required
             aria-describedby={describedBy}

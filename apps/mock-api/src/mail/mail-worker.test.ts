@@ -294,8 +294,9 @@ test('данные бизнеса — выбранного для ящика а�
   ];
   const of = async (id: string) => (await businessOf(solutionsOf(list), 'u-a', id)).name;
   assert.equal(await of('one'), 'Салон one');
-  assert.equal(await of('two'), 'Салон two', 'выбор владельца важнее паузы');
-  for (const id of ['draft', 'foreign', 'helper', 'gone']) assert.equal(await of(id), '', id);
+  // Выключенный агент данных не даёт — как при автоматическом выборе.
+  for (const id of ['two', 'draft', 'foreign', 'helper', 'gone'])
+    assert.equal(await of(id), '', id);
 });
 
 test('агент не выбран — только единственный включённый агент для клиентов', async () => {

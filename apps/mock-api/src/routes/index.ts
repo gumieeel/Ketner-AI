@@ -9,6 +9,7 @@ import { LowCreditsNotifier } from '../services/low-credits-notifier.js';
 import { siteUrl } from '../seo/pages.js';
 import { BusinessConnections } from '../telegram/business-connections.js';
 import { BusinessReplies, startBusinessRepliesSweep } from '../telegram/business-replies.js';
+import { DIGEST_HOUR, DIGEST_TIME_ZONE, startMailDigestSweep } from '../mail/digest.js';
 import { ImapMailbox, type Mailbox } from '../mail/mailbox.js';
 import { mailInboxEnabled, mailInboxEnabledFor } from '../mail/switch.js';
 import { startMailWorker } from '../mail/mail-worker.js';
@@ -1208,6 +1209,10 @@ export function createApiRouter(deps: ApiDeps): Router {
           : null,
     }),
   );
+  const mailDigestHour = (userId: string) => {
+    const hour = activeBilling.prefsOf(userId).mailDigestHour;
+    return hour === undefined ? DIGEST_HOUR : hour;
+  };
   // Почта владельцев (docs/PRODUCT_V2.md, 2.5): разбор очереди — за MAIL_INBOX_ENABLED.
   if (mailInboxEnabled()) startMailWorker(builderRuntime.mail);
   router.use(
@@ -1217,8 +1222,36 @@ export function createApiRouter(deps: ApiDeps): Router {
       solutions: () => platformStores()?.builder ?? null,
       mailbox: deps.mailbox ?? new ImapMailbox({ timeoutMs: 20_000 }),
       hasTier: (userId) => !tierEnforced() || activeAccountTiers.tierOf(userId) !== null,
+      digest: {
+        of: (userId) => ({
+          hour: mailDigestHour(userId),
+          timeZone: activeGooglePrefs.timeZoneOf(userId) ?? DIGEST_TIME_ZONE,
+          telegram: (deps.botService ?? telegramBotService).canNotifyUser(userId),
+        }),
+        setHour: (userId, hour) => void activeBilling.setPrefs(userId, { mailDigestHour: hour }),
+        rememberTimeZone: (userId, timeZone) =>
+          void activeGooglePrefs.rememberTimeZone(userId, timeZone),
+      },
     }),
   );
+  // Утренняя сводка по почте в боте Ketner (2b). В памяти отметки не переживают перезапуск.
+  if (mailInboxEnabled()) {
+    startMailDigestSweep(
+      {
+        store: () => platformStores()?.mail ?? null,
+        claims: () => platformStores()?.counters ?? null,
+        allowed: mailInboxEnabledFor,
+        hourOf: mailDigestHour,
+        timeZoneOf: (userId) => activeGooglePrefs.timeZoneOf(userId),
+        telegram: {
+          canNotify: (userId) => (deps.botService ?? telegramBotService).canNotifyUser(userId),
+          send: (userId, html) =>
+            (deps.botService ?? telegramBotService).notifyMailDigest(userId, html),
+        },
+      },
+      () => platformStores()?.counters instanceof PostgresCounterStore,
+    );
+  }
   // Обход записей агента-работника: копия в Google и срок хранения — только с таблицей 0022 в Postgres.
   const workerRuntime = builderRuntime.worker();
   if (workerRuntime) {

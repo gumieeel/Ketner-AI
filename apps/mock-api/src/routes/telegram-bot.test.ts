@@ -1855,6 +1855,16 @@ test('«Черновик»: кнопки в боте Ketner, «Исправит�
   assert.ok(Buffer.byteLength(`dr:s:${id}`) <= 64);
   // Не привязан — ничего не отправляется.
   assert.equal(await h.bot.notifyDraft('nobody', html, id, 'https://ketner.org'), null);
+  // Утренняя сводка по почте: одна кнопка — «Входящие» в Mini App; не привязан — исключение.
+  await h.bot.notifyMailDigest(buyer.user.id, html);
+  const digest = h.bot.last('sendMessage')!.body;
+  assert.equal(digest.text, html);
+  assert.deepEqual(digest.reply_markup, {
+    inline_keyboard: [
+      [{ text: '📥 Все входящие', web_app: { url: `${h.bot.miniAppUrl}?tab=inbox` } }],
+    ],
+  });
+  await assert.rejects(h.bot.notifyMailDigest('nobody', html), /не привязан/);
   // Ссылка не https (локально) — без кнопки-ссылки: Telegram её не примет.
   await h.bot.notifyDraft(buyer.user.id, html, id, 'http://localhost:5173/solutions/s1');
   const local = h.bot.last('sendMessage')!.body.reply_markup as {

@@ -17,7 +17,7 @@ import type { SqlRunner } from '../code/postgres-driver.js';
 import type { RequestCount } from '../platform/request-count.js';
 import { openToken, sealToken } from '../platform/token-crypto.js';
 import { cleanLetterText, clip } from './letter-text.js';
-import type { Letter, MailTriage } from './triage.js';
+import type { Letter, MailAmount, MailCategory, MailTriage } from './triage.js';
 
 export const MAIL_PROVIDERS = ['gmail', 'yandex', 'mailru'] as const;
 export type MailProvider = (typeof MAIL_PROVIDERS)[number];
@@ -80,6 +80,24 @@ export interface WaitingLetter {
   draft: string | null;
 }
 
+/** Первые строки списка и сколько их всего. */
+export interface Top<T> {
+  total: number;
+  items: T[];
+}
+
+/** Для утренней сводки (mail/digest.ts): письма, пришедшие в Ketner за период. */
+export interface MailDigestData {
+  /** `null` — без разбора (нет тарифа, сбой модели или ещё в очереди). */
+  counts: Array<{ category: MailCategory | null; count: number }>;
+  /** Нужен ответ, владелец ещё не закрыл; новые первыми. */
+  toAnswer: Top<{ from: string; about: string | null }>;
+  /** Суммы из писем-счетов. */
+  invoices: Top<MailAmount & { from: string }>;
+  /** Задачи со сроком на этот день — из всех хранимых писем, а не только за период. */
+  tasks: Top<{ text: string; from: string }>;
+}
+
 /** Письмо из ящика. `triage` — если рассылку или уведомление узнали по заголовкам, без модели. */
 export interface IncomingLetter {
   letter: Letter;
@@ -133,6 +151,14 @@ export interface MailStore {
    * `false` — такого письма у него нет или оно уже закрыто.
    */
   close(userId: string, messageId: string, replied: boolean): Promise<boolean>;
+  /** У кого есть действующий ящик. */
+  owners(): Promise<string[]>;
+  /** Сводка писем, пришедших в `[since, until)`; `today` — дата `YYYY-MM-DD` для сроков задач. */
+  digest(
+    userId: string,
+    period: { since: string; until: string; today: string },
+    limit: number,
+  ): Promise<MailDigestData>;
   /** Обращения тарифа за период: письма, пришедшие в `[since, until)` и разобранные моделью. */
   countTriaged(since: string, until: string, userId?: string): Promise<RequestCount[]>;
   /** Срок хранения: стереть тексты старше 30 дней, удалить строки старше 180. */
@@ -384,6 +410,52 @@ export class MemoryMailStore implements MailStore {
     if (!this.open(row, userId)) return false;
     row.closed = replied ? 'replied' : 'dismissed';
     return true;
+  }
+
+  async owners() {
+    const live = [...this.accounts.values()].filter((row) => row.status !== 'disconnected');
+    return [...new Set(live.map((row) => row.userId))];
+  }
+
+  async digest(
+    userId: string,
+    { since, until, today }: { since: string; until: string; today: string },
+    limit: number,
+  ): Promise<MailDigestData> {
+    const all = [...this.messages.values()]
+      .filter(
+        (row) =>
+          row.userId === userId && this.accounts.get(row.accountId)?.status !== 'disconnected',
+      )
+      .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
+    const fresh = all.filter((row) => row.createdAt >= since && row.createdAt < until);
+    const counts = new Map<MailCategory | null, number>();
+    for (const { triage } of fresh) {
+      const category = triage?.category ?? null;
+      counts.set(category, (counts.get(category) ?? 0) + 1);
+    }
+    const top = <T>(items: T[]): Top<T> => ({ total: items.length, items: items.slice(0, limit) });
+    const from = (row: MessageState) => row.fromName ?? row.fromAddress;
+    return {
+      counts: [...counts].map(([category, count]) => ({ category, count })),
+      toAnswer: top(
+        fresh
+          .filter((row) => row.status === 'done' && this.open(row, userId))
+          .map((row) => ({ from: from(row), about: row.triage?.summary ?? row.subject })),
+      ),
+      invoices: top(
+        fresh
+          .filter((row) => row.triage?.category === 'invoice')
+          .flatMap((row) => row.triage!.amounts.map((amount) => ({ ...amount, from: from(row) }))),
+      ),
+      tasks: top(
+        all.flatMap((row) =>
+          (row.triage?.tasks ?? [])
+            .filter((task) => task.due === today)
+            .map((task) => ({ text: task.text, from: from(row) })),
+        ),
+      ),
+    };
   }
 
   async countTriaged(since: string, until: string, userId?: string) {
@@ -702,6 +774,64 @@ export class PostgresMailStore implements MailStore {
       [userId, messageId, replied],
     );
     return rows.length > 0;
+  }
+
+  async owners() {
+    const rows = await this.sql.query<{ user_id: string }>(
+      `SELECT DISTINCT user_id FROM email_accounts
+        WHERE kind = 'imap' AND status <> 'disconnected' ORDER BY user_id`,
+      [],
+    );
+    return rows.map((row) => row.user_id);
+  }
+
+  async digest(
+    userId: string,
+    { since, until, today }: { since: string; until: string; today: string },
+    limit: number,
+  ): Promise<MailDigestData> {
+    const own = `email_messages m JOIN email_accounts a ON a.id = m.account_id
+        WHERE m.user_id = $1 AND a.status <> 'disconnected'`;
+    const fresh = `${own} AND m.created_at >= $2::timestamptz AND m.created_at < $3::timestamptz`;
+    const from = 'coalesce(m.from_name, m.from_address)';
+    const counts = await this.sql.query<{ category: MailCategory | null; count: number }>(
+      `SELECT m.category, count(*)::int AS count FROM ${fresh} GROUP BY m.category`,
+      [userId, since, until],
+    );
+    const toAnswer = await this.sql.query<{ total: number; from: string; about: string | null }>(
+      `SELECT count(*) OVER ()::int AS total, ${from} AS "from",
+              coalesce(m.summary, m.subject) AS about
+         FROM ${fresh} AND m.triage_status = 'done' AND m.needs_reply AND m.seen_at IS NULL
+        ORDER BY m.received_at DESC, m.id LIMIT $4`,
+      [userId, since, until, limit],
+    );
+    const invoices = await this.sql.query<{ total: number; from: string; amount: MailAmount }>(
+      `SELECT count(*) OVER ()::int AS total, q."from", x.amount
+         FROM (SELECT m.id, m.received_at, m.amounts, ${from} AS "from"
+                 FROM ${fresh} AND m.category = 'invoice') q
+        CROSS JOIN LATERAL jsonb_array_elements(q.amounts) WITH ORDINALITY AS x(amount, place)
+        ORDER BY q.received_at DESC, q.id, x.place LIMIT $4`,
+      [userId, since, until, limit],
+    );
+    const tasks = await this.sql.query<{ total: number; from: string; text: string }>(
+      `SELECT count(*) OVER ()::int AS total, q."from", x.task ->> 'text' AS text
+         FROM (SELECT m.id, m.received_at, m.tasks, ${from} AS "from"
+                 FROM ${own} AND m.tasks @> jsonb_build_array(jsonb_build_object('due', $2::text))) q
+        CROSS JOIN LATERAL jsonb_array_elements(q.tasks) WITH ORDINALITY AS x(task, place)
+        WHERE x.task ->> 'due' = $2::text
+        ORDER BY q.received_at DESC, q.id, x.place LIMIT $3`,
+      [userId, today, limit],
+    );
+    const top = <R extends { total: number }, T>(rows: R[], item: (row: R) => T): Top<T> => ({
+      total: Number(rows[0]?.total ?? 0),
+      items: rows.map(item),
+    });
+    return {
+      counts: counts.map((row) => ({ category: row.category, count: Number(row.count) })),
+      toAnswer: top(toAnswer, (row) => ({ from: row.from, about: row.about })),
+      invoices: top(invoices, (row) => ({ ...row.amount, from: row.from })),
+      tasks: top(tasks, (row) => ({ text: row.text, from: row.from })),
+    };
   }
 
   async countTriaged(since: string, until: string, userId?: string) {

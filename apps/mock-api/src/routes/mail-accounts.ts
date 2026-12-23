@@ -7,6 +7,7 @@
  *   POST   /api/mail-accounts        — подключить или заменить пароль: сначала вход в ящик
  *   PATCH  /api/mail-accounts/:id    — агент (`solutionId`, `null` — выбрать автоматически)
  *   DELETE /api/mail-accounts/:id    — отключить: пароль стирается сразу
+ *   PUT    /api/mail-accounts/digest — час утренней сводки (`hour`, `null` — не присылать)
  *
  * Пароль не возвращается и не пишется в лог. Попытки входа ограничены: иначе через Ketner можно было
  * бы подбирать пароли к чужим ящикам.
@@ -15,6 +16,7 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { BuilderStore } from '../builder/store.js';
+import { DIGEST_HOURS } from '../mail/digest.js';
 import { AUTH_CODE, MailboxError, type Mailbox } from '../mail/mailbox.js';
 import {
   MAIL_PROVIDERS,
@@ -40,6 +42,13 @@ export interface MailAccountsRouterDeps {
   mailbox: Pick<Mailbox, 'check'>;
   /** Без тарифа письма приходят, но не разбираются. */
   hasTier: (userId: string) => boolean;
+  digest: {
+    /** `telegram` — бот Ketner привязан: без него сводке некуда прийти. */
+    of: (userId: string) => { hour: number | null; timeZone: string; telegram: boolean };
+    setHour: (userId: string, hour: number | null) => void;
+    /** Часовой пояс браузера; неверный не запоминается. */
+    rememberTimeZone: (userId: string, timeZone: string) => void;
+  };
 }
 
 /** Домены, у которых почтовый сервис известен: пароль не уйдёт чужому сервису. */
@@ -80,9 +89,16 @@ const connectSchema = z
       .transform((value) => value.replace(/\s+/g, ''))
       .pipe(z.string().regex(/^[\x21-\x7e]{8,100}$/)),
     solutionId: z.string().max(100).nullable().optional(),
+    timeZone: z.string().max(100).optional(),
   })
   .strict();
 const patchSchema = z.object({ solutionId: z.string().max(100).nullable() }).strict();
+const digestSchema = z
+  .object({
+    hour: z.number().int().min(DIGEST_HOURS.min).max(DIGEST_HOURS.max).nullable(),
+    timeZone: z.string().max(100).optional(),
+  })
+  .strict();
 
 export function createMailAccountsRouter(deps: MailAccountsRouterDeps): Router {
   const router = Router();
@@ -162,6 +178,7 @@ export function createMailAccountsRouter(deps: MailAccountsRouterDeps): Router {
       max: MAIL_ACCOUNTS_MAX,
       agents: [...names].map(([id, name]) => ({ id, name })),
       accounts: (await stores.mail.accountsOf(userId)).map((account) => view(account, names)),
+      digest: deps.digest.of(userId),
     });
   });
 
@@ -185,7 +202,7 @@ export function createMailAccountsRouter(deps: MailAccountsRouterDeps): Router {
       );
       return;
     }
-    const { provider, address, password, solutionId } = parsed.data;
+    const { provider, address, password, solutionId, timeZone } = parsed.data;
     const domain = address.slice(address.indexOf('@') + 1);
     const known = DOMAINS.find(([, pattern]) => pattern.test(domain))?.[0];
     if (known && known !== provider) {
@@ -255,7 +272,20 @@ export function createMailAccountsRouter(deps: MailAccountsRouterDeps): Router {
     if (solutionId !== undefined) {
       account = (await stores.mail.setAgent(userId, account.id, solutionId)) ?? account;
     }
+    if (timeZone) deps.digest.rememberTimeZone(userId, timeZone);
     response.status(201).json(view(account, await agentsOf(stores.solutions, userId)));
+  });
+
+  router.put(`${base}/digest`, (request: Request, response: Response) => {
+    const parsed = digestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      sendError(response, 400, 'invalid_digest', 'Неверный час сводки.');
+      return;
+    }
+    const userId = request.user!.id;
+    if (parsed.data.timeZone) deps.digest.rememberTimeZone(userId, parsed.data.timeZone);
+    deps.digest.setHour(userId, parsed.data.hour);
+    response.json(deps.digest.of(userId));
   });
 
   router.patch(`${base}/:id`, async (request: Request, response: Response) => {

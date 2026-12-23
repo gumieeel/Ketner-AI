@@ -3995,6 +3995,15 @@ export const en: Record<TranslationKey, string> = {
   'mail.agentHint': 'Prices and terms in drafts come from this agent’s knowledge.',
   'mail.agentAuto': 'Choose automatically',
   'mail.agentNotice': 'Saved. Applies to new emails.',
+  'mail.digest': 'Morning summary in the Ketner bot',
+  'mail.digestHint':
+    'How many emails came in over the past day, who needs a reply, today’s tasks and invoice amounts. No new emails, no summary. Time zone: {zone}.',
+  'mail.digestAt': 'At {hour}:00',
+  'mail.digestOff': 'Do not send',
+  'mail.digestNotice': 'Saved. The time follows this device’s time zone.',
+  'mail.digestOffNotice': 'Saved. The summary is off.',
+  'mail.digestNoTelegram': 'The summary goes to Telegram, which is not linked yet.',
+  'mail.digestLink': 'Link it in settings',
   'mail.newPassword': 'New app password',
   'mail.disconnect': 'Disconnect',
   'mail.disconnectAbout':

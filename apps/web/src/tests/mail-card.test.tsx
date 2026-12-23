@@ -33,6 +33,7 @@ const mailState = (extra: Partial<MailCardState> = {}): MailCardState => ({
     { id: 'b2', name: 'Магазин' },
   ],
   accounts: [],
+  digest: { hour: 8, timeZone: 'Asia/Almaty', telegram: true },
   ...extra,
 });
 
@@ -127,7 +128,12 @@ describe('«Почта» на странице «Входящие» (docs/PRODUC
     expect(actions(calls)[0]).toEqual({
       method: 'POST',
       path: '',
-      body: { provider: 'yandex', address: 'salon@yandex.ru', password: 'abcdabcdabcdabcd' },
+      body: {
+        provider: 'yandex',
+        address: 'salon@yandex.ru',
+        password: 'abcdabcdabcdabcd',
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      },
     });
 
     refuse = false;
@@ -187,6 +193,36 @@ describe('«Почта» на странице «Входящие» (docs/PRODUC
     expect(actions(calls)).toEqual([
       { method: 'PATCH', path: '/ma1', body: { solutionId: 'b2' } },
       { method: 'DELETE', path: '/ma1', body: null },
+    ]);
+  });
+
+  it('утренняя сводка: час, выключение, Telegram не привязан', async () => {
+    const state = mailState({ accounts: [account()] });
+    const calls = server(state, (call) => {
+      state.digest = { ...state.digest, hour: call.body!.hour as number | null, telegram: false };
+      return json(200, state.digest);
+    });
+    renderRoute('/inbox');
+    const region = within(await mail());
+    const hour = region.getByLabelText('Утренняя сводка в боте Ketner');
+    expect(hour).toHaveValue('8');
+    expect(hour).toHaveAccessibleDescription(/Asia\/Almaty/);
+    expect(region.queryByRole('link', { name: 'Привязать в настройках' })).toBeNull();
+    fireEvent.change(hour, { target: { value: '7' } });
+    expect(await region.findByText(/^Сохранено\. Час/)).toBeVisible();
+    expect(region.getByRole('link', { name: 'Привязать в настройках' })).toHaveAttribute(
+      'href',
+      '/settings',
+    );
+    await waitFor(() => expect(hour).toBeEnabled());
+    fireEvent.change(hour, { target: { value: '' } });
+    expect(await region.findByText(/Сводка больше не приходит/)).toBeVisible();
+    await waitFor(() => expect(hour).toHaveValue(''));
+    expect(region.queryByRole('link', { name: 'Привязать в настройках' })).toBeNull();
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    expect(actions(calls)).toEqual([
+      { method: 'PUT', path: '/digest', body: { hour: 7, timeZone } },
+      { method: 'PUT', path: '/digest', body: { hour: null, timeZone } },
     ]);
   });
 

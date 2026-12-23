@@ -19,6 +19,16 @@ export interface MailAccountView {
   agent: { id: string; name: string } | null;
 }
 
+/** Утренняя сводка по почте в боте Ketner. */
+export interface MailDigestSettings {
+  /** `null` — не присылать. */
+  hour: number | null;
+  /** Чей это час: пояс владельца. */
+  timeZone: string;
+  /** Бот Ketner привязан: без него сводке некуда прийти. */
+  telegram: boolean;
+}
+
 export interface MailCardState {
   available: boolean;
   /** Без тарифа письма приходят, но не разбираются. */
@@ -27,6 +37,7 @@ export interface MailCardState {
   max: number;
   agents: Array<{ id: string; name: string }>;
   accounts: MailAccountView[];
+  digest: MailDigestSettings;
 }
 
 async function request<T>(
@@ -61,14 +72,32 @@ async function request<T>(
   return body as T;
 }
 
+function browserTimeZone(): { timeZone?: string } {
+  try {
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    return timeZone ? { timeZone } : {};
+  } catch {
+    return {};
+  }
+}
+
 const one = (id: string) => `/${encodeURIComponent(id)}`;
 
 export const mailApi = {
   card: () => request<MailCardState>(''),
   /** Подключить ящик или заменить пароль подключённого: сервер сначала входит в почту. */
   connect: (input: { provider: MailProvider; address: string; password: string }) =>
-    request<MailAccountView>('', { method: 'POST', body: input }),
+    request<MailAccountView>('', {
+      method: 'POST',
+      body: { ...input, ...browserTimeZone() },
+    }),
   setAgent: (id: string, solutionId: string | null) =>
     request<MailAccountView>(one(id), { method: 'PATCH', body: { solutionId } }),
+  /** Час сводки по поясу этого браузера. */
+  setDigestHour: (hour: number | null) =>
+    request<MailDigestSettings>('/digest', {
+      method: 'PUT',
+      body: { hour, ...browserTimeZone() },
+    }),
   disconnect: (id: string) => request<{ ok: true }>(one(id), { method: 'DELETE' }),
 };

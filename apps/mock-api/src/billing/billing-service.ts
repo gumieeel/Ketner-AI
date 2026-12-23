@@ -118,6 +118,8 @@ export interface NotificationPrefs {
   weeklyLeads?: boolean;
   /** Письма о запуске агента (builder/activation-emails.ts); нет поля — включены. */
   activation?: boolean;
+  /** Час утренней сводки по почте в боте Ketner (mail/digest.ts); нет поля — 8, `null` — выключена. */
+  mailDigestHour?: number | null;
 }
 
 export interface BillingLedger {
@@ -791,6 +793,7 @@ export class BillingService {
       ...(typeof patch.receipts === 'boolean' ? { receipts: patch.receipts } : {}),
       ...(typeof patch.weeklyLeads === 'boolean' ? { weeklyLeads: patch.weeklyLeads } : {}),
       ...(typeof patch.activation === 'boolean' ? { activation: patch.activation } : {}),
+      ...(patch.mailDigestHour !== undefined ? { mailDigestHour: patch.mailDigestHour } : {}),
     });
   }
 }

@@ -3962,6 +3962,15 @@ export const ru = {
   'mail.agentHint': 'Цены и условия в черновике берутся из знаний этого агента.',
   'mail.agentAuto': 'Выбрать автоматически',
   'mail.agentNotice': 'Сохранено. Действует для новых писем.',
+  'mail.digest': 'Утренняя сводка в боте Ketner',
+  'mail.digestHint':
+    'Сколько писем пришло за сутки, кому нужен ответ, задачи на сегодня и суммы счетов. Новых писем нет — сводки нет. Часовой пояс: {zone}.',
+  'mail.digestAt': 'В {hour}:00',
+  'mail.digestOff': 'Не присылать',
+  'mail.digestNotice': 'Сохранено. Час — по часовому поясу этого устройства.',
+  'mail.digestOffNotice': 'Сохранено. Сводка больше не приходит.',
+  'mail.digestNoTelegram': 'Сводка приходит в Telegram, а он ещё не привязан.',
+  'mail.digestLink': 'Привязать в настройках',
   'mail.newPassword': 'Новый пароль приложения',
   'mail.disconnect': 'Отключить',
   'mail.disconnectAbout':

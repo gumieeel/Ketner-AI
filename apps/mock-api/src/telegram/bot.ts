@@ -579,6 +579,17 @@ export class TelegramBotService implements TelegramPaymentsPort {
     if (sent === null) throw new Error('Telegram не принял сообщение');
   }
 
+  /** Утренняя сводка по почте (mail/digest.ts): `html` уже экранирован, кнопка — «Входящие» Mini App. */
+  async notifyMailDigest(userId: string, html: string): Promise<void> {
+    const chatId = this.deps.userStore.findById(userId)?.telegramChatId;
+    if (!chatId) throw new Error('Telegram не привязан');
+    const button = this.inboxButton();
+    const sent = await this.sendMessage(chatId, html, {
+      ...(button ? { reply_markup: { inline_keyboard: [[button]] } } : {}),
+    });
+    if (sent === null) throw new Error('Telegram не принял сообщение');
+  }
+
   /**
    * Решение по записи агента-работника (docs/AGENT_WORKER_V1.md, 6.1): кнопки «Подтвердить» и
    * «Отклонить». В `callback_data` — только id записи (`bk:y:<id>`, 31 байт); кто нажал, проверяет
