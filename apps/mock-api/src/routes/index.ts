@@ -1280,6 +1280,12 @@ export function createApiRouter(deps: ApiDeps): Router {
       chats: () => platformStores()?.businessChats ?? null,
       send: (solutionId, visitorId, text) =>
         business.notifyCustomer(solutionId, visitorId, text, { agent: true }),
+      // Шаг 1e-3b: фраза о разговоре — от модели, за счёт Ketner; не вышло — шаблон.
+      write: async (solution, taskId, language, turns) =>
+        (await builderRuntime.bots()?.followupLine(solution, taskId, language, turns)) ?? {
+          line: null,
+          code: 'no_agent',
+        },
       notify: (userId, notice) =>
         bot.notifyFollowup(
           userId,

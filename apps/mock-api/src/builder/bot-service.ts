@@ -12,6 +12,7 @@
  */
 
 import { opsMonitor } from '../ops/runtime.js';
+import type { FollowupTurn } from './followup-writer.js';
 import type { PersonalVerdict } from './personal-check.js';
 import { randomUUID } from 'node:crypto';
 import { leadNotifyOf } from './lead-notify.js';
@@ -669,6 +670,39 @@ export class BotService {
       { taskId, agentName: config.name || solution.name, purpose: config.purpose, text },
     );
     return { verdict: checked.verdict, code: checked.code };
+  }
+
+  /**
+   * Фраза напоминания по разговору (шаг 1e-3b); `null` — берётся шаблон. Сбой модели напоминанию не
+   * мешает; причина — в `code`, без текста.
+   */
+  async followupLine(
+    solution: Solution,
+    taskId: string,
+    language: Language,
+    turns: readonly FollowupTurn[],
+  ): Promise<{ line: string | null; code: string | null }> {
+    const config = await this.activeConfig(solution);
+    const owner = this.deps.owner(solution.ownerId);
+    if (!config || !owner) return { line: null, code: 'no_agent' };
+    const written = await this.deps.builder.followupLine(
+      {
+        userId: owner.userId,
+        plan: owner.plan,
+        ...(owner.email ? { email: owner.email } : {}),
+        isVip: owner.isVip,
+        anonymous: false,
+        language,
+      },
+      {
+        taskId,
+        language,
+        agentName: config.name || solution.name,
+        purpose: config.purpose,
+        turns,
+      },
+    );
+    return { line: written.line, code: written.code };
   }
 
   /** Язык включённой версии агента (тексты канала без модели). */

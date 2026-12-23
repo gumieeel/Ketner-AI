@@ -13,6 +13,8 @@
  * - **Перед каждым шагом условия проверяются заново** (`blocker`): выключатель, настройка агента,
  *   этап, «не пишите», владелец ведёт разговор, подключение.
  * - **«Сам»** — шаг 1 уходит сразу; «Черновик» — ждёт владельца 2 часа. Шаги 2 и 3 ждут 7 дней.
+ * - **Текст** — фраза модели по разговору внутри шаблона (builder/followup-writer.ts); сбой или фраза
+ *   не прошла проверку — шаблон целиком.
  * - **Готовый текст** приходит владельцу в бот Ketner с кнопками (followup-notice.ts), один раз.
  *
  * Выключатель — `TELEGRAM_BUSINESS_FOLLOWUPS` (по умолчанию выключен) и настройка агента
@@ -21,6 +23,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { humanReplying } from '../builder/owner-takeover.js';
+import type { FollowupTurn } from '../builder/followup-writer.js';
 import type { BuilderStore } from '../builder/store.js';
 import type { BotConversation, BotMessage, Solution } from '../builder/types.js';
 import { addDays, fromWallTime, wallTime } from '../builder/worker/time.js';
@@ -138,8 +141,16 @@ export function followupLanguage(customerText: string, fallback: Language): Lang
   return /\p{Script=Latin}{2}/u.test(customerText) ? 'en' : fallback;
 }
 
-/** Готовый текст: без новых цен и обещаний, с простым способом отказаться. */
-export function followupText(step: FollowupStep, priced: boolean, language: Language): string {
+/**
+ * Готовый текст: без новых цен и обещаний, с простым способом отказаться. `line` — фраза модели о
+ * разговоре вместо общих слов.
+ */
+export function followupText(
+  step: FollowupStep,
+  priced: boolean,
+  language: Language,
+  line: string | null = null,
+): string {
   const ru = {
     hello: 'Здравствуйте! ',
     ask: priced ? 'Удалось подумать над нашим предложением? ' : 'Ваш вопрос ещё актуален? ',
@@ -152,10 +163,10 @@ export function followupText(step: FollowupStep, priced: boolean, language: Lang
     ask: priced ? 'Have you had a chance to think it over? ' : 'Is your question still relevant? ',
     help: 'If you would like to clarify anything, just write and we will help.',
     first: ' If you no longer need it, just reply "not interested".',
-    last: ' This is our last reminder.',
+    last: ' We will not send any more reminders.',
   };
   const t = language === 'en' ? en : ru;
-  return `${t.hello}${t.ask}${t.help}${step === 1 ? t.first : step === 3 ? t.last : ''}`;
+  return `${t.hello}${line ?? `${t.ask}${t.help}`}${step === 1 ? t.first : step === 3 ? t.last : ''}`;
 }
 
 export interface BusinessFollowupsDeps {
@@ -168,6 +179,13 @@ export interface BusinessFollowupsDeps {
   chats: () => TelegramBusinessChatStore | null;
   /** Отправка от имени владельца (`BusinessReplies.notifyCustomer`): окно, право, подпись. */
   send: (solutionId: string, visitorId: string, text: string) => Promise<BusinessDelivery>;
+  /** Фраза модели по разговору; нет, `null` или исключение — шаблон. */
+  write?: (
+    solution: Solution,
+    taskId: string,
+    language: Language,
+    turns: readonly FollowupTurn[],
+  ) => Promise<{ line: string | null; code: string | null }>;
   /** Готовый текст — владельцу с кнопками решения. Сбой — исключение: текст ждёт и без сообщения. */
   notify?: (userId: string, notice: FollowupNotice) => Promise<void>;
   /** Выключатель `TELEGRAM_BUSINESS_FOLLOWUPS`. */
@@ -338,16 +356,22 @@ export class BusinessFollowups {
         this.log(`[followup] ${row.id}: шаг ${row.step} снят (${reason})`);
       }
     };
-    const context = await this.context(row.userId, row.solutionId, row.conversationId);
+    let context = await this.context(row.userId, row.solutionId, row.conversationId);
     if (typeof context === 'string') return skip(context);
     if (row.delivery === 'owner') {
       if (this.now() - Date.parse(row.dueAt) > STALE_MS) return skip('expired');
-      await this.prepare(store, row, context, await this.text(context, row.step));
+    } else {
+      if (!this.windowOpen(context.chat)) return skip('window_closed');
+      if (quiet(this.now(), this.timeZone(context.solution))) return skip('quiet_hours');
+    }
+    const content = await this.text(context, row);
+    // Пока модель писала, владелец мог взять разговор, вернуть «Черновик» или выключить напоминания.
+    context = await this.context(row.userId, row.solutionId, row.conversationId);
+    if (typeof context === 'string') return skip(context);
+    if (row.delivery === 'owner') {
+      await this.prepare(store, row, context, content);
       return;
     }
-    if (!this.windowOpen(context.chat)) return skip('window_closed');
-    if (quiet(this.now(), this.timeZone(context.solution))) return skip('quiet_hours');
-    const content = await this.text(context, row.step);
     if (
       context.connection.mode !== 'auto' ||
       !this.deps.autoEnabled() ||
@@ -395,10 +419,7 @@ export class BusinessFollowups {
     );
   }
 
-  private async text(
-    context: Context,
-    step: FollowupStep,
-  ): Promise<{ text: string; question: string }> {
+  private async text(context: Context, row: Followup): Promise<{ text: string; question: string }> {
     const store = this.deps.solutions()!;
     const { solution, conversation } = context;
     const history = await store.botHistory(solution.id, conversation.id, 50);
@@ -409,10 +430,37 @@ export class BusinessFollowups {
       solution.activeVersion ?? solution.currentVersion,
     );
     const language = followupLanguage(last?.content ?? '', version?.config.language ?? 'ru');
+    const line = await this.line(solution, row, language, history);
     return {
-      text: followupText(step, conversation.salesStage === 'price', language),
+      text: followupText(row.step, conversation.salesStage === 'price', language, line),
       question: last?.content ?? '',
     };
+  }
+
+  /** Фраза модели; что бы ни случилось — `null`: шаблон уйдёт в срок. */
+  private async line(
+    solution: Solution,
+    row: Followup,
+    language: Language,
+    history: readonly BotMessage[],
+  ): Promise<string | null> {
+    if (!this.deps.write) return null;
+    const turns = history
+      .filter((message) => message.status === 'complete' && message.author !== 'notice')
+      .map((message): FollowupTurn => ({
+        role: message.role === 'user' ? 'customer' : 'business',
+        text: message.content,
+      }));
+    try {
+      const written = await this.deps.write(solution, `followup-${row.id}`, language, turns);
+      if (written.line === null) {
+        this.log(`[followup] ${row.id}: шаблон вместо фразы модели (${written.code ?? 'error'})`);
+      }
+      return written.line;
+    } catch (error) {
+      this.log(`[followup] ${row.id}: шаблон вместо фразы модели (${errorName(error)})`);
+      return null;
+    }
   }
 
   /** Отправка шага бота: строка берётся до отправки, поэтому второго сообщения не бывает. */

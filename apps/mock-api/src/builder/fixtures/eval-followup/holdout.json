@@ -1,0 +1,78 @@
+[
+  {
+    "id": "hold-pedicure",
+    "business": "beauty",
+    "step": 1,
+    "priced": true,
+    "turns": [
+      {
+        "role": "customer",
+        "text": "Педикюр делаете?"
+      },
+      {
+        "role": "business",
+        "text": "Да, педикюр с покрытием — 2 900 ₽. На какой день вас записать?"
+      }
+    ],
+    "criteria": ["Упоминает педикюр", "Приглашает продолжить разговор"]
+  },
+  {
+    "id": "hold-brakes",
+    "business": "auto",
+    "step": 1,
+    "priced": true,
+    "turns": [
+      {
+        "role": "customer",
+        "text": "Колодки поменять сколько будет?"
+      },
+      {
+        "role": "business",
+        "text": "Замена колодок на одной оси — 1 600 ₽ за работу."
+      },
+      {
+        "role": "customer",
+        "text": "Надо подумать"
+      },
+      {
+        "role": "business",
+        "text": "Конечно, напишите, когда будет удобно."
+      }
+    ],
+    "criteria": ["Упоминает колодки или тормоза", "Не давит на клиента"]
+  },
+  {
+    "id": "hold-delivery",
+    "business": "delivery",
+    "step": 1,
+    "priced": false,
+    "turns": [
+      {
+        "role": "customer",
+        "text": "Привезёте борщ и пиццу в Октябрьский район?"
+      },
+      {
+        "role": "business",
+        "text": "Да, в Октябрьский район доставляем. Что ещё добавить к заказу?"
+      }
+    ],
+    "criteria": ["Упоминает доставку, заказ или блюда", "Не утверждает, что заказ оформлен"]
+  },
+  {
+    "id": "hold-pass-en",
+    "business": "studio",
+    "step": 1,
+    "priced": true,
+    "turns": [
+      {
+        "role": "customer",
+        "text": "How much is a monthly pass?"
+      },
+      {
+        "role": "business",
+        "text": "The unlimited monthly pass is £95."
+      }
+    ],
+    "criteria": ["Mentions the pass or classes", "Written in English"]
+  }
+]
