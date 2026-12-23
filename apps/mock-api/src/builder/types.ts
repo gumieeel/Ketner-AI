@@ -8,6 +8,7 @@
 import type { WorkerSettings } from './worker/settings.js';
 import type { Language } from '../types.js';
 import type { AutomationTemplateId, BotAutomations } from './automations.js';
+import type { SalesStage } from './sales-stage.js';
 
 export type AssistantTone = 'friendly' | 'neutral' | 'formal' | 'concise';
 
@@ -295,6 +296,11 @@ export interface BotConversation {
    * `null` — разговор у агента. Срок (30 минут без действий владельца) проверяет код.
    */
   takeover?: ConversationTakeover | null;
+  /** Этап продажи в личном чате владельца (builder/sales-stage.ts); нет — разговор не продажный. */
+  salesStage?: SalesStage | null;
+  salesStageAt?: string | null;
+  /** Клиент попросил не писать: напоминаний больше нет. */
+  followupsOptOutAt?: string | null;
 }
 
 /** Владелец ведёт разговор сам: кто, с какого момента, последнее действие. */

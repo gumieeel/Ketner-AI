@@ -218,15 +218,24 @@ export class BusinessReplies {
       // владелец: паузы нет.
       if (!message.sender_business_bot && !message.is_from_offline) {
         await chats.noteOwnerOutbound(connection.id, chatId, at);
+        const own = await chats.get(connection.id, chatId);
+        if (own?.conversationId) {
+          await this.deps.bots()?.noteSalesHandover(connection.solutionId, own.conversationId);
+        }
       }
       return 'owner_message';
     }
     const chat = await chats.noteInbound(connection.id, chatId, at);
+    const content = typeof message.text === 'string' ? message.text.trim() : '';
+    // «Не пишите» действует и тогда, когда агент молчит (владелец отвечает сам, частота).
+    if (chat.conversationId && content) {
+      const { solutionId } = connection;
+      await this.deps.bots()?.noteSalesInbound(solutionId, chat.conversationId, content);
+    }
     if (chat.ignoredAt) return 'ignored_chat';
     if (chat.ownerOutboundAt && this.now() - Date.parse(chat.ownerOutboundAt) < OWNER_PAUSE_MS) {
       return 'owner_active';
     }
-    const content = typeof message.text === 'string' ? message.text.trim() : '';
     if (!content) return 'not_text';
     const chatKey = `${connection.id}:${chatId}`;
     if (this.perChat.isLimited(chatKey) || this.perConnection.isLimited(connection.id)) {
@@ -276,6 +285,7 @@ export class BusinessReplies {
     if (!conversation) {
       conversation = await bots.newConversation(solution, `tgb:${chatId}`);
       await chats.setConversation(connection.id, chatId, conversation.id);
+      await bots.noteSalesInbound(solution.id, conversation.id, content);
     }
 
     const executionId = `exec_${randomUUID()}`;
@@ -445,6 +455,9 @@ export class BusinessReplies {
         { outcome: delivery, chars: reply.text.length },
       );
       await bots.recordDelivery(solution, reply.messageId, delivery);
+      if (delivery === 'sent') {
+        await bots.noteSalesReply(solution.id, conversation.id, reply.text, reply.offerContact);
+      }
       if (delivery !== 'sent') {
         this.log(
           `[telegram-business] ${shortId(connection.id)}: «Сам» — не отправлено (${delivery})`,

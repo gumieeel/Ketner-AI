@@ -125,6 +125,8 @@ async function harness(options: Options = {}) {
     getConversation: (solutionId: string, id: string) => builder.getConversation(solutionId, id),
     addBotMessage: (message: Parameters<MemoryBuilderStore['addBotMessage']>[0]) =>
       builder.addBotMessage(message),
+    setSalesStage: (...args: Parameters<MemoryBuilderStore['setSalesStage']>) =>
+      builder.setSalesStage(...args),
   };
   const requests: DecisionRequest[] = [];
   const sent: { channel: string; visitorId: string; text: string }[] = [];
@@ -381,6 +383,25 @@ test('book: на сайте без контакта — отказ без стр
     contact: 'a@example.com',
   });
   assert.equal(noPhone.meta?.result, 'phone_required');
+});
+
+test('личный чат владельца: запись ставит этап продажи «booked»; другие каналы этапа не имеют', async () => {
+  const h = await harness();
+  const stage = async (id: string) =>
+    (await h.builder.getConversation(SOLUTION, `conv-${id}`))?.salesStage ?? null;
+  const book = (visitor: string, start: string) =>
+    call(h.chat(visitor)!.tools, 'book', {
+      service: 'cut',
+      start,
+      name: 'Анна',
+      contact: '+7 700 111 22 33',
+    });
+  assert.equal((await book('tgb:1', '2026-12-19T10:00')).meta?.result, 'outside_hours');
+  assert.equal(await stage('tgb:1'), null);
+  assert.equal((await book('tgb:1', '2026-12-15T10:00')).meta?.result, 'confirmed');
+  assert.equal(await stage('tgb:1'), 'booked');
+  assert.equal((await book('tg:2', '2026-12-16T10:00')).meta?.result, 'confirmed');
+  assert.equal(await stage('tg:2'), null);
 });
 
 test('book: время проверяет код — не по сетке, вне часов, занято (с альтернативами)', async () => {

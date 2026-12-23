@@ -24,6 +24,7 @@ import {
 import { grantsOf } from '../../n8n/google-oauth.js';
 import type { ApprovalPolicy } from '../../platform/risk.js';
 import type { Language } from '../../types.js';
+import { SALES_FROM } from '../sales-stage.js';
 import type { BuilderStore } from '../store.js';
 import { isToolConfig, type Solution } from '../types.js';
 import { CatalogError, CatalogReader, findItems, type CatalogFailure } from './catalog.js';
@@ -91,7 +92,12 @@ export interface WorkerRuntimeDeps {
   reminderJournal?: () => DeliveryJournal | null;
   solutions: () => Pick<
     BuilderStore,
-    'getSolution' | 'updateSolution' | 'getVersion' | 'getConversation' | 'addBotMessage'
+    | 'getSolution'
+    | 'updateSolution'
+    | 'getVersion'
+    | 'getConversation'
+    | 'addBotMessage'
+    | 'setSalesStage'
   > | null;
   connections: IntegrationConnectionStore;
   google: () => GoogleTokenSource | null;
@@ -321,7 +327,10 @@ export class WorkerRuntime {
       ownerBusy: (from, to, fresh) =>
         this.ownerBusy(connectionId, calendarId, settings.timeZone, from, to, fresh),
       limits: { ip: this.ipLimiter, conversation: this.conversationLimiter },
-      changed: (booking) => this.sync.kick(booking),
+      changed: (booking) => {
+        this.sync.kick(booking);
+        if (input.visitorId.startsWith('tgb:')) this.noteBooked(booking);
+      },
       dailyCapReached: () => this.dailyCap(input.userId, input.solutionId, settings),
       requested: (booking, previous) => this.requested(booking, previous, settings),
       ...(catalog
@@ -337,6 +346,19 @@ export class WorkerRuntime {
       policy: workerApprovalPolicy(settings),
       actions: WORKER_ACTIONS,
     };
+  }
+
+  /** Запись из личного чата владельца — этап продажи `booked` (builder/sales-stage.ts). */
+  private noteBooked(booking: Booking): void {
+    if (!booking.conversationId) return;
+    if (booking.status !== 'confirmed' && booking.status !== 'awaiting_owner') return;
+    const at = new Date(this.now()).toISOString();
+    void this.deps
+      .solutions()
+      ?.setSalesStage(booking.solutionId, booking.conversationId, 'booked', SALES_FROM.booked, at)
+      .catch((error: unknown) => {
+        this.log(`[booking] этап разговора не записан: ${errorCode(error)}`);
+      });
   }
 
   /**
