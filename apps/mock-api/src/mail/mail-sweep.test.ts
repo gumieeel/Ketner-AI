@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MemoryCounterStore } from '../billing/cost-counters.js';
 import { AUTH_CODE, MailboxError, type Mailbox, type MailboxLetter } from './mailbox.js';
-import { MemoryMailStore, type MailCursor } from './mail-store.js';
-import { DAILY_LIMIT_CODE, LETTERS_PER_DAY, MailSweep } from './mail-sweep.js';
+import { DAILY_LIMIT_CODE, MemoryMailStore, type MailCursor } from './mail-store.js';
+import { LETTERS_PER_DAY, MailSweep } from './mail-sweep.js';
 import { mailInboxEnabled, mailInboxEnabledFor, setMailInboxPilotForTests } from './switch.js';
 
 const DAY = 86_400_000;

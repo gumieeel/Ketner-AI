@@ -522,3 +522,29 @@ test('сводка: письма за период, ответы, счета и 
     assert.deepEqual(await store.owners(), ['u-b']);
   });
 });
+
+test('ящики без чтения: сбой и пропавший обход; предел, неверный пароль и отключённые — нет', async (t) => {
+  await eachStore(t, async (store) => {
+    // «Не читали с завтрашнего дня»: так стареют все ящики сразу, без ожидания.
+    const later = ago(-1);
+    const connect = (name: string) => store.connect(box(`u-${name}`, `${name}@example.com`));
+    const names = ['silent', 'failing', 'limited', 'password', 'gone'] as const;
+    const ids = Object.fromEntries(
+      await Promise.all(names.map(async (name) => [name, (await connect(name)).id])),
+    ) as Record<(typeof names)[number], string>;
+    assert.deepEqual(await store.unread(ago(1)), [], 'подключены только что');
+    await store.polled(ids.failing, { uidValidity: 1, lastUid: 1 });
+    await store.pollFailed(ids.failing, 'ETIMEDOUT', false);
+    await store.pollFailed(ids.limited, 'daily_limit', false);
+    await store.pollFailed(ids.password, 'auth', true);
+    await store.disconnect('u-gone', ids.gone);
+    assert.deepEqual(await store.unread(ago(1)), [], 'сбой был, но сутки не прошли');
+    assert.deepEqual(
+      (await store.unread(later)).sort((a, b) => a.userId.localeCompare(b.userId)),
+      [
+        { userId: 'u-failing', code: 'ETIMEDOUT' },
+        { userId: 'u-silent', code: null },
+      ],
+    );
+  });
+});

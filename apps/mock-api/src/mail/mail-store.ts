@@ -26,6 +26,8 @@ export type MailAccountStatus = 'connected' | 'auth_failed' | 'disconnected';
 /** Срок хранения — решение владельца 19.12.2026 (раздел 7, п. 5). */
 export const MAIL_BODY_DAYS = 30;
 export const MAIL_ROW_DAYS = 180;
+/** Код состояния ящика: сегодня письма больше не читаются. */
+export const DAILY_LIMIT_CODE = 'daily_limit';
 
 export interface MailCursor {
   uidValidity: number;
@@ -126,6 +128,11 @@ export interface MailStore {
   disconnect(userId: string, accountId: string): Promise<boolean>;
   /** Кого обходить: `connected`, давно не тронутые — первыми (сбойный ящик не держит очередь). */
   toPoll(limit: number): Promise<MailAccount[]>;
+  /**
+   * Подключённые ящики, которые не удалось прочитать ни разу с `before` (для администратора). Дневной
+   * предел писем и только что подключённый заново ящик — не сбой.
+   */
+  unread(before: string): Promise<Array<{ userId: string; code: string | null }>>;
   /** `null` — ящик не подключён или пароль не расшифровать (сменился BETTER_AUTH_SECRET). */
   password(accountId: string): Promise<string | null>;
   /** Ящик прочитан до `cursor`. */
@@ -211,7 +218,12 @@ const daysBefore = (now: string, days: number) =>
 
 // ─── Память (тесты, локальный запуск без базы) ────────────────────────────────────────────────
 
-type AccountState = MailAccount & { sealed: string | null; touched: number };
+type AccountState = MailAccount & {
+  sealed: string | null;
+  touched: number;
+  createdAt: string;
+  updatedAt: string;
+};
 type MessageState = Omit<MailMessage, 'solutionId'> & {
   key: string;
   status: 'queued' | 'done' | 'skipped' | 'failed';
@@ -236,7 +248,13 @@ export class MemoryMailStore implements MailStore {
     return new Date(this.clock()).toISOString();
   }
 
-  private view({ sealed: _sealed, touched: _touched, ...account }: AccountState): MailAccount {
+  private view({
+    sealed: _sealed,
+    touched: _touched,
+    createdAt: _createdAt,
+    updatedAt: _updatedAt,
+    ...account
+  }: AccountState): MailAccount {
     return structuredClone(account);
   }
 
@@ -257,6 +275,8 @@ export class MemoryMailStore implements MailStore {
       lastOkAt: previous?.lastOkAt ?? null,
       sealed: sealToken(input.password, this.secret, 'mail-app-password'),
       touched: (this.ticks += 1),
+      createdAt: previous?.createdAt ?? this.now(),
+      updatedAt: this.now(),
     };
     this.accounts.set(row.id, row);
     return this.view(row);
@@ -290,6 +310,19 @@ export class MemoryMailStore implements MailStore {
       .map((row) => this.view(row));
   }
 
+  async unread(before: string) {
+    return [...this.accounts.values()]
+      .filter(
+        (row) =>
+          row.status === 'connected' &&
+          (row.lastOkAt ?? row.createdAt) < before &&
+          (row.lastErrorCode === null
+            ? row.updatedAt < before
+            : row.lastErrorCode !== DAILY_LIMIT_CODE),
+      )
+      .map((row) => ({ userId: row.userId, code: row.lastErrorCode }));
+  }
+
   async password(accountId: string) {
     const row = this.accounts.get(accountId);
     const sealed = row?.status === 'connected' ? row.sealed : null;
@@ -300,6 +333,7 @@ export class MemoryMailStore implements MailStore {
     const row = this.accounts.get(accountId);
     if (row?.status !== 'connected') return;
     Object.assign(row, { cursor: { ...cursor }, lastOkAt: this.now(), lastErrorCode: null });
+    row.updatedAt = this.now();
     row.touched = this.ticks += 1;
   }
 
@@ -307,6 +341,7 @@ export class MemoryMailStore implements MailStore {
     const row = this.accounts.get(accountId);
     if (row?.status !== 'connected') return false;
     row.lastErrorCode = clip(code, 64);
+    row.updatedAt = this.now();
     row.touched = this.ticks += 1;
     if (auth) row.status = 'auth_failed';
     return auth;
@@ -634,6 +669,18 @@ export class PostgresMailStore implements MailStore {
       [limit],
     );
     return rows.map(toAccount);
+  }
+
+  async unread(before: string) {
+    const rows = await this.sql.query<{ user_id: string; last_error_code: string | null }>(
+      `SELECT user_id, last_error_code FROM email_accounts
+        WHERE kind = 'imap' AND status = 'connected'
+          AND coalesce(last_ok_at, created_at) < $1::timestamptz
+          AND CASE WHEN last_error_code IS NULL THEN updated_at < $1::timestamptz
+                   ELSE last_error_code <> $2 END`,
+      [before, DAILY_LIMIT_CODE],
+    );
+    return rows.map((row) => ({ userId: row.user_id, code: row.last_error_code }));
   }
 
   async password(accountId: string) {

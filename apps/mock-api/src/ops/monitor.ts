@@ -30,7 +30,8 @@ export type OpsSignalKind =
   | 'openrouter'
   | 'model_spend'
   | 'canary'
-  | 'payments';
+  | 'payments'
+  | 'mailboxes';
 
 export const OPS_SIGNALS: readonly OpsSignalKind[] = [
   'migrations',
@@ -43,6 +44,7 @@ export const OPS_SIGNALS: readonly OpsSignalKind[] = [
   'model_spend',
   'canary',
   'payments',
+  'mailboxes',
 ];
 
 /** Состояние сигнала для страницы «Состояние» (A2). */
@@ -395,6 +397,35 @@ export class OpsMonitor {
     ) {
       this.canaryAlerted = true;
     }
+  }
+
+  /**
+   * Подключённые ящики владельцев, которые не читаются больше суток, — коды последних сбоев
+   * (`null` — почта выключена или нет базы). Неверный пароль сюда не попадает: о нём пишут владельцу.
+   */
+  async mailboxes(codes: readonly (string | null)[] | null): Promise<void> {
+    if (!codes) {
+      this.record('mailboxes', 'unknown', 'чтение почты выключено');
+      return;
+    }
+    if (codes.length === 0) {
+      this.record('mailboxes', 'ok', 'все ящики читаются');
+      return;
+    }
+    const byCode = new Map<string, number>();
+    for (const code of codes) {
+      const name = code ?? 'обхода не было';
+      byCode.set(name, (byCode.get(name) ?? 0) + 1);
+    }
+    const list = clip([...byCode].map(([name, count]) => `${name} — ${count}`).join(', '));
+    const summary = `ящиков не читается больше суток: ${codes.length} (${list})`;
+    this.record('mailboxes', 'alert', summary);
+    await this.alert(
+      'mailboxes',
+      '',
+      DAY,
+      `Почта: ${summary}. Новые письма этих владельцев в Ketner не приходят. Подробности — в логах Render по метке [mail].`,
+    );
   }
 
   /** Окончательные сбои журнала доставок за последний час, по видам (`null` — нет базы). */

@@ -369,6 +369,41 @@ test('фоновая проверка: n8n и доставки каждый ра
   assert.equal(h.sent.length, 1, 'ключ сервиса ниже порога — раз в сутки');
 });
 
+test('почта: ящики молчат больше суток — раз в сутки, без адресов; выключено или в порядке — тихо', async () => {
+  const h = harness();
+  const asked: string[] = [];
+  let codes: Array<string | null> | null = null;
+  const run = () =>
+    runOpsSweep(
+      {
+        monitor: h.monitor,
+        sql: () => null,
+        n8nHealthy: async () => null,
+        serviceKeyRemaining: async () => null,
+        unreadMailboxes: async (since) => {
+          asked.push(since);
+          return codes;
+        },
+        now: () => Date.UTC(2026, 11, 16, 10),
+      },
+      1,
+    );
+  await run();
+  assert.deepEqual(asked, ['2026-12-15T10:00:00.000Z']);
+  assert.equal(statusOf(h.monitor, 'mailboxes').state, 'unknown');
+  codes = [];
+  await run();
+  assert.equal(statusOf(h.monitor, 'mailboxes').state, 'ok');
+  assert.equal(h.sent.length, 0);
+  codes = ['<b>timeout</b>', '<b>timeout</b>', null];
+  await run();
+  await run();
+  assert.equal(statusOf(h.monitor, 'mailboxes').state, 'alert');
+  assert.equal(h.sent.length, 1);
+  assert.match(h.sent[0]!, /не читается больше суток: 3 \(.*timeout.* — 2, обхода не было — 1\)/);
+  assert.ok(!h.sent[0]!.includes('<b>timeout'), 'код экранирован');
+});
+
 test('deliveryFailuresSince: окончательные сбои доставок за час по видам (Postgres)', async (t) => {
   const sql = await openTestSql();
   if (!sql) {

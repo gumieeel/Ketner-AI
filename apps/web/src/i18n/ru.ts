@@ -1037,6 +1037,7 @@ export const ru = {
   'admin.health.signal.model_spend': 'Расход на ИИ за сутки',
   'admin.health.signal.canary': 'Канарейка (тестовый бот)',
   'admin.health.signal.payments': 'Оплата (Dodo)',
+  'admin.health.signal.mailboxes': 'Почта владельцев',
   'admin.freeBudget.title': 'Бесплатное создание сегодня (UTC)',
   'admin.freeBudget.value': '{spent} $ из {limit} $ ({percent}%)',
   'admin.freeBudget.hint':
