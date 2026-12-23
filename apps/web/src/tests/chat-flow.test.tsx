@@ -30,6 +30,15 @@ async function sendMessage(user: UserEvent, text: string): Promise<void> {
   await user.click(screen.getByRole('button', { name: SEND }));
 }
 
+/**
+ * Текст появился в ленте. Поиск и проверка — одним шагом: ответ сначала рисуется потоком, а затем
+ * узел заменяется итоговым сообщением, и найденный `findByText` узел к отдельной проверке бывал уже
+ * отсоединён — под нагрузкой тест падал, хотя текст на экране есть.
+ */
+async function expectOnScreen(text: string | RegExp): Promise<void> {
+  await waitFor(() => expect(screen.getByText(text)).toBeInTheDocument(), { timeout: 10000 });
+}
+
 /** Текст последнего ответа ассистента — так читают ленту сами тесты. */
 function lastAssistant(): Message {
   const messages = useChat.getState().messages;
@@ -50,12 +59,10 @@ describe('чат: отправка, стриминг и управление о�
     await sendMessage(user, 'Как дела?');
 
     expect(await screen.findAllByText('Как дела?')).not.toHaveLength(0);
-    expect(
-      await screen.findByText('Привет от Ketner AI', {}, { timeout: 10000 }),
-    ).toBeInTheDocument();
+    await expectOnScreen('Привет от Ketner AI');
     // Ответ получает идентификатор с сервера: сохранённое сообщение и то, что
     // видно в ленте, — одна и та же сущность.
-    expect(lastAssistant().id).toBe('assistant-1');
+    await waitFor(() => expect(lastAssistant().id).toBe('assistant-1'));
 
     // Диалог создан на сервере и получил адрес: на него ведёт ссылка в сайдбаре.
     await waitFor(() => expect(useChat.getState().activeId).toBe('conversation-1'));
@@ -129,16 +136,14 @@ describe('чат: отправка, стриминг и управление о�
 
     await sendMessage(user, 'Сломайся');
 
-    expect(await screen.findByText('Не удалось получить ответ')).toBeInTheDocument();
+    await expectOnScreen('Не удалось получить ответ');
     expect(lastAssistant().status).toBe('error');
     await waitFor(() => expect(useChat.getState().streaming).toBe(false));
 
     const retryBtn = await screen.findByRole('button', { name: 'Повторить' });
     await user.click(retryBtn);
 
-    expect(
-      await screen.findByText('Ответ со второй попытки', {}, { timeout: 8000 }),
-    ).toBeInTheDocument();
+    await expectOnScreen('Ответ со второй попытки');
     await waitFor(() => expect(screen.queryByText('Не удалось получить ответ')).toBeNull());
     expect(api.completions).toBe(2);
   });
@@ -148,11 +153,11 @@ describe('чат: отправка, стриминг и управление о�
     const user = setupChat();
 
     await sendMessage(user, 'Вопрос');
-    expect(await screen.findByText('Первый ответ')).toBeInTheDocument();
+    await expectOnScreen('Первый ответ');
 
     await user.click(screen.getByRole('button', { name: 'Сгенерировать заново' }));
 
-    expect(await screen.findByText('Второй ответ')).toBeInTheDocument();
+    await expectOnScreen('Второй ответ');
     expect(screen.queryByText('Первый ответ')).toBeNull();
     expect(useChat.getState().messages).toHaveLength(2);
     expect(api.completions).toBe(2);
@@ -163,7 +168,7 @@ describe('чат: отправка, стриминг и управление о�
     const user = setupChat();
 
     await sendMessage(user, 'Первый вопрос');
-    expect(await screen.findByText('Первый ответ')).toBeInTheDocument();
+    await expectOnScreen('Первый ответ');
 
     await user.click(screen.getByRole('button', { name: 'Редактировать сообщение' }));
     const editor = screen.getByLabelText('Редактировать сообщение');
@@ -171,7 +176,7 @@ describe('чат: отправка, стриминг и управление о�
     await user.type(editor, 'Уточнённый вопрос');
     await user.click(screen.getByRole('button', { name: 'Сохранить и отправить' }));
 
-    expect(await screen.findByText('Второй ответ')).toBeInTheDocument();
+    await expectOnScreen('Второй ответ');
     expect(screen.queryByText('Первый ответ')).toBeNull();
     // Заголовок диалога в шапке и сайдбаре сервер не меняет: важно, что в ленте
     // осталось только новое сообщение.
@@ -210,7 +215,7 @@ describe('чат: отправка, стриминг и управление о�
     expect(screen.getByRole('button', { name: 'Выбрать модель' })).toHaveTextContent(/Ketner Pro/);
 
     await sendMessage(user, 'Вопрос');
-    expect(await screen.findByText('Готово')).toBeInTheDocument();
+    await expectOnScreen('Готово');
     expect(api.completionBodies[0].modelId).toBe('ketner-pro');
   });
 
@@ -235,7 +240,7 @@ describe('чат: отправка, стриминг и управление о�
     await sendMessage(user, 'Начало генерации в первом');
     // Не ждём полного ответа, а переключаемся на второй чат
     await user.click(await screen.findByRole('link', { name: 'Второй чат' }));
-    expect(await screen.findByText('Сообщение во втором')).toBeInTheDocument();
+    await expectOnScreen('Сообщение во втором');
 
     // Ждём, пока первый диалог в фоне завершит генерацию
     await waitFor(() =>
@@ -244,7 +249,7 @@ describe('чат: отправка, стриминг и управление о�
 
     // Возвращаемся в первый диалог
     await user.click(await screen.findByRole('link', { name: 'Начало генерации в первом' }));
-    expect(await screen.findByText('Фоновый ответ без прерывания')).toBeInTheDocument();
+    await expectOnScreen('Фоновый ответ без прерывания');
   });
 
   it('все модели каталога открыты без покупки: нет замков и бейджей тарифов, выбор платной модели сохраняется', async () => {
@@ -294,7 +299,7 @@ describe('чат: отправка, стриминг и управление о�
     // Запрос ушёл на сервер: клиент сам кредиты не считает и модель не блокирует
     await waitFor(() => expect(api.completions).toBe(1));
     expect(api.completionBodies[0].modelId).toBe('claude-opus-5.5');
-    expect(await screen.findByText('Нужны кредиты')).toBeInTheDocument();
+    await expectOnScreen('Нужны кредиты');
     expect(
       screen.getByText('Не хватает кредитов. Пополните баланс, чтобы продолжить.'),
     ).toBeInTheDocument();
@@ -333,9 +338,7 @@ describe('чат: отправка, стриминг и управление о�
 
     await sendMessage(user, 'Реши задачу');
 
-    expect(
-      await screen.findByText('Ответ рабочей модели', {}, { timeout: 10000 }),
-    ).toBeInTheDocument();
+    await expectOnScreen('Ответ рабочей модели');
     await waitFor(() => expect(lastAssistant().status).toBe('complete'));
     expect(usePreferences.getState().chatModelId).toBe('auto');
     expect(lastAssistant().modelId).toBe('ketner-pro');
@@ -389,7 +392,7 @@ describe('чат: отправка, стриминг и управление о�
     await waitFor(() => expect(usePreferences.getState().chatModelId).toBe('auto'));
 
     await sendMessage(user, 'Вопрос');
-    expect(await screen.findByText('Готово')).toBeInTheDocument();
+    await expectOnScreen('Готово');
   });
 
   it('когда сервер отказывает бесплатному аккаунту, ответ — ошибка в чате, окна покупки кредитов нет', async () => {
@@ -417,7 +420,7 @@ describe('чат: отправка, стриминг и управление о�
     // Второе сервер отклоняет (429 rate_limited): пакеты не продаются (задача 0b) — окна покупки нет,
     // в чате — ответ сервера.
     await sendMessage(user, 'Второе сообщение');
-    expect(await screen.findByText(/Сообщения на это время закончились/)).toBeInTheDocument();
+    await expectOnScreen(/Сообщения на это время закончились/);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

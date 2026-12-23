@@ -106,7 +106,13 @@ function requestsView(decision: TierDecision) {
 
 /** С владельца за один ответ бота не списывается больше, $ (≈ 30 кредитов). */
 export const BOT_REPLY_CAP_USD = 0.03;
-export const BOT_REPLY_TOKENS = 600;
+/**
+ * Потолок ответа модели, токенов — вместе с рассуждениями. При 600 рассуждающая модель (GLM-5.3)
+ * тратила весь потолок на рассуждения, и клиент видел «Не получилось ответить». Не меньше, чем в
+ * «Проверке агента» (`TEST_ANSWER_TOKENS`): иначе в проверке ответ есть, а у клиента нет. Краткость
+ * ответа задаёт промпт, цену — `BOT_REPLY_CAP_USD`.
+ */
+export const BOT_REPLY_TOKENS = 1500;
 /** Сколько последних сообщений диалога видит бот. */
 export const BOT_HISTORY = 12;
 export const BOT_LIMITS = {
