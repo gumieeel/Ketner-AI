@@ -53,6 +53,22 @@ export function telegramBusinessEnabled(): boolean {
   return enabledOverride ?? parseTelegramBusinessEnabled(process.env.TELEGRAM_BUSINESS_ENABLED);
 }
 
+let autoOverride: boolean | null = null;
+
+/** Только для тестов: режим «Сам» включён / выключен; `null` — по окружению. */
+export function setTelegramBusinessAutoForTests(value: boolean | null): void {
+  autoOverride = value;
+}
+
+/**
+ * Выключатель режима «Сам» в личных чатах (шаг 1d): `TELEGRAM_BUSINESS_AUTO` = `on`. Выключен —
+ * подключения в режиме «Сам» отвечают черновиками, включить «Сам» нельзя. По умолчанию выключен:
+ * включает владелец после проверки 1b (видит ли бот сообщения владельца) и 1d.
+ */
+export function telegramBusinessAutoEnabled(): boolean {
+  return autoOverride ?? parseTelegramBusinessEnabled(process.env.TELEGRAM_BUSINESS_AUTO);
+}
+
 /** `allowed_updates` для setWebhook и getUpdates. */
 export function botAllowedUpdates(businessEnabled: boolean): string[] {
   return businessEnabled

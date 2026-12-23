@@ -3,11 +3,14 @@ import test from 'node:test';
 import { defaultConfig } from '../builder/service.js';
 import type { Solution } from '../builder/types.js';
 import { getDiscoveryStores } from '../discovery/runtime.js';
-import { setTelegramBusinessEnabledForTests } from '../telegram/business-observer.js';
+import {
+  setTelegramBusinessAutoForTests,
+  setTelegramBusinessEnabledForTests,
+} from '../telegram/business-observer.js';
 import { readJson, startTestServer, type TestServer } from '../testing/server.js';
 import { signupAndVerify } from '../testing/signup.js';
 import type { AuthSession } from '../types.js';
-import { connectionRef } from './telegram-business.js';
+import { AUTO_AFTER_APPROVED, connectionRef } from './telegram-business.js';
 
 /**
  * Шаг 1c-3 (docs/PRODUCT_V2.md, 1.3): карточка «Мой Telegram» — только своему владельцу, без id
@@ -19,6 +22,7 @@ async function setup(t: test.TestContext, enabled = true) {
   const server = await startTestServer();
   t.after(async () => {
     setTelegramBusinessEnabledForTests(null);
+    setTelegramBusinessAutoForTests(null);
     await server.close();
   });
   return server;
@@ -102,6 +106,7 @@ interface Card {
     mode: string;
     agent: { id: string; name: string } | null;
     problem: string | null;
+    auto: { blocked: string | null; approvedDrafts: number; needed: number };
     ignoredChats: Array<{ chatId: number; reason: string; hasConversation: boolean }>;
   }>;
 }
@@ -173,7 +178,7 @@ test('карточка: подключение владельца, агент, �
   assert.equal((await call(server, stranger, 'DELETE', `/${ref}/ignored/501`)).status, 404);
 });
 
-test('агент и режим: только свой агент для клиентов; «Сам» пока нельзя', async (t) => {
+test('агент и режим: только свой агент для клиентов', async (t) => {
   const server = await setup(t);
   const owner = await signup(server, 'tgb-patch');
   const stranger = await signup(server, 'tgb-patch-x');
@@ -188,7 +193,7 @@ test('агент и режим: только свой агент для клие
   const card = await readJson<Card>(await call(server, owner, 'GET', ''));
   assert.equal(card.connections[0]!.problem, 'off');
 
-  assert.equal((await call(server, owner, 'PATCH', `/${ref}`, { mode: 'auto' })).status, 400);
+  assert.equal((await call(server, owner, 'PATCH', `/${ref}`, { mode: 'sam' })).status, 400);
   assert.equal((await call(server, owner, 'PATCH', `/${ref}`, {})).status, 400);
   assert.equal(
     (await call(server, owner, 'PATCH', `/${ref}`, { solutionId: foreign })).status,
@@ -208,6 +213,118 @@ test('агент и режим: только свой агент для клие
   const after = await readJson<Card>(await call(server, owner, 'GET', ''));
   assert.equal(after.connections[0]!.agent, null);
   assert.equal(after.connections[0]!.problem, 'no_agent');
+});
+
+test('1d «Сам»: выключатель, агент, Ketner видел владельца; меньше 20 черновиков — только с подтверждением', async (t) => {
+  const server = await setup(t);
+  const owner = await signup(server, 'tgb-auto');
+  const agent = await createAgent(owner, 'Агент');
+  const { ref, CONNECTION } = await connect(owner, agent);
+  const refusal = async (body: unknown) => {
+    const response = await call(server, owner, 'PATCH', `/${ref}`, body);
+    assert.equal(response.status, 409);
+    return (await readJson<{ error: { code: string; details?: Record<string, number> } }>(response))
+      .error;
+  };
+  const autoOf = async () =>
+    (await readJson<Card>(await call(server, owner, 'GET', ''))).connections[0]!.auto;
+
+  // Выключатель `TELEGRAM_BUSINESS_AUTO` выключен (по умолчанию).
+  assert.deepEqual(await autoOf(), {
+    blocked: 'switched_off',
+    approvedDrafts: 0,
+    needed: AUTO_AFTER_APPROVED,
+  });
+  assert.equal((await refusal({ mode: 'auto', confirm: true })).code, 'auto_switched_off');
+
+  setTelegramBusinessAutoForTests(true);
+  // Ketner ещё не видел, как владелец пишет клиентам сам: пауза не сработает — нельзя.
+  assert.equal((await autoOf()).blocked, 'owner_unseen');
+  assert.equal((await refusal({ mode: 'auto', confirm: true })).code, 'auto_owner_unseen');
+  await getDiscoveryStores()!.businessChats!.noteOwnerOutbound(
+    CONNECTION,
+    701,
+    new Date().toISOString(),
+  );
+  assert.equal((await autoOf()).blocked, null);
+
+  // Черновиков без правок меньше 20 — нужно подтверждение предупреждения.
+  const unconfirmed = await refusal({ mode: 'auto' });
+  assert.equal(unconfirmed.code, 'auto_needs_confirm');
+  assert.deepEqual(unconfirmed.details, { approvedDrafts: 0, needed: AUTO_AFTER_APPROVED });
+  const on = await call(server, owner, 'PATCH', `/${ref}`, { mode: 'auto', confirm: true });
+  assert.equal(on.status, 200);
+  assert.equal((await readJson<{ mode: string }>(on)).mode, 'auto');
+  const card = await readJson<Card>(await call(server, owner, 'GET', ''));
+  assert.equal(card.connections[0]!.mode, 'auto');
+  assert.equal(card.connections[0]!.problem, null);
+
+  // 20 черновиков в личных чатах ушли без правок — подтверждение не нужно.
+  assert.equal((await call(server, owner, 'PATCH', `/${ref}`, { mode: 'draft' })).status, 200);
+  const builder = getDiscoveryStores()!.builder;
+  const now = new Date().toISOString();
+  const conversation = { id: `conv-${Math.random().toString(36).slice(2, 10)}` };
+  await builder.createConversation({
+    id: conversation.id,
+    solutionId: agent,
+    ownerId: owner.user.id,
+    visitorId: 'tgb:701',
+    messageCount: 0,
+    createdAt: now,
+    updatedAt: now,
+  });
+  for (let i = 0; i < AUTO_AFTER_APPROVED; i++) {
+    const id = `dr${String(i).padStart(2, '0')}${'a'.repeat(22)}`;
+    await builder.createDraft({
+      id,
+      ownerId: owner.user.id,
+      solutionId: agent,
+      conversationId: conversation.id,
+      questionMessageId: `q-${i}`,
+      content: 'Ответ',
+      offerContact: false,
+      status: 'pending',
+      decideUntil: new Date(Date.now() + 3_600_000).toISOString(),
+      decidedAt: null,
+      sentMessageId: null,
+      ownerChat: null,
+      editPromptMessageId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const decided = await builder.decideDraft(owner.user.id, id, 'sent', {
+      id: `m-${i}-${conversation.id}`,
+      conversationId: conversation.id,
+      solutionId: agent,
+      ownerId: owner.user.id,
+      role: 'assistant',
+      content: 'Ответ',
+      model: null,
+      offerContact: false,
+      reviewed: 'sent',
+      creditsUsd: 0,
+      status: 'complete',
+      createdAt: now,
+    });
+    assert.equal(decided.ok, true);
+  }
+  assert.equal((await autoOf()).approvedDrafts, AUTO_AFTER_APPROVED);
+  assert.equal((await call(server, owner, 'PATCH', `/${ref}`, { mode: 'auto' })).status, 200);
+
+  // Смена агента выключает «Сам»: нового агента владелец ещё не проверял. Отказ ничего не меняет.
+  const second = await createAgent(owner, 'Второй');
+  assert.equal((await refusal({ mode: 'auto', solutionId: second })).code, 'auto_needs_confirm');
+  const kept = (await readJson<Card>(await call(server, owner, 'GET', ''))).connections[0]!;
+  assert.equal(kept.agent?.id, agent);
+  assert.equal(kept.mode, 'auto');
+  const same = await call(server, owner, 'PATCH', `/${ref}`, { solutionId: agent });
+  assert.equal((await readJson<{ mode: string }>(same)).mode, 'auto', 'тот же агент');
+  const switched = await call(server, owner, 'PATCH', `/${ref}`, { solutionId: second });
+  assert.equal((await readJson<{ mode: string }>(switched)).mode, 'draft');
+
+  // Без агента «Сам» не включить.
+  assert.equal((await call(server, owner, 'PATCH', `/${ref}`, { solutionId: null })).status, 200);
+  assert.equal((await refusal({ mode: 'auto', confirm: true })).code, 'auto_no_agent');
 });
 
 test('«отвечать в этом чате» — агент берётся за чат; «не отвечать» из разговора — чат исключён', async (t) => {

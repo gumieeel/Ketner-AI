@@ -208,8 +208,16 @@ export interface BuilderStore {
   listPendingDrafts(ownerId: string, solutionId: string): Promise<BotReplyDraft[]>;
   /** Время последнего черновика разговора (Telegram: «Ответ проверяет сотрудник» раз в час). */
   lastDraftAt(solutionId: string, conversationId: string): Promise<string | null>;
-  /** Черновики решения с `since`: всего и отправлено без правок (кабинет, «пора выключать»). */
-  draftStats(solutionId: string, since: string): Promise<{ total: number; sentAsIs: number }>;
+  /**
+   * Черновики решения с `since`: всего и отправлено без правок (кабинет, «пора выключать»).
+   * `visitorPrefix` — только разговоры с таким началом id посетителя (`tgb:` — личный Telegram,
+   * порог режима «Сам», шаг 1d).
+   */
+  draftStats(
+    solutionId: string,
+    since: string,
+    visitorPrefix?: string,
+  ): Promise<{ total: number; sentAsIs: number }>;
   /**
    * Решение владельца одной командой (раздел 2, «Атомарность»): ждущий черновик с действующим
    * сроком становится `sent`/`edited`, ответ `message` записывается в разговор. Иначе — причина:
@@ -843,9 +851,14 @@ export class MemoryBuilderStore implements BuilderStore {
     return last;
   }
 
-  async draftStats(solutionId: string, since: string) {
+  async draftStats(solutionId: string, since: string, visitorPrefix?: string) {
     const recent = [...this.drafts.values()].filter(
-      (item) => item.solutionId === solutionId && item.createdAt >= since,
+      (item) =>
+        item.solutionId === solutionId &&
+        item.createdAt >= since &&
+        (visitorPrefix === undefined ||
+          (this.conversations.get(item.conversationId)?.visitorId.startsWith(visitorPrefix) ??
+            false)),
     );
     return {
       total: recent.length,
@@ -2092,11 +2105,15 @@ export class PostgresBuilderStore implements BuilderStore {
     return rows[0]?.at ? iso(rows[0].at) : null;
   }
 
-  async draftStats(solutionId: string, since: string) {
+  async draftStats(solutionId: string, since: string, visitorPrefix?: string) {
     const rows = await this.db.query<{ total: number | string; sent: number | string }>(
       `SELECT count(*) AS total, count(*) FILTER (WHERE status = 'sent') AS sent
-         FROM bot_reply_drafts WHERE solution_id = $1 AND created_at >= $2::timestamptz`,
-      [solutionId, since],
+         FROM bot_reply_drafts
+        WHERE solution_id = $1 AND created_at >= $2::timestamptz
+          AND ($3::text IS NULL OR conversation_id IN (
+                SELECT id FROM bot_conversations
+                 WHERE solution_id = $1 AND left(visitor_id, length($3::text)) = $3::text))`,
+      [solutionId, since, visitorPrefix ?? null],
     );
     return { total: Number(rows[0]?.total ?? 0), sentAsIs: Number(rows[0]?.sent ?? 0) };
   }
