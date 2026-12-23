@@ -5,10 +5,9 @@ import { openTestSql } from '../testing/sql.js';
 import { runMigrations } from './migrate.js';
 import { MIGRATIONS } from './migration-list.js';
 
-// 0028 (docs/product-v2/0028_email_triage.proposal.sql) одобрена владельцем в принципе 19.12.2026,
-// но в migration-list.ts её ещё нет: туда — отдельным PR «migration 0028» после резервной копии
-// (docs/PRODUCT_V2.md, 2.8). Тест: предложение применяется поверх списка миграций; ограничения
-// ящиков и писем; сроки хранения 30 / 180 дней — запросами, которыми их будет выполнять обход;
+// 0028 (docs/product-v2/0028_email_triage.proposal.sql, docs/PRODUCT_V2.md, 2.4, шаг 2a) одобрена
+// владельцем в принципе 19.12.2026. Тест: запись в списке дословно совпадает с предложением; в
+// Postgres — ограничения ящиков и писем; сроки хранения 30 / 180 дней — запросами, которыми их будет выполнять обход;
 // однократный учёт обращения; откат и повторное применение.
 const doc = (name: string) =>
   readFileSync(new URL(`../../../../docs/product-v2/${name}`, import.meta.url), 'utf8');
@@ -19,12 +18,24 @@ const ACCOUNT = `ma${'a'.repeat(24)}`;
 const IMAP = `ma${'c'.repeat(24)}`;
 const SEALED = 'v1.aaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbb.cccccccccccc';
 
-test('0028: в migration-list.ts её нет — только предложение', () => {
-  assert.ok(!MIGRATIONS.some((migration) => /email_(accounts|messages)/.test(migration.sql)));
-  assert.ok(!MIGRATIONS.some((migration) => migration.id.startsWith('0028')));
+const MARKER = '-- 1. Ящики владельца.';
+
+test('0028: после 0027 и последняя, текст дословно совпадает с одобренным', () => {
+  const index = MIGRATIONS.findIndex((migration) => migration.id === '0028_email_triage');
+  const entry = MIGRATIONS[index]!;
+  assert.equal(MIGRATIONS[index - 1]?.id, '0027_sales_followups');
+  assert.equal(index, MIGRATIONS.length - 1);
+  assert.ok(proposal.includes(MARKER));
+  const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
+  assert.equal(entry.sql.slice(entry.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);
+  // Других миграций с этими таблицами нет.
+  assert.equal(
+    MIGRATIONS.filter((migration) => /email_(accounts|messages)/.test(migration.sql)).length,
+    1,
+  );
 });
 
-test('0028 в Postgres (предложение поверх списка миграций): ящики и письма, сроки хранения; откат', async (t) => {
+test('0028 в Postgres: ящики и письма, сроки хранения; откат', async (t) => {
   const sql = await openTestSql();
   if (!sql) {
     t.skip('нет PGlite и TEST_DATABASE_URL');
@@ -35,8 +46,6 @@ test('0028 в Postgres (предложение поверх списка миг�
   const q = <T = Record<string, unknown>>(text: string) => sql.runner.query<T>(text, []);
   const rejects = (label: string, text: string) =>
     assert.rejects(() => q(text), /violates|duplicate key|invalid input/, label);
-
-  await q(proposal);
 
   // Ящики: IMAP — с провайдером, адресом и паролем приложения; пароль стирается при отключении.
   await q(`INSERT INTO email_accounts (id, user_id, kind, inbound_local, status)
@@ -72,6 +81,31 @@ test('0028 в Postgres (предложение поверх списка миг�
     `UPDATE email_accounts SET inbound_local = 'salon-zzzzzzzz' WHERE id = '${IMAP}'`,
   );
 
+  // Один ящик подключён один раз, без учёта регистра; отключённый не мешает подключить снова.
+  const again = (letter: string, user = 'u-a') =>
+    `INSERT INTO email_accounts (id, user_id, kind, provider, address, secret_enc, status)
+     VALUES ('ma${letter.repeat(24)}', '${user}', 'imap', 'yandex', 'Owner@Example.com', '${SEALED}', 'connected')`;
+  await rejects('тот же ящик второй раз', again('d'));
+  await q(again('d', 'u-b'));
+  await q(
+    `UPDATE email_accounts SET status = 'disconnected', secret_enc = NULL WHERE user_id = 'u-b'`,
+  );
+  await q(again('e', 'u-b'));
+
+  // Агент ящика — только существующий; удалили агента — ящик остаётся без него.
+  await q(`INSERT INTO solutions (id, user_id, type, status, name, current_version, template)
+           VALUES ('sol-1', 'u-a', 'customer_bot', 'draft', 'Агент', 1, 'support_bot')`);
+  await rejects(
+    'несуществующий агент',
+    `UPDATE email_accounts SET solution_id = 'sol-none' WHERE id = '${IMAP}'`,
+  );
+  await q(`UPDATE email_accounts SET solution_id = 'sol-1' WHERE id = '${IMAP}'`);
+  await q(`DELETE FROM solutions WHERE id = 'sol-1'`);
+  const [orphan] = await q<{ solution_id: string | null; status: string }>(
+    `SELECT solution_id, status FROM email_accounts WHERE id = '${IMAP}'`,
+  );
+  assert.deepEqual(orphan, { solution_id: null, status: 'connected' });
+
   // Письма: повторная доставка — одна строка; черновик только вместе с состоянием ответа.
   const message = (id: string, key: string, receivedDaysAgo: number, extra = `'none', NULL`) =>
     `INSERT INTO email_messages (id, account_id, user_id, message_key, received_at, from_address,
@@ -86,6 +120,8 @@ test('0028 в Postgres (предложение поверх списка миг�
     'текст черновика без состояния',
     message(id('b'), 'b'.repeat(64), 1, `'none', 'Добрый день!'`),
   );
+  await rejects('пустой адрес для ответа', `UPDATE email_messages SET reply_to = ''`);
+  await q(`UPDATE email_messages SET reply_to = 'daria@example.com' WHERE id = '${id('a')}'`);
   await rejects('неверный ключ письма', message(id('b'), 'not-a-sha256', 1));
   await rejects(
     'неизвестная категория',

@@ -17,11 +17,11 @@ const rollback = doc('0027_sales_followups.rollback.sql');
 
 const MARKER = '-- 1. Этап продажи и отказ клиента от напоминаний — у разговора.';
 
-test('0027: после 0026 и последняя, текст дословно совпадает с одобренным', () => {
+test('0027: после 0026, следом 0028, текст дословно совпадает с одобренным', () => {
   const index = MIGRATIONS.findIndex((migration) => migration.id === '0027_sales_followups');
   const entry = MIGRATIONS[index]!;
   assert.equal(MIGRATIONS[index - 1]?.id, '0026_telegram_business');
-  assert.equal(index, MIGRATIONS.length - 1);
+  assert.equal(MIGRATIONS[index + 1]?.id, '0028_email_triage');
   assert.ok(proposal.includes(MARKER));
   const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
   assert.equal(entry.sql.slice(entry.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);
