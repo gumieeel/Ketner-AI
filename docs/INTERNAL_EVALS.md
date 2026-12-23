@@ -15,6 +15,7 @@
 | Агент для клиентов | `scripts/eval-agent.ts`, `builder/fixtures/eval-agent/`       | 40 разговоров: `dev.json`                                                                                                                                                       | 4 разговора: `holdout.json` (раздел 2)  |
 | Проверка «личное»  | `scripts/eval-personal.ts`, `builder/fixtures/eval-personal/` | 24 первых сообщения в личный Telegram владельца: `dev.json`                                                                                                                     | 8 сообщений: `holdout.json`             |
 | Текст напоминаний  | `scripts/eval-followup.ts`, `builder/fixtures/eval-followup/` | 12 разговоров, где клиент замолчал: `dev.json`                                                                                                                                  | 4 разговора: `holdout.json`             |
+| Разбор почты       | `scripts/eval-mail.ts`, `mail/fixtures/eval-mail/`            | 23 письма: категория, суть, задачи, суммы, сроки и черновик ответа: `dev.json`                                                                                                  | 6 писем: `holdout.json`                 |
 
 Агентский набор:
 
@@ -208,6 +209,8 @@ npm run eval:discovery -- --configs new --limit-usd 2 --out <папка>
 - анализ: `--configs old,new,luna-low,luna-medium`;
 - текст напоминаний: `npm run eval:followup -- --limit-usd 0.05 --out <папка>`; `--template` — с чем
   сравнивать;
+- разбор почты: `npm run eval:mail -- --limit-usd 0.1 --out <папка>`. Строгие условия (`expect`) сверяет
+  код, суть и черновик — судья. Судья не ответил по всем критериям — `error`, а не промах;
 - «личное»: `npm run eval:personal -- --limit-usd 0.05 --out <папка>`; по отложенной части — только
   счёт (ни id, ни ответов ни в выводе, ни в JSON).
 
@@ -223,6 +226,7 @@ npm run eval:discovery -- --configs new --limit-usd 2 --out <папка>
 | Набор анализа, 13 случаев, `new` | $0.70–0.85 |
 | Набор анализа с отложенными (16) | около $1.0 |
 | Набор «личное», 32 сообщения     | $0.0015    |
+| Набор «почта», 29 писем (23.12)  | $0.03–0.04 |
 
 ## 5. Первые результаты (14.12.2026)
 
