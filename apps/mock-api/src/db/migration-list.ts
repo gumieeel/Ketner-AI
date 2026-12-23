@@ -1890,6 +1890,9 @@ CREATE TABLE email_messages (
   received_at timestamptz NOT NULL,
   from_address text NOT NULL CHECK (char_length(from_address) BETWEEN 3 AND 320),
   from_name text CHECK (from_name IS NULL OR char_length(from_name) <= 200),
+  -- Reply-To, если он есть и отличается от отправителя: форма сайта шлёт заявку с no-reply@, а почту
+  -- клиента кладёт сюда. Ответ уходит на reply_to, без него — на from_address.
+  reply_to text CHECK (reply_to IS NULL OR char_length(reply_to) BETWEEN 3 AND 320),
   subject text CHECK (subject IS NULL OR char_length(subject) <= 500),
   -- Текст письма без цитат и подписи, не длиннее 8 000 символов (раздел 2.5).
   body_text text CHECK (body_text IS NULL OR char_length(body_text) <= 8000),

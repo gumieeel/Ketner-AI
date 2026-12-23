@@ -106,6 +106,8 @@ test('0028 в Postgres: ящики и письма, сроки хранения;
     'текст черновика без состояния',
     message(id('b'), 'b'.repeat(64), 1, `'none', 'Добрый день!'`),
   );
+  await rejects('пустой адрес для ответа', `UPDATE email_messages SET reply_to = ''`);
+  await q(`UPDATE email_messages SET reply_to = 'daria@example.com' WHERE id = '${id('a')}'`);
   await rejects('неверный ключ письма', message(id('b'), 'not-a-sha256', 1));
   await rejects(
     'неизвестная категория',
