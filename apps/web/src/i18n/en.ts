@@ -2615,6 +2615,20 @@ export const en: Record<TranslationKey, string> = {
   'telegramBusiness.auto.offNotice': 'Done: the agent drafts replies again.',
   'telegramBusiness.auto.paused':
     'Replies without a check are currently switched off in Ketner: the agent prepares drafts.',
+  'telegramBusiness.followups.title': 'Remind customers who went quiet',
+  'telegramBusiness.followups.on': 'Reminders for quiet customers are on',
+  'telegramBusiness.followups.firstAuto':
+    'If a customer has not answered the agent for about a day, the agent sends one polite reminder on its own.',
+  'telegramBusiness.followups.firstDraft':
+    'If a customer has not answered the agent for about a day, Ketner suggests a reminder. It goes out after you press “Send”.',
+  'telegramBusiness.followups.later':
+    'After 3 and 7 days Ketner prepares the text and you send it yourself.',
+  'telegramBusiness.followups.stop':
+    'Only between 9:00 and 20:00. Once the customer replies, books or asks you to stop, reminders end.',
+  'telegramBusiness.followups.turnOn': 'Turn on reminders',
+  'telegramBusiness.followups.turnOff': 'Turn off reminders',
+  'telegramBusiness.followups.onNotice': 'Reminders are on.',
+  'telegramBusiness.followups.offNotice': 'Reminders are off.',
   'telegramBusiness.problem.notLinked':
     'Ketner found no account for this Telegram. Sign in with Telegram or link it in settings.',
   'telegramBusiness.problem.noRights':
@@ -3926,6 +3940,7 @@ export const en: Record<TranslationKey, string> = {
   'inbox.replyUntil': 'back to the agent at {time}',
   'inbox.kind.draft': 'Agent suggests a reply',
   'inbox.kind.booking': 'Booking needs a decision',
+  'inbox.kind.followup': 'Customer went quiet',
   'inbox.kind.reply': 'Customer is waiting for you',
   'inbox.kind.lead': 'New lead',
   'inbox.customer': 'Customer wrote',
@@ -3934,11 +3949,21 @@ export const en: Record<TranslationKey, string> = {
   'inbox.booking.reschedule': 'Reschedule: {service}, to {time}',
   'inbox.booking.cancel': 'Cancellation: {service}, {time}',
   'inbox.booking.customer': 'Customer: {name}',
+  'inbox.followup.text': 'Reminder',
+  'inbox.followup.ownerHint': 'You send this reminder: copy the text and paste it into the chat.',
+  'inbox.followup.copy': 'Copy',
+  'inbox.followup.copied': 'Copied',
+  'inbox.followup.openChat': 'Open chat',
+  'inbox.followup.ownerSent': 'I sent it',
+  'inbox.followup.dismiss': 'Stop reminders',
   'inbox.openConversation': 'Open conversation',
   'inbox.openAgent': 'Open agent',
   'inbox.done.sent': 'Reply sent to the customer.',
   'inbox.done.released': 'The agent is handling the conversation again.',
   'inbox.done.lead': 'Lead marked as handled.',
+  'inbox.done.followupSent': 'Reminder sent to the customer.',
+  'inbox.done.followupOwnerSent': 'Marked: you sent it yourself.',
+  'inbox.done.followupDismissed': 'No more reminders in this conversation.',
   'inbox.empty.title': 'Nothing is waiting for you',
   'inbox.empty.text':
     'Reply drafts, bookings to confirm, conversations where a customer needs a person and new leads will show up here. The page refreshes by itself.',

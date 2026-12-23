@@ -253,6 +253,58 @@ describe('карточка «Мой Telegram» (Telegram Business)', () => {
     expect(screen.getByText(/отвечает этот агент — черновиками/)).toBeVisible();
   });
 
+  it('напоминания: переключатель агента; закрыто в Ketner, выключен или чужой агент — блока нет', async () => {
+    signIn();
+    const mine = { agent: AGENTS[0]!, followups: { available: true, enabled: false } };
+    let state = connection(mine);
+    const calls = stubFetch((call) => {
+      if (call.method === 'PUT') {
+        const { followups } = call.body as { followups: { enabled: boolean } };
+        state = connection({
+          ...mine,
+          mode: state.mode,
+          followups: { available: true, ...followups },
+        });
+        return json(200, {});
+      }
+      return json(200, card([state]));
+    });
+    const { unmount } = renderCard();
+    const block = within(await screen.findByTestId('telegram-business-followups'));
+    expect(block.getByText(/уйдёт оно после вашего «Отправить»/)).toBeVisible();
+    fireEvent.click(block.getByRole('button', { name: 'Включить напоминания' }));
+    expect(await screen.findByText('Напоминания включены.')).toBeVisible();
+    const saved = calls.find((call) => call.method === 'PUT');
+    expect(saved?.path).toBe('/api/solutions/b1/bot');
+    expect(saved?.body).toEqual({ followups: { enabled: true } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Выключить напоминания' }));
+    expect(await screen.findByText('Напоминания выключены.')).toBeVisible();
+    unmount();
+
+    // «Сам»: первое напоминание уйдёт без вопроса — так и сказано.
+    state = connection({
+      ...mine,
+      mode: 'auto',
+      auto: { blocked: null, approvedDrafts: 20, needed: 20 },
+    });
+    const auto = renderCard();
+    expect(await screen.findByText(/один раз вежливо напомнит о себе сам/)).toBeVisible();
+    auto.unmount();
+
+    for (const hidden of [
+      { ...mine, followups: { available: false, enabled: true } },
+      { ...mine, followups: undefined },
+      { ...mine, mode: 'off' },
+      { ...mine, agent: AGENTS[1]! },
+    ]) {
+      state = connection(hidden);
+      const view = renderCard();
+      await screen.findByTestId('telegram-business-connection');
+      expect(screen.queryByTestId('telegram-business-followups')).toBeNull();
+      view.unmount();
+    }
+  });
+
   it('исключённые чаты: «Открыть в Telegram» по id и «Отвечать в этом чате»; ошибка сервера — его текстом', async () => {
     signIn();
     let ignored = [

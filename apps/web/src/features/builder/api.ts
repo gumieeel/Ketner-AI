@@ -78,6 +78,8 @@ export interface BotSettings {
    * Нет поля — выключен.
    */
   draftMode?: { enabled: boolean; minutes: number };
+  /** Напоминания замолчавшему клиенту в личном Telegram; нет поля — выключены. */
+  followups?: { enabled: boolean };
 }
 
 export const DRAFT_MINUTES = { min: 5, max: 120, default: 15 } as const;
@@ -1141,6 +1143,21 @@ export type InboxItem =
       decideUntil: string;
     })
   | (InboxBase & {
+      /** Напоминание замолчавшему клиенту личного Telegram. */
+      kind: 'followup';
+      id: string;
+      conversationId: string;
+      channel: ConversationChannel;
+      step: 1 | 2 | 3;
+      /** `bot` — уйдёт по вашему «Отправить»; `owner` — отправляете вы сами в своём чате. */
+      delivery: 'bot' | 'owner';
+      question: string;
+      proposal: string;
+      /** Чат с клиентом в приложении Telegram. */
+      chatUrl: string | null;
+      decideUntil: string;
+    })
+  | (InboxBase & {
       kind: 'reply';
       conversationId: string;
       channel: ConversationChannel;
@@ -1161,9 +1178,21 @@ export type InboxItem =
 
 export interface InboxView {
   items: InboxItem[];
-  counts: { draft: number; booking: number; reply: number; lead: number };
+  counts: { draft: number; booking: number; followup: number; reply: number; lead: number };
   /** Карточек больше, чем показано. */
   truncated: boolean;
+}
+
+/**
+ * Напоминание замолчавшему клиенту: `send` — отправить от вашего имени, `owner-sent` — вы отправили
+ * сами, `dismiss` — больше не напоминать в этом разговоре.
+ */
+export async function decideFollowup(
+  id: string,
+  followupId: string,
+  action: 'send' | 'owner-sent' | 'dismiss',
+): Promise<void> {
+  await call(`/${enc(id)}/followups/${enc(followupId)}/${action}`, { method: 'POST' });
 }
 
 /** Лента «Входящих»: сначала то, у чего есть срок, по сроку; затем новые первыми. */

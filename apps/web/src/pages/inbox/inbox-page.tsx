@@ -15,6 +15,7 @@ import { buttonClasses } from '@/components/ui/button-classes';
 import { Spinner } from '@/components/ui/spinner';
 import {
   decideBooking,
+  decideFollowup,
   editDraft,
   fetchInbox,
   releaseConversation,
@@ -26,6 +27,7 @@ import {
 } from '@/features/builder/api';
 import { deliveryProblemKey, newMessageId } from '@/features/builder/owner-reply';
 import { useTranslation, type TranslationKey } from '@/i18n';
+import { copyText } from '@/lib/clipboard';
 import { formatDateTime } from '@/lib/format-date';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
@@ -41,6 +43,7 @@ const textareaClass =
 const KIND_TONE: Record<InboxItem['kind'], BadgeTone> = {
   draft: 'warning',
   booking: 'warning',
+  followup: 'warning',
   reply: 'info',
   lead: 'brand',
 };
@@ -162,7 +165,7 @@ export function InboxFeed() {
     void load();
   };
 
-  const waiting = view ? view.counts.draft + view.counts.booking : 0;
+  const waiting = view ? view.counts.draft + view.counts.booking + (view.counts.followup ?? 0) : 0;
   const human = view ? view.counts.reply + view.counts.lead : 0;
 
   return (
@@ -240,7 +243,7 @@ function InboxCard({
 }) {
   const { t, language } = useTranslation();
   const deadline =
-    item.kind === 'draft' || item.kind === 'booking'
+    item.kind === 'draft' || item.kind === 'booking' || item.kind === 'followup'
       ? t('inbox.until', { time: formatDateTime(item.decideUntil, language) })
       : item.kind === 'reply'
         ? t('inbox.replyUntil', { time: formatDateTime(item.until, language) })
@@ -266,6 +269,9 @@ function InboxCard({
       {item.kind === 'draft' ? <DraftBody item={item} onDone={onDone} onStale={onStale} /> : null}
       {item.kind === 'booking' ? (
         <BookingBody item={item} onDone={onDone} onStale={onStale} />
+      ) : null}
+      {item.kind === 'followup' ? (
+        <FollowupBody item={item} onDone={onDone} onStale={onStale} />
       ) : null}
       {item.kind === 'reply' ? <ReplyBody item={item} onDone={onDone} onStale={onStale} /> : null}
       {item.kind === 'lead' ? <LeadBody item={item} onDone={onDone} onStale={onStale} /> : null}
@@ -448,6 +454,77 @@ function BookingBody({ item, onDone, onStale }: BodyProps<'booking'>) {
           onClick={() => decide('decline')}
         >
           {t('builder.bot.booking.decline')}
+        </Button>
+        <OpenLink solutionId={item.solutionId} conversationId={item.conversationId} />
+      </div>
+    </>
+  );
+}
+
+/**
+ * Напоминание замолчавшему клиенту. Первое отправляет Ketner по кнопке; второе и третье — вы сами:
+ * скопировать, открыть чат, отметить «Я отправил».
+ */
+function FollowupBody({ item, onDone, onStale }: BodyProps<'followup'>) {
+  const { t } = useTranslation();
+  const { busy, error, run } = useAction(onStale);
+  const [copied, setCopied] = useState(false);
+  const decide = (action: 'send' | 'owner-sent' | 'dismiss', done: TranslationKey) =>
+    void run(action, async () => {
+      await decideFollowup(item.solutionId, item.id, action);
+      onDone(t(done));
+    });
+
+  return (
+    <>
+      <Quote label={t('inbox.customer')} text={item.question} />
+      <Quote label={t('inbox.followup.text')} text={item.proposal} />
+      {item.delivery === 'owner' ? (
+        <p className="text-[13px] leading-5 text-subtle">{t('inbox.followup.ownerHint')}</p>
+      ) : null}
+      {error ? <ErrorNotice error={error} redirect="/inbox" /> : null}
+      <div className="flex flex-wrap gap-2">
+        {item.delivery === 'bot' ? (
+          <Button
+            size="sm"
+            loading={busy === 'send'}
+            disabled={busy !== null}
+            onClick={() => decide('send', 'inbox.done.followupSent')}
+          >
+            {t('builder.bot.draft.send')}
+          </Button>
+        ) : (
+          <>
+            <Button
+              size="sm"
+              onClick={() => void copyText(item.proposal).then((ok) => setCopied(ok))}
+            >
+              {t(copied ? 'inbox.followup.copied' : 'inbox.followup.copy')}
+            </Button>
+            {item.chatUrl ? (
+              <a href={item.chatUrl} className={buttonClasses({ variant: 'outline', size: 'sm' })}>
+                {t('inbox.followup.openChat')}
+              </a>
+            ) : null}
+            <Button
+              size="sm"
+              variant="outline"
+              loading={busy === 'owner-sent'}
+              disabled={busy !== null}
+              onClick={() => decide('owner-sent', 'inbox.done.followupOwnerSent')}
+            >
+              {t('inbox.followup.ownerSent')}
+            </Button>
+          </>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          loading={busy === 'dismiss'}
+          disabled={busy !== null}
+          onClick={() => decide('dismiss', 'inbox.done.followupDismissed')}
+        >
+          {t('inbox.followup.dismiss')}
         </Button>
         <OpenLink solutionId={item.solutionId} conversationId={item.conversationId} />
       </div>
