@@ -2598,6 +2598,20 @@ export const ru = {
   'telegramBusiness.auto.offNotice': 'Готово: агент снова готовит черновики.',
   'telegramBusiness.auto.paused':
     'Самостоятельные ответы сейчас выключены в Ketner: агент готовит черновики.',
+  'telegramBusiness.followups.title': 'Напоминать клиентам, которые замолчали',
+  'telegramBusiness.followups.on': 'Напоминания замолчавшим клиентам включены',
+  'telegramBusiness.followups.firstAuto':
+    'Клиент не ответил агенту примерно сутки — агент один раз вежливо напомнит о себе сам.',
+  'telegramBusiness.followups.firstDraft':
+    'Клиент не ответил агенту примерно сутки — Ketner предложит напоминание, уйдёт оно после вашего «Отправить».',
+  'telegramBusiness.followups.later':
+    'Через 3 и 7 дней Ketner подготовит текст, а отправите его вы.',
+  'telegramBusiness.followups.stop':
+    'Только с 9:00 до 20:00. Клиент ответил, записался или попросил не писать — напоминаний больше нет.',
+  'telegramBusiness.followups.turnOn': 'Включить напоминания',
+  'telegramBusiness.followups.turnOff': 'Выключить напоминания',
+  'telegramBusiness.followups.onNotice': 'Напоминания включены.',
+  'telegramBusiness.followups.offNotice': 'Напоминания выключены.',
   'telegramBusiness.problem.notLinked':
     'Ketner не нашёл аккаунт для этого Telegram. Войдите через Telegram или привяжите его в настройках.',
   'telegramBusiness.problem.noRights':
@@ -3894,6 +3908,7 @@ export const ru = {
   'inbox.replyUntil': 'агенту вернётся в {time}',
   'inbox.kind.draft': 'Агент предлагает ответ',
   'inbox.kind.booking': 'Запись ждёт решения',
+  'inbox.kind.followup': 'Клиент замолчал',
   'inbox.kind.reply': 'Клиент ждёт вашего ответа',
   'inbox.kind.lead': 'Новая заявка',
   'inbox.customer': 'Клиент написал',
@@ -3902,11 +3917,21 @@ export const ru = {
   'inbox.booking.reschedule': 'Перенос записи: {service}, на {time}',
   'inbox.booking.cancel': 'Отмена записи: {service}, {time}',
   'inbox.booking.customer': 'Клиент: {name}',
+  'inbox.followup.text': 'Напоминание',
+  'inbox.followup.ownerHint': 'Это напоминание отправляете вы: скопируйте текст и вставьте в чат.',
+  'inbox.followup.copy': 'Скопировать',
+  'inbox.followup.copied': 'Скопировано',
+  'inbox.followup.openChat': 'Открыть чат',
+  'inbox.followup.ownerSent': 'Я отправил',
+  'inbox.followup.dismiss': 'Не напоминать',
   'inbox.openConversation': 'Открыть разговор',
   'inbox.openAgent': 'Открыть агента',
   'inbox.done.sent': 'Ответ отправлен клиенту.',
   'inbox.done.released': 'Разговор снова ведёт агент.',
   'inbox.done.lead': 'Заявка отмечена обработанной.',
+  'inbox.done.followupSent': 'Напоминание отправлено клиенту.',
+  'inbox.done.followupOwnerSent': 'Отмечено: вы отправили сами.',
+  'inbox.done.followupDismissed': 'Больше не напоминаем в этом разговоре.',
   'inbox.empty.title': 'Ничего не ждёт вашего решения',
   'inbox.empty.text':
     'Здесь появятся черновики ответов, записи на подтверждение, разговоры, где клиент ждёт человека, и новые заявки. Страница обновляется сама.',

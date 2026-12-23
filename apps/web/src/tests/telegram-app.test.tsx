@@ -621,7 +621,7 @@ describe('«Входящие» в Mini App (шаг 3a-3)', () => {
   };
   const feed = (items: unknown[]) => ({
     items,
-    counts: { draft: items.length, booking: 0, reply: 0, lead: 0 },
+    counts: { draft: items.length, booking: 0, followup: 0, reply: 0, lead: 0 },
     truncated: false,
   });
 

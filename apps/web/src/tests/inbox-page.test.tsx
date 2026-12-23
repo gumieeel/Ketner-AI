@@ -99,11 +99,29 @@ const lead: InboxItem = {
   createdAt: soon(-60),
 };
 
+const followup = (extra: Partial<Extract<InboxItem, { kind: 'followup' }>> = {}): InboxItem => ({
+  kind: 'followup',
+  id: 'fu1',
+  solutionId: 'b1',
+  solutionName: 'Салон «Лиса»',
+  at: soon(60),
+  conversationId: 'c4',
+  channel: 'telegram',
+  step: 1,
+  delivery: 'bot',
+  question: HOSTILE,
+  proposal: 'Здравствуйте! Ваш вопрос ещё актуален?',
+  chatUrl: 'tg://user?id=777',
+  decideUntil: soon(60),
+  ...extra,
+});
+
 const feed = (items: InboxItem[]): InboxView => ({
   items,
   counts: {
     draft: items.filter((item) => item.kind === 'draft').length,
     booking: items.filter((item) => item.kind === 'booking').length,
+    followup: items.filter((item) => item.kind === 'followup').length,
     reply: items.filter((item) => item.kind === 'reply').length,
     lead: items.filter((item) => item.kind === 'lead').length,
   },
@@ -319,6 +337,67 @@ describe('«Входящие» /inbox (docs/PRODUCT_V2.md, раздел 3)', () 
     fireEvent.click(screen.getByRole('button', { name: 'Отметить обработанной' }));
     expect(await screen.findByText('Ничего не ждёт вашего решения')).toBeVisible();
     expect(calls.find((call) => call.path === '/b2/leads/l1')?.body).toEqual({ status: 'done' });
+  });
+
+  it('напоминание: первое уходит по «Отправить», поздние отправляете вы; «Не напоминать»', async () => {
+    signIn();
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal('navigator', Object.assign(navigator, { clipboard: { writeText } }));
+    let items = [
+      followup(),
+      followup({ id: 'fu2', step: 2, delivery: 'owner' }),
+      followup({ id: 'fu3' }),
+    ];
+    const calls = stubFetch((call) => {
+      if (call.path === '/inbox') return json(200, feed(items));
+      const action = /^\/b1\/followups\/(\w+)\/([a-z-]+)$/.exec(call.path);
+      if (!action) return json(404, { error: { code: 'not_found', message: '' } });
+      if (action[1] === 'fu3') {
+        items = items.filter((item) => !('id' in item) || item.id !== 'fu3');
+        return json(409, {
+          error: { code: 'followup_decided', message: 'Клиент уже написал — напоминание не нужно' },
+        });
+      }
+      items = items.filter((item) => !('id' in item) || item.id !== action[1]);
+      return json(200, { ok: true, message: 'ok' });
+    });
+    renderRoute('/inbox');
+    const cards = await screen.findAllByRole('article', { name: 'Клиент замолчал' });
+    expect(cards).toHaveLength(3);
+    expect(screen.getByText(/Решить: 3/)).toBeVisible();
+    // Текст клиента — только текстом.
+    expect(within(cards[0]!).getByText(HOSTILE)).toBeVisible();
+    expect(cards[0]!.querySelector('img, b')).toBeNull();
+    expect(within(cards[0]!).queryByText('Скопировать')).toBeNull();
+
+    // Шаг владельца: скопировать, открыть чат, отметить; «Отправить» ботом нет.
+    const own = within(cards[1]!);
+    expect(own.queryByRole('button', { name: 'Отправить' })).toBeNull();
+    expect(own.getByRole('link', { name: 'Открыть чат' })).toHaveAttribute(
+      'href',
+      'tg://user?id=777',
+    );
+    fireEvent.click(own.getByRole('button', { name: 'Скопировать' }));
+    expect(await own.findByRole('button', { name: 'Скопировано' })).toBeVisible();
+    expect(writeText).toHaveBeenCalledWith('Здравствуйте! Ваш вопрос ещё актуален?');
+    fireEvent.click(own.getByRole('button', { name: 'Я отправил' }));
+    expect(await screen.findByText('Отмечено: вы отправили сами.')).toBeVisible();
+    expect(calls.some((call) => call.path === '/b1/followups/fu2/owner-sent')).toBe(true);
+
+    fireEvent.click(
+      within(screen.getAllByRole('article', { name: 'Клиент замолчал' })[0]!).getByRole('button', {
+        name: 'Отправить',
+      }),
+    );
+    expect(await screen.findByText('Напоминание отправлено клиенту.')).toBeVisible();
+    expect(calls.some((call) => call.path === '/b1/followups/fu1/send')).toBe(true);
+
+    // Клиент успел ответить: отказ, лента перечитана — карточка ушла.
+    fireEvent.click(await screen.findByRole('button', { name: 'Не напоминать' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('article', { name: 'Клиент замолчал' })).toBeNull(),
+    );
+    expect(calls.some((call) => call.path === '/b1/followups/fu3/dismiss')).toBe(true);
   });
 
   it('лента обновляется раз в 15 секунд, пока вкладка видима', async () => {

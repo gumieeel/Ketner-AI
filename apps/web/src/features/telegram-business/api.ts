@@ -40,6 +40,11 @@ export interface TelegramBusinessConnectionView {
   agent: { id: string; name: string } | null;
   problem: TelegramBusinessProblem | null;
   auto: TelegramBusinessAuto;
+  /**
+   * Напоминания замолчавшему клиенту — настройка агента; `available: false` — выключены в Ketner. У
+   * старого сервера поля нет.
+   */
+  followups?: { available: boolean; enabled: boolean };
   connectedAt: string;
   ignoredChats: TelegramBusinessIgnoredChat[];
 }

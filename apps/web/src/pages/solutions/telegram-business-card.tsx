@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/features/auth/auth-store';
+import { saveBot } from '@/features/builder/api';
 import {
   ApiError,
   telegramBusinessApi,
@@ -269,6 +270,16 @@ function ConnectionBlock({
         <AutoOffer connection={connection} busy={busy} onRun={onRun} />
       ) : null}
 
+      {linked && mine && connection.mode !== 'off' && connection.followups?.available ? (
+        <Followups
+          solutionId={solutionId}
+          enabled={connection.followups.enabled}
+          auto={auto && !paused}
+          busy={busy}
+          onRun={onRun}
+        />
+      ) : null}
+
       {linked && connection.ignoredChats.length > 0 ? (
         <div className="mt-4" data-testid="telegram-business-ignored">
           <p className="text-[14px] font-medium text-text">{t('telegramBusiness.ignored.title')}</p>
@@ -316,6 +327,59 @@ function ConnectionBlock({
           </ul>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Напоминания замолчавшему клиенту: что именно уйдёт и кто отправит, и переключатель агента. */
+function Followups({
+  solutionId,
+  enabled,
+  auto,
+  busy,
+  onRun,
+}: {
+  solutionId: string;
+  enabled: boolean;
+  /** Агент отвечает сам — первое напоминание уйдёт без вопроса. */
+  auto: boolean;
+  busy: boolean;
+  onRun: (action: () => Promise<unknown>, notice: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div
+      className="mt-4 rounded-lg bg-surface-2/60 px-4 py-3"
+      data-testid="telegram-business-followups"
+    >
+      <p className="text-[14px] font-medium text-text">
+        {t(enabled ? 'telegramBusiness.followups.on' : 'telegramBusiness.followups.title')}
+      </p>
+      <p className="mt-1 text-[14px] leading-6 text-text">
+        {t(auto ? 'telegramBusiness.followups.firstAuto' : 'telegramBusiness.followups.firstDraft')}{' '}
+        {t('telegramBusiness.followups.later')}
+      </p>
+      <p className="mt-1 text-[13px] leading-5 text-subtle">
+        {t('telegramBusiness.followups.stop')}
+      </p>
+      <Button
+        size="sm"
+        className="mt-3"
+        variant={enabled ? 'secondary' : 'primary'}
+        disabled={busy}
+        onClick={() =>
+          void onRun(
+            () => saveBot(solutionId, { followups: { enabled: !enabled } }),
+            t(
+              enabled
+                ? 'telegramBusiness.followups.offNotice'
+                : 'telegramBusiness.followups.onNotice',
+            ),
+          )
+        }
+      >
+        {t(enabled ? 'telegramBusiness.followups.turnOff' : 'telegramBusiness.followups.turnOn')}
+      </Button>
     </div>
   );
 }
