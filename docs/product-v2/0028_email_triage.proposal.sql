@@ -1,9 +1,10 @@
 -- =================================================================================================
 -- 0028_email_triage — разбор почты владельца: ящики (адрес пересылки или IMAP) и письма
--- (docs/PRODUCT_V2.md, часть 2, раздел 2.4). ПРЕДЛОЖЕНИЕ: одобрено владельцем в принципе 19.12.2026
--- (PR #228); в migration-list.ts — отдельным PR «migration 0028» после резервной копии владельца.
+-- (docs/PRODUCT_V2.md, часть 2, раздел 2.4). Одобрено владельцем в принципе 19.12.2026
+-- (PR #228). Перенесено дословно в migration-list.ts (PR «migration 0028»); слияние — после
+-- резервной копии базы.
 -- Сначала IMAP (решение владельца, раздел 7, п. 4); 'forward' — позже, когда будет DNS ketner.org.
--- Тест предложения на Postgres: apps/mock-api/src/db/email-triage-proposal.test.ts.
+-- Тест на Postgres: apps/mock-api/src/db/email-triage-migration.test.ts.
 -- =================================================================================================
 
 -- 1. Ящики владельца.
@@ -42,6 +43,10 @@ CREATE TABLE email_accounts (
   )
 );
 CREATE INDEX email_accounts_user ON email_accounts (user_id);
+-- Один ящик у владельца подключён один раз (две вкладки, повторное нажатие): иначе каждое письмо
+-- разбиралось бы и считалось обращением дважды. Отключённые строки не мешают подключить снова.
+CREATE UNIQUE INDEX email_accounts_address ON email_accounts (user_id, lower(address))
+  WHERE kind = 'imap' AND status <> 'disconnected';
 -- Обход IMAP: только подключённые.
 CREATE INDEX email_accounts_poll ON email_accounts (last_ok_at) WHERE kind = 'imap' AND status = 'connected';
 
@@ -58,7 +63,7 @@ CREATE TABLE email_messages (
   -- sha256 заголовка Message-ID (без него — sha256 отправителя, темы и даты): повторная доставка
   -- и повторный обход дают одну строку.
   message_key text NOT NULL CHECK (message_key ~ '^[0-9a-f]{64}$'),
-  -- Для ответа: Message-ID и References исходного письма (In-Reply-To ответа).
+  -- Для ответа: Message-ID исходного письма (In-Reply-To и References ответа).
   header_message_id text CHECK (header_message_id IS NULL OR char_length(header_message_id) <= 998),
   received_at timestamptz NOT NULL,
   from_address text NOT NULL CHECK (char_length(from_address) BETWEEN 3 AND 320),
