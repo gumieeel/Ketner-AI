@@ -53,6 +53,7 @@ export interface BusinessConnectionStore {
    */
   save(input: BusinessConnectionInput): Promise<BusinessConnection | null>;
   /** Агент подключения; только владельцу и только у действующего (`connected`). */
+  /** Смена агента выключает «Сам»: нового агента владелец ещё не проверял — «Черновик». */
   setSolution(
     userId: string,
     connectionId: string,
@@ -139,7 +140,9 @@ export class MemoryBusinessConnectionStore implements BusinessConnectionStore {
   async setSolution(userId: string, connectionId: string, solutionId: string | null) {
     const row = this.rows.get(connectionId);
     if (!row || row.userId !== userId || row.status !== 'connected') return null;
-    const next = { ...row, solutionId, updatedAt: new Date(this.clock()).toISOString() };
+    const mode: BusinessReplyMode =
+      row.mode === 'auto' && row.solutionId !== solutionId ? 'draft' : row.mode;
+    const next = { ...row, solutionId, mode, updatedAt: new Date(this.clock()).toISOString() };
     this.rows.set(row.id, next);
     return clone(next);
   }
@@ -302,7 +305,10 @@ export class PostgresBusinessConnectionStore implements BusinessConnectionStore 
 
   async setSolution(userId: string, connectionId: string, solutionId: string | null) {
     const rows = await this.sql.query<ConnectionRow>(
-      `UPDATE telegram_business_connections SET solution_id = $3, updated_at = now()
+      `UPDATE telegram_business_connections SET solution_id = $3,
+              mode = CASE WHEN mode = 'auto' AND solution_id IS DISTINCT FROM $3
+                          THEN 'draft' ELSE mode END,
+              updated_at = now()
         WHERE id = $1 AND user_id = $2 AND status = 'connected' RETURNING ${COLUMNS}`,
       [connectionId, userId, solutionId],
     );

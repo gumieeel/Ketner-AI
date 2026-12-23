@@ -51,6 +51,14 @@ async function storeRules(store: BusinessConnectionStore): Promise<void> {
   assert.equal(await store.setSolution('u-b', 'bc-1', 'sol-a'), null);
   assert.equal((await store.setSolution('u-a', 'bc-1', 'sol-a'))?.solutionId, 'sol-a');
 
+  // «Сам»: тот же агент — режим остаётся, другой — «Черновик»; «Выкл.» от смены агента не включается.
+  assert.equal((await store.setMode('u-a', 'bc-1', 'auto'))?.mode, 'auto');
+  assert.equal((await store.setSolution('u-a', 'bc-1', 'sol-a'))?.mode, 'auto');
+  assert.equal((await store.setSolution('u-a', 'bc-1', 'sol-b'))?.mode, 'draft');
+  assert.equal((await store.setMode('u-a', 'bc-1', 'off'))?.mode, 'off');
+  assert.equal((await store.setSolution('u-a', 'bc-1', 'sol-a'))?.mode, 'off');
+  await store.setMode('u-a', 'bc-1', 'draft');
+
   // Новое обновление того же подключения: права меняются, агент остаётся.
   const again = await store.save(input({ userId: 'u-a', canReply: false }));
   assert.equal(again?.solutionId, 'sol-a');
@@ -116,7 +124,8 @@ test('подключения Telegram Business в Postgres (0026): те же п�
   await runMigrations(sql.db, MIGRATIONS);
   await sql.runner.query(
     `INSERT INTO solutions (id, user_id, type, status, name, current_version, active_version, template)
-     VALUES ('sol-a', 'u-a', 'customer_bot', 'active', 'A', 1, 1, 'customer_bot')`,
+     VALUES ('sol-a', 'u-a', 'customer_bot', 'active', 'A', 1, 1, 'customer_bot'),
+            ('sol-b', 'u-a', 'customer_bot', 'active', 'B', 1, 1, 'customer_bot')`,
     [],
   );
   await storeRules(new PostgresBusinessConnectionStore(sql.runner));

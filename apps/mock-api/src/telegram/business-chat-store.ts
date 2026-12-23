@@ -53,6 +53,11 @@ export interface TelegramBusinessChatStore {
   unignore(connectionId: string, chatId: number): Promise<boolean>;
   /** Исключённые чаты подключения, новые сверху (не больше `limit`). */
   listIgnored(connectionId: string, limit: number): Promise<TelegramBusinessChat[]>;
+  /**
+   * Ketner хоть раз видел сообщение, которое владелец написал сам (в любом чате подключения): пауза
+   * «владелец пишет — агент молчит» работает, режим «Сам» можно включать (шаг 1d).
+   */
+  ownerSeen(connectionId: string): Promise<boolean>;
 }
 
 const empty = (connectionId: string, chatId: number): TelegramBusinessChat => ({
@@ -144,6 +149,12 @@ export class MemoryBusinessChatStore implements TelegramBusinessChatStore {
       .sort((a, b) => (b.ignoredAt ?? '').localeCompare(a.ignoredAt ?? ''))
       .slice(0, limit)
       .map((row) => ({ ...row }));
+  }
+
+  async ownerSeen(connectionId: string) {
+    return [...this.rows.values()].some(
+      (row) => row.connectionId === connectionId && row.ownerOutboundAt !== null,
+    );
   }
 }
 
@@ -277,5 +288,14 @@ export class PostgresBusinessChatStore implements TelegramBusinessChatStore {
       [connectionId, limit],
     );
     return rows.map(toChat);
+  }
+
+  async ownerSeen(connectionId: string) {
+    const rows = await this.sql.query<{ seen: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM telegram_business_chats
+         WHERE connection_id = $1 AND owner_outbound_at IS NOT NULL) AS seen`,
+      [connectionId],
+    );
+    return rows[0]?.seen === true;
   }
 }

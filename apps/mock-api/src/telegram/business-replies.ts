@@ -3,9 +3,15 @@
  * владельца → разговор Ketner → черновик ответа владельцу → после «Отправить» ответ уходит клиенту
  * от имени владельца (`sendMessage` с `business_connection_id`).
  *
- * Только «Черновик»: без решения владельца клиенту ничего не уходит. Истёкший черновик клиенту ничего
- * не шлёт; «Ответ проверяет сотрудник» и автоматические фразы бота в личный чат не отправляются
+ * По умолчанию «Черновик»: без решения владельца клиенту ничего не уходит. Истёкший черновик клиенту
+ * ничего не шлёт; «Ответ проверяет сотрудник» и автоматические фразы бота в личный чат не отправляются
  * (молчание владельца лучше чужой фразы, 1.6).
+ *
+ * Режим «Сам» (шаг 1d): при выключателе `TELEGRAM_BUSINESS_AUTO` ответ агента уходит сразу — тем же
+ * `notifyCustomer` (подпись, окно, право), шаг журнала `telegram_business_send` (повтор обработки
+ * второго сообщения клиенту не шлёт). Не ответ модели (потолок, тариф, сбой) — тишина, как раньше.
+ * Сверх частоты «Сам» (6 ответов на чат за 10 минут, 60 на подключение за час), без права отвечать или
+ * при выключенном выключателе — черновик.
  *
  * Порядок приёма (как в канале Telegram, docs/TELEGRAM_CHANNEL.md, раздел 3):
  * 1. подключение действующее, агент выбран, режим не «Выкл.»; чат личный;
@@ -56,6 +62,12 @@ const PER_CHAT_MESSAGES = 20;
 const PER_CONNECTION_MESSAGES = 300;
 /** Проверок «личное» на подключение за окно (каждая — вызов модели за счёт Ketner). */
 const PER_CONNECTION_CHECKS = 60;
+/** «Сам»: ответов без владельца на чат за 10 минут и на подключение за час; сверх — черновик. */
+export const AUTO_PER_CHAT = 6;
+export const AUTO_PER_CONNECTION = 60;
+const AUTO_CONNECTION_WINDOW_MS = 60 * 60_000;
+/** Шаг журнала: ответ агента в режиме «Сам» отправлен клиенту (один раз на исполнение). */
+const BUSINESS_SEND_STEP = 'telegram_business_send';
 
 /** Подпись первого ответа агента в чате (решение владельца 19.12.2026, раздел 7, п. 1). */
 export function aiSignature(agentName: string): string {
@@ -97,6 +109,8 @@ export interface BusinessRepliesDeps {
   autoProcess?: boolean;
   /** Пауза перед повтором проверки «личное» (тесты — без ожидания). */
   sleep?: (ms: number) => Promise<void>;
+  /** Выключатель режима «Сам» (`TELEGRAM_BUSINESS_AUTO`); нет — выключен. */
+  autoEnabled?: () => boolean;
 }
 
 /** Повторы проверки «личное», когда у владельца уже идёт другой вызов модели (лимит параллельности). */
@@ -116,6 +130,8 @@ export class BusinessReplies {
   private readonly perChat: RateLimiter;
   private readonly perConnection: RateLimiter;
   private readonly checks: RateLimiter;
+  private readonly autoPerChat: RateLimiter;
+  private readonly autoPerConnection: RateLimiter;
   /** Идущие обработки (тесты ждут их). */
   readonly pending = new Set<Promise<void>>();
 
@@ -125,6 +141,27 @@ export class BusinessReplies {
     this.perChat = new RateLimiter(RATE_WINDOW_MS, PER_CHAT_MESSAGES, this.now);
     this.perConnection = new RateLimiter(RATE_WINDOW_MS, PER_CONNECTION_MESSAGES, this.now);
     this.checks = new RateLimiter(RATE_WINDOW_MS, PER_CONNECTION_CHECKS, this.now);
+    this.autoPerChat = new RateLimiter(RATE_WINDOW_MS, AUTO_PER_CHAT, this.now);
+    this.autoPerConnection = new RateLimiter(
+      AUTO_CONNECTION_WINDOW_MS,
+      AUTO_PER_CONNECTION,
+      this.now,
+    );
+  }
+
+  /**
+   * Отвечать ли в этом чате сразу («Сам»): режим подключения, выключатель, право отвечать и частота.
+   * Иначе — черновик.
+   */
+  private autoSend(connection: BusinessConnection, chatId: number): boolean {
+    if (connection.mode !== 'auto') return false;
+    if (!(this.deps.autoEnabled?.() ?? false) || !connection.canReply) return false;
+    const chatKey = `${connection.id}:${chatId}`;
+    if (this.autoPerChat.isLimited(chatKey) || this.autoPerConnection.isLimited(connection.id)) {
+      this.log(`[telegram-business] ${shortId(connection.id)}: «Сам» — частота, черновик`);
+      return false;
+    }
+    return true;
   }
 
   /** Все фоновые обработки завершились (тесты). */
@@ -286,8 +323,9 @@ export class BusinessReplies {
   }
 
   /**
-   * Обработка принятого исполнения: взять (один раз), черновик — путём `channelReply`, закрыть
-   * исполнение. Клиенту отсюда не уходит ничего: ответ отправит владелец кнопкой.
+   * Обработка принятого исполнения: взять (один раз), ответ агента путём `channelReply`, закрыть
+   * исполнение. «Черновик» — клиенту отсюда не уходит ничего, ответ отправит владелец кнопкой;
+   * «Сам» — ответ уходит сразу (шаг журнала `telegram_business_send`).
    */
   async process(execution: QueuedExecution): Promise<void> {
     const journal = this.deps.journal();
@@ -342,12 +380,14 @@ export class BusinessReplies {
       await finish('failed', 'message_missing');
       return;
     }
+    const autoSend = this.autoSend(connection, chat.chatId);
     const reply = await bots.channelReply({
       solution,
       conversation,
       userMessage,
       executionId: execution.id,
       triggerRef: execution.triggerRef,
+      ...(autoSend ? { autoSend: true } : {}),
     });
     if (reply.skipped) {
       if (!reply.journaled) {
@@ -368,10 +408,49 @@ export class BusinessReplies {
           channel: 'telegram_business',
           steps: reply.modelCalled ? 1 : 0,
           draft: reply.awaitingReview === true,
+          ...(autoSend ? { auto: true } : {}),
           funding: reply.funding,
         },
         error: reply.errorCode ? { code: reply.errorCode } : null,
       });
+    }
+    // «Сам»: ответ модели уходит клиенту сразу. Только настоящий ответ — фразы без модели (потолок,
+    // тариф) и сбой в личный чат не отправляются.
+    if (
+      autoSend &&
+      !reply.awaitingReview &&
+      reply.modelCalled &&
+      !reply.errorCode &&
+      reply.messageId &&
+      reply.text.trim()
+    ) {
+      const reserved = await journal.reserveEffect(
+        execution.id,
+        execution.userId,
+        BUSINESS_SEND_STEP,
+        'telegram_business.send_message',
+        `legacy_bot_enablement:${solution.id}`,
+      );
+      if (reserved === 'exists') return;
+      this.autoPerChat.record(`${connection.id}:${chat.chatId}`);
+      this.autoPerConnection.record(connection.id);
+      const delivery = await this.notifyCustomer(solution.id, conversation.visitorId, reply.text, {
+        agent: true,
+      });
+      await journal.finishEffect(
+        execution.id,
+        execution.userId,
+        BUSINESS_SEND_STEP,
+        delivery === 'sent' ? 'committed' : 'failed',
+        { outcome: delivery, chars: reply.text.length },
+      );
+      await bots.recordDelivery(solution, reply.messageId, delivery);
+      if (delivery !== 'sent') {
+        this.log(
+          `[telegram-business] ${shortId(connection.id)}: «Сам» — не отправлено (${delivery})`,
+        );
+      }
+      return;
     }
     // Не черновик (агент выключен, потолок, ошибка модели): в личный чат автоматическая фраза не
     // уходит — владелец ответит сам.
