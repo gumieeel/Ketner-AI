@@ -38,7 +38,16 @@ import {
   type TelegramBusinessUpdate,
 } from './business-observer.js';
 import { BUSINESS_AGENT_CALLBACK, type BusinessConnections } from './business-connections.js';
+import type { BusinessFollowups } from './business-followups.js';
 import type { BusinessReplies } from './business-replies.js';
+import {
+  FOLLOWUP_CALLBACK,
+  FOLLOWUP_CALLBACK_DATA,
+  followupAnswer,
+  followupButtons,
+  type FollowupAction,
+  type FollowupNotice,
+} from './followup-notice.js';
 
 /** Ответ в боте и в окне оплаты: оплата звёздами закрыта (product-switches.ts). */
 const STARS_CLOSED_TEXT =
@@ -737,6 +746,28 @@ export class TelegramBotService implements TelegramPaymentsPort {
 
   attachTakeoverReplies(port: NonNullable<TelegramBotService['takeoverReplies']>): void {
     this.takeoverReplies = port;
+  }
+
+  /** Напоминания замолчавшему клиенту (кнопки `fu:`): подключает routes/index.ts. */
+  private followups: Pick<BusinessFollowups, 'send' | 'ownerSent' | 'dismiss'> | null = null;
+
+  attachFollowups(service: NonNullable<TelegramBotService['followups']>): void {
+    this.followups = service;
+  }
+
+  /**
+   * Готовое напоминание — владельцу с кнопками решения (telegram/followup-notice.ts; `html` уже
+   * экранирован). Не ушло — исключение.
+   */
+  async notifyFollowup(userId: string, notice: FollowupNotice, link: string): Promise<void> {
+    const chatId = this.deps.userStore.findById(userId)?.telegramChatId;
+    if (!chatId) throw new Error('Telegram не привязан');
+    const sent = await this.sendMessage(chatId, notice.html, {
+      reply_markup: {
+        inline_keyboard: [followupButtons(notice.id, notice.delivery), ...this.linkRow(link)],
+      },
+    });
+    if (sent === null) throw new Error('Telegram не принял сообщение');
   }
 
   /** Решения по записям агента-работника (кнопки `bk:`): подключает routes/index.ts. */
@@ -1453,6 +1484,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
     if (data.startsWith('rp:')) return this.handleResetPlanDecision(cb, chatId, data);
     if (data.startsWith('bk:')) return this.handleBookingDecision(cb, chatId, data);
     if (data.startsWith('dr:')) return this.handleDraftDecision(cb, chatId, data);
+    if (data.startsWith(FOLLOWUP_CALLBACK)) return this.handleFollowup(cb, chatId, data);
     if (data.startsWith(BUSINESS_AGENT_CALLBACK)) return this.handleBusinessAgent(cb, chatId, data);
     if (data === 'tk:r' || data === 'tk:b') return this.handleTakeoverButton(cb, chatId, data);
     if (data.startsWith('buy:')) {
@@ -1516,6 +1548,50 @@ export class TelegramBotService implements TelegramPaymentsPort {
       await this.editMessage(chatId, messageId, `${before}<b>${escapeHtml(result.message)}</b>`);
     }
     return { handled: true, action: result.ok ? 'booking_decided' : 'booking_not_pending' };
+  }
+
+  /**
+   * «Отправить», «Я отправил» и «Не напоминать» по напоминанию замолчавшему клиенту. Решает только
+   * владелец: аккаунт, привязанный к этому чату (чужой — «не найдено»). Второе нажатие второго
+   * сообщения клиенту не шлёт. Решено или уже решать нечего — кнопки снимаются, итог дописывается.
+   */
+  private async handleFollowup(
+    cb: NonNullable<TelegramUpdate['callback_query']>,
+    chatId: number | string,
+    data: string,
+  ): Promise<{ handled: boolean; action?: string }> {
+    const user = this.resolveUser(chatId);
+    if (!user) {
+      await this.answerCallbackQuery(cb.id, 'Этот Telegram не привязан к аккаунту', true);
+      return { handled: true, action: 'followup_unlinked' };
+    }
+    const match = FOLLOWUP_CALLBACK_DATA.exec(data);
+    if (!this.followups || !match) {
+      await this.answerCallbackQuery(cb.id, 'Сейчас решить нельзя', true);
+      return { handled: true, action: 'followup_unavailable' };
+    }
+    const action = match[1] as FollowupAction;
+    const id = match[2]!;
+    let answer: ReturnType<typeof followupAnswer>;
+    try {
+      const decision =
+        action === 's'
+          ? await this.followups.send(user.id, id)
+          : action === 'o'
+            ? await this.followups.ownerSent(user.id, id)
+            : await this.followups.dismiss(user.id, id);
+      answer = followupAnswer(action, decision);
+    } catch {
+      await this.answerCallbackQuery(cb.id, 'Не получилось — попробуйте ещё раз', true);
+      return { handled: true, action: 'followup_failed' };
+    }
+    await this.answerCallbackQuery(cb.id, answer.message.slice(0, 190), !answer.ok);
+    const messageId = cb.message?.message_id;
+    if (messageId && answer.closed) {
+      const before = cb.message?.text ? `${escapeHtml(cb.message.text)}\n\n` : '';
+      await this.editMessage(chatId, messageId, `${before}<b>${escapeHtml(answer.message)}</b>`);
+    }
+    return { handled: true, action: answer.ok ? 'followup_decided' : 'followup_refused' };
   }
 
   /**

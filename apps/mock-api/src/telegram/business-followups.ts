@@ -13,6 +13,7 @@
  * - **Перед каждым шагом условия проверяются заново** (`blocker`): выключатель, настройка агента,
  *   этап, «не пишите», владелец ведёт разговор, подключение.
  * - **«Сам»** — шаг 1 уходит сразу; «Черновик» — ждёт владельца 2 часа. Шаги 2 и 3 ждут 7 дней.
+ * - **Готовый текст** приходит владельцу в бот Ketner с кнопками (followup-notice.ts), один раз.
  *
  * Выключатель — `TELEGRAM_BUSINESS_FOLLOWUPS` (по умолчанию выключен) и настройка агента
  * `bot.followups.enabled` (нет — выключена). В журнал — только id напоминания и коды.
@@ -27,9 +28,11 @@ import type { Language } from '../types.js';
 import type { TelegramBusinessChat, TelegramBusinessChatStore } from './business-chat-store.js';
 import { REPLY_WINDOW_MS, type BusinessDelivery } from './business-replies.js';
 import type { BusinessConnection, BusinessConnectionStore } from './business-store.js';
+import { followupOwnerText, type FollowupNotice } from './followup-notice.js';
 import type {
   Followup,
   FollowupSkipReason,
+  FollowupStatus,
   FollowupStep,
   FollowupStore,
   NewFollowup,
@@ -111,6 +114,14 @@ export function planSteps(
   return [{ step: 1, dueMs: morning, delivery: 'owner' }, ...later];
 }
 
+const clock = (ms: number, timeZone: string) =>
+  new Intl.DateTimeFormat('ru-RU', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(ms);
+
 /** Язык напоминания — язык последнего сообщения клиента; не понять — язык агента. */
 export function followupLanguage(customerText: string, fallback: Language): Language {
   if (/\p{Script=Cyrillic}/u.test(customerText)) return 'ru';
@@ -147,6 +158,8 @@ export interface BusinessFollowupsDeps {
   chats: () => TelegramBusinessChatStore | null;
   /** Отправка от имени владельца (`BusinessReplies.notifyCustomer`): окно, право, подпись. */
   send: (solutionId: string, visitorId: string, text: string) => Promise<BusinessDelivery>;
+  /** Готовый текст — владельцу с кнопками решения. Сбой — исключение: текст ждёт и без сообщения. */
+  notify?: (userId: string, notice: FollowupNotice) => Promise<void>;
   /** Выключатель `TELEGRAM_BUSINESS_FOLLOWUPS`. */
   enabled: () => boolean;
   /** Режим «Сам» разрешён (`TELEGRAM_BUSINESS_AUTO`). */
@@ -159,7 +172,15 @@ export interface BusinessFollowupsDeps {
 /** Почему действие владельца не выполнено. */
 export type FollowupRefusal = 'not_found' | 'decided' | 'not_sent';
 export type FollowupDecision =
-  { ok: true } | { ok: false; code: FollowupRefusal; reason?: FollowupSkipReason | 'error' };
+  | { ok: true }
+  | {
+      ok: false;
+      code: FollowupRefusal;
+      /** `not_sent` — почему. */
+      reason?: FollowupSkipReason | 'error';
+      /** `decided` — что с напоминанием сейчас. */
+      status?: FollowupStatus;
+    };
 
 interface Context {
   solution: Solution;
@@ -311,7 +332,7 @@ export class BusinessFollowups {
     if (typeof context === 'string') return skip(context);
     if (row.delivery === 'owner') {
       if (this.now() - Date.parse(row.dueAt) > STALE_MS) return skip('expired');
-      await store.draft(row.id, await this.text(context, row.step), this.at());
+      await this.prepare(store, row, context, await this.text(context, row.step));
       return;
     }
     if (!this.windowOpen(context.chat)) return skip('window_closed');
@@ -322,10 +343,43 @@ export class BusinessFollowups {
       !this.deps.autoEnabled() ||
       !context.connection.canReply
     ) {
-      await store.draft(row.id, content, this.at());
+      await this.prepare(store, row, context, content);
       return;
     }
-    await this.deliver(store, row, context, 'scheduled', content);
+    await this.deliver(store, row, context, 'scheduled', content.text);
+  }
+
+  /** Текст ждёт владельца: строка — `drafted`, владельцу — сообщение с кнопками (один раз). */
+  private async prepare(
+    store: FollowupStore,
+    row: Followup,
+    context: Context,
+    content: { text: string; question: string },
+  ): Promise<void> {
+    if (!(await store.draft(row.id, content.text, this.at()))) return;
+    const { solution, conversation, chat } = context;
+    const until = Math.min(
+      Date.parse(row.dueAt) + BOT_DRAFT_TTL_MS,
+      Date.parse(chat.lastInboundAt ?? row.dueAt) + REPLY_WINDOW_MS,
+    );
+    try {
+      await this.deps.notify?.(row.userId, {
+        id: row.id,
+        delivery: row.delivery,
+        solutionId: solution.id,
+        conversationId: conversation.id,
+        html: followupOwnerText({
+          agentName: solution.name,
+          delivery: row.delivery,
+          chatId: chat.chatId,
+          question: content.question,
+          content: content.text,
+          ...(row.delivery === 'bot' ? { until: clock(until, this.timeZone(solution)) } : {}),
+        }),
+      });
+    } catch (error) {
+      this.log(`[followup] ${row.id}: сообщение владельцу не ушло (${errorName(error)})`);
+    }
   }
 
   private windowOpen(chat: TelegramBusinessChat): boolean {
@@ -334,7 +388,10 @@ export class BusinessFollowups {
     );
   }
 
-  private async text(context: Context, step: FollowupStep): Promise<string> {
+  private async text(
+    context: Context,
+    step: FollowupStep,
+  ): Promise<{ text: string; question: string }> {
     const store = this.deps.solutions()!;
     const { solution, conversation } = context;
     const history = await store.botHistory(solution.id, conversation.id, 50);
@@ -345,7 +402,10 @@ export class BusinessFollowups {
       solution.activeVersion ?? solution.currentVersion,
     );
     const language = followupLanguage(last?.content ?? '', version?.config.language ?? 'ru');
-    return followupText(step, conversation.salesStage === 'price', language);
+    return {
+      text: followupText(step, conversation.salesStage === 'price', language),
+      question: last?.content ?? '',
+    };
   }
 
   /** Отправка шага бота: строка берётся до отправки, поэтому второго сообщения не бывает. */
@@ -357,7 +417,7 @@ export class BusinessFollowups {
     content: string,
   ): Promise<FollowupDecision> {
     if (!(await store.claim(row.id, from, content, this.at()))) {
-      return { ok: false, code: 'decided' };
+      return this.decided(store, row);
     }
     const { solution, conversation } = context;
     const delivery = await this.deps.send(solution.id, conversation.visitorId, content);
@@ -394,14 +454,20 @@ export class BusinessFollowups {
     return { ok: true };
   }
 
-  // ─── Решения владельца (кнопки и «Входящие» — следующие шаги) ───────────────
+  // ─── Решения владельца (кнопки в боте Ketner; «Входящие» — шаг 3b) ──────────
+
+  /** Решать нечего: что стало с напоминанием — для ответа владельцу. */
+  private async decided(store: FollowupStore, row: Followup): Promise<FollowupDecision> {
+    const now = await store.get(row.userId, row.id);
+    return { ok: false, code: 'decided', ...(now ? { status: now.status } : {}) };
+  }
 
   /** «Отправить» готовый шаг бота. Условия и окно проверяются снова. */
   async send(ownerId: string, id: string): Promise<FollowupDecision> {
     const store = this.deps.followups();
     const row = store ? await store.get(ownerId, id) : null;
     if (!store || !row || row.delivery !== 'bot') return { ok: false, code: 'not_found' };
-    if (row.status !== 'drafted' || !row.content) return { ok: false, code: 'decided' };
+    if (row.status !== 'drafted' || !row.content) return this.decided(store, row);
     const context = this.deps.enabled()
       ? await this.context(ownerId, row.solutionId, row.conversationId)
       : 'disabled';
@@ -425,7 +491,7 @@ export class BusinessFollowups {
     if (!store || !row || row.delivery !== 'owner') return { ok: false, code: 'not_found' };
     return (await store.ownerSent(ownerId, id, this.at()))
       ? { ok: true }
-      : { ok: false, code: 'decided' };
+      : this.decided(store, row);
   }
 
   /** «Не напоминать»: вся цепочка разговора снимается. */
@@ -435,7 +501,7 @@ export class BusinessFollowups {
     if (!store || !row) return { ok: false, code: 'not_found' };
     return (await store.stop(row.conversationId, 'closed', this.at())) > 0
       ? { ok: true }
-      : { ok: false, code: 'decided' };
+      : this.decided(store, row);
   }
 }
 

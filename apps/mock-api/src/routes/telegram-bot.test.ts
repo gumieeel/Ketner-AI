@@ -1954,6 +1954,67 @@ test('«Черновик»: кнопки в боте Ketner, «Исправит�
   });
 });
 
+test('напоминание замолчавшему клиенту: кнопки владельцу; решает только он; кнопки снимаются', async (t) => {
+  const h = await harness();
+  t.after(() => h.server.close());
+  const { buyer } = await h.linkedBuyer(7993);
+  const { buyer: stranger } = await h.linkedBuyer(7994);
+  const id = `fu${'0a'.repeat(12)}`;
+  const link = 'https://ketner.org/solutions/s1?conversation=c1#conversations';
+  const notice = { id, html: 'Клиент: «1 &#60; 2»', solutionId: 's1', conversationId: 'c1' };
+  const rows = () =>
+    (
+      h.bot.last('sendMessage')!.body.reply_markup as {
+        inline_keyboard: { callback_data?: string; url?: string }[][];
+      }
+    ).inline_keyboard;
+  await h.bot.notifyFollowup(buyer.user.id, { ...notice, delivery: 'bot' }, link);
+  assert.equal(h.bot.last('sendMessage')!.body.text, notice.html);
+  assert.deepEqual(
+    rows()[0]!.map((button) => button.callback_data),
+    [`fu:s:${id}`, `fu:x:${id}`],
+  );
+  assert.equal(rows()[1]![0]!.url, link);
+  await h.bot.notifyFollowup(buyer.user.id, { ...notice, delivery: 'owner' }, link);
+  assert.equal(rows()[0]![0]!.callback_data, `fu:o:${id}`);
+  assert.ok(Buffer.byteLength(`fu:o:${id}`) <= 64);
+  await assert.rejects(h.bot.notifyFollowup('nobody', { ...notice, delivery: 'bot' }, link));
+
+  // Настоящий обработчик подключён в routes/index.ts: такого напоминания нет.
+  await h.callback(7993, `fu:s:${id}`);
+  assert.equal(h.bot.last('answerCallbackQuery')?.body.text, 'Напоминание не найдено');
+
+  const calls: string[] = [];
+  const decide = (action: string) => async (userId: string, followupId: string) => {
+    calls.push(`${action}:${followupId}`);
+    return userId === buyer.user.id
+      ? { ok: true as const }
+      : { ok: false as const, code: 'not_found' as const };
+  };
+  h.bot.attachFollowups({ send: decide('s'), ownerSent: decide('o'), dismiss: decide('x') });
+  const edits = () => h.bot.calls.filter((call) => call.method === 'editMessageText').length;
+
+  // Чужой аккаунт и непривязанный чат.
+  assert.notEqual(stranger.user.id, buyer.user.id);
+  await h.callback(7994, `fu:s:${id}`);
+  assert.equal(h.bot.last('answerCallbackQuery')?.body.text, 'Напоминание не найдено');
+  assert.equal(edits(), 0);
+  const before = calls.length;
+  await h.callback(1234568, `fu:s:${id}`);
+  await h.callback(7993, `fu:z:${id}`);
+  await h.callback(7993, 'fu:s:../../x');
+  assert.equal(calls.length, before);
+
+  for (const action of ['s', 'o', 'x']) {
+    await h.callback(7993, `fu:${action}:${id}`);
+    assert.equal(calls.at(-1), `${action}:${id}`);
+    assert.equal(h.bot.last('answerCallbackQuery')?.body.show_alert, false);
+  }
+  assert.equal(edits(), 3);
+  assert.equal(h.bot.last('editMessageText')!.body.reply_markup, undefined);
+  assert.match(String(h.bot.last('editMessageText')!.body.text), /Больше не напоминаем/);
+});
+
 test('«Ответить самому» из Telegram: кнопки уведомления, ответ на уведомление и на вопрос бота уходит клиенту', async (t) => {
   const h = await harness();
   t.after(() => h.server.close());
