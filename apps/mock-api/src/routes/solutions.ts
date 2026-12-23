@@ -151,6 +151,8 @@ import {
   type TierAlertChannel,
 } from '../billing/tier-alerts.js';
 import type { CounterStore } from '../billing/cost-counters.js';
+import { MailWorker } from '../mail/mail-worker.js';
+import { mailInboxEnabled } from '../mail/mail-sweep.js';
 
 /** Потолок резерва одного ответа в чате владельца со своим помощником, $ (расчёт — по факту). */
 const ASSISTANT_CHAT_CAP_USD = 0.05;
@@ -228,6 +230,8 @@ export interface BuilderRuntime {
   attempts: () => AttemptService | null;
   /** Агент-работник: записи клиентов (null — не настроен). */
   worker: () => WorkerRuntime | null;
+  /** Разбор почты владельца (mail/mail-worker.ts); null — без счётчика тарифа. */
+  mail: () => MailWorker | null;
 }
 
 /**
@@ -416,6 +420,35 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
     });
     return bots;
   };
+  let mail: MailWorker | null = null;
+  const getMail = (): MailWorker | null => {
+    if (mail) return mail;
+    const counters = stores()?.counters;
+    if (!counters || !deps.tierUsage) return null;
+    // Отметки «уже отправлено» — общие с ботом: письмо об объёме тарифа уходит один раз.
+    const channels = {
+      ...(deps.mailer ? { mailer: deps.mailer } : {}),
+      ...(deps.ownerTelegram ? { telegram: deps.ownerTelegram } : {}),
+    };
+    const tierAlerts = tierAlertsFor(counters, owner, channels);
+    const costAlerts = costAlertsFor(counters, owner, channels);
+    mail = new MailWorker({
+      store: () => stores()?.mail ?? null,
+      solutions: () => stores()?.builder ?? null,
+      gateway,
+      owner: (userId) => {
+        const found = owner(userId);
+        return found ? { ...found, anonymous: false } : null;
+      },
+      tierUsage: deps.tierUsage,
+      costCheck: (userId) =>
+        costGuard.check(usageStore, userId, { paid: tiers.tierOf(userId) !== null }),
+      enabled: () => mailInboxEnabled(),
+      tierAlert: (userId, decision) => tierAlerts.check(userId, decision),
+      costAlert: (block) => costAlerts.notify(block),
+    });
+    return mail;
+  };
   let materials: MaterialService | null = null;
   const getMaterials = (): MaterialService | null => {
     if (materials) return materials;
@@ -456,6 +489,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
     tools: getTools,
     attempts: getAttempts,
     worker: () => worker,
+    mail: getMail,
   };
 }
 

@@ -14,6 +14,7 @@
 
 import { z } from 'zod';
 import type { AIGateway } from '../ai/gateway.js';
+import { withNoTraining } from '../ai/no-training.js';
 import { callCost } from '../discovery/model-policy.js';
 import { runStructuredTask, type TaskCaller } from '../discovery/run-task.js';
 import type { Language } from '../types.js';
@@ -298,37 +299,42 @@ export async function triageLetter(input: {
   language: Language;
   business: { name: string; purpose: string };
   letter: Letter;
+  /** Заголовки проверены при чтении ящика: письмо из очереди читает модель. */
+  headersChecked?: boolean;
 }): Promise<TriageResult> {
-  const known = triageByHeaders(input.letter);
+  const known = input.headersChecked ? null : triageByHeaders(input.letter);
   if (known) return { ok: true, source: 'headers', triage: known, costUsd: 0 };
-  const result = await runStructuredTask({
-    gateway: input.gateway,
-    caller: input.caller,
-    taskId: input.taskId,
-    conversationId: `mail:${input.taskId}`,
-    billing: 'sponsored',
-    kind: 'tool',
-    policy: {
-      modelId: TRIAGE_MODEL_ID,
-      maxOutputTokens: OUTPUT_TOKENS,
-      reasoningEffort: 'none',
-      capUsd: TRIAGE_CAP_USD,
-      typicalUsd: 0,
-    },
-    language: input.language,
-    systemPrompt: triageSystemPrompt(input.language),
-    userMessage: triageUserMessage(input.letter, input.business),
-    schema: outputSchema as z.ZodType<TriageOutput>,
-    // Без ключей (локальный запуск): письмо видно, но не разобрано.
-    templateOutput: JSON.stringify({
-      category: 'other',
-      summary: input.language === 'en' ? 'Not sorted: demo mode.' : 'Не разобрано: демо-режим.',
-      tasks: [],
-      amounts: [],
-      needs_reply: false,
+  // Чужая переписка — только провайдерам, которые не учатся на запросах (решение владельца, 2.7).
+  const result = await withNoTraining(() =>
+    runStructuredTask({
+      gateway: input.gateway,
+      caller: input.caller,
+      taskId: input.taskId,
+      conversationId: `mail:${input.taskId}`,
+      billing: 'sponsored',
+      kind: 'tool',
+      policy: {
+        modelId: TRIAGE_MODEL_ID,
+        maxOutputTokens: OUTPUT_TOKENS,
+        reasoningEffort: 'none',
+        capUsd: TRIAGE_CAP_USD,
+        typicalUsd: 0,
+      },
+      language: input.language,
+      systemPrompt: triageSystemPrompt(input.language),
+      userMessage: triageUserMessage(input.letter, input.business),
+      schema: outputSchema as z.ZodType<TriageOutput>,
+      // Без ключей (локальный запуск): письмо видно, но не разобрано.
+      templateOutput: JSON.stringify({
+        category: 'other',
+        summary: input.language === 'en' ? 'Not sorted: demo mode.' : 'Не разобрано: демо-режим.',
+        tasks: [],
+        amounts: [],
+        needs_reply: false,
+      }),
+      providerTimeoutMs: TIMEOUT_MS,
     }),
-    providerTimeoutMs: TIMEOUT_MS,
-  });
+  );
   if (!result.ok) return { ok: false, code: result.code, costUsd: result.costUsd };
   return {
     ok: true,

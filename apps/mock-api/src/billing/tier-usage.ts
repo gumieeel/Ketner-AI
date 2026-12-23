@@ -4,7 +4,8 @@
  *
  * - Счётчик не хранится отдельно: засчитанные обращения месяца считаются по журналу исполнений
  *   (platform/request-count.ts). Кеш — 60 секунд на аккаунт плюс увеличение в процессе после каждого
- *   ответа; после перезапуска значение считается заново из базы.
+ *   ответа; после перезапуска значение считается заново из базы. К журналу прибавляются письма,
+ *   разобранные моделью (mail/mail-store.ts): каждое — обращение.
  * - `TIER_ENFORCED = false`: решение считается перед каждым ответом той же функцией, но ответы идут
  *   как раньше (баланс); решения «было бы ограничено» видны в карточке пользователя, в
  *   `GET /api/admin/tiers` и в логе `[tiers] shadow` (не чаще раза в час на аккаунт).
@@ -18,6 +19,7 @@ import {
   type UsageState,
 } from '../services/tiers.js';
 import type { ExecutionJournal } from '../platform/journal.js';
+import type { MailStore } from '../mail/mail-store.js';
 import type { PublishedBot } from '../builder/store.js';
 import type { AccountTiers } from './account-tiers.js';
 
@@ -112,6 +114,8 @@ export function wouldLimit(decision: TierDecision): number {
 export interface TierUsageDeps {
   tiers: AccountTiers;
   journal: () => ExecutionJournal | null;
+  /** Почта владельцев: разобранные письма — тоже обращения. */
+  mail?: () => Pick<MailStore, 'countTriaged'> | null;
   /** Опубликованные боты всех аккаунтов (для сводки); нет — сводка без них. */
   publishedBots?: () => Promise<PublishedBot[]>;
   now?: () => Date;
@@ -128,19 +132,30 @@ export class TierUsage {
     return this.deps.now?.() ?? new Date();
   }
 
+  /** Ответы агентов и разобранные письма за период, по аккаунтам. */
+  private async counted(since: string, until: string, userId?: string) {
+    const [replies = [], letters = []] = await Promise.all([
+      this.deps.journal()?.countRequests(since, until, userId),
+      this.deps.mail?.()?.countTriaged(since, until, userId),
+    ]);
+    const total = new Map<string, number>();
+    for (const row of [...replies, ...letters]) {
+      total.set(row.userId, (total.get(row.userId) ?? 0) + row.count);
+    }
+    return total;
+  }
+
   get tiers(): AccountTiers {
     return this.deps.tiers;
   }
 
-  /** Засчитанные обращения аккаунта в текущем месяце (кеш 60 с). Журнала нет — 0. */
+  /** Засчитанные обращения аккаунта в текущем месяце (кеш 60 с). */
   async used(userId: string): Promise<number> {
     const at = this.now();
     const month = monthStart(at);
     const cached = this.cache.get(userId);
     if (cached && cached.month === month && at.getTime() - cached.at < CACHE_MS) return cached.used;
-    const journal = this.deps.journal();
-    const counts = journal ? await journal.countRequests(month, monthEnd(at), userId) : [];
-    const used = counts.find((row) => row.userId === userId)?.count ?? 0;
+    const used = (await this.counted(month, monthEnd(at), userId)).get(userId) ?? 0;
     this.cache.set(userId, { month, used, at: at.getTime() });
     return used;
   }
@@ -174,9 +189,7 @@ export class TierUsage {
    */
   async report(): Promise<TierReportRow[]> {
     const at = this.now();
-    const journal = this.deps.journal();
-    const counts = journal ? await journal.countRequests(monthStart(at), monthEnd(at)) : [];
-    const used = new Map(counts.map((row) => [row.userId, row.count]));
+    const used = await this.counted(monthStart(at), monthEnd(at));
     const bots = new Map<string, TierReportRow['publishedBots']>();
     for (const bot of (await this.deps.publishedBots?.()) ?? []) {
       const list = bots.get(bot.ownerId) ?? [];

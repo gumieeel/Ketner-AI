@@ -7,12 +7,14 @@
  * - Ящик владельца — одна строка: повторное подключение оживляет прежнюю, поэтому уже разобранные
  *   письма не разбираются и не считаются обращением второй раз.
  * - Письмо — одна строка на `message_key` (sha256 Message-ID): повторный обход ничего не меняет.
- * - Обращение тарифа считает `finish()`: `true` он вернёт одному вызову из скольких угодно.
+ * - Обращение тарифа — письмо, разобранное моделью: `finish()` вернёт `true` одному вызову из
+ *   скольких угодно, а счёт за месяц (`countTriaged`) берётся из самих писем.
  */
 
 import { createHash } from 'node:crypto';
 import { newDraftId } from '../builder/draft-mode.js';
 import type { SqlRunner } from '../code/postgres-driver.js';
+import type { RequestCount } from '../platform/request-count.js';
 import { openToken, sealToken } from '../platform/token-crypto.js';
 import { cleanLetterText, clip } from './letter-text.js';
 import type { Letter, MailTriage } from './triage.js';
@@ -79,7 +81,7 @@ export interface MailStore {
   disconnect(userId: string, accountId: string): Promise<boolean>;
   /** Кого обходить: `connected`, давно не тронутые — первыми (сбойный ящик не держит очередь). */
   toPoll(limit: number): Promise<MailAccount[]>;
-  /** `null` — ящик отключён или пароль не расшифровать (сменился BETTER_AUTH_SECRET). */
+  /** `null` — ящик не подключён или пароль не расшифровать (сменился BETTER_AUTH_SECRET). */
   password(accountId: string): Promise<string | null>;
   /** Ящик прочитан до `cursor`. */
   polled(accountId: string, cursor: MailCursor): Promise<void>;
@@ -97,6 +99,8 @@ export interface MailStore {
   finish(messageId: string, triage: MailTriage, draft: string | null): Promise<boolean>;
   /** Разобрать не вышло: письмо видно владельцу без разбора, обращением не считается. */
   fail(messageId: string): Promise<boolean>;
+  /** Обращения тарифа за период: письма, пришедшие в `[since, until)` и разобранные моделью. */
+  countTriaged(since: string, until: string, userId?: string): Promise<RequestCount[]>;
   /** Срок хранения: стереть тексты старше 30 дней, удалить строки старше 180. */
   purge(now: string): Promise<{ bodies: number; rows: number }>;
 }
@@ -153,6 +157,7 @@ type MessageState = MailMessage & {
   status: 'queued' | 'done' | 'skipped' | 'failed';
   triage: MailTriage | null;
   draft: string | null;
+  createdAt: string;
 };
 
 export class MemoryMailStore implements MailStore {
@@ -217,7 +222,8 @@ export class MemoryMailStore implements MailStore {
   }
 
   async password(accountId: string) {
-    const sealed = this.accounts.get(accountId)?.sealed;
+    const row = this.accounts.get(accountId);
+    const sealed = row?.status === 'connected' ? row.sealed : null;
     return sealed ? (openToken(sealed, this.secret, 'mail-app-password') ?? null) : null;
   }
 
@@ -254,6 +260,7 @@ export class MemoryMailStore implements MailStore {
       status: incoming.triage ? 'skipped' : 'queued',
       triage: incoming.triage,
       draft: null,
+      createdAt: this.now(),
     });
     return true;
   }
@@ -269,7 +276,7 @@ export class MemoryMailStore implements MailStore {
         return count <= perAccount;
       })
       .slice(0, limit)
-      .map(({ key: _k, status: _s, triage: _t, draft: _d, ...message }) =>
+      .map(({ key: _k, status: _s, triage: _t, draft: _d, createdAt: _c, ...message }) =>
         structuredClone(message),
       );
   }
@@ -286,6 +293,17 @@ export class MemoryMailStore implements MailStore {
     if (row?.status !== 'queued') return false;
     row.status = 'failed';
     return true;
+  }
+
+  async countTriaged(since: string, until: string, userId?: string) {
+    const counts = new Map<string, number>();
+    for (const row of this.messages.values()) {
+      if (row.status !== 'done' || row.createdAt < since || row.createdAt >= until) continue;
+      if (userId === undefined || row.userId === userId) {
+        counts.set(row.userId, (counts.get(row.userId) ?? 0) + 1);
+      }
+    }
+    return [...counts].map(([id, count]) => ({ userId: id, count }));
   }
 
   async purge(now: string) {
@@ -432,7 +450,7 @@ export class PostgresMailStore implements MailStore {
 
   async password(accountId: string) {
     const [row] = await this.sql.query<{ secret_enc: string | null }>(
-      `SELECT secret_enc FROM email_accounts WHERE id = $1`,
+      `SELECT secret_enc FROM email_accounts WHERE id = $1 AND status = 'connected'`,
       [accountId],
     );
     return row?.secret_enc
@@ -529,6 +547,17 @@ export class PostgresMailStore implements MailStore {
       [messageId],
     );
     return rows.length > 0;
+  }
+
+  async countTriaged(since: string, until: string, userId?: string) {
+    const rows = await this.sql.query<{ user_id: string; count: number }>(
+      `SELECT user_id, count(*)::int AS count FROM email_messages
+        WHERE triage_status = 'done' AND created_at >= $1::timestamptz
+          AND created_at < $2::timestamptz AND ($3::text IS NULL OR user_id = $3::text)
+        GROUP BY user_id`,
+      [since, until, userId ?? null],
+    );
+    return rows.map((row) => ({ userId: row.user_id, count: Number(row.count) }));
   }
 
   async purge(now: string) {
