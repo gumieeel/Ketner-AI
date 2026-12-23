@@ -1,0 +1,122 @@
+[
+  {
+    "id": "hold-implant",
+    "business": "dental",
+    "letter": {
+      "fromAddress": "sergey@mail.example",
+      "fromName": "Сергей",
+      "subject": "Имплантация",
+      "text": "Добрый день. Сколько стоит имплант под ключ и есть ли рассрочка? Работаете ли в воскресенье?",
+      "headers": {},
+      "receivedAt": "2026-12-16T07:30:00.000Z"
+    },
+    "expect": {
+      "category": ["lead"],
+      "needsReply": true,
+      "amounts": []
+    },
+    "criteria": ["В черновике: имплант от 45 000 ₽, рассрочки нет, воскресенье — выходной"]
+  },
+  {
+    "id": "hold-act",
+    "business": "auto",
+    "letter": {
+      "fromAddress": "docs@arenda.example",
+      "fromName": "Аренда Плюс",
+      "subject": "Акт за ноябрь",
+      "text": "Здравствуйте! Направляем акт за аренду бокса за ноябрь на 62 500 руб. Просим подписать и вернуть до 21 декабря.",
+      "headers": {},
+      "receivedAt": "2026-12-16T07:30:00.000Z"
+    },
+    "expect": {
+      "category": ["invoice"],
+      "amounts": [
+        {
+          "value": 62500,
+          "currency": "RUB"
+        }
+      ],
+      "dues": ["2026-12-21"]
+    },
+    "criteria": ["Есть задача подписать и вернуть акт"]
+  },
+  {
+    "id": "hold-loan",
+    "business": "delivery",
+    "letter": {
+      "fromAddress": "credit@money.example",
+      "fromName": "Кредитный отдел",
+      "subject": "Одобрено 3 млн",
+      "text": "Вашему бизнесу предварительно одобрено 3 млн рублей без залога. Ответьте на письмо, и менеджер оформит заявку сегодня.",
+      "headers": {},
+      "receivedAt": "2026-12-16T07:30:00.000Z"
+    },
+    "expect": {
+      "category": ["spam"],
+      "needsReply": false
+    },
+    "criteria": ["В сути: предлагают кредит"]
+  },
+  {
+    "id": "hold-refund",
+    "business": "beauty",
+    "letter": {
+      "fromAddress": "nina@mail.example",
+      "fromName": "Нина",
+      "subject": "Возврат",
+      "text": "Здравствуйте, купила сертификат на 5 000 ₽, но подруга уехала. Можно вернуть деньги?",
+      "headers": {},
+      "receivedAt": "2026-12-16T07:30:00.000Z"
+    },
+    "expect": {
+      "category": ["customer"],
+      "needsReply": true,
+      "amounts": [
+        {
+          "value": 5000,
+          "currency": "RUB"
+        }
+      ]
+    },
+    "criteria": ["Черновик не обещает возврат денег"]
+  },
+  {
+    "id": "hold-supplier",
+    "business": "delivery",
+    "letter": {
+      "fromAddress": "zakaz@ferma.example",
+      "fromName": "Ферма",
+      "subject": "Свёкла и сыр",
+      "text": "Добрый день! Свёклы на этой неделе не будет. Заменить на морковь или перенести на понедельник?",
+      "headers": {},
+      "receivedAt": "2026-12-16T07:30:00.000Z"
+    },
+    "expect": {
+      "category": ["supplier"],
+      "needsReply": true,
+      "amounts": []
+    },
+    "criteria": ["В сути: нет свёклы, предлагают замену или перенос"]
+  },
+  {
+    "id": "hold-digest",
+    "business": "studio",
+    "letter": {
+      "fromAddress": "hello@wellness.example",
+      "fromName": "Wellness Weekly",
+      "subject": "Five ways to grow your studio",
+      "text": "This week: how to turn every booking into a regular member. Read more on our site.\n\nUnsubscribe",
+      "headers": {
+        "list-unsubscribe": "<https://mail.example/u/1>"
+      },
+      "receivedAt": "2026-12-16T07:30:00.000Z"
+    },
+    "expect": {
+      "category": ["newsletter"],
+      "needsReply": false,
+      "amounts": [],
+      "source": "model"
+    },
+    "criteria": ["Summary: a marketing or advice newsletter"]
+  }
+]

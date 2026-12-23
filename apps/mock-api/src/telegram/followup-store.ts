@@ -49,6 +49,16 @@ export type NewFollowup = Pick<
   'userId' | 'solutionId' | 'conversationId' | 'anchorMessageId' | 'step' | 'dueAt' | 'delivery'
 >;
 
+/** Напоминания агента за период — строка отчёта о пользе (`builder/weekly-leads.ts`, 4b). */
+export interface FollowupCount {
+  ownerId: string;
+  solutionId: string;
+  /** Отправил бот (сам или после «Отправить»); отправленное владельцем вручную — не здесь. */
+  sent: number;
+  /** Разговоров, где клиент ответил после напоминания; попросивший не писать — не «вернулся». */
+  returned: number;
+}
+
 export interface FollowupStore {
   /** Шаги цепочки; уже созданный шаг того же сообщения клиента не меняется. */
   plan(rows: readonly NewFollowup[], at: string): Promise<void>;
@@ -83,6 +93,8 @@ export interface FollowupStore {
   botSentSince(conversationId: string, since: string): Promise<boolean>;
   /** Готовые тексты без решения: бота — со сроком раньше `botBefore`, владельца — `ownerBefore`. */
   expire(botBefore: string, ownerBefore: string, at: string): Promise<number>;
+  /** Отправленное и вернувшиеся клиенты за `[from, to)`, по решениям; без нулевых строк. */
+  followupCountsBetween(from: string, to: string): Promise<FollowupCount[]>;
 }
 
 /** `fu` + 24 символа base32hex (проверяет база): id в кнопках бота Ketner. */
@@ -92,6 +104,8 @@ const OPEN: ReadonlySet<FollowupStatus> = new Set(['scheduled', 'drafted']);
 
 export class MemoryFollowupStore implements FollowupStore {
   readonly rows = new Map<string, Followup>();
+  /** Разговоры, где попросили не писать (в базе — `bot_conversations.followups_opt_out_at`). */
+  private readonly optedOut = new Set<string>();
 
   private open(conversationId: string): Followup[] {
     return [...this.rows.values()].filter(
@@ -186,6 +200,7 @@ export class MemoryFollowupStore implements FollowupStore {
   }
 
   async stop(conversationId: string, reason: FollowupSkipReason, at: string) {
+    if (reason === 'opt_out') this.optedOut.add(conversationId);
     const rows = this.open(conversationId);
     for (const row of rows) await this.skip(row.id, reason, at);
     return rows.length;
@@ -224,6 +239,28 @@ export class MemoryFollowupStore implements FollowupStore {
       changed += 1;
     }
     return changed;
+  }
+
+  async followupCountsBetween(from: string, to: string) {
+    const inside = (at: string | null) => at !== null && at >= from && at < to;
+    const agents = new Map<string, FollowupCount & { conversations: Set<string> }>();
+    for (const row of this.rows.values()) {
+      const agent = agents.get(row.solutionId) ?? {
+        ownerId: row.userId,
+        solutionId: row.solutionId,
+        sent: 0,
+        returned: 0,
+        conversations: new Set<string>(),
+      };
+      if (row.status === 'sent' && inside(row.updatedAt)) agent.sent += 1;
+      if (inside(row.repliedAt) && !this.optedOut.has(row.conversationId)) {
+        agent.conversations.add(row.conversationId);
+      }
+      agents.set(row.solutionId, agent);
+    }
+    return [...agents.values()]
+      .map(({ conversations, ...agent }) => ({ ...agent, returned: conversations.size }))
+      .filter((agent) => agent.sent > 0 || agent.returned > 0);
   }
 }
 
@@ -426,5 +463,36 @@ export class PostgresFollowupStore implements FollowupStore {
           AND due_at < CASE WHEN delivery = 'bot' THEN $1::timestamptz ELSE $2::timestamptz END`,
       [botBefore, ownerBefore, at],
     );
+  }
+
+  async followupCountsBetween(from: string, to: string) {
+    // Раз в неделю и по небольшой таблице: отдельный индекс не нужен. `updated_at` у `sent` — время
+    // отправки: ответ клиента пишет только `replied_at`.
+    const rows = await this.sql.query<{
+      user_id: string;
+      solution_id: string;
+      sent: string | number;
+      returned: string | number;
+    }>(
+      `SELECT * FROM (
+         SELECT f.user_id, f.solution_id,
+                count(*) FILTER (
+                  WHERE f.status = 'sent'
+                    AND f.updated_at >= $1::timestamptz AND f.updated_at < $2::timestamptz) AS sent,
+                count(DISTINCT f.conversation_id) FILTER (
+                  WHERE f.replied_at >= $1::timestamptz AND f.replied_at < $2::timestamptz
+                    AND c.followups_opt_out_at IS NULL) AS returned
+           FROM conversation_followups f
+           JOIN bot_conversations c ON c.id = f.conversation_id
+          GROUP BY f.user_id, f.solution_id
+       ) counts WHERE sent > 0 OR returned > 0`,
+      [from, to],
+    );
+    return rows.map((row) => ({
+      ownerId: row.user_id,
+      solutionId: row.solution_id,
+      sent: Number(row.sent),
+      returned: Number(row.returned),
+    }));
   }
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BotService } from '../builder/bot-service.js';
+import type { FollowupTurn } from '../builder/followup-writer.js';
 import { BuilderService, defaultConfig } from '../builder/service.js';
 import { MemoryBuilderStore, PostgresBuilderStore } from '../builder/store.js';
 import type { Solution } from '../builder/types.js';
@@ -98,6 +99,14 @@ async function setup(mode: 'draft' | 'auto' = 'auto') {
   const delivery = { value: 'sent' as BusinessDelivery };
   const notices: FollowupNotice[] = [];
   const telegram = { up: true };
+  /** Фраза модели (1e-3b): по умолчанию её нет — шаблон. */
+  const writer = {
+    turns: [] as Array<readonly FollowupTurn[]>,
+    write: async (): Promise<{ line: string | null; code: string | null }> => ({
+      line: null,
+      code: 'rejected',
+    }),
+  };
   const followups = new BusinessFollowups({
     followups: () => rows,
     solutions: () => store,
@@ -107,6 +116,10 @@ async function setup(mode: 'draft' | 'auto' = 'auto') {
       assert.equal(visitorId, `tgb:${CUSTOMER}`);
       if (delivery.value === 'sent') sent.push(text);
       return delivery.value;
+    },
+    write: async (_solution, _taskId, _language, turns) => {
+      writer.turns.push(turns);
+      return writer.write();
     },
     notify: async (userId, notice) => {
       assert.equal(userId, OWNER);
@@ -161,6 +174,7 @@ async function setup(mode: 'draft' | 'auto' = 'auto') {
     delivery,
     notices,
     telegram,
+    writer,
     followups,
     bots,
     conversation,
@@ -251,6 +265,57 @@ test('«Сам»: шаг 1 уходит один раз и виден в раз�
   );
   assert.ok(h.notices[0]!.html.includes(h.step(2).content!));
   assert.match(h.notices[0]!.html, /tg:\/\/user\?id=777.*Сколько стоит стрижка\?/);
+});
+
+test('1e-3b: фраза модели — внутри шаблона; один вызов на шаг; сбой модели — шаблон в срок', async () => {
+  const h = await setup();
+  await h.customer('Сколько стоит стрижка?');
+  await h.agent();
+  h.writer.write = async () => ({ line: 'Подобрать вам день для стрижки?', code: null });
+  await h.after(22 * HOUR);
+  await h.after(22 * HOUR + 60_000);
+  assert.deepEqual(h.sent, [
+    'Здравствуйте! Подобрать вам день для стрижки? Если уже не нужно, просто ответьте «не актуально».',
+  ]);
+  assert.equal(h.writer.turns.length, 1);
+  assert.deepEqual(h.writer.turns[0], [{ role: 'customer', text: 'Сколько стоит стрижка?' }]);
+
+  h.writer.write = async () => {
+    throw new Error('шлюз недоступен');
+  };
+  await h.after(3 * DAY);
+  assert.equal(h.step(2).content, followupText(2, true, 'ru'));
+  assert.equal(h.writer.turns[1]!.at(-1)!.role, 'business', 'прошлое напоминание модель видит');
+});
+
+test('1e-3b: пока модель писала, всё изменилось — клиенту ничего не уходит', async () => {
+  // Клиент ответил, владелец взял разговор, вернул «Черновик».
+  const cases: Array<[string, (h: Awaited<ReturnType<typeof setup>>) => Promise<unknown>, string]> =
+    [
+      ['клиент ответил', (h) => h.customer('Я ещё думаю'), '1:bot:cancelled'],
+      [
+        'владелец взял разговор',
+        (h) => h.bots.noteSalesHandover(h.item.id, h.conversation.id),
+        '1:bot:handed_over',
+      ],
+      [
+        'вернул «Черновик»',
+        (h) => h.connections.setMode(OWNER, CONNECTION, 'draft'),
+        '1:bot:drafted',
+      ],
+    ];
+  for (const [name, change, expected] of cases) {
+    const h = await setup();
+    await h.customer('Сколько стоит стрижка?');
+    await h.agent();
+    h.writer.write = async () => {
+      await change(h);
+      return { line: 'Подобрать вам день для стрижки?', code: null };
+    };
+    await h.after(22 * HOUR);
+    assert.equal(h.sent.length, 0, name);
+    assert.equal(h.list()[0], expected, name);
+  }
 });
 
 test('клиент ответил: ждущие шаги отменены, ответ отмечен; новая цепочка — без шага бота', async () => {
@@ -487,7 +552,11 @@ test('уведомление: текст клиента и название эк
   assert.match(refused({ ok: false, code: 'not_sent', reason: 'opt_out' }).message, /не писать/);
 });
 
-async function storeContract(store: FollowupStore): Promise<void> {
+async function storeContract(
+  store: FollowupStore,
+  /** «Не пишите» в разговоре — отметка вне таблицы напоминаний. */
+  optOut: (conversationId: string, at: string) => Promise<unknown>,
+): Promise<void> {
   const at = (hours: number) => new Date(NOW + hours * HOUR).toISOString();
   const chain = (conversationId: string, anchorMessageId = 'm-1') =>
     ([1, 2, 3] as const).map((step) => ({
@@ -547,6 +616,15 @@ async function storeContract(store: FollowupStore): Promise<void> {
   await store.inbound('c1', at(8));
   assert.equal((await store.get(OWNER, two.id))?.repliedAt, at(7));
 
+  // Отчёт о пользе (4b): бот отправил в 4, клиент вернулся в 7; отправленное владельцем — не «бот».
+  const count = (sent: number, returned: number) => [
+    { ownerId: OWNER, solutionId: 'bot-1', sent, returned },
+  ];
+  assert.deepEqual(await store.followupCountsBetween(at(0), at(20)), count(1, 1));
+  assert.deepEqual(await store.followupCountsBetween(at(4), at(7)), count(1, 0));
+  assert.deepEqual(await store.followupCountsBetween(at(5), at(20)), count(0, 1));
+  assert.deepEqual(await store.followupCountsBetween(at(8), at(20)), []);
+
   // Точный отказ, сроки готовых текстов, владелец написал сам, стоп.
   await store.plan(chain('c2'), at(0));
   const second = await store.due(at(3), 10);
@@ -564,10 +642,15 @@ async function storeContract(store: FollowupStore): Promise<void> {
   await store.plan(chain('c2', 'm-2'), at(9));
   assert.equal(await store.stop('c2', 'opt_out', at(9)), 3);
   assert.equal(await store.stop('c2', 'opt_out', at(9)), 0);
+  // Ответ на напоминание — «не пишите»: клиент не вернулся.
+  await optOut('c2', at(9));
+  await store.inbound('c2', at(9));
+  assert.equal((await store.get(OWNER, second[2]!.id))?.repliedAt, at(9));
+  assert.deepEqual(await store.followupCountsBetween(at(8), at(20)), []);
 }
 
 test('хранилище напоминаний в памяти', async () => {
-  await storeContract(new MemoryFollowupStore());
+  await storeContract(new MemoryFollowupStore(), async () => {});
 });
 
 test('хранилище напоминаний в Postgres (0027): та же логика; уходит вместе с разговором', async (t) => {
@@ -601,7 +684,9 @@ test('хранилище напоминаний в Postgres (0027): та же л
       updatedAt: item.createdAt,
     });
   }
-  await storeContract(new PostgresFollowupStore(sql.runner));
+  await storeContract(new PostgresFollowupStore(sql.runner), (id, at) =>
+    builder.optOutFollowups(item.id, id, at),
+  );
   await builder.deleteConversation(OWNER, item.id, 'c1');
   await builder.deleteConversation(OWNER, item.id, 'c2');
   assert.equal((await sql.runner.query(`SELECT 1 FROM conversation_followups`, [])).length, 0);

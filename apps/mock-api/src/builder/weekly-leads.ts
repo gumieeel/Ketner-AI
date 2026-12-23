@@ -2,8 +2,8 @@
  * Сводка заявок за неделю — письмо владельцу по понедельникам (строится в Ketner, без n8n).
  * С 4a (docs/PRODUCT_V2.md, раздел 4) это и отчёт о пользе: сколько раз агенты ответили клиентам,
  * сколько записей сделали, сколько заявок получили и сколько времени это примерно сэкономило
- * (`savedMinutes`: нормы `MINUTES_PER_ANSWER`, `MINUTES_PER_BOOKING`, видны в письме). Только из
- * событий в базе, без модели.
+ * (`savedMinutes`: нормы `MINUTES_PER_*`, видны в письме). С 4b — и напоминания замолчавшим клиентам:
+ * сколько отправил бот и сколько клиентов вернулось. Только из событий в базе, без модели.
  * В ней же — «Вопросы без ответа»: вопросы клиентов, на которые агент не нашёл ответа в данных
  * владельца (ответ с признаком `noAnswer`, builder/bot-prompt.ts), чтобы владелец добавил ответы.
  *
@@ -13,7 +13,7 @@
  *   Позже письма за эту неделю нет: старая сводка не приходит, например, в среду после выкладки.
  * - Первая сводка — за неделю 07–13.12.2026, 14.12.2026 (`WEEKLY_LEADS_FIRST_WEEK`); более ранних недель нет.
  * - Только владельцам, у которых за неделю агенты отвечали клиентам, записывали, получали заявки
- *   или не нашли ответа; иначе письма нет.
+ *   возвращали замолчавших или не нашли ответа; иначе письма нет.
  * - Отключается в настройках («Письма» → «Сводка заявок за неделю», `NotificationPrefs.weeklyLeads`).
  * - Одно письмо на владельца за неделю, и при нескольких процессах: отметка
  *   `weekly-leads:<userId>:<неделя>` ставится до отправки (`CounterStore.claim`, `ketner_docs`), не
@@ -32,6 +32,8 @@
 import type { CounterStore } from '../billing/cost-counters.js';
 import type { Mailer } from '../services/mailer.js';
 import type { UserStore } from '../store/user-store.js';
+import type { FollowupCount, FollowupStore } from '../telegram/followup-store.js';
+import { escapeHtml } from './lead-notify.js';
 import type { BuilderStore, LeadCount, UnansweredQuestion } from './store.js';
 import type { BotLead } from './types.js';
 import type { BookingCount, BookingStore } from './worker/store.js';
@@ -60,6 +62,8 @@ export const VALUE_REPORT_AGENTS = 5;
 export const MINUTES_PER_ANSWER = 2;
 /** Норма отчёта о пользе: минут владельца на одну запись клиента. */
 export const MINUTES_PER_BOOKING = 5;
+/** Норма отчёта о пользе: минут владельца на одно напоминание, которое отправил бот. */
+export const MINUTES_PER_REMINDER = 1;
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -110,9 +114,6 @@ function oneLine(value: string, max: number): string {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
-const escapeHtml = (value: string) =>
-  value.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
-
 const MONTHS = [
   'января',
   'февраля',
@@ -141,6 +142,10 @@ export interface WeeklyAgent {
   answers: number;
   /** Записей агента за неделю (`BookingStore.bookingCountsBetween`). */
   bookings: number;
+  /** Напоминаний замолчавшим клиентам, которые отправил бот (`FollowupStore`). */
+  reminders: number;
+  /** Замолчавших клиентов, ответивших после напоминания. */
+  returned: number;
   /** Заявок за неделю. */
   count: number;
   leads: BotLead[];
@@ -187,9 +192,11 @@ export function groupQuestions(
     .map(({ question, times }) => ({ question, times }));
 }
 
-/** Оценка сэкономленного времени, минуты: ответы и записи по нормам выше. */
-export function savedMinutes(answers: number, bookings: number): number {
-  return answers * MINUTES_PER_ANSWER + bookings * MINUTES_PER_BOOKING;
+/** Оценка сэкономленного времени, минуты: по нормам выше. */
+export function savedMinutes(answers: number, bookings: number, reminders = 0): number {
+  return (
+    answers * MINUTES_PER_ANSWER + bookings * MINUTES_PER_BOOKING + reminders * MINUTES_PER_REMINDER
+  );
 }
 
 /** «1,5 ч» — минуты, округлённые вниз до получаса; меньше получаса — null (строки нет). */
@@ -199,19 +206,29 @@ export function savedHoursLabel(minutes: number): string | null {
   return `${String(halves / 2).replace('.', ',')} ч`;
 }
 
+/** «Это примерно 1,5 ч вашего времени (оценка: …)» — с нормами того, что было; мало — строки нет. */
+function savedLine(answers: number, bookings: number, reminders: number): string | null {
+  const hours = savedHoursLabel(savedMinutes(answers, bookings, reminders));
+  if (!hours) return null;
+  const norms = [
+    `${MINUTES_PER_ANSWER} мин на ответ`,
+    ...(bookings > 0 ? [`${MINUTES_PER_BOOKING} мин на запись`] : []),
+    ...(reminders > 0 ? [`${MINUTES_PER_REMINDER} мин на напоминание`] : []),
+  ];
+  return `Это примерно ${hours} вашего времени (оценка: ${norms.join(', ')}).`;
+}
+
 /** «с 7 декабря по 13 декабря» — неделя сводки по её поясу. */
 function periodLabel(week: Pick<WeeklyWindow, 'from' | 'to'>): string {
   return `с ${dayLabel(week.from)} по ${dayLabel(new Date(Date.parse(week.to) - DAY).toISOString())}`;
 }
 
-/** Экранирование для Telegram HTML (`parse_mode: 'HTML'`): `&`, `<`, `>`. */
-const escapeTelegram = (value: string) =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
 export type WeeklyAgentCounts = Pick<
   WeeklyAgent,
-  'name' | 'answers' | 'bookings' | 'count' | 'unanswered'
+  'name' | 'answers' | 'bookings' | 'reminders' | 'returned' | 'count' | 'unanswered'
 >;
+
+type CountField = Exclude<keyof WeeklyAgentCounts, 'name'>;
 
 /**
  * Короткий отчёт о пользе в боте Ketner (4a-2): те же числа, что в начале письма, и до
@@ -222,34 +239,32 @@ export function weeklyValueTelegram(input: {
   week: Pick<WeeklyWindow, 'from' | 'to'>;
   agents: WeeklyAgentCounts[];
 }): string {
-  const sum = (field: 'answers' | 'bookings' | 'count' | 'unanswered') =>
-    input.agents.reduce((total, agent) => total + agent[field], 0);
+  const sum = (field: CountField) => input.agents.reduce((total, agent) => total + agent[field], 0);
   const answers = sum('answers');
   const bookings = sum('bookings');
+  const reminders = sum('reminders');
+  const returned = sum('returned');
   const total = sum('count');
   const unanswered = sum('unanswered');
   const lines = [
     `📊 <b>Итоги недели</b> — ${periodLabel(input.week)}`,
     `Агенты ответили клиентам: ${answers}`,
     ...(bookings > 0 ? [`Записали клиентов: ${bookings}`] : []),
+    ...(reminders > 0 ? [`Напомнили замолчавшим клиентам: ${reminders}`] : []),
+    ...(returned > 0 ? [`Вернули замолчавших клиентов: ${returned}`] : []),
     `Заявок: ${total}`,
     ...(unanswered > 0 ? [`Не нашли ответа в ваших данных: ${unanswered}`] : []),
   ];
-  const hours = savedHoursLabel(savedMinutes(answers, bookings));
-  if (hours) {
-    lines.push(
-      `Это примерно ${hours} вашего времени (оценка: ${MINUTES_PER_ANSWER} мин на ответ${
-        bookings > 0 ? `, ${MINUTES_PER_BOOKING} мин на запись` : ''
-      }).`,
-    );
-  }
+  const saved = savedLine(answers, bookings, reminders);
+  if (saved) lines.push(saved);
   if (input.agents.length > 1) {
     lines.push('');
     for (const agent of input.agents.slice(0, VALUE_REPORT_AGENTS)) {
       const parts = [`ответов ${agent.answers}`];
       if (bookings > 0) parts.push(`записей ${agent.bookings}`);
+      if (returned > 0) parts.push(`вернулись ${agent.returned}`);
       parts.push(`заявок ${agent.count}`);
-      lines.push(`«${escapeTelegram(oneLine(agent.name, 60) || 'Агент')}» — ${parts.join(', ')}`);
+      lines.push(`«${escapeHtml(oneLine(agent.name, 60) || 'Агент')}» — ${parts.join(', ')}`);
     }
     const more = input.agents.length - VALUE_REPORT_AGENTS;
     if (more > 0) lines.push(`И ещё агентов: ${more}`);
@@ -277,10 +292,11 @@ export function weeklyLeadsLetter(input: {
   site: string;
 }): WeeklyLetter {
   const site = input.site.replace(/\/+$/, '');
-  const sum = (field: 'answers' | 'bookings' | 'count' | 'unanswered') =>
-    input.agents.reduce((total, agent) => total + agent[field], 0);
+  const sum = (field: CountField) => input.agents.reduce((total, agent) => total + agent[field], 0);
   const answers = sum('answers');
   const bookings = sum('bookings');
+  const reminders = sum('reminders');
+  const returned = sum('returned');
   const total = sum('count');
   const unanswered = sum('unanswered');
   const period = periodLabel(input.week);
@@ -292,23 +308,20 @@ export function weeklyLeadsLetter(input: {
     `За неделю ${period} ваши агенты:`,
     `— ответили клиентам: ${answers}`,
     ...(bookings > 0 ? [`— записали клиентов: ${bookings}`] : []),
+    ...(reminders > 0 ? [`— напомнили замолчавшим клиентам: ${reminders}`] : []),
+    ...(returned > 0 ? [`— вернули замолчавших клиентов: ${returned}`] : []),
     `— получили заявок: ${total}`,
     ...(unanswered > 0 ? [`— не нашли ответа в ваших данных: ${unanswered}`] : []),
   ];
-  const hours = savedHoursLabel(savedMinutes(answers, bookings));
-  if (hours) {
-    done.push(
-      `Это примерно ${hours} вашего времени (оценка: ${MINUTES_PER_ANSWER} мин на ответ${
-        bookings > 0 ? `, ${MINUTES_PER_BOOKING} мин на запись` : ''
-      }).`,
-    );
-  }
+  const saved = savedLine(answers, bookings, reminders);
+  if (saved) done.push(saved);
   const paragraphs: string[][] = [
     [`Здравствуйте${name ? `, ${name}` : ''}!`],
     done,
     input.agents.map((agent) => {
       const parts = [`ответов: ${agent.answers}`];
       if (bookings > 0) parts.push(`записей: ${agent.bookings}`);
+      if (returned > 0) parts.push(`вернулись: ${agent.returned}`);
       parts.push(`заявок: ${agent.count}`);
       if (unanswered > 0) parts.push(`без ответа: ${agent.unanswered}`);
       return `${agentName(agent)} — ${parts.join(', ')}`;
@@ -340,11 +353,12 @@ export function weeklyLeadsLetter(input: {
     if (lines.length > 1) paragraphs.push(lines);
   }
   paragraphs.push([
-    'Отчёт приходит по понедельникам, если за неделю агенты отвечали клиентам, записывали или получали заявки.',
+    'Отчёт приходит по понедельникам, если за неделю агенты отвечали клиентам, записывали, напоминали или получали заявки.',
     `Отключить: ${site}/settings`,
   ]);
   const subjectParts = [`ответов ${answers}`];
   if (bookings > 0) subjectParts.push(`записей ${bookings}`);
+  if (returned > 0) subjectParts.push(`вернулись ${returned}`);
   subjectParts.push(`заявок ${total}`);
   if (unanswered > 0) subjectParts.push(`без ответа ${unanswered}`);
   return {
@@ -366,6 +380,8 @@ export interface WeeklyLeadsDeps {
   > | null;
   /** Записи агентов (`agent_bookings`); нет — строки «записали» в отчёте нет. */
   bookings?: () => Pick<BookingStore, 'bookingCountsBetween'> | null;
+  /** Напоминания замолчавшим (`conversation_followups`); нет — их строк в отчёте нет. */
+  followups?: () => Pick<FollowupStore, 'followupCountsBetween'> | null;
   /** Отметки «уже отправлено» (`CounterStore` из хранилищ платформы). */
   claims: () => Pick<CounterStore, 'claim' | 'release'> | null;
   users: Pick<UserStore, 'findById'>;
@@ -403,21 +419,24 @@ interface AgentCounts {
   name: string;
   answers: number;
   bookings: number;
+  reminders: number;
+  returned: number;
   leads: number;
   unanswered: number;
 }
 
-/** Агенты владельцев: ответы, записи, заявки и вопросы без ответа вместе, по решению. */
+/** Агенты владельцев: ответы, записи, напоминания, заявки и вопросы без ответа вместе, по решению. */
 function byOwner(counts: {
   answers: readonly LeadCount[];
   bookings: readonly BookingCount[];
+  followups: readonly FollowupCount[];
   leads: readonly LeadCount[];
   unanswered: readonly LeadCount[];
 }): Map<string, AgentCounts[]> {
   const owners = new Map<string, Map<string, AgentCounts>>();
   const add = (
     count: Omit<LeadCount, 'solutionName'> & { solutionName?: string },
-    field: 'answers' | 'bookings' | 'leads' | 'unanswered',
+    field: Exclude<keyof AgentCounts, 'solutionId' | 'name'>,
   ) => {
     const agents = owners.get(count.ownerId) ?? new Map<string, AgentCounts>();
     const agent = agents.get(count.solutionId) ?? {
@@ -425,10 +444,12 @@ function byOwner(counts: {
       name: '',
       answers: 0,
       bookings: 0,
+      reminders: 0,
+      returned: 0,
       leads: 0,
       unanswered: 0,
     };
-    // У записей имени решения нет: имя — из других счётчиков того же решения.
+    // У записей и напоминаний имени решения нет: имя — из других счётчиков того же решения.
     if (!agent.name && count.solutionName) agent.name = count.solutionName;
     agent[field] += count.count;
     agents.set(count.solutionId, agent);
@@ -438,6 +459,10 @@ function byOwner(counts: {
   for (const count of counts.leads) add(count, 'leads');
   for (const count of counts.unanswered) add(count, 'unanswered');
   for (const count of counts.bookings) add(count, 'bookings');
+  for (const { ownerId, solutionId, sent, returned } of counts.followups) {
+    add({ ownerId, solutionId, count: sent }, 'reminders');
+    add({ ownerId, solutionId, count: returned }, 'returned');
+  }
   return new Map([...owners].map(([ownerId, agents]) => [ownerId, [...agents.values()]]));
 }
 
@@ -468,9 +493,11 @@ export async function sendWeeklyLeadSummaries(
   const kept = <T extends { solutionId: string }>(counts: T[]) =>
     counts.filter((count) => !skip.has(count.solutionId));
   const bookings = deps.bookings?.() ?? null;
+  const followups = deps.followups?.() ?? null;
   const owners = byOwner({
     answers: kept(await store.answerCountsBetween(week.from, week.to)),
     bookings: bookings ? kept(await bookings.bookingCountsBetween(week.from, week.to)) : [],
+    followups: followups ? kept(await followups.followupCountsBetween(week.from, week.to)) : [],
     leads: kept(await store.leadCountsBetween(week.from, week.to)),
     unanswered: kept(await store.unansweredCountsBetween(week.from, week.to)),
   });
@@ -490,6 +517,8 @@ export async function sendWeeklyLeadSummaries(
           name: count.name,
           answers: count.answers,
           bookings: count.bookings,
+          reminders: count.reminders,
+          returned: count.returned,
           count: count.leads,
           unanswered: count.unanswered,
         }));
@@ -525,6 +554,8 @@ export async function sendWeeklyLeadSummaries(
           name: count.name,
           answers: count.answers,
           bookings: count.bookings,
+          reminders: count.reminders,
+          returned: count.returned,
           count: count.leads,
           leads:
             count.leads > 0

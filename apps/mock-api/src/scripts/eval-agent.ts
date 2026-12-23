@@ -58,7 +58,7 @@ export const AGENT_FIXTURES = join(
   '../builder/fixtures/eval-agent',
 );
 
-const JUDGE_OUTPUT_TOKENS = 1200;
+export const JUDGE_OUTPUT_TOKENS = 1200;
 
 // ─── Набор ───────────────────────────────────────────────────────────────────
 
@@ -190,7 +190,7 @@ export const dryAgentGateway: Gateway = {
   },
 };
 
-function judgeCapUsd(language: 'ru' | 'en'): number {
+export function judgeCapUsd(language: 'ru' | 'en'): number {
   return callCost(
     JUDGE_MODEL_ID,
     {
