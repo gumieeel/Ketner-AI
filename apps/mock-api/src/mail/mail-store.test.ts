@@ -340,3 +340,25 @@ test('обращения тарифа: только разобранные мо�
     assert.deepEqual(await store.countTriaged(from, to, 'u-a'), [{ userId: 'u-a', count: 1 }]);
   });
 });
+
+test('агент ящика: выбирает владелец, письма его знают, переподключение сохраняет', async (t) => {
+  await eachStore(t, async (store, sql) => {
+    if (sql) {
+      await sql.query(
+        `INSERT INTO solutions (id, user_id, type, status, name, current_version, template)
+         VALUES ('sol-1', 'u-a', 'customer_bot', 'active', 'Агент', 1, 'support_bot')`,
+        [],
+      );
+    }
+    const account = await store.connect(box('u-a'));
+    assert.equal(account.solutionId, null);
+    assert.equal(await store.setAgent('u-b', account.id, 'sol-1'), null, 'чужой ящик');
+    assert.equal((await store.setAgent('u-a', account.id, 'sol-1'))?.solutionId, 'sol-1');
+    await store.add(account.id, incoming('<1@x>'));
+    assert.equal((await store.queued(10, 10))[0]!.solutionId, 'sol-1');
+    await store.disconnect('u-a', account.id);
+    assert.equal(await store.setAgent('u-a', account.id, null), null, 'отключённый ящик');
+    assert.equal((await store.connect(box('u-a'))).solutionId, 'sol-1');
+    assert.equal((await store.setAgent('u-a', account.id, null))?.solutionId, null);
+  });
+});

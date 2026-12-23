@@ -35,14 +35,18 @@ const INVALID_RETRIES = 1;
 
 const errorName = (error: unknown) => (error instanceof Error ? error.name : 'unknown');
 
+type Agents = Pick<BuilderStore, 'getSolution' | 'listSolutions' | 'getVersion'>;
+
 export interface MailWorkerDeps {
   store: () => MailStore | null;
-  solutions: () => Pick<BuilderStore, 'listSolutions' | 'getVersion'> | null;
+  solutions: () => Agents | null;
   gateway: Pick<AIGateway, 'stream'>;
   owner: (userId: string) => TaskCaller | null;
   tierUsage: Pick<TierUsage, 'decision' | 'noteCounted'>;
   costCheck: (userId: string) => CostBlock | null;
   enabled: () => boolean;
+  /** Почта открыта этому владельцу (mail/switch.ts). */
+  allowed?: (userId: string) => boolean;
   /** Предупреждения владельцу об объёме тарифа и о пределе расходов: раз за период. */
   tierAlert?: (userId: string, decision: TierDecision) => Promise<unknown>;
   costAlert?: (block: CostBlock) => Promise<unknown>;
@@ -65,20 +69,24 @@ const toLetter = (message: MailMessage, text: string): Letter => ({
 });
 
 /**
- * Чьими данными отвечать. Ящик к агенту не привязан, поэтому данные берутся, только если выбор
- * однозначен — включённый агент для клиентов один. Иначе в письмо попали бы цены другого бизнеса.
+ * Чьими данными отвечать: агент, которого владелец выбрал для ящика. Не выбран — единственный
+ * включённый агент для клиентов; их несколько — ничьими, иначе в письмо попали бы цены другого бизнеса.
  */
 export async function businessOf(
-  store: Pick<BuilderStore, 'listSolutions' | 'getVersion'>,
+  store: Agents,
   userId: string,
+  chosen: string | null,
 ): Promise<Business> {
-  const agents = (await store.listSolutions(userId)).filter(
-    (item) =>
-      item.type === 'customer_bot' && item.status === 'active' && item.activeVersion !== null,
-  );
+  const agents = chosen
+    ? [await store.getSolution(userId, chosen)]
+    : (await store.listSolutions(userId)).filter(
+        (item) => item.type === 'customer_bot' && item.status === 'active' && item.activeVersion,
+      );
   const [agent] = agents;
-  if (!agent || agents.length > 1) return NO_BUSINESS;
-  const version = await store.getVersion(userId, agent.id, agent.activeVersion!);
+  if (!agent?.activeVersion || agent.type !== 'customer_bot' || agents.length > 1) {
+    return NO_BUSINESS;
+  }
+  const version = await store.getVersion(userId, agent.id, agent.activeVersion);
   if (!version || isToolConfig(version.config)) return NO_BUSINESS;
   const { name, purpose, knowledge, language } = version.config;
   return { name: name || agent.name, purpose, knowledge, language };
@@ -105,6 +113,7 @@ export class MailWorker {
       // Письма одного владельца — по очереди: предел тарифа проверяется перед каждым.
       const byUser = new Map<string, MailMessage[]>();
       for (const message of queue) {
+        if (this.deps.allowed?.(message.userId) === false) continue;
         byUser.set(message.userId, [...(byUser.get(message.userId) ?? []), message]);
       }
       const users = [...byUser];
@@ -124,7 +133,7 @@ export class MailWorker {
   private async user(store: MailStore, userId: string, messages: MailMessage[]) {
     const caller = this.deps.owner(userId);
     if (!caller) return;
-    let business: Business | null = null;
+    const businesses = new Map<string | null, Business>();
     for (const message of messages) {
       const attempt = this.attempts.get(message.id);
       if (attempt && attempt.nextAt > this.now()) continue;
@@ -140,9 +149,12 @@ export class MailWorker {
         await store.fail(message.id);
         continue;
       }
+      const { solutionId } = message;
+      let business = businesses.get(solutionId);
       if (!business) {
         const solutions = this.deps.solutions();
-        business = solutions ? await businessOf(solutions, userId) : NO_BUSINESS;
+        business = solutions ? await businessOf(solutions, userId, solutionId) : NO_BUSINESS;
+        businesses.set(solutionId, business);
       }
       const code = await this.letter(store, caller, business, message, message.text, decision);
       if (code === COST_CEILING_CODE) return;

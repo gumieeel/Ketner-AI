@@ -38,6 +38,8 @@ const agent = (id: string, patch: Partial<Solution> = {}) =>
 
 const solutionsOf = (list: Solution[]) =>
   ({
+    getSolution: async (ownerId: string, id: string) =>
+      list.find((item) => item.ownerId === ownerId && item.id === id) ?? null,
     listSolutions: async (ownerId: string) => list.filter((item) => item.ownerId === ownerId),
     getVersion: async (_owner: string, id: string, number: number) =>
       ({
@@ -48,7 +50,7 @@ const solutionsOf = (list: Solution[]) =>
           language: 'ru',
         },
       }) as unknown as SolutionVersion,
-  }) as unknown as Pick<BuilderStore, 'listSolutions' | 'getVersion'>;
+  }) as unknown as Pick<BuilderStore, 'getSolution' | 'listSolutions' | 'getVersion'>;
 
 async function setup(tier: TierId | null = 'start') {
   const state = {
@@ -282,8 +284,22 @@ test('черновик не вышел — письмо разобрано и з
   assert.equal(await s.tierUsage.used('u-a'), 1);
 });
 
-test('данные бизнеса — только единственного включённого агента для клиентов', async () => {
-  const of = (...list: Solution[]) => businessOf(solutionsOf(list), 'u-a');
+test('данные бизнеса — выбранного для ящика агента', async () => {
+  const list = [
+    agent('one'),
+    agent('two', { status: 'paused' }),
+    agent('draft', { activeVersion: null }),
+    agent('foreign', { ownerId: 'u-b' }),
+    agent('helper', { type: 'assistant' as Solution['type'] }),
+  ];
+  const of = async (id: string) => (await businessOf(solutionsOf(list), 'u-a', id)).name;
+  assert.equal(await of('one'), 'Салон one');
+  assert.equal(await of('two'), 'Салон two', 'выбор владельца важнее паузы');
+  for (const id of ['draft', 'foreign', 'helper', 'gone']) assert.equal(await of(id), '', id);
+});
+
+test('агент не выбран — только единственный включённый агент для клиентов', async () => {
+  const of = (...list: Solution[]) => businessOf(solutionsOf(list), 'u-a', null);
   assert.equal((await of(agent('one'))).name, 'Салон one');
   const other = [
     agent('off', { status: 'paused' }),

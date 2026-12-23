@@ -9,7 +9,8 @@ import { LowCreditsNotifier } from '../services/low-credits-notifier.js';
 import { siteUrl } from '../seo/pages.js';
 import { BusinessConnections } from '../telegram/business-connections.js';
 import { BusinessReplies, startBusinessRepliesSweep } from '../telegram/business-replies.js';
-import { mailInboxEnabled } from '../mail/mail-sweep.js';
+import { ImapMailbox, type Mailbox } from '../mail/mailbox.js';
+import { mailInboxEnabled, mailInboxEnabledFor } from '../mail/switch.js';
 import { startMailWorker } from '../mail/mail-worker.js';
 import { BusinessFollowups, startFollowupSweep } from '../telegram/business-followups.js';
 import {
@@ -102,6 +103,7 @@ import { createApiKeysRouter } from './api-keys.js';
 import { createGithubRouter } from './github.js';
 import { createGoogleIntegrationRouter } from './google-integration.js';
 import { channelWebhookUrl, createTelegramChannelRouter } from './telegram-channel.js';
+import { createMailAccountsRouter } from './mail-accounts.js';
 import { createTelegramBusinessRouter } from './telegram-business.js';
 import { notifyBrokenChannel } from '../telegram-channel/notices.js';
 import type { WhatsAppChannelStore } from '../whatsapp-channel/channel-store.js';
@@ -213,6 +215,8 @@ export interface ApiDeps {
   googleVerifierStore?: GoogleVerifierStore;
   /** Запросы к Google (OAuth, Sheets); в тестах подменяется. */
   googleFetch?: typeof fetch;
+  /** Вход в почтовый ящик при подключении (тесты); по умолчанию — настоящий IMAP. */
+  mailbox?: Pick<Mailbox, 'check'>;
   /** Настройки OAuth Google Таблиц; в тестах подменяются. */
   googleSettings?: () => GoogleOAuthSettings | null;
   /** Настройки Google Picker («Выбрать прежнюю таблицу»); в тестах подменяются. */
@@ -1206,6 +1210,15 @@ export function createApiRouter(deps: ApiDeps): Router {
   );
   // Почта владельцев (docs/PRODUCT_V2.md, 2.5): разбор очереди — за MAIL_INBOX_ENABLED.
   if (mailInboxEnabled()) startMailWorker(builderRuntime.mail);
+  router.use(
+    createMailAccountsRouter({
+      enabledFor: mailInboxEnabledFor,
+      store: () => platformStores()?.mail ?? null,
+      solutions: () => platformStores()?.builder ?? null,
+      mailbox: deps.mailbox ?? new ImapMailbox({ timeoutMs: 20_000 }),
+      hasTier: (userId) => !tierEnforced() || activeAccountTiers.tierOf(userId) !== null,
+    }),
+  );
   // Обход записей агента-работника: копия в Google и срок хранения — только с таблицей 0022 в Postgres.
   const workerRuntime = builderRuntime.worker();
   if (workerRuntime) {

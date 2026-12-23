@@ -152,7 +152,7 @@ import {
 } from '../billing/tier-alerts.js';
 import type { CounterStore } from '../billing/cost-counters.js';
 import { MailWorker } from '../mail/mail-worker.js';
-import { mailInboxEnabled } from '../mail/mail-sweep.js';
+import { mailInboxEnabled, mailInboxEnabledFor } from '../mail/switch.js';
 
 /** Потолок резерва одного ответа в чате владельца со своим помощником, $ (расчёт — по факту). */
 const ASSISTANT_CHAT_CAP_USD = 0.05;
@@ -444,6 +444,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       costCheck: (userId) =>
         costGuard.check(usageStore, userId, { paid: tiers.tierOf(userId) !== null }),
       enabled: () => mailInboxEnabled(),
+      allowed: mailInboxEnabledFor,
       tierAlert: (userId, decision) => tierAlerts.check(userId, decision),
       costAlert: (block) => costAlerts.notify(block),
     });

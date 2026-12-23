@@ -13,9 +13,18 @@ import type { RawLetter } from './mime.js';
 
 export const IMAP_HOSTS: Readonly<Record<MailProvider, string>> = {
   gmail: 'imap.gmail.com',
-  yandex: 'imap.yandex.ru',
+  // Справка Яндекса: `imap.ya.ru` — если подключаетесь не из России. Сервер Ketner — не в России.
+  yandex: 'imap.ya.ru',
   mailru: 'imap.mail.ru',
 };
+
+/** Справка Яндекса: у ящика вида login@yandex.ru логин — часть до «@»; у своего домена — весь адрес. */
+export function imapUser({
+  provider,
+  address,
+}: Pick<MailboxLogin, 'provider' | 'address'>): string {
+  return provider === 'yandex' ? address.replace(/@(ya\.ru|yandex\.[a-z.]+)$/i, '') : address;
+}
 
 /** Первое чтение ящика — письма за последние дни. */
 export const FIRST_READ_DAYS = 3;
@@ -139,7 +148,7 @@ export class ImapMailbox implements Mailbox {
   private async session<T>(login: MailboxLogin, work: (client: ImapFlow) => Promise<T>) {
     const client = new ImapFlow({
       ...(this.options.server ?? { host: IMAP_HOSTS[login.provider], port: 993, secure: true }),
-      auth: { user: login.address, pass: login.password },
+      auth: { user: imapUser(login), pass: login.password },
       logger: false,
       disableAutoIdle: true,
       clientInfo: { name: 'Ketner' },

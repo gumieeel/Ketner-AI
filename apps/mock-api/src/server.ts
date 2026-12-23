@@ -12,7 +12,10 @@ import { hasPostgresConfig, initDatabaseSync } from './db/sync.js';
 import { getMigrationState } from './db/migrate.js';
 import { getDiscoverySql, getDiscoveryStores } from './discovery/runtime.js';
 import { ImapMailbox } from './mail/mailbox.js';
-import { MailSweep, mailInboxEnabled, startMailSweep } from './mail/mail-sweep.js';
+import { MailSweep, startMailSweep } from './mail/mail-sweep.js';
+import { notifyMailAuthFailed } from './mail/notices.js';
+import { mailInboxEnabled, mailInboxEnabledFor } from './mail/switch.js';
+import { siteUrl } from './seo/pages.js';
 import { n8nAdapter } from './n8n/runtime.js';
 import { openRouterRemaining, opsMonitor, startCanary, startOpsSweep } from './ops/runtime.js';
 import { usageStore, userStore } from './store/index.js';
@@ -134,6 +137,20 @@ async function startOpsAlerts(): Promise<void> {
       counters: () => getDiscoveryStores()?.counters ?? null,
       mailbox: new ImapMailbox(),
       enabled: () => mailInboxEnabled(),
+      allowed: mailInboxEnabledFor,
+      onAuthFailed: (account) =>
+        notifyMailAuthFailed(
+          {
+            siteUrl,
+            ownerEmail: (userId) => userStore.findById(userId)?.email ?? null,
+            mailer,
+            telegram: {
+              canNotify: (userId) => telegramBotService.canNotifyUser(userId),
+              notifyOwner: (userId, text) => telegramBotService.notifyOwner(userId, text),
+            },
+          },
+          account,
+        ),
     }),
   );
   startOpsSweep({

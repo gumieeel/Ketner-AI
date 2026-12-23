@@ -25,11 +25,6 @@ export const DAILY_LIMIT_CODE = 'daily_limit';
 const ACCOUNTS_PER_SWEEP = 200;
 const PARALLEL = 4;
 
-/** `on` — ящики читаются. По умолчанию выключено. */
-export function mailInboxEnabled(value = process.env.MAIL_INBOX_ENABLED): boolean {
-  return value?.trim().toLowerCase() === 'on';
-}
-
 const errorName = (error: unknown) => (error instanceof Error ? error.name : 'unknown');
 
 export interface MailSweepDeps {
@@ -37,6 +32,8 @@ export interface MailSweepDeps {
   counters: () => CounterStore | null;
   mailbox: Mailbox;
   enabled: () => boolean;
+  /** Почта открыта этому владельцу (mail/switch.ts). */
+  allowed?: (userId: string) => boolean;
   /** Пароль перестал подходить; вызывается один раз на подключение. */
   onAuthFailed?: (account: MailAccount) => Promise<void>;
   now?: () => number;
@@ -63,7 +60,10 @@ export class MailSweep {
     try {
       await this.purge(store, counters);
       if (!this.deps.enabled()) return;
-      const queue = await store.toPoll(ACCOUNTS_PER_SWEEP);
+      const allowed = this.deps.allowed ?? (() => true);
+      const queue = (await store.toPoll(ACCOUNTS_PER_SWEEP)).filter((account) =>
+        allowed(account.userId),
+      );
       const worker = async () => {
         for (let next = queue.shift(); next; next = queue.shift()) {
           await this.readAccount(store, counters, next);
