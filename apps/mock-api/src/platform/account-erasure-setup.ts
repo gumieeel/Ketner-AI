@@ -20,6 +20,7 @@ import {
   type ImplementationRequestErasureDeps,
 } from '../pricing/erasure.js';
 import { registerPaymentErasure, type PaymentErasureDeps } from '../payments/erasure.js';
+import { registerMailErasure, type MailErasureDeps } from '../mail/erasure.js';
 import type { AccountErasure } from './account-erasure.js';
 
 export interface AccountErasureDeps {
@@ -58,6 +59,8 @@ export interface AccountErasureDeps {
    * других шагов.
    */
   payments: PaymentErasureDeps | null;
+  /** Почтовые ящики и письма (mail/erasure.ts). `null` — только в тестах других шагов. */
+  mail: MailErasureDeps | null;
 }
 
 export function registerAccountErasure(registry: AccountErasure, deps: AccountErasureDeps): void {
@@ -70,6 +73,7 @@ export function registerAccountErasure(registry: AccountErasure, deps: AccountEr
     registerImplementationRequestErasure(registry, deps.implementationRequests);
   }
   if (deps.payments) registerPaymentErasure(registry, deps.payments);
+  if (deps.mail) registerMailErasure(registry, deps.mail);
   // Последним: шаги выше сначала снимают внешнее, потом каскад от solutions удаляет строки.
   if (deps.solutions) registerSolutionErasure(registry, deps.solutions);
 }

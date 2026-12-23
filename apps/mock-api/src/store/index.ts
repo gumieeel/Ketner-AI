@@ -160,6 +160,7 @@ registerAccountErasure(accountErasure, {
     subscriptions: paymentSubscriptions,
     cancelAtProvider: cancelAtServerProvider,
   },
+  mail: { sql: getDiscoverySql },
 });
 
 /** Хранилище подписок по умолчанию: файл из `config.subscriptionStoreFile`. */

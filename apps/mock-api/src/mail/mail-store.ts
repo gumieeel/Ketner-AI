@@ -1,0 +1,544 @@
+/**
+ * Почта владельца (docs/PRODUCT_V2.md, 2.3–2.4; таблицы `email_accounts` и `email_messages`,
+ * миграция 0028): подключённые ящики и письма с разбором.
+ *
+ * - Пароль приложения хранится только зашифрованным (`mail-app-password`) и стирается при отключении.
+ *   В `MailAccount` его нет: наружу отдаёт только `password()` — для входа в ящик.
+ * - Ящик владельца — одна строка: повторное подключение оживляет прежнюю, поэтому уже разобранные
+ *   письма не разбираются и не считаются обращением второй раз.
+ * - Письмо — одна строка на `message_key` (sha256 Message-ID): повторный обход ничего не меняет.
+ * - Обращение тарифа считает `finish()`: `true` он вернёт одному вызову из скольких угодно.
+ */
+
+import { createHash } from 'node:crypto';
+import { newDraftId } from '../builder/draft-mode.js';
+import type { SqlRunner } from '../code/postgres-driver.js';
+import { openToken, sealToken } from '../platform/token-crypto.js';
+import { cleanLetterText, clip } from './letter-text.js';
+import type { Letter, MailTriage } from './triage.js';
+
+export const MAIL_PROVIDERS = ['gmail', 'yandex', 'mailru'] as const;
+export type MailProvider = (typeof MAIL_PROVIDERS)[number];
+export type MailAccountStatus = 'connected' | 'auth_failed' | 'disconnected';
+
+/** Срок хранения — решение владельца 19.12.2026 (раздел 7, п. 5). */
+export const MAIL_BODY_DAYS = 30;
+export const MAIL_ROW_DAYS = 180;
+
+export interface MailCursor {
+  uidValidity: number;
+  lastUid: number;
+}
+
+export interface MailAccount {
+  id: string;
+  userId: string;
+  provider: MailProvider;
+  address: string;
+  status: MailAccountStatus;
+  lastErrorCode: string | null;
+  /** `null` — ящик ещё не читали: берутся письма за последние дни. */
+  cursor: MailCursor | null;
+  lastOkAt: string | null;
+}
+
+export interface MailMessage {
+  id: string;
+  accountId: string;
+  userId: string;
+  /** Для `In-Reply-To` ответа. */
+  headerMessageId: string | null;
+  receivedAt: string;
+  fromAddress: string;
+  fromName: string | null;
+  replyTo: string | null;
+  subject: string | null;
+  /** Без цитат и подписи; `null` — рассылка, уведомление или вышел срок хранения. */
+  text: string | null;
+}
+
+/** Письмо из ящика. `triage` — если рассылку или уведомление узнали по заголовкам, без модели. */
+export interface IncomingLetter {
+  letter: Letter;
+  messageId: string | null;
+  replyTo: string | null;
+  triage: MailTriage | null;
+}
+
+export interface MailStore {
+  /** Подключить ящик (пароль уже проверен входом) или заменить пароль у подключённого. */
+  connect(input: {
+    userId: string;
+    provider: MailProvider;
+    address: string;
+    password: string;
+  }): Promise<MailAccount>;
+  /** Действующие ящики владельца, в том числе с неверным паролем. */
+  accountsOf(userId: string): Promise<MailAccount[]>;
+  /** Стирает пароль. `false` — такого действующего ящика у владельца нет. */
+  disconnect(userId: string, accountId: string): Promise<boolean>;
+  /** Кого обходить: `connected`, давно не читанные — первыми. */
+  toPoll(limit: number): Promise<MailAccount[]>;
+  /** `null` — ящик отключён или пароль не расшифровать (сменился BETTER_AUTH_SECRET). */
+  password(accountId: string): Promise<string | null>;
+  /** Ящик прочитан до `cursor`. */
+  polled(accountId: string, cursor: MailCursor): Promise<void>;
+  /**
+   * Обход не удался. `auth` — пароль не подошёл: ящик больше не обходится. `true` — состояние
+   * сменилось этим вызовом: владельца предупреждают один раз.
+   */
+  pollFailed(accountId: string, code: string, auth: boolean): Promise<boolean>;
+
+  /** Сохранить письмо. `false` — уже есть или ящик отключили. */
+  add(accountId: string, incoming: IncomingLetter): Promise<boolean>;
+  /** Очередь разбора: старые первыми, не больше `perAccount` из ящика — один не займёт всю очередь. */
+  queued(limit: number, perAccount: number): Promise<MailMessage[]>;
+  /** Сохранить разбор. `true` — ровно один раз на письмо: это и есть обращение тарифа. */
+  finish(messageId: string, triage: MailTriage, draft: string | null): Promise<boolean>;
+  /** Разобрать не вышло: письмо видно владельцу без разбора, обращением не считается. */
+  fail(messageId: string): Promise<boolean>;
+  /** Срок хранения: стереть тексты старше 30 дней, удалить строки старше 180. */
+  purge(now: string): Promise<{ bodies: number; rows: number }>;
+}
+
+const base32hexId = (prefix: string) => `${prefix}${newDraftId().slice(2)}`;
+
+/** Одинаковый у повторной доставки одного письма. */
+export function messageKey(letter: Letter, messageId: string | null): string {
+  const id = messageId?.trim();
+  return createHash('sha256')
+    .update(
+      id
+        ? `id:${id}`
+        : `letter:${JSON.stringify([letter.fromAddress.toLowerCase(), letter.subject ?? '', letter.receivedAt])}`,
+    )
+    .digest('hex');
+}
+
+/** Одна строка без управляющих символов (NUL Postgres не примет), не длиннее `max`; пустая — `null`. */
+const line = (value: string | null, max: number): string | null =>
+  clip((value ?? '').replace(/[\p{Cc}\s]+/gu, ' ').trim(), max) || null;
+
+/** Поля строки письма: то, что пришло снаружи, приведено к ограничениям базы. */
+function toRow(incoming: IncomingLetter) {
+  const { letter, messageId, triage } = incoming;
+  const address = (value: string | null) => {
+    const clean = line(value, 1_000);
+    return clean && clean.length >= 3 && clean.length <= 320 ? clean : null;
+  };
+  const header = line(messageId, 2_000);
+  return {
+    key: messageKey(letter, messageId),
+    // Обрезанный Message-ID — чужой: ответ без него лучше.
+    headerMessageId: header && header.length <= 998 ? header : null,
+    receivedAt: letter.receivedAt,
+    fromAddress: address(letter.fromAddress) ?? 'unknown',
+    fromName: line(letter.fromName, 200),
+    replyTo: address(incoming.replyTo),
+    subject: line(letter.subject, 500),
+    // Текст рассылок и уведомлений не храним: он не нужен ни разбору, ни ответу.
+    text: triage ? null : cleanLetterText(letter.text),
+  };
+}
+
+const DAY_MS = 86_400_000;
+const daysBefore = (now: string, days: number) =>
+  new Date(Date.parse(now) - days * DAY_MS).toISOString();
+
+// ─── Память (тесты, локальный запуск без базы) ────────────────────────────────────────────────
+
+type AccountState = MailAccount & { sealed: string | null };
+type MessageState = MailMessage & {
+  key: string;
+  status: 'queued' | 'done' | 'skipped' | 'failed';
+  triage: MailTriage | null;
+  draft: string | null;
+};
+
+export class MemoryMailStore implements MailStore {
+  readonly accounts = new Map<string, AccountState>();
+  readonly messages = new Map<string, MessageState>();
+
+  constructor(
+    private readonly secret: string,
+    private readonly clock: () => number = Date.now,
+  ) {}
+
+  private now() {
+    return new Date(this.clock()).toISOString();
+  }
+
+  private view({ sealed: _sealed, ...account }: AccountState): MailAccount {
+    return structuredClone(account);
+  }
+
+  async connect(input: Parameters<MailStore['connect']>[0]) {
+    const address = input.address.trim();
+    const previous = [...this.accounts.values()].find(
+      (row) => row.userId === input.userId && row.address.toLowerCase() === address.toLowerCase(),
+    );
+    const row: AccountState = {
+      id: previous?.id ?? base32hexId('ma'),
+      userId: input.userId,
+      provider: input.provider,
+      address,
+      status: 'connected',
+      lastErrorCode: null,
+      cursor: previous && previous.status !== 'disconnected' ? previous.cursor : null,
+      lastOkAt: previous?.lastOkAt ?? null,
+      sealed: sealToken(input.password, this.secret, 'mail-app-password'),
+    };
+    this.accounts.set(row.id, row);
+    return this.view(row);
+  }
+
+  async accountsOf(userId: string) {
+    return [...this.accounts.values()]
+      .filter((row) => row.userId === userId && row.status !== 'disconnected')
+      .map((row) => this.view(row));
+  }
+
+  async disconnect(userId: string, accountId: string) {
+    const row = this.accounts.get(accountId);
+    if (!row || row.userId !== userId || row.status === 'disconnected') return false;
+    Object.assign(row, { status: 'disconnected', sealed: null, lastErrorCode: null });
+    return true;
+  }
+
+  async toPoll(limit: number) {
+    return [...this.accounts.values()]
+      .filter((row) => row.status === 'connected')
+      .sort((a, b) => (a.lastOkAt ?? '').localeCompare(b.lastOkAt ?? ''))
+      .slice(0, limit)
+      .map((row) => this.view(row));
+  }
+
+  async password(accountId: string) {
+    const sealed = this.accounts.get(accountId)?.sealed;
+    return sealed ? (openToken(sealed, this.secret, 'mail-app-password') ?? null) : null;
+  }
+
+  async polled(accountId: string, cursor: MailCursor) {
+    const row = this.accounts.get(accountId);
+    if (row?.status !== 'connected') return;
+    Object.assign(row, { cursor: { ...cursor }, lastOkAt: this.now(), lastErrorCode: null });
+  }
+
+  async pollFailed(accountId: string, code: string, auth: boolean) {
+    const row = this.accounts.get(accountId);
+    if (row?.status !== 'connected') return false;
+    row.lastErrorCode = clip(code, 64);
+    if (auth) row.status = 'auth_failed';
+    return auth;
+  }
+
+  async add(accountId: string, incoming: IncomingLetter) {
+    const account = this.accounts.get(accountId);
+    if (!account || account.status === 'disconnected') return false;
+    const row = toRow(incoming);
+    const exists = [...this.messages.values()].some(
+      (item) => item.accountId === accountId && item.key === row.key,
+    );
+    if (exists) return false;
+    const id = base32hexId('em');
+    this.messages.set(id, {
+      ...row,
+      id,
+      accountId,
+      userId: account.userId,
+      status: incoming.triage ? 'skipped' : 'queued',
+      triage: incoming.triage,
+      draft: null,
+    });
+    return true;
+  }
+
+  async queued(limit: number, perAccount: number) {
+    const taken = new Map<string, number>();
+    return [...this.messages.values()]
+      .filter((row) => {
+        if (row.status !== 'queued') return false;
+        if (this.accounts.get(row.accountId)?.status === 'disconnected') return false;
+        const count = (taken.get(row.accountId) ?? 0) + 1;
+        taken.set(row.accountId, count);
+        return count <= perAccount;
+      })
+      .slice(0, limit)
+      .map(({ key: _k, status: _s, triage: _t, draft: _d, ...message }) =>
+        structuredClone(message),
+      );
+  }
+
+  async finish(messageId: string, triage: MailTriage, draft: string | null) {
+    const row = this.messages.get(messageId);
+    if (row?.status !== 'queued') return false;
+    Object.assign(row, { status: 'done', triage, draft: draft || null });
+    return true;
+  }
+
+  async fail(messageId: string) {
+    const row = this.messages.get(messageId);
+    if (row?.status !== 'queued') return false;
+    row.status = 'failed';
+    return true;
+  }
+
+  async purge(now: string) {
+    const rowLimit = daysBefore(now, MAIL_ROW_DAYS);
+    const bodyLimit = daysBefore(now, MAIL_BODY_DAYS);
+    let rows = 0;
+    let bodies = 0;
+    for (const [id, row] of [...this.messages]) {
+      if (row.receivedAt < rowLimit && this.messages.delete(id)) rows += 1;
+      else if (row.receivedAt < bodyLimit && row.text !== null) {
+        row.text = null;
+        if (row.status === 'queued') row.status = 'failed';
+        bodies += 1;
+      }
+    }
+    return { bodies, rows };
+  }
+}
+
+// ─── Postgres ───────────────────────────────────────────────────────────────────────────────────
+
+interface AccountRow {
+  id: string;
+  user_id: string;
+  provider: MailProvider;
+  address: string;
+  status: MailAccountStatus;
+  last_error_code: string | null;
+  imap_uidvalidity: string | number | null;
+  imap_last_uid: string | number | null;
+  last_ok_at: string | Date | null;
+}
+
+interface MessageRow {
+  id: string;
+  account_id: string;
+  user_id: string;
+  header_message_id: string | null;
+  received_at: string | Date;
+  from_address: string;
+  from_name: string | null;
+  reply_to: string | null;
+  subject: string | null;
+  body_text: string | null;
+}
+
+const ACCOUNT_COLUMNS =
+  'id, user_id, provider, address, status, last_error_code, imap_uidvalidity, imap_last_uid, last_ok_at';
+const MESSAGE_COLUMNS =
+  'id, account_id, user_id, header_message_id, received_at, from_address, from_name, reply_to, subject, body_text';
+
+const toAccount = (row: AccountRow): MailAccount => ({
+  id: row.id,
+  userId: row.user_id,
+  provider: row.provider,
+  address: row.address,
+  status: row.status,
+  lastErrorCode: row.last_error_code,
+  cursor:
+    row.imap_uidvalidity === null || row.imap_last_uid === null
+      ? null
+      : { uidValidity: Number(row.imap_uidvalidity), lastUid: Number(row.imap_last_uid) },
+  lastOkAt: row.last_ok_at === null ? null : new Date(row.last_ok_at).toISOString(),
+});
+
+const toMessage = (row: MessageRow): MailMessage => ({
+  id: row.id,
+  accountId: row.account_id,
+  userId: row.user_id,
+  headerMessageId: row.header_message_id,
+  receivedAt: new Date(row.received_at).toISOString(),
+  fromAddress: row.from_address,
+  fromName: row.from_name,
+  replyTo: row.reply_to,
+  subject: row.subject,
+  text: row.body_text,
+});
+
+export class PostgresMailStore implements MailStore {
+  constructor(
+    private readonly sql: SqlRunner,
+    private readonly secret: string,
+  ) {}
+
+  async connect(input: Parameters<MailStore['connect']>[0]) {
+    const address = input.address.trim();
+    const sealed = sealToken(input.password, this.secret, 'mail-app-password');
+    // Прежняя строка этого ящика. Курсор отключённого сбрасывается: иначе после месяца перерыва
+    // пришли бы все пропущенные письма, а не последние дни.
+    const revived = await this.sql.query<AccountRow>(
+      `UPDATE email_accounts SET
+              imap_uidvalidity = CASE WHEN status = 'disconnected' THEN NULL ELSE imap_uidvalidity END,
+              imap_last_uid = CASE WHEN status = 'disconnected' THEN NULL ELSE imap_last_uid END,
+              provider = $3, address = $2, secret_enc = $4, status = 'connected',
+              last_error_code = NULL, updated_at = now()
+        WHERE id = (SELECT id FROM email_accounts
+                     WHERE user_id = $1 AND kind = 'imap' AND lower(address) = lower($2)
+                     ORDER BY (status <> 'disconnected') DESC, created_at DESC LIMIT 1)
+        RETURNING ${ACCOUNT_COLUMNS}`,
+      [input.userId, address, input.provider, sealed],
+    );
+    if (revived[0]) return toAccount(revived[0]);
+    // Две вкладки сразу: вторая попадает в уникальный индекс и обновляет ту же строку.
+    const rows = await this.sql.query<AccountRow>(
+      `INSERT INTO email_accounts (id, user_id, kind, provider, address, secret_enc, status)
+       VALUES ($1, $2, 'imap', $3, $4, $5, 'connected')
+       ON CONFLICT (user_id, lower(address)) WHERE kind = 'imap' AND status <> 'disconnected'
+       DO UPDATE SET provider = EXCLUDED.provider, secret_enc = EXCLUDED.secret_enc,
+                     status = 'connected', last_error_code = NULL, updated_at = now()
+       RETURNING ${ACCOUNT_COLUMNS}`,
+      [base32hexId('ma'), input.userId, input.provider, address, sealed],
+    );
+    return toAccount(rows[0]!);
+  }
+
+  async accountsOf(userId: string) {
+    const rows = await this.sql.query<AccountRow>(
+      `SELECT ${ACCOUNT_COLUMNS} FROM email_accounts
+        WHERE user_id = $1 AND kind = 'imap' AND status <> 'disconnected' ORDER BY created_at, id`,
+      [userId],
+    );
+    return rows.map(toAccount);
+  }
+
+  async disconnect(userId: string, accountId: string) {
+    const rows = await this.sql.query(
+      `UPDATE email_accounts
+          SET status = 'disconnected', secret_enc = NULL, last_error_code = NULL, updated_at = now()
+        WHERE id = $1 AND user_id = $2 AND kind = 'imap' AND status <> 'disconnected' RETURNING id`,
+      [accountId, userId],
+    );
+    return rows.length > 0;
+  }
+
+  async toPoll(limit: number) {
+    const rows = await this.sql.query<AccountRow>(
+      `SELECT ${ACCOUNT_COLUMNS} FROM email_accounts
+        WHERE kind = 'imap' AND status = 'connected'
+        ORDER BY last_ok_at NULLS FIRST, id LIMIT $1`,
+      [limit],
+    );
+    return rows.map(toAccount);
+  }
+
+  async password(accountId: string) {
+    const [row] = await this.sql.query<{ secret_enc: string | null }>(
+      `SELECT secret_enc FROM email_accounts WHERE id = $1`,
+      [accountId],
+    );
+    return row?.secret_enc
+      ? (openToken(row.secret_enc, this.secret, 'mail-app-password') ?? null)
+      : null;
+  }
+
+  async polled(accountId: string, cursor: MailCursor) {
+    await this.sql.query(
+      `UPDATE email_accounts
+          SET imap_uidvalidity = $2::bigint, imap_last_uid = $3::bigint, last_ok_at = now(),
+              last_error_code = NULL, updated_at = now()
+        WHERE id = $1 AND status = 'connected'`,
+      [accountId, String(cursor.uidValidity), String(cursor.lastUid)],
+    );
+  }
+
+  async pollFailed(accountId: string, code: string, auth: boolean) {
+    const rows = await this.sql.query(
+      `UPDATE email_accounts SET status = $3, last_error_code = $2, updated_at = now()
+        WHERE id = $1 AND status = 'connected' RETURNING id`,
+      [accountId, clip(code, 64), auth ? 'auth_failed' : 'connected'],
+    );
+    return auth && rows.length > 0;
+  }
+
+  async add(accountId: string, incoming: IncomingLetter) {
+    const row = toRow(incoming);
+    const { triage } = incoming;
+    const rows = await this.sql.query(
+      `INSERT INTO email_messages
+         (id, account_id, user_id, message_key, header_message_id, received_at, from_address,
+          from_name, reply_to, subject, body_text, triage_status, category)
+       SELECT $2, id, user_id, $3, $4::text, $5::timestamptz, $6, $7::text, $8::text, $9::text,
+              $10::text, $11, $12::text
+         FROM email_accounts WHERE id = $1 AND status <> 'disconnected'
+       ON CONFLICT (account_id, message_key) DO NOTHING RETURNING id`,
+      [
+        accountId,
+        base32hexId('em'),
+        row.key,
+        row.headerMessageId,
+        row.receivedAt,
+        row.fromAddress,
+        row.fromName,
+        row.replyTo,
+        row.subject,
+        row.text,
+        triage ? 'skipped' : 'queued',
+        triage?.category ?? null,
+      ],
+    );
+    return rows.length > 0;
+  }
+
+  async queued(limit: number, perAccount: number) {
+    const rows = await this.sql.query<MessageRow>(
+      `SELECT ${MESSAGE_COLUMNS} FROM (
+         SELECT m.*, row_number() OVER (PARTITION BY m.account_id ORDER BY m.created_at, m.id) AS place
+           FROM email_messages m JOIN email_accounts a ON a.id = m.account_id
+          WHERE m.triage_status = 'queued' AND a.status <> 'disconnected'
+       ) q WHERE place <= $2 ORDER BY created_at, id LIMIT $1`,
+      [limit, perAccount],
+    );
+    return rows.map(toMessage);
+  }
+
+  async finish(messageId: string, triage: MailTriage, draft: string | null) {
+    const text = draft || null;
+    const rows = await this.sql.query(
+      `UPDATE email_messages
+          SET triage_status = 'done', category = $2, summary = $3::text, tasks = $4::text::jsonb,
+              amounts = $5::text::jsonb, needs_reply = $6, draft = $7::text, reply_status = $8,
+              updated_at = now()
+        WHERE id = $1 AND triage_status = 'queued' RETURNING id`,
+      [
+        messageId,
+        triage.category,
+        triage.summary,
+        JSON.stringify(triage.tasks),
+        JSON.stringify(triage.amounts),
+        triage.needsReply,
+        text,
+        text ? 'pending' : 'none',
+      ],
+    );
+    return rows.length > 0;
+  }
+
+  async fail(messageId: string) {
+    const rows = await this.sql.query(
+      `UPDATE email_messages SET triage_status = 'failed', updated_at = now()
+        WHERE id = $1 AND triage_status = 'queued' RETURNING id`,
+      [messageId],
+    );
+    return rows.length > 0;
+  }
+
+  async purge(now: string) {
+    const rows = await this.sql.query(
+      `DELETE FROM email_messages WHERE received_at < $1::timestamptz RETURNING id`,
+      [daysBefore(now, MAIL_ROW_DAYS)],
+    );
+    // Письмо, которое не разобрали за 30 дней, разбирать уже не по чему.
+    const bodies = await this.sql.query(
+      `UPDATE email_messages
+          SET body_text = NULL, body_purged_at = $2::timestamptz,
+              triage_status = CASE WHEN triage_status = 'queued' THEN 'failed' ELSE triage_status END
+        WHERE received_at < $1::timestamptz AND body_text IS NOT NULL RETURNING id`,
+      [daysBefore(now, MAIL_BODY_DAYS), now],
+    );
+    return { bodies: bodies.length, rows: rows.length };
+  }
+}

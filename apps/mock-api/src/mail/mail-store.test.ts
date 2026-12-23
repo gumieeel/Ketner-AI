@@ -1,0 +1,313 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { SqlRunner } from '../code/postgres-driver.js';
+import { runMigrations } from '../db/migrate.js';
+import { MIGRATIONS } from '../db/migration-list.js';
+import { AccountErasure } from '../platform/account-erasure.js';
+import { openTestSql } from '../testing/sql.js';
+import { registerMailErasure } from './erasure.js';
+import {
+  MemoryMailStore,
+  PostgresMailStore,
+  type IncomingLetter,
+  type MailStore,
+} from './mail-store.js';
+import type { Letter, MailTriage } from './triage.js';
+
+// Один набор на память и Postgres: поведение хранилищ совпадает.
+
+const SECRET = 'mail-store-test-secret-at-least-32-chars';
+const DAY = 86_400_000;
+const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
+
+const triage = (extra: Partial<MailTriage> = {}): MailTriage => ({
+  category: 'lead',
+  summary: 'Дарья спрашивает цену',
+  tasks: [{ text: 'Назвать цену', due: null }],
+  amounts: [{ value: 15000, currency: 'KZT', what: 'стрижка' }],
+  needsReply: true,
+  ...extra,
+});
+
+const incoming = (
+  id: string | null,
+  letter: Partial<Letter> = {},
+  extra: Partial<IncomingLetter> = {},
+): IncomingLetter => ({
+  letter: {
+    fromAddress: 'daria@example.com',
+    fromName: 'Дарья',
+    subject: 'Вопрос',
+    text: 'Сколько стоит стрижка?',
+    headers: {},
+    receivedAt: ago(1),
+    ...letter,
+  },
+  messageId: id,
+  replyTo: null,
+  triage: null,
+  ...extra,
+});
+
+const box = (userId: string, address = 'owner@example.com') => ({
+  userId,
+  provider: 'yandex' as const,
+  address,
+  password: 'app-password-1',
+});
+
+async function eachStore(
+  t: test.TestContext,
+  body: (store: MailStore, sql: SqlRunner | null) => Promise<void>,
+) {
+  await t.test('память', () => body(new MemoryMailStore(SECRET), null));
+  await t.test('Postgres', async (t) => {
+    const sql = await openTestSql();
+    if (!sql) {
+      t.skip('нет PGlite и TEST_DATABASE_URL');
+      return;
+    }
+    t.after(() => sql.close());
+    await runMigrations(sql.db, MIGRATIONS);
+    await body(new PostgresMailStore(sql.runner, SECRET), sql.runner);
+  });
+}
+
+test('ящик: подключить, заменить пароль, отключить, подключить снова', async (t) => {
+  await eachStore(t, async (store, sql) => {
+    const first = await store.connect(box('u-a'));
+    assert.match(first.id, /^ma[0-9a-v]{24}$/);
+    assert.equal(first.status, 'connected');
+    assert.equal(first.cursor, null);
+    assert.ok(!JSON.stringify(first).includes('app-password'), 'пароля в ящике нет');
+    assert.equal(await store.password(first.id), 'app-password-1');
+    if (sql) {
+      const [row] = await sql.query<{ secret_enc: string }>(
+        `SELECT secret_enc FROM email_accounts`,
+        [],
+      );
+      assert.ok(!row!.secret_enc.includes('app-password-1'), 'в базе — только шифр');
+      const other = new PostgresMailStore(sql, 'another-secret-at-least-32-characters-long');
+      assert.equal(await other.password(first.id), null, 'чужим ключом не читается');
+    }
+
+    // Неверный пароль: предупреждаем один раз, ящик не обходим; новый пароль возвращает его.
+    await store.polled(first.id, { uidValidity: 4_294_967_295, lastUid: 17 });
+    assert.equal(await store.pollFailed(first.id, 'ETIMEDOUT', false), false);
+    assert.equal((await store.toPoll(10)).length, 1);
+    assert.equal(await store.pollFailed(first.id, 'AUTHENTICATIONFAILED', true), true);
+    assert.equal(await store.pollFailed(first.id, 'AUTHENTICATIONFAILED', true), false);
+    assert.deepEqual(await store.toPoll(10), []);
+    assert.equal((await store.accountsOf('u-a'))[0]!.status, 'auth_failed');
+    const again = await store.connect({ ...box('u-a', ' Owner@Example.com '), password: 'new' });
+    assert.equal(again.id, first.id, 'тот же ящик — та же строка');
+    assert.equal(again.lastErrorCode, null);
+    assert.deepEqual(again.cursor, { uidValidity: 4_294_967_295, lastUid: 17 });
+    assert.equal(await store.password(first.id), 'new');
+
+    // Чужой ящик не отключить; отключение стирает пароль.
+    assert.equal(await store.disconnect('u-b', first.id), false);
+    assert.equal(await store.disconnect('u-a', first.id), true);
+    assert.equal(await store.disconnect('u-a', first.id), false);
+    assert.equal(await store.password(first.id), null);
+    assert.deepEqual(await store.accountsOf('u-a'), []);
+    await store.polled(first.id, { uidValidity: 1, lastUid: 99 });
+
+    const revived = await store.connect(box('u-a'));
+    assert.equal(revived.id, first.id);
+    assert.equal(revived.cursor, null, 'после отключения — снова только последние дни');
+
+    // Тот же адрес у другого владельца — отдельный ящик; две вкладки сразу — один.
+    const pair = await Promise.all([store.connect(box('u-b')), store.connect(box('u-b'))]);
+    assert.equal(pair[0].id, pair[1].id);
+    assert.notEqual(pair[0].id, first.id);
+    assert.equal((await store.accountsOf('u-b')).length, 1);
+  });
+});
+
+test('обход: давно не читанный ящик — первым', async (t) => {
+  await eachStore(t, async (store) => {
+    const read = await store.connect(box('u-a', 'a@example.com'));
+    const fresh = await store.connect(box('u-b', 'b@example.com'));
+    await store.polled(read.id, { uidValidity: 1, lastUid: 1 });
+    assert.deepEqual(
+      (await store.toPoll(10)).map((row) => row.id),
+      [fresh.id, read.id],
+    );
+    assert.equal((await store.toPoll(1)).length, 1);
+  });
+});
+
+test('письма: повтор — одна строка, обращение — один раз, рассылка без текста', async (t) => {
+  await eachStore(t, async (store, sql) => {
+    const account = await store.connect(box('u-a'));
+    const lead = incoming('<1@example.com>', {}, { replyTo: 'client@example.com' });
+    assert.equal(await store.add(account.id, lead), true);
+    assert.equal(await store.add(account.id, lead), false);
+    // Без Message-ID ключ — отправитель, тема и дата.
+    const bare = incoming(null, { subject: 'Без id' });
+    assert.equal(await store.add(account.id, bare), true);
+    assert.equal(await store.add(account.id, bare), false);
+    // Рассылка: в очередь не идёт, текст не хранится.
+    await store.add(
+      account.id,
+      incoming(
+        '<news@example.com>',
+        { text: 'Скидки недели' },
+        {
+          triage: triage({
+            category: 'newsletter',
+            summary: null,
+            tasks: [],
+            amounts: [],
+            needsReply: false,
+          }),
+        },
+      ),
+    );
+    const queue = await store.queued(10, 10);
+    assert.equal(queue.length, 2);
+    const [message] = queue;
+    assert.match(message!.id, /^em[0-9a-v]{24}$/);
+    assert.equal(message!.userId, 'u-a');
+    assert.equal(message!.replyTo, 'client@example.com');
+    assert.equal(message!.headerMessageId, '<1@example.com>');
+    assert.equal(message!.receivedAt, lead.letter.receivedAt);
+    assert.equal(message!.text, 'Сколько стоит стрижка?');
+
+    // Два обхода сразу (выкладка): засчитывается один.
+    const done = await Promise.all([
+      store.finish(message!.id, triage(), 'Здравствуйте! Уточним и ответим.'),
+      store.finish(message!.id, triage(), null),
+    ]);
+    assert.deepEqual(done.sort(), [false, true]);
+    assert.equal(await store.fail(message!.id), false, 'готовое не портится');
+    assert.equal(await store.fail(queue[1]!.id), true);
+    assert.equal(await store.finish(queue[1]!.id, triage(), null), false);
+    assert.deepEqual(await store.queued(10, 10), []);
+    if (sql) {
+      const [news] = await sql.query<Record<string, unknown>>(
+        `SELECT body_text, category, triage_status FROM email_messages WHERE category = 'newsletter'`,
+        [],
+      );
+      assert.deepEqual(news, {
+        body_text: null,
+        category: 'newsletter',
+        triage_status: 'skipped',
+      });
+      const [saved] = await sql.query<Record<string, unknown>>(
+        `SELECT tasks, needs_reply FROM email_messages WHERE id = $1`,
+        [message!.id],
+      );
+      assert.deepEqual(saved, { tasks: triage().tasks, needs_reply: true });
+    }
+
+    // Отключили и подключили снова: разобранное письмо второй раз не разбирается.
+    await store.add(account.id, incoming('<2@example.com>'));
+    await store.disconnect('u-a', account.id);
+    assert.deepEqual(await store.queued(10, 10), [], 'отключённый ящик не разбираем');
+    assert.equal(await store.add(account.id, incoming('<3@example.com>')), false);
+    await store.connect(box('u-a'));
+    assert.equal(await store.add(account.id, lead), false);
+    assert.equal((await store.queued(10, 10)).length, 1);
+  });
+});
+
+test('очередь: большой ящик не вытесняет маленький', async (t) => {
+  await eachStore(t, async (store) => {
+    const big = await store.connect(box('u-a', 'big@example.com'));
+    const small = await store.connect(box('u-b', 'small@example.com'));
+    for (let index = 0; index < 5; index += 1) {
+      await store.add(big.id, incoming(`<big-${index}@example.com>`));
+    }
+    await store.add(small.id, incoming('<small@example.com>'));
+    const accounts = (await store.queued(10, 2)).map((row) => row.accountId);
+    assert.deepEqual(accounts, [big.id, big.id, small.id]);
+    assert.equal((await store.queued(2, 2)).length, 2);
+  });
+});
+
+test('чужие данные: длинное, NUL и негодные адреса не роняют запись', async (t) => {
+  await eachStore(t, async (store) => {
+    const account = await store.connect(box('u-a'));
+    const added = await store.add(
+      account.id,
+      incoming(
+        `<${'x'.repeat(1_500)}@example.com>`,
+        {
+          fromAddress: '',
+          fromName: `Имя\u0000\r\nBcc: x@example.com ${'я'.repeat(400)}`,
+          subject: `Тема\u0000\n${'т'.repeat(900)}`,
+          text: `Текст\u0000 ${'слово '.repeat(3_000)}`,
+        },
+        { replyTo: `${'a'.repeat(400)}@example.com` },
+      ),
+    );
+    assert.equal(added, true);
+    const [row] = await store.queued(1, 1);
+    assert.equal(row!.headerMessageId, null);
+    assert.equal(row!.replyTo, null);
+    assert.equal(row!.fromAddress, 'unknown');
+    assert.ok(row!.fromName!.startsWith('Имя Bcc:') && row!.fromName!.length <= 200);
+    assert.ok(row!.subject!.length <= 500);
+    assert.ok(row!.text!.length <= 8_000);
+    assert.ok(!JSON.stringify(row).includes('\\u0000'));
+  });
+});
+
+test('сроки хранения: текст — 30 дней, строка — 180', async (t) => {
+  await eachStore(t, async (store) => {
+    const account = await store.connect(box('u-a'));
+    for (const days of [1, 29, 31, 179, 181]) {
+      await store.add(account.id, incoming(`<${days}@example.com>`, { receivedAt: ago(days) }));
+    }
+    const now = new Date().toISOString();
+    assert.deepEqual(await store.purge(now), { bodies: 2, rows: 1 });
+    assert.deepEqual(await store.purge(now), { bodies: 0, rows: 0 });
+    // Без текста разбирать нечего: из очереди такие письма уходят.
+    assert.equal((await store.queued(10, 10)).length, 2);
+  });
+});
+
+test('удаление аккаунта: ящики и письма владельца, чужие остаются', async (t) => {
+  const sql = await openTestSql();
+  if (!sql) {
+    t.skip('нет PGlite и TEST_DATABASE_URL');
+    return;
+  }
+  t.after(() => sql.close());
+  const registry = new AccountErasure();
+  registerMailErasure(registry, { sql: () => sql.runner });
+  const counts = (report: { steps: { items: { count: number }[] }[] }) =>
+    report.steps[0]!.items.map((item) => item.count);
+
+  // До миграции 0028 шаг проходит и ничего не находит.
+  const before = await registry.erase('u-a');
+  assert.equal(before.complete, true);
+  assert.deepEqual(counts(before), [0, 0]);
+
+  await runMigrations(sql.db, MIGRATIONS);
+  const store = new PostgresMailStore(sql.runner, SECRET);
+  const mine = await store.connect(box('u-a'));
+  const other = await store.connect(box('u-b'));
+  await store.add(mine.id, incoming('<1@example.com>'));
+  await store.add(mine.id, incoming('<2@example.com>'));
+  await store.add(other.id, incoming('<1@example.com>'));
+
+  assert.deepEqual(counts(await registry.preview('u-a')), [1, 2]);
+  assert.equal((await store.accountsOf('u-a')).length, 1, 'сводка ничего не удаляет');
+  const report = await registry.erase('u-a');
+  assert.equal(report.complete, true);
+  assert.deepEqual(counts(report), [1, 2]);
+  assert.match(report.steps[0]!.notes[0]!, /отозвать их может только владелец/);
+  assert.deepEqual(await store.accountsOf('u-a'), []);
+  assert.deepEqual(
+    (await store.queued(10, 10)).map((row) => row.userId),
+    ['u-b'],
+  );
+
+  // База не подключена — шаг честно падает.
+  const broken = new AccountErasure();
+  registerMailErasure(broken, { sql: () => null });
+  assert.equal((await broken.erase('u-a')).complete, false);
+});
