@@ -77,6 +77,8 @@ export interface BotAgentInput {
   contactState?: ContactState;
   /** Строго по теме бизнеса (канал WhatsApp, docs/WHATSAPP_CHANNEL.md, раздел 9a). */
   strictTopic?: boolean;
+  /** Личный чат владельца (Telegram Business): ведём к записи, формы контакта нет. */
+  personal?: boolean;
   /** Агент-работник: инструменты записи этого разговора (builder/worker/runtime.ts). */
   worker?: WorkerTurn | null;
 }
@@ -107,10 +109,18 @@ function isExternalAction(action: string): boolean {
 const text = (language: Language, ru: string, en: string) => (language === 'en' ? en : ru);
 
 /** Дописка к промпту бота: только на пути платформы, где у модели есть инструменты. */
-function toolInstructions(language: Language): string {
+function toolInstructions(language: Language, personal: boolean): string {
+  if (personal) return personalToolInstructions(language);
   return language === 'en'
     ? `\nTools:\n- knowledge_search: search the owner's knowledge and corrected answers when the answer is not obvious from the data above.\n- offer_contact: only when a person is really needed — the answer is not in the data even after knowledge_search, or the customer wants to order, book, talk to a person or complains. Call it instead of the ${'[[CONTACT]]'} line; for an unknown answer, search first. Always pass reply: first what the owner's data does say on the question (a price "from", terms, who does it), then ONE sentence that names their topic in their words and says a staff member will help, e.g. "Colouring starts from 4,000 and depends on length; the exact price will be confirmed by a stylist — leave your contact and you will get a reply." If the data says nothing on it, only that sentence. Never reuse the same sentence for different questions.`
     : `\nИнструменты:\n- knowledge_search — поиск в знаниях владельца и исправленных ответах, если ответ не очевиден из данных выше.\n- offer_contact — только когда действительно нужен человек: ответа нет в данных даже после knowledge_search, или клиент хочет заказать, записаться, поговорить с человеком или жалуется. Вызывай его вместо строки ${'[[CONTACT]]'}; если ответ неизвестен — сначала поиск. Всегда передавай reply: сначала то, что по вопросу есть в данных владельца (цена «от», условия, кто делает), затем ОДНО предложение, в котором тема клиента названа его словами и сказано, что поможет сотрудник, например: «Окрашивание — от 4 000 ₽, цена зависит от длины; точную стоимость уточнит мастер — оставьте контакт, и вам ответят.» Если в данных об этом ничего нет — только это предложение. Не повторяй одну и ту же фразу для разных вопросов.`;
+}
+
+/** Личный чат владельца: формы нет, `offer_contact` — передать вопрос сотруднику в этом же чате. */
+function personalToolInstructions(language: Language): string {
+  return language === 'en'
+    ? `\nTools:\n- knowledge_search: search the owner's knowledge and corrected answers when the answer is not obvious from the data above.\n- offer_contact: hand the question to a staff member — only when the answer is not in the data even after knowledge_search, or the customer complains, asks for a person or has already chosen a day, a time or an order. No form is shown. Call it instead of the ${'[[CONTACT]]'} line; for an unknown answer, search first. Always pass reply: first what the owner's data does say on the question, then ONE sentence that names their topic and says a staff member will reply right here in this chat. Do not ask for a contact.`
+    : `\nИнструменты:\n- knowledge_search — поиск в знаниях владельца и исправленных ответах, если ответ не очевиден из данных выше.\n- offer_contact — передать вопрос сотруднику: только когда ответа нет в данных даже после knowledge_search или клиент жалуется, просит человека либо уже выбрал день, время или заказ. Форма не показывается. Вызывай его вместо строки ${'[[CONTACT]]'}; если ответ неизвестен — сначала поиск. Всегда передавай reply: сначала то, что по вопросу есть в данных владельца, затем ОДНО предложение, в котором тема клиента названа его словами и сказано, что сотрудник ответит прямо в этом чате. Контакт не проси.`;
 }
 
 /** Фрагменты знаний и исправленных ответов, где встречаются слова запроса. */
@@ -142,6 +152,8 @@ export function botTools(
   bot: BotSettings,
   /** Последний вопрос посетителя: по нему проверяется «ответа нет в данных». */
   question = '',
+  /** Личный чат владельца: формы контакта нет, сотрудник отвечает там же. */
+  personal = false,
 ): LoopTool[] {
   // «Ответ неизвестен» — только если поиск в знаниях владельца ничего не нашёл.
   let searched = false;
@@ -176,8 +188,9 @@ export function botTools(
       name: 'offer_contact',
       // Форма заявки: посетитель оставляет контакт, заявка уходит владельцу (действие lead.create).
       action: 'lead.create',
-      description:
-        'Hand the conversation to a staff member: the customer gets a form to leave their contact. Use when the answer is unknown or a person is needed.',
+      description: personal
+        ? 'Hand the question to a staff member, who will reply in this same chat. Use when the answer is unknown or a person is needed.'
+        : 'Hand the conversation to a staff member: the customer gets a form to leave their contact. Use when the answer is unknown or a person is needed.',
       parameters: {
         type: 'object',
         properties: {
@@ -217,7 +230,9 @@ export function botTools(
           }
         }
         return {
-          content: 'The contact form is shown to the customer.',
+          content: personal
+            ? 'The question is handed to a staff member.'
+            : 'The contact form is shown to the customer.',
           escalate: { reason, ...(reply ? { message: reply } : {}) },
           // Текст ответа в журнал не пишется — только его длина.
           meta: { reason, replyChars: reply.length },
@@ -368,8 +383,9 @@ export class BotAgentRuntime {
         instructions:
           buildBotInstructions(config, bot, input.contactState, {
             strictTopic: input.strictTopic === true,
+            personal: input.personal === true,
           }) +
-          toolInstructions(language) +
+          toolInstructions(language, input.personal === true) +
           (worker ? `\n${worker.instructions}` : ''),
         maxOutputTokens: input.maxOutputTokens,
         maxChargeUsd: input.replyCapUsd,
@@ -380,9 +396,10 @@ export class BotAgentRuntime {
     const authorize = authorizeFor(spec, input.solutionId, worker?.policy);
     const lastQuestion =
       [...input.messages].reverse().find((message) => message.role === 'user')?.content ?? '';
-    const tools = [...botTools(config, bot, lastQuestion), ...(worker?.tools ?? [])].filter(
-      (tool) => authorize(tool.action).allowed,
-    );
+    const tools = [
+      ...botTools(config, bot, lastQuestion, input.personal === true),
+      ...(worker?.tools ?? []),
+    ].filter((tool) => authorize(tool.action).allowed);
     const limits: LoopLimits = {
       maxSteps: spec.limits.maxSteps,
       maxToolCalls: spec.limits.maxToolCalls,
@@ -529,11 +546,17 @@ export class BotAgentRuntime {
       const reply =
         result.text.trim() ||
         result.escalation?.message?.trim() ||
-        text(
-          language,
-          'Этот вопрос уточнит сотрудник. Оставьте, пожалуйста, контакт — вам ответят.',
-          'A staff member will clarify this. Please leave your contact and you will get a reply.',
-        );
+        (input.personal
+          ? text(
+              language,
+              'Этот вопрос уточнит сотрудник и ответит прямо здесь.',
+              'A staff member will clarify this and reply right here.',
+            )
+          : text(
+              language,
+              'Этот вопрос уточнит сотрудник. Оставьте, пожалуйста, контакт — вам ответят.',
+              'A staff member will clarify this. Please leave your contact and you will get a reply.',
+            ));
       answer = {
         text: reply,
         model: result.model,
