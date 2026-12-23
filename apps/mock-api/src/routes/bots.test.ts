@@ -1157,7 +1157,7 @@ test('«Входящие» по HTTP: черновик, «ждёт вашего 
         .sort(),
       ['lead', 'reply'],
     );
-    assert.deepEqual(listed.counts, { draft: 1, booking: 0, reply: 1, lead: 1 });
+    assert.deepEqual(listed.counts, { draft: 1, booking: 0, followup: 0, reply: 1, lead: 1 });
     const draftItem = listed.items[0]!;
     assert.equal(draftItem.conversationId, asked.conversationId);
     assert.equal(draftItem.question, 'Сколько стоит?');

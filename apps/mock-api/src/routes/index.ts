@@ -1179,6 +1179,10 @@ export function createApiRouter(deps: ApiDeps): Router {
       ...(deps.discoveryEnabled !== undefined ? { enabled: deps.discoveryEnabled } : {}),
       ...(deps.discovery?.stores ? { stores: deps.discovery.stores } : {}),
       runtime: builderRuntime,
+      followupDecisions: () =>
+        telegramBusinessEnabled() && telegramBusinessFollowupsEnabled()
+          ? (customerChannels.followups ?? null)
+          : null,
     }),
   );
   // Обход записей агента-работника: копия в Google и срок хранения — только с таблицей 0022 в Postgres.
@@ -1283,6 +1287,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         replies: () => business,
         botUsername: () => bot.botUsername,
         autoEnabled: telegramBusinessAutoEnabled,
+        followupsEnabled: telegramBusinessFollowupsEnabled,
       }),
     );
     if (telegramBusinessEnabled()) {

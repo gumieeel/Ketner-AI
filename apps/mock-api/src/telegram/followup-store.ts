@@ -56,6 +56,8 @@ export interface FollowupStore {
   due(at: string, limit: number): Promise<Followup[]>;
   /** Напоминание владельца по id (чужое или нет такого — `null`). */
   get(ownerId: string, id: string): Promise<Followup | null>;
+  /** Готовые тексты без решения — «Входящие» владельца; ближайший срок первым. */
+  listReady(ownerId: string, limit: number): Promise<Followup[]>;
   /** Текст готов, ждёт владельца. `false` — строка уже не `scheduled`. */
   draft(id: string, content: string, at: string): Promise<boolean>;
   /** Перед отправкой: `from` → `failed` с текстом. `false` — строку уже взяли или сняли. */
@@ -132,6 +134,14 @@ export class MemoryFollowupStore implements FollowupStore {
   async get(ownerId: string, id: string) {
     const row = this.rows.get(id);
     return row && row.userId === ownerId ? { ...row } : null;
+  }
+
+  async listReady(ownerId: string, limit: number) {
+    return [...this.rows.values()]
+      .filter((row) => row.userId === ownerId && row.status === 'drafted')
+      .sort((a, b) => a.dueAt.localeCompare(b.dueAt))
+      .slice(0, limit)
+      .map((row) => ({ ...row }));
   }
 
   private change(id: string, from: readonly FollowupStatus[], patch: Partial<Followup>): boolean {
@@ -298,6 +308,15 @@ export class PostgresFollowupStore implements FollowupStore {
       [id, ownerId],
     );
     return rows[0] ? toFollowup(rows[0]) : null;
+  }
+
+  async listReady(ownerId: string, limit: number) {
+    const rows = await this.sql.query<FollowupRow>(
+      `SELECT ${COLUMNS} FROM conversation_followups
+        WHERE user_id = $1 AND status = 'drafted' ORDER BY due_at LIMIT $2`,
+      [ownerId, limit],
+    );
+    return rows.map(toFollowup);
   }
 
   private async changed(text: string, params: unknown[]): Promise<number> {
