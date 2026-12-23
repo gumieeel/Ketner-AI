@@ -311,6 +311,27 @@ test('один агент в двух Telegram-аккаунтах: ответ у
   assert.equal(await h.replies.notifyCustomer('bot-1', 'tgb:4242', 'Текст'), 'no_channel');
 });
 
+test('сообщение без решения владельца: только «Сам», с выключателем и вне паузы владельца', async () => {
+  const h = await setup({ auto: true });
+  await h.receive('Сколько стоит?');
+  const remind = () =>
+    h.replies.notifyCustomer('bot-1', `tgb:${CUSTOMER}`, 'Напоминаем', {
+      agent: true,
+      automatic: true,
+    });
+  assert.equal(await remind(), 'needs_owner', 'режим «Черновик»');
+  assert.equal(h.sent.length, 0);
+  await h.connections.setMode(OWNER, CONNECTION, 'auto');
+  h.switches.auto = false;
+  assert.equal(await remind(), 'needs_owner', 'выключатель Ketner');
+  h.switches.auto = true;
+  await h.chats.noteOwnerOutbound(CONNECTION, CUSTOMER, new Date(h.clock.now).toISOString());
+  assert.equal(await remind(), 'needs_owner', 'владелец пишет клиенту сейчас');
+  h.clock.now += OWNER_PAUSE_MS;
+  assert.equal(await remind(), 'sent');
+  assert.match(h.sent.at(-1)!.text, /— ИИ-помощник/);
+});
+
 test('Telegram не принял сообщение с подписью — подпись достаётся следующему ответу', async () => {
   const h = await setup();
   await h.receive('Сколько стоит?');

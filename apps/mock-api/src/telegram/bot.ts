@@ -770,6 +770,19 @@ export class TelegramBotService implements TelegramPaymentsPort {
     if (sent === null) throw new Error('Telegram не принял сообщение');
   }
 
+  /**
+   * Готовый текст клиенту из личного чата, который отправляет сам владелец (`html` уже экранирован,
+   * builder/worker/notices.ts). Не ушло — исключение.
+   */
+  async notifyOwnerSends(userId: string, html: string, link: string): Promise<void> {
+    const chatId = this.deps.userStore.findById(userId)?.telegramChatId;
+    if (!chatId) throw new Error('Telegram не привязан');
+    const sent = await this.sendMessage(chatId, html, {
+      reply_markup: { inline_keyboard: this.linkRow(link) },
+    });
+    if (sent === null) throw new Error('Telegram не принял сообщение');
+  }
+
   /** Решения по записям агента-работника (кнопки `bk:`): подключает routes/index.ts. */
   private bookingDecisions: {
     decide(

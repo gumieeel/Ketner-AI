@@ -406,6 +406,9 @@ interface WorkerSettings {
     `blocked_at`, как сейчас.
   - WhatsApp → только если окно 24 часа ещё открыто. Иначе `skipped_window`. Шаблонное сообщение
     Meta вне окна — отдельное одобрение Meta, не в v1.
+  - Личный Telegram владельца (`telegram_business`, docs/PRODUCT_V2.md, 1.5) → агент отправляет сам
+    только в режиме «Сам» и в окне 24 часа. Иначе готовый текст получает владелец в боте Ketner, у
+    записи — `skipped_window`. Чат исключён или клиент просил не писать → `skipped_no_channel`.
   - Сайт → `skipped_no_channel`. После одобрения `gmail.send` — письмо из Gmail владельца, если
     клиент оставил почту (отдельный PR вместе с открытием Gmail).
   - Разговор удалён владельцем (`conversation_id` — NULL) → `skipped_no_channel`: чата больше нет.

@@ -603,6 +603,8 @@ export interface ConversationTakeover {
 
 /** Канал разговора: страница бота и виджет, Telegram или WhatsApp. */
 export type ConversationChannel = 'web' | 'telegram' | 'whatsapp';
+/** У записи личный Telegram владельца — отдельный канал. */
+export type BookingChannel = ConversationChannel | 'telegram_business';
 
 export interface BotConversationView {
   id: string;
@@ -987,7 +989,7 @@ export interface BookingView {
   endsAt: string;
   customerName: string;
   customerContact: string | null;
-  channel: 'web' | 'telegram' | 'whatsapp';
+  channel: BookingChannel;
   status: BookingStatus;
   confirmedBy: 'auto' | 'owner' | null;
   rescheduledFrom: string | null;
@@ -1134,7 +1136,7 @@ export type InboxItem =
       kind: 'booking';
       id: string;
       conversationId: string | null;
-      channel: ConversationChannel;
+      channel: BookingChannel;
       change: 'create' | 'reschedule' | 'cancel';
       customerName: string;
       serviceName: string;

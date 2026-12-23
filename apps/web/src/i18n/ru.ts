@@ -3226,6 +3226,7 @@ export const ru = {
   'builder.bot.booking.channel.web': 'сайт',
   'builder.bot.booking.channel.telegram': 'Telegram',
   'builder.bot.booking.channel.whatsapp': 'WhatsApp',
+  'builder.bot.booking.channel.telegram_business': 'Личный Telegram',
   'builder.bot.booking.conversationDeleted': 'разговор удалён',
   'builder.bot.booking.cancelConfirm':
     'Отменить запись? Время освободится, событие в Google Календаре отменится, клиенту придёт сообщение об отмене.',
@@ -3255,9 +3256,15 @@ export const ru = {
     'Без напоминания: клиент не писал в WhatsApp больше суток',
   'builder.bot.booking.reminder.failed':
     'Напоминание не дошло: клиент заблокировал бота или пропала связь',
+  'builder.bot.booking.reminder.personal.skipped_window':
+    'Напоминание отправляете вы: готовый текст — в боте Ketner',
+  'builder.bot.booking.reminder.personal.skipped_no_channel':
+    'Без напоминания: чат исключён, разговор удалён или клиент просил не писать',
+  'builder.bot.booking.reminder.personal.failed':
+    'Напоминание могло не дойти — проверьте чат с клиентом',
   'builder.bot.booking.reminders': 'Напоминать клиентам накануне',
   'builder.bot.booking.remindersHint':
-    'Ketner отправит клиенту одно напоминание накануне в канал, где он записался: в Telegram — всегда, в WhatsApp — если клиент писал за последние сутки. На сайте напоминаний нет. Действует для записей, подтверждённых после включения.',
+    'Ketner отправит клиенту одно напоминание накануне в канал, где он записался: в Telegram — всегда, в WhatsApp — если клиент писал за последние сутки. В личном Telegram агент отправит его в режиме «Сам», если клиент писал за последние сутки; иначе готовый текст придёт вам в бот Ketner. На сайте напоминаний нет. Действует для записей, подтверждённых после включения.',
   'builder.bot.booking.reminderHour': 'Во сколько напоминать',
   'builder.bot.booking.catalog.title': 'Цены и наличие',
   'builder.bot.booking.catalog.lead':

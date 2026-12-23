@@ -41,7 +41,8 @@ export function newBookingId(): string {
   return `bk${out}`;
 }
 
-export type BookingChannel = 'web' | 'telegram' | 'whatsapp';
+/** `telegram_business` — личный Telegram владельца (docs/PRODUCT_V2.md, 1.5; CHECK — миграция 0026). */
+export type BookingChannel = 'web' | 'telegram' | 'whatsapp' | 'telegram_business';
 /** Что ждёт решения владельца (6.1, 6.2). */
 export type PendingChange = 'create' | 'reschedule' | 'cancel';
 export type BookingStatus =

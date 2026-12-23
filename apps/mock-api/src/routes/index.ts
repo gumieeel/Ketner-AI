@@ -64,7 +64,11 @@ import type { NotionConnections } from '../n8n/notion-connections.js';
 import type { NotionOAuthSettings } from '../n8n/notion-oauth.js';
 import { createN8nIntegrationRouter } from './n8n-integration.js';
 import { createN8nDelivery, startN8nDeliverySweep } from '../n8n/delivery-runtime.js';
-import { decisionRequestText, workerNoticeText } from '../builder/worker/notices.js';
+import {
+  decisionRequestText,
+  ownerSendsText,
+  workerNoticeText,
+} from '../builder/worker/notices.js';
 import { startDraftSweep } from '../builder/draft-mode.js';
 import { startWorkerSweep } from '../builder/worker/runtime.js';
 import { PostgresBookingStore } from '../builder/worker/store.js';
@@ -1049,17 +1053,20 @@ export function createApiRouter(deps: ApiDeps): Router {
   } = {};
   // Сообщение клиенту не в ответ на его сообщение: итог решения по записи и «Ответить самому».
   const notifyCustomer = async (
-    channel: 'telegram' | 'whatsapp',
+    channel: 'telegram' | 'whatsapp' | 'telegram_business',
     solutionId: string,
     visitorId: string,
     text: string,
-    options?: { offerContact?: boolean; agent?: boolean },
+    options?: { offerContact?: boolean; agent?: boolean; automatic?: boolean },
   ): Promise<string> => {
     // Личный чат владельца (Telegram Business, `tgb:`) — от имени владельца, без диалога заявки.
-    if (channel === 'telegram' && visitorId.startsWith('tgb:')) {
+    if (channel === 'telegram_business' || visitorId.startsWith('tgb:')) {
       const business = telegramBusinessEnabled() ? customerChannels.business : undefined;
       return business
-        ? business.notifyCustomer(solutionId, visitorId, text, { agent: options?.agent === true })
+        ? business.notifyCustomer(solutionId, visitorId, text, {
+            agent: options?.agent === true,
+            automatic: options?.automatic === true,
+          })
         : 'no_channel';
     }
     const runtime = channel === 'telegram' ? customerChannels.telegram : customerChannels.whatsapp;
@@ -1112,7 +1119,15 @@ export function createApiRouter(deps: ApiDeps): Router {
       },
       // Таблица цен (5.4): токен подключения Google Таблицы (`drive.file`, только выбранные файлы).
       catalogToken: (userId) => sheetsDelivery.pickerToken(userId),
-      customers: notifyCustomer,
+      // Тексты о записи пишет Ketner, а не владелец: первый в личном чате — с подписью ИИ.
+      customers: (channel, solutionId, visitorId, text, options) =>
+        notifyCustomer(channel, solutionId, visitorId, text, { ...options, agent: true }),
+      ownerSends: (userId, request) =>
+        (deps.botService ?? telegramBotService).notifyOwnerSends(
+          userId,
+          ownerSendsText(request),
+          conversationLink(siteUrl(), request.solutionId, request.conversationId),
+        ),
     },
     // «Ответить самому» (docs/OWNER_TAKEOVER.md): ответ владельца — в канал клиента.
     customers: notifyCustomer,

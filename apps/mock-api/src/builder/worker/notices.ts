@@ -5,6 +5,7 @@
 
 import type { Language } from '../../types.js';
 import type { WorkerNotice } from './runtime.js';
+import { escapeHtml } from '../lead-notify.js';
 import { formatSlot } from './slots.js';
 import type { Booking, Decided, PendingChange } from './store.js';
 import { daysBetween, wallTime } from './time.js';
@@ -78,6 +79,7 @@ const CHANNEL_NAMES: Record<Booking['channel'], string> = {
   web: 'чат на сайте',
   telegram: 'Telegram',
   whatsapp: 'WhatsApp',
+  telegram_business: 'личный Telegram',
 };
 
 /** Уведомление владельцу о решении (6.1, пункт 2): письмо со ссылкой и Telegram с кнопками. */
@@ -187,6 +189,43 @@ export function customerOutcomeText(
   return en
     ? `The administrator did not confirm the cancellation — your booking stays: ${when(booking.startsAt)}. If you have questions, write.`
     : `Администратор не подтвердил отмену — запись остаётся: ${when(booking.startsAt)}. Если есть вопросы, напишите.`;
+}
+
+/** Почему сообщение клиенту из личного чата отправляет сам владелец. */
+export type OwnerSendsReason = 'needs_owner' | 'outside_window' | 'no_rights' | 'error' | 'off';
+
+export interface OwnerSendsRequest {
+  solutionId: string;
+  conversationId: string;
+  /** Чат клиента в Telegram: ссылка `tg://user?id=`. */
+  chatId: number;
+  customerName: string;
+  /** Готовый текст клиенту. */
+  text: string;
+  reason: OwnerSendsReason;
+}
+
+const OWNER_SENDS_WHY: Record<OwnerSendsReason, string> = {
+  needs_owner: 'Без вас агент сейчас не пишет в этот чат.',
+  outside_window:
+    'Агент отправить не может: клиент не писал больше суток, такое правило у Telegram.',
+  no_rights: 'Агент отправить не может: у бота нет права отвечать в ваших чатах.',
+  off: 'Агент отправить не может: он выключен в вашем личном Telegram.',
+  error: 'Telegram не подтвердил отправку. Проверьте чат: если сообщения там нет, отправьте сами.',
+};
+
+/**
+ * Готовый текст клиенту — владельцу в бот Ketner (docs/PRODUCT_V2.md, 1.5). Имя и текст
+ * экранированы: имя пишет клиент.
+ */
+export function ownerSendsText(request: OwnerSendsRequest): string {
+  const name = request.customerName.slice(0, 100);
+  return [
+    `📅 <b>Напишите клиенту о записи</b>`,
+    `Клиент: <a href="tg://user?id=${request.chatId}">${escapeHtml(name)}</a>`,
+    `<code>${escapeHtml(request.text)}</code>`,
+    `${OWNER_SENDS_WHY[request.reason]} Нажмите на текст, чтобы скопировать, и вставьте в чат.`,
+  ].join('\n\n');
 }
 
 /** Отмена владельцем из кабинета: сообщение клиенту. */
