@@ -12,6 +12,7 @@
 
 import { z } from 'zod';
 import type { AIGateway } from '../ai/gateway.js';
+import { withNoTraining } from '../ai/no-training.js';
 import { callCost } from '../discovery/model-policy.js';
 import { runStructuredTask, type TaskCaller } from '../discovery/run-task.js';
 import type { Language } from '../types.js';
@@ -177,28 +178,31 @@ export async function draftReply(input: {
         }
       }),
   });
-  const result = await runStructuredTask({
-    gateway: input.gateway,
-    caller: input.caller,
-    taskId: input.taskId,
-    conversationId: `mail:${input.taskId}`,
-    billing: 'sponsored',
-    kind: 'tool',
-    policy: {
-      modelId: DRAFT_MODEL_ID,
-      maxOutputTokens: OUTPUT_TOKENS,
-      reasoningEffort: 'none',
-      capUsd: DRAFT_CAP_USD,
-      typicalUsd: 0,
-    },
-    language: input.language,
-    systemPrompt: draftSystemPrompt(),
-    userMessage: draftUserMessage(input.letter, input.business, input.triage),
-    schema,
-    // Без ключей черновика нет: пустая строка не проходит схему.
-    templateOutput: JSON.stringify({ draft: '' }),
-    providerTimeoutMs: TIMEOUT_MS,
-  });
+  // Как и разбор — только провайдеры без обучения на запросах.
+  const result = await withNoTraining(() =>
+    runStructuredTask({
+      gateway: input.gateway,
+      caller: input.caller,
+      taskId: input.taskId,
+      conversationId: `mail:${input.taskId}`,
+      billing: 'sponsored',
+      kind: 'tool',
+      policy: {
+        modelId: DRAFT_MODEL_ID,
+        maxOutputTokens: OUTPUT_TOKENS,
+        reasoningEffort: 'none',
+        capUsd: DRAFT_CAP_USD,
+        typicalUsd: 0,
+      },
+      language: input.language,
+      systemPrompt: draftSystemPrompt(),
+      userMessage: draftUserMessage(input.letter, input.business, input.triage),
+      schema,
+      // Без ключей черновика нет: пустая строка не проходит схему.
+      templateOutput: JSON.stringify({ draft: '' }),
+      providerTimeoutMs: TIMEOUT_MS,
+    }),
+  );
   return result.ok
     ? { draft: result.data.draft, code: null, costUsd: result.costUsd }
     : { draft: null, code: result.code, costUsd: result.costUsd };

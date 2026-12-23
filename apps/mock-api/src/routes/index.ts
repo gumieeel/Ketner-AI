@@ -9,6 +9,8 @@ import { LowCreditsNotifier } from '../services/low-credits-notifier.js';
 import { siteUrl } from '../seo/pages.js';
 import { BusinessConnections } from '../telegram/business-connections.js';
 import { BusinessReplies, startBusinessRepliesSweep } from '../telegram/business-replies.js';
+import { mailInboxEnabled } from '../mail/mail-sweep.js';
+import { startMailWorker } from '../mail/mail-worker.js';
 import { BusinessFollowups, startFollowupSweep } from '../telegram/business-followups.js';
 import {
   telegramBusinessAutoEnabled,
@@ -538,6 +540,7 @@ export function createApiRouter(deps: ApiDeps): Router {
   const tierUsage = new TierUsage({
     tiers: activeAccountTiers,
     journal: () => (deps.discovery?.stores?.() ?? getDiscoveryStores())?.journal ?? null,
+    mail: () => (deps.discovery?.stores?.() ?? getDiscoveryStores())?.mail ?? null,
     publishedBots: async () =>
       (await (deps.discovery?.stores?.() ?? getDiscoveryStores())?.builder?.listPublishedBots()) ??
       [],
@@ -1201,6 +1204,8 @@ export function createApiRouter(deps: ApiDeps): Router {
           : null,
     }),
   );
+  // Почта владельцев (docs/PRODUCT_V2.md, 2.5): разбор очереди — за MAIL_INBOX_ENABLED.
+  if (mailInboxEnabled()) startMailWorker(builderRuntime.mail);
   // Обход записей агента-работника: копия в Google и срок хранения — только с таблицей 0022 в Postgres.
   const workerRuntime = builderRuntime.worker();
   if (workerRuntime) {

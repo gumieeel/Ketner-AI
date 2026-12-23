@@ -135,3 +135,28 @@ test('тариф записывается с ожиданием базы: сбо
   assert.equal(await tiers.remove('u1'), true);
   assert.equal(tiers.tierOf('u1'), null);
 });
+
+test('разобранные письма — тоже обращения: складываются с ответами агентов', async () => {
+  const { journal } = fakeJournal(() => [{ userId: 'u1', count: 5 }]);
+  const letters = [
+    { userId: 'u1', count: 3 },
+    { userId: 'u2', count: 2 },
+  ];
+  const usage = new TierUsage({
+    tiers: new AccountTiers(new DocStore<AccountTier>('account_tiers')),
+    journal: () => journal,
+    mail: () => ({
+      countTriaged: async (_since, _until, userId) =>
+        letters.filter((row) => !userId || row.userId === userId),
+    }),
+  });
+  assert.equal(await usage.used('u1'), 8);
+  assert.equal(await usage.used('u2'), 2);
+  assert.deepEqual(
+    (await usage.report()).map((row) => [row.userId, row.used]),
+    [
+      ['u1', 8],
+      ['u2', 2],
+    ],
+  );
+});

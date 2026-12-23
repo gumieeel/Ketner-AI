@@ -315,3 +315,28 @@ test('удаление аккаунта: ящики и письма владел
   registerMailErasure(broken, { sql: () => null });
   assert.equal((await broken.erase('u-a')).complete, false);
 });
+
+test('обращения тарифа: только разобранные моделью, за период и по владельцам', async (t) => {
+  await eachStore(t, async (store) => {
+    const mine = await store.connect(box('u-a'));
+    const other = await store.connect(box('u-b', 'b@example.com'));
+    await store.add(mine.id, incoming('<1@x>'));
+    await store.add(mine.id, incoming('<2@x>'));
+    await store.add(mine.id, incoming('<3@x>', {}, { triage: triage({ category: 'newsletter' }) }));
+    await store.add(other.id, incoming('<1@x>'));
+    const [first, second] = (await store.queued(10, 10)).filter((item) => item.userId === 'u-a');
+    const theirs = (await store.queued(10, 10)).find((item) => item.userId === 'u-b')!;
+    await store.finish(first!.id, triage(), null);
+    await store.finish(first!.id, triage(), null);
+    await store.fail(second!.id);
+    await store.finish(theirs.id, triage(), null);
+    const [from, to] = [ago(1), ago(-1)];
+    assert.deepEqual(await store.countTriaged(from, to, 'u-a'), [{ userId: 'u-a', count: 1 }]);
+    assert.equal((await store.countTriaged(from, to)).length, 2);
+    assert.deepEqual(await store.countTriaged(ago(3), from), []);
+    // Отключённый ящик обращений не возвращает, а пароль без подключения не выдаётся.
+    await store.disconnect('u-a', mine.id);
+    assert.equal(await store.password(mine.id), null);
+    assert.deepEqual(await store.countTriaged(from, to, 'u-a'), [{ userId: 'u-a', count: 1 }]);
+  });
+});
