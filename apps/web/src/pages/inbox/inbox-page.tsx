@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { buttonClasses } from '@/components/ui/button-classes';
 import { Spinner } from '@/components/ui/spinner';
 import {
+  closeLetter,
   decideBooking,
   decideFollowup,
   editDraft,
@@ -47,6 +48,7 @@ const KIND_TONE: Record<InboxItem['kind'], BadgeTone> = {
   followup: 'warning',
   reply: 'info',
   lead: 'brand',
+  mail: 'info',
 };
 
 type NoticeTone = 'success' | 'warning';
@@ -168,7 +170,7 @@ export function InboxFeed() {
   };
 
   const waiting = view ? view.counts.draft + view.counts.booking + (view.counts.followup ?? 0) : 0;
-  const human = view ? view.counts.reply + view.counts.lead : 0;
+  const human = view ? view.counts.reply + view.counts.lead + (view.counts.mail ?? 0) : 0;
 
   return (
     <>
@@ -249,11 +251,13 @@ function InboxCard({
       ? t('inbox.until', { time: formatDateTime(item.decideUntil, language) })
       : item.kind === 'reply'
         ? t('inbox.replyUntil', { time: formatDateTime(item.until, language) })
-        : formatDateTime(item.createdAt, language);
-  const channel =
-    item.kind === 'lead'
-      ? null
-      : t(`builder.bot.booking.channel.${item.channel}` as TranslationKey);
+        : formatDateTime(item.kind === 'mail' ? item.at : item.createdAt, language);
+  const source =
+    item.kind === 'mail'
+      ? item.account
+      : item.kind === 'lead'
+        ? item.solutionName
+        : `${item.solutionName} · ${t(`builder.bot.booking.channel.${item.channel}` as TranslationKey)}`;
 
   return (
     <article
@@ -262,10 +266,7 @@ function InboxCard({
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Badge tone={KIND_TONE[item.kind]}>{t(`inbox.kind.${item.kind}` as TranslationKey)}</Badge>
-        <span className="min-w-0 text-[13px] break-words text-muted">
-          {item.solutionName}
-          {channel ? ` · ${channel}` : ''}
-        </span>
+        <span className="min-w-0 text-[13px] break-words text-muted">{source}</span>
         <span className="ml-auto text-[13px] text-muted">{deadline}</span>
       </div>
       {item.kind === 'draft' ? <DraftBody item={item} onDone={onDone} onStale={onStale} /> : null}
@@ -277,6 +278,7 @@ function InboxCard({
       ) : null}
       {item.kind === 'reply' ? <ReplyBody item={item} onDone={onDone} onStale={onStale} /> : null}
       {item.kind === 'lead' ? <LeadBody item={item} onDone={onDone} onStale={onStale} /> : null}
+      {item.kind === 'mail' ? <MailBody item={item} onDone={onDone} onStale={onStale} /> : null}
     </article>
   );
 }
@@ -629,4 +631,101 @@ function LeadBody({ item, onDone, onStale }: BodyProps<'lead'>) {
       </div>
     </>
   );
+}
+
+/**
+ * Письмо, которому нужен ответ. Отправляет владелец из своей почты: скопировать готовый текст, ответить,
+ * отметить «Я ответил». Всё из письма — только текстом: ссылки в нём не нажимаются.
+ */
+function MailBody({ item, onDone, onStale }: BodyProps<'mail'>) {
+  const { t } = useTranslation();
+  const { busy, error, run } = useAction(onStale);
+  const [copied, setCopied] = useState(false);
+  // В Mini App `mailto:` не открывается: там — скопировать и ответить в своей почте.
+  const inMiniApp = useContext(InboxOpenContext) !== null;
+  const close = (action: 'replied' | 'dismiss', done: TranslationKey) =>
+    void run(action, async () => {
+      await closeLetter(item.id, action);
+      onDone(t(done));
+    });
+
+  return (
+    <>
+      <div className="text-[15px] leading-6 break-words text-text">
+        <p>
+          {item.fromName ? `${item.fromName} · ` : ''}
+          {item.fromAddress}
+        </p>
+        {item.subject ? <p className="font-medium">{item.subject}</p> : null}
+      </div>
+      {item.summary ? <Quote label={t('inbox.mail.summary')} text={item.summary} /> : null}
+      {!item.sorted ? (
+        <p className="text-[13px] leading-5 text-subtle">{t('inbox.mail.unsorted')}</p>
+      ) : null}
+      {item.text ? (
+        <details open={!item.summary}>
+          <summary className="cursor-pointer text-[13px] text-muted">
+            {t('inbox.mail.text')}
+          </summary>
+          <p className="mt-1 text-[15px] leading-6 break-words whitespace-pre-wrap text-text">
+            {item.text}
+          </p>
+        </details>
+      ) : null}
+      {item.proposal ? (
+        <Quote label={t('inbox.mail.proposal')} text={item.proposal} />
+      ) : item.sorted ? (
+        <p className="text-[13px] leading-5 text-subtle">{t('inbox.mail.noDraft')}</p>
+      ) : null}
+      <p className="text-[13px] leading-5 break-words text-subtle">
+        {item.replyTo
+          ? t('inbox.mail.replyTo', { address: item.replyTo })
+          : t('inbox.mail.noReply')}
+      </p>
+      {error ? <ErrorNotice error={error} redirect="/inbox" /> : null}
+      <div className="flex flex-wrap gap-2">
+        {item.proposal ? (
+          <Button
+            size="sm"
+            onClick={() => void copyText(item.proposal!).then((ok) => setCopied(ok))}
+          >
+            {t(copied ? 'inbox.followup.copied' : 'inbox.mail.copy')}
+          </Button>
+        ) : null}
+        {item.replyTo && !inMiniApp ? (
+          <a
+            href={mailtoHref(item.replyTo, item.subject)}
+            className={buttonClasses({ variant: 'outline', size: 'sm' })}
+          >
+            {t('inbox.mail.open')}
+          </a>
+        ) : null}
+        <Button
+          size="sm"
+          variant="outline"
+          loading={busy === 'replied'}
+          disabled={busy !== null}
+          onClick={() => close('replied', 'inbox.done.mailReplied')}
+        >
+          {t('inbox.mail.replied')}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          loading={busy === 'dismiss'}
+          disabled={busy !== null}
+          onClick={() => close('dismiss', 'inbox.done.mailDismissed')}
+        >
+          {t('inbox.mail.dismiss')}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+/** Новое письмо с адресом и темой. Текст не кладём: длинный русский текст в ссылке обрезается. */
+function mailtoHref(address: string, subject: string | null): string {
+  const title = subject && !/^re:/i.test(subject) ? `Re: ${subject}` : (subject ?? '');
+  const to = address.split('@').map(encodeURIComponent).join('@');
+  return `mailto:${to}${title ? `?subject=${encodeURIComponent(title)}` : ''}`;
 }

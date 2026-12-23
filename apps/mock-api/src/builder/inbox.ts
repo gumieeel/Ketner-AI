@@ -7,7 +7,9 @@
  * - `followup` — готово напоминание замолчавшему клиенту личного чата (`conversation_followups` в
  *   `drafted`): отправит бот или сам владелец;
  * - `reply` — владелец ведёт разговор сам («Ответить самому»), а последним написал клиент;
- * - `lead` — клиент оставил контакт и ждёт звонка (`bot_leads` в `new`, последние 7 дней).
+ * - `lead` — клиент оставил контакт и ждёт звонка (`bot_leads` в `new`, последние 7 дней);
+ * - `mail` — письму нужен ответ или Ketner его не разобрал (`email_messages`, последние 7 дней). Ketner
+ *   сам не отправляет: владелец отвечает из своей почты.
  *
  * Действия — адреса кабинета (черновики, записи, напоминания, «Ответить самому», заявки). Лента
  * только владельца: каждая выборка — по `ownerId` из сессии. Всё, что написал клиент, отдаётся как
@@ -15,6 +17,8 @@
  */
 
 import { followupDeadline, followupsOn } from '../telegram/business-followups.js';
+import type { MailStore } from '../mail/mail-store.js';
+import { isRobot } from '../mail/triage.js';
 import type { FollowupStore } from '../telegram/followup-store.js';
 import type { Booking, BookingChannel, BookingStore } from './worker/store.js';
 import type { BuilderStore } from './store.js';
@@ -27,6 +31,11 @@ export const INBOX_MAX_BOTS = 20;
 export const INBOX_CONVERSATIONS = 100;
 /** Заявки «ждёт звонка» — за последние 7 дней. */
 export const INBOX_LEAD_DAYS = 7;
+/** Письма — за последние 7 дней, не больше 50 за раз. */
+export const INBOX_MAIL_DAYS = 7;
+export const INBOX_MAIL_LIMIT = 50;
+/** Письмо целиком может быть длинным: остальное — в почте владельца. */
+export const INBOX_MAIL_CHARS = 2_000;
 /** Текст клиента в карточке — первые 300 символов (как в уведомлении о черновике). */
 export const INBOX_TEXT_CHARS = 300;
 /** Карточек в ответе. */
@@ -99,11 +108,29 @@ export type InboxItem =
       contact: string;
       question: string;
       createdAt: string;
-    });
+    })
+  | {
+      kind: 'mail';
+      id: string;
+      at: string;
+      /** Ящик владельца, куда пришло письмо. */
+      account: string;
+      fromName: string | null;
+      fromAddress: string;
+      /** Куда отвечать: может отличаться от отправителя. `null` — некуда (`no-reply@…`). */
+      replyTo: string | null;
+      subject: string | null;
+      /** `false` — Ketner письмо не разобрал. */
+      sorted: boolean;
+      summary: string | null;
+      text: string | null;
+      /** Готовый ответ; `null` — Ketner не взялся его писать. */
+      proposal: string | null;
+    };
 
 export interface InboxView {
   items: InboxItem[];
-  counts: { draft: number; booking: number; followup: number; reply: number; lead: number };
+  counts: Record<InboxItem['kind'], number>;
   /** Карточек больше, чем отдано (`INBOX_LIMIT`), или агентов больше `INBOX_MAX_BOTS`. */
   truncated: boolean;
 }
@@ -122,11 +149,13 @@ export interface InboxDeps {
   bookings: Pick<BookingStore, 'listForOwner'> | null;
   /** Напоминания замолчавшим клиентам; `null` — выключены. */
   followups: Pick<FollowupStore, 'listReady'> | null;
+  /** Письма; `null` — почта владельцу не открыта. */
+  mail: Pick<MailStore, 'waiting'> | null;
   now: Date;
 }
 
-const clip = (text: string) =>
-  text.length > INBOX_TEXT_CHARS ? `${text.slice(0, INBOX_TEXT_CHARS - 1)}…` : text;
+const clip = (text: string, max = INBOX_TEXT_CHARS) =>
+  text.length > max ? `${text.slice(0, max - 1)}…` : text;
 
 /** Ждёт ответа на запрос владельца: срок решения ещё не прошёл. */
 function bookingPending(
@@ -280,12 +309,36 @@ export async function buildInbox(ownerId: string, deps: InboxDeps): Promise<Inbo
     }
   }
 
+  const mailSince = new Date(now - INBOX_MAIL_DAYS * 86_400_000).toISOString();
+  // На одно больше предела: видно, что показано не всё.
+  const letters = (await deps.mail?.waiting(ownerId, mailSince, INBOX_MAIL_LIMIT + 1)) ?? [];
+  for (const letter of letters.slice(0, INBOX_MAIL_LIMIT)) {
+    const replyTo = letter.replyTo ?? letter.fromAddress;
+    items.push({
+      kind: 'mail',
+      id: letter.id,
+      at: letter.receivedAt,
+      account: letter.account,
+      fromName: letter.fromName,
+      fromAddress: letter.fromAddress,
+      replyTo: isRobot(replyTo) ? null : replyTo,
+      subject: letter.subject,
+      sorted: letter.sorted,
+      summary: letter.summary,
+      text: letter.text === null ? null : clip(letter.text, INBOX_MAIL_CHARS),
+      proposal: letter.draft,
+    });
+  }
+
   items.sort(order);
-  const counts = { draft: 0, booking: 0, followup: 0, reply: 0, lead: 0 };
+  const counts = { draft: 0, booking: 0, followup: 0, reply: 0, lead: 0, mail: 0 };
   for (const item of items) counts[item.kind] += 1;
   return {
     items: items.slice(0, INBOX_LIMIT),
     counts,
-    truncated: items.length > INBOX_LIMIT || allBots.length > INBOX_MAX_BOTS,
+    truncated:
+      items.length > INBOX_LIMIT ||
+      allBots.length > INBOX_MAX_BOTS ||
+      letters.length > INBOX_MAIL_LIMIT,
   };
 }

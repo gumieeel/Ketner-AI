@@ -116,6 +116,22 @@ const followup = (extra: Partial<Extract<InboxItem, { kind: 'followup' }>> = {})
   ...extra,
 });
 
+const letter = (extra: Partial<Extract<InboxItem, { kind: 'mail' }>> = {}): InboxItem => ({
+  kind: 'mail',
+  id: 'em1',
+  at: soon(-30),
+  account: 'owner@gmail.com',
+  fromName: 'Дарья',
+  fromAddress: 'daria@example.com',
+  replyTo: 'daria@example.com',
+  subject: 'Цена?',
+  sorted: true,
+  summary: 'Дарья спрашивает цену',
+  text: HOSTILE,
+  proposal: 'Здравствуйте! Стрижка — 5 000 ₸.',
+  ...extra,
+});
+
 const feed = (items: InboxItem[]): InboxView => ({
   items,
   counts: {
@@ -124,6 +140,7 @@ const feed = (items: InboxItem[]): InboxView => ({
     followup: items.filter((item) => item.kind === 'followup').length,
     reply: items.filter((item) => item.kind === 'reply').length,
     lead: items.filter((item) => item.kind === 'lead').length,
+    mail: items.filter((item) => item.kind === 'mail').length,
   },
   truncated: false,
 });
@@ -164,6 +181,10 @@ function server(initial: InboxItem[], respond?: (call: Call) => Response | null)
     if (call.path === '/b2/conversations/c3/takeover' && call.method === 'DELETE') {
       drop('c3');
       return json(200, { notice: null });
+    }
+    if (call.path === '/inbox/mail/em1/replied' && call.method === 'POST') {
+      drop('em1');
+      return json(200, { ok: true });
     }
     if (call.path === '/b2/leads/l1' && call.method === 'PATCH') {
       drop('l1');
@@ -422,5 +443,50 @@ describe('«Входящие» /inbox (docs/PRODUCT_V2.md, раздел 3)', () 
     });
     expect(inboxReads(calls)).toBe(before + 1);
     visibility.mockRestore();
+  });
+
+  it('письмо: текст без ссылок, скопировать ответ, «Я ответил» убирает карточку', async () => {
+    signIn();
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal(
+      'navigator',
+      Object.assign(Object.create(navigator), { clipboard: { writeText } }),
+    );
+    const calls = server([letter()]);
+    renderRoute('/inbox');
+    const mail = within(await screen.findByRole('article', { name: 'Письмо ждёт вас' }));
+    expect(mail.getByText('Дарья · daria@example.com')).toBeVisible();
+    expect(mail.getByText('Дарья спрашивает цену')).toBeVisible();
+    expect(mail.getByText('Отвечать на адрес daria@example.com')).toBeVisible();
+    expect(mail.getByText(HOSTILE)).toBeInTheDocument();
+    expect(card('Письмо ждёт вас').querySelector('a[href^="https://evil"], img, b')).toBeNull();
+    expect(mail.getByRole('link', { name: 'Написать письмо' })).toHaveAttribute(
+      'href',
+      `mailto:daria@example.com?subject=${encodeURIComponent('Re: Цена?')}`,
+    );
+    fireEvent.click(mail.getByRole('button', { name: 'Скопировать ответ' }));
+    expect(await mail.findByRole('button', { name: 'Скопировано' })).toBeVisible();
+    expect(writeText).toHaveBeenCalledWith('Здравствуйте! Стрижка — 5 000 ₸.');
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
+
+    fireEvent.click(mail.getByRole('button', { name: 'Я ответил' }));
+    await waitFor(() => expect(notice()).toHaveTextContent('Отмечено: вы ответили.'));
+    expect(screen.queryByRole('article', { name: 'Письмо ждёт вас' })).toBeNull();
+  });
+
+  it('письмо без разбора и без адреса для ответа', async () => {
+    signIn();
+    server([
+      letter({ sorted: false, summary: null, proposal: null }),
+      letter({ id: 'em2', fromAddress: 'no-reply@site.example', replyTo: null, proposal: null }),
+    ]);
+    renderRoute('/inbox');
+    const [raw, robot] = (await screen.findAllByRole('article')).map((item) => within(item));
+    expect(raw!.getByText(/не разобрал это письмо/)).toBeVisible();
+    expect(raw!.getByText(HOSTILE)).toBeVisible();
+    expect(raw!.queryByRole('button', { name: 'Скопировать ответ' })).toBeNull();
+    expect(robot!.getByText(/Готового ответа нет/)).toBeVisible();
+    expect(robot!.getByText(/Ответить письмом нельзя/)).toBeVisible();
+    expect(robot!.queryByRole('link', { name: 'Написать письмо' })).toBeNull();
   });
 });

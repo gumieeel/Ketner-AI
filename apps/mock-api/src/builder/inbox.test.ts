@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildInbox, INBOX_LIMIT, INBOX_TEXT_CHARS, type InboxDeps } from './inbox.js';
+import {
+  buildInbox,
+  INBOX_LIMIT,
+  INBOX_MAIL_CHARS,
+  INBOX_MAIL_LIMIT,
+  INBOX_TEXT_CHARS,
+  type InboxDeps,
+} from './inbox.js';
+import type { WaitingLetter } from '../mail/mail-store.js';
 import type { Followup } from '../telegram/followup-store.js';
 import type { Booking } from './worker/store.js';
 import type { BotConversation, BotLead, BotMessage, BotReplyDraft, Solution } from './types.js';
@@ -134,6 +142,7 @@ function deps(
     leads: BotLead[];
     bookings: Booking[] | null;
     followups: Followup[] | null;
+    letters: WaitingLetter[] | null;
   }> = {},
 ) {
   const calls: string[] = [];
@@ -145,6 +154,7 @@ function deps(
     leads: [] as BotLead[],
     bookings: [] as Booking[] | null,
     followups: null as Followup[] | null,
+    letters: null as WaitingLetter[] | null,
     ...overrides,
   };
   const value: InboxDeps = {
@@ -186,6 +196,15 @@ function deps(
             async listReady(userId, limit) {
               calls.push('followups');
               return data.followups!.filter((item) => item.userId === userId).slice(0, limit);
+            },
+          },
+    mail:
+      data.letters === null
+        ? null
+        : {
+            async waiting(userId, since, limit) {
+              calls.push(`mail:${userId}:${since}`);
+              return userId === OWNER ? data.letters!.slice(0, limit) : [];
             },
           },
     bookings:
@@ -263,7 +282,7 @@ test('«Входящие»: черновики, записи на решении
       'lead:ld-older',
     ],
   );
-  assert.deepEqual(inbox.counts, { draft: 2, booking: 2, followup: 0, reply: 1, lead: 2 });
+  assert.deepEqual(inbox.counts, { draft: 2, booking: 2, followup: 0, reply: 1, lead: 2, mail: 0 });
   assert.equal(inbox.truncated, false);
 
   const first = inbox.items[0]!;
@@ -310,7 +329,7 @@ test('«Входящие»: только владелец; без агента-�
   const stranger = await buildInbox('u-stranger', value);
   assert.deepEqual(stranger, {
     items: [],
-    counts: { draft: 0, booking: 0, followup: 0, reply: 0, lead: 0 },
+    counts: { draft: 0, booking: 0, followup: 0, reply: 0, lead: 0, mail: 0 },
     truncated: false,
   });
 });
@@ -389,4 +408,62 @@ test('«Входящие»: готовые напоминания — со ср�
   const off = deps({ ...data, solutions: [solution('bot-b')] });
   assert.deepEqual((await buildInbox(OWNER, off.value)).items, []);
   assert.ok(!off.calls.includes('followups'));
+});
+
+const letter = (id: string, extra: Partial<WaitingLetter> = {}): WaitingLetter => ({
+  id,
+  account: 'owner@example.com',
+  receivedAt: at(-10),
+  fromAddress: 'daria@example.com',
+  fromName: 'Дарья',
+  replyTo: null,
+  subject: 'Вопрос',
+  text: 'Сколько стоит стрижка?',
+  sorted: true,
+  summary: 'Дарья спрашивает цену',
+  draft: 'Здравствуйте! 5 000 ₸.',
+  ...extra,
+});
+
+test('«Входящие»: письма — среди заявок по времени, адрес ответа виден, чужому пусто', async () => {
+  const hostile = '<b>Срочно</b> <a href="https://evil.example">сюда</a>';
+  const { value, calls } = deps({
+    leads: [lead('ld', 'new', -20)],
+    letters: [
+      letter('em-form', {
+        fromAddress: 'no-reply@site.example',
+        replyTo: 'client@example.com',
+        text: `${hostile}${'а'.repeat(INBOX_MAIL_CHARS)}`,
+      }),
+      letter('em-robot', {
+        fromAddress: 'no-reply@site.example',
+        draft: null,
+        receivedAt: at(-30),
+      }),
+      letter('em-raw', { sorted: false, summary: null, draft: null, receivedAt: at(-40) }),
+    ],
+  });
+  const inbox = await buildInbox(OWNER, value);
+  assert.deepEqual(
+    inbox.items.map((item) => ('id' in item ? item.id : '')),
+    ['em-form', 'ld', 'em-robot', 'em-raw'],
+  );
+  assert.equal(inbox.counts.mail, 3);
+  assert.equal(inbox.truncated, false);
+  assert.ok(calls.includes(`mail:${OWNER}:${at(-7 * 24 * 60)}`));
+  const [form, , robot, raw] = inbox.items;
+  assert.ok(form?.kind === 'mail' && robot?.kind === 'mail' && raw?.kind === 'mail');
+  assert.equal(form.replyTo, 'client@example.com');
+  assert.ok(form.text!.startsWith(hostile), 'текст письма — как есть, показывает его кабинет');
+  assert.equal(form.text!.length, INBOX_MAIL_CHARS);
+  assert.equal(robot.replyTo, null);
+  assert.equal(raw.sorted, false);
+  assert.deepEqual((await buildInbox('u-stranger', value)).items, []);
+
+  const many = deps({
+    letters: Array.from({ length: INBOX_MAIL_LIMIT + 1 }, (_, index) => letter(`em-${index}`)),
+  });
+  const full = await buildInbox(OWNER, many.value);
+  assert.equal(full.items.length, INBOX_MAIL_LIMIT);
+  assert.equal(full.truncated, true);
 });

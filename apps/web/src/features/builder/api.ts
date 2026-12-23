@@ -1176,11 +1176,36 @@ export type InboxItem =
       contact: string;
       question: string;
       createdAt: string;
-    });
+    })
+  | {
+      /** Письмо владельцу: отвечает он сам из своей почты. */
+      kind: 'mail';
+      id: string;
+      at: string;
+      account: string;
+      fromName: string | null;
+      fromAddress: string;
+      /** Куда отвечать; `null` — некуда (`no-reply@…`). */
+      replyTo: string | null;
+      subject: string | null;
+      /** `false` — Ketner письмо не разобрал. */
+      sorted: boolean;
+      summary: string | null;
+      /** До 2 000 символов. */
+      text: string | null;
+      proposal: string | null;
+    };
 
 export interface InboxView {
   items: InboxItem[];
-  counts: { draft: number; booking: number; followup: number; reply: number; lead: number };
+  counts: {
+    draft: number;
+    booking: number;
+    followup: number;
+    reply: number;
+    lead: number;
+    mail: number;
+  };
   /** Карточек больше, чем показано. */
   truncated: boolean;
 }
@@ -1195,6 +1220,11 @@ export async function decideFollowup(
   action: 'send' | 'owner-sent' | 'dismiss',
 ): Promise<void> {
   await call(`/${enc(id)}/followups/${enc(followupId)}/${action}`, { method: 'POST' });
+}
+
+/** Письмо закрыто: `replied` — ответили сами, `dismiss` — отвечать не нужно. */
+export async function closeLetter(id: string, action: 'replied' | 'dismiss'): Promise<void> {
+  await call(`/inbox/mail/${enc(id)}/${action}`, { method: 'POST' });
 }
 
 /** Лента «Входящих»: сначала то, у чего есть срок, по сроку; затем новые первыми. */

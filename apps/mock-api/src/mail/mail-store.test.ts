@@ -362,3 +362,71 @@ test('агент ящика: выбирает владелец, письма е�
     assert.equal((await store.setAgent('u-a', account.id, null))?.solutionId, null);
   });
 });
+
+test('«Входящие»: письма, которые ждут владельца; закрывает их только он и один раз', async (t) => {
+  await eachStore(t, async (store, sql) => {
+    const mine = await store.connect(box('u-a'));
+    const other = await store.connect(box('u-b'));
+    const add = async (id: string, days: number, extra: Partial<IncomingLetter> = {}) => {
+      await store.add(mine.id, incoming(id, { subject: id, receivedAt: ago(days) }, extra));
+      return (await store.queued(100, 100)).find((item) => item.subject === id)?.id ?? '';
+    };
+    const drafted = await add('с черновиком', 1);
+    await store.finish(drafted, triage(), 'Здравствуйте!');
+    const plain = await add('без черновика', 2);
+    await store.finish(plain, triage(), null);
+    const broken = await add('без разбора', 3);
+    await store.fail(broken);
+    await store.finish(await add('ответ не нужен', 1), triage({ needsReply: false }), null);
+    await store.finish(await add('старое', 8), triage(), 'Поздно');
+    await add('рассылка', 1, { triage: triage({ needsReply: false }) });
+    await add('в очереди', 1);
+    await store.add(other.id, incoming('<чужое@x>'));
+
+    const waiting = await store.waiting('u-a', ago(7), 10);
+    assert.deepEqual(
+      waiting.map((item) => [item.id, item.sorted, item.draft]),
+      [
+        [drafted, true, 'Здравствуйте!'],
+        [plain, true, null],
+        [broken, false, null],
+      ],
+    );
+    assert.equal(waiting[0]!.account, 'owner@example.com');
+    assert.equal(waiting[0]!.summary, 'Дарья спрашивает цену');
+    assert.equal(waiting[0]!.text, 'Сколько стоит стрижка?');
+    assert.equal((await store.waiting('u-a', ago(7), 1)).length, 1);
+    assert.deepEqual(await store.waiting('u-b', ago(7), 10), []);
+
+    assert.equal(await store.close('u-b', drafted, true), false, 'чужое письмо');
+    assert.deepEqual(
+      await Promise.all([store.close('u-a', drafted, true), store.close('u-a', drafted, false)]),
+      [true, false],
+      'два нажатия сразу',
+    );
+    assert.equal(await store.close('u-a', plain, true), true);
+    assert.equal(await store.close('u-a', broken, false), true);
+    assert.deepEqual(await store.waiting('u-a', ago(7), 10), []);
+    if (sql) {
+      const rows = await sql.query<{ reply_status: string; replied: boolean }>(
+        `SELECT reply_status, replied_at IS NOT NULL AS replied FROM email_messages
+          WHERE id = ANY($1::text[]) ORDER BY received_at DESC`,
+        [[drafted, plain, broken]],
+      );
+      assert.deepEqual(
+        rows.map((row) => [row.reply_status, row.replied]),
+        [
+          ['sent', true],
+          ['none', false],
+          ['none', false],
+        ],
+      );
+    }
+
+    const last = await add('ещё одно', 1);
+    await store.finish(last, triage(), 'Черновик');
+    await store.disconnect('u-a', mine.id);
+    assert.deepEqual(await store.waiting('u-a', ago(7), 10), [], 'ящик отключён');
+    assert.equal(await store.close('u-a', last, true), false);
+  });
+});
