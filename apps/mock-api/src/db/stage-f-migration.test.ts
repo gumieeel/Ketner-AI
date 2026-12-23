@@ -33,6 +33,7 @@ test('0016: текст после заголовка дословно совпа
       '0024_bot_reply_drafts',
       '0025_payments',
       '0026_telegram_business',
+      '0027_sales_followups',
     ],
   );
   assert.ok(proposal.includes(MARKER));

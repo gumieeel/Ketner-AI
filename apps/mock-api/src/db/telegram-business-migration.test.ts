@@ -16,11 +16,11 @@ const rollback = doc('0026_telegram_business.rollback.sql');
 
 const MARKER = '-- 1. Подключение бота Ketner к аккаунту владельца.';
 
-test('0026: после 0025 и последняя, текст дословно совпадает с одобренным', () => {
+test('0026: после 0025, следом 0027, текст дословно совпадает с одобренным', () => {
   const index = MIGRATIONS.findIndex((migration) => migration.id === '0026_telegram_business');
   const entry = MIGRATIONS[index]!;
   assert.equal(MIGRATIONS[index - 1]?.id, '0025_payments');
-  assert.equal(index, MIGRATIONS.length - 1);
+  assert.equal(MIGRATIONS[index + 1]?.id, '0027_sales_followups');
   assert.ok(proposal.includes(MARKER));
   const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
   assert.equal(entry.sql.slice(entry.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);
