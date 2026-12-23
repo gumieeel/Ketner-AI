@@ -4,11 +4,23 @@ import { API_BASE } from '@/lib/api-config';
 
 export { ApiError };
 
-/** Режим агента в личном Telegram: «Сам» (`auto`) появится на шаге 1d (docs/PRODUCT_V2.md). */
+/** Режим агента в личном Telegram: «Выкл.», «Черновик», «Сам» (docs/PRODUCT_V2.md, 1d). */
 export type TelegramBusinessMode = 'off' | 'draft' | 'auto';
 
 /** Что мешает агенту отвечать в подключении; `null` — ничего. */
 export type TelegramBusinessProblem = 'not_linked' | 'no_rights' | 'no_agent' | 'off';
+
+/** Можно ли включить «Сам» в подключении. */
+export interface TelegramBusinessAuto {
+  /**
+   * `switched_off` — выключен в Ketner; `no_agent` — нет агента; `owner_unseen` — Ketner ещё не видел
+   * ваших сообщений клиентам; `null` — можно.
+   */
+  blocked: 'switched_off' | 'no_agent' | 'owner_unseen' | null;
+  /** Черновиков в личных чатах, отправленных без правок, и сколько нужно, чтобы не спрашивать. */
+  approvedDrafts: number;
+  needed: number;
+}
 
 export interface TelegramBusinessIgnoredChat {
   /** Id собеседника в Telegram: имён Ketner не хранит, чат открывается ссылкой `tg://user?id=`. */
@@ -27,6 +39,7 @@ export interface TelegramBusinessConnectionView {
   mode: TelegramBusinessMode;
   agent: { id: string; name: string } | null;
   problem: TelegramBusinessProblem | null;
+  auto: TelegramBusinessAuto;
   connectedAt: string;
   ignoredChats: TelegramBusinessIgnoredChat[];
 }
@@ -72,8 +85,11 @@ async function request<T>(
 
 export const telegramBusinessApi = {
   card: () => request<TelegramBusinessCardState>(''),
-  /** Агент (`null` — без агента) и режим подключения. */
-  update: (ref: string, patch: { solutionId?: string | null; mode?: 'off' | 'draft' }) =>
+  /** Агент (`null` — без агента) и режим подключения; `confirm` — предупреждение о «Сам» прочитано. */
+  update: (
+    ref: string,
+    patch: { solutionId?: string | null; mode?: TelegramBusinessMode; confirm?: boolean },
+  ) =>
     request<{ ref: string; mode: TelegramBusinessMode; solutionId: string | null }>(
       `/${encodeURIComponent(ref)}`,
       { method: 'PATCH', body: patch },

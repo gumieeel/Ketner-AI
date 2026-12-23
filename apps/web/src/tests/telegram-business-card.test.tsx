@@ -57,6 +57,7 @@ const connection = (extra: Record<string, unknown> = {}) => ({
   mode: 'draft',
   agent: { id: 'b2', name: 'Барбершоп' },
   problem: null,
+  auto: { blocked: 'switched_off', approvedDrafts: 0, needed: 20 },
   connectedAt: '2026-12-18T10:00:00.000Z',
   ignoredChats: [],
   ...extra,
@@ -177,6 +178,79 @@ describe('карточка «Мой Telegram» (Telegram Business)', () => {
     expect(within(pending!).getByRole('alert')).toHaveTextContent(/не нашёл аккаунт/);
     expect(within(pending!).queryByRole('button')).toBeNull();
     expect(within(pending!).getByRole('link', { name: 'Открыть настройки' })).toBeVisible();
+  });
+
+  it('«Сам»: меньше 20 черновиков — кнопка после галочки, с confirm; «Вернуть черновики»', async () => {
+    signIn();
+    let state = connection({
+      agent: AGENTS[0],
+      auto: { blocked: null, approvedDrafts: 3, needed: 20 },
+    });
+    const calls = stubFetch((call) => {
+      if (call.method === 'PATCH') {
+        state = { ...state, mode: String(call.body?.mode) };
+        return json(200, { ref: 'ref1', mode: state.mode, solutionId: 'b1' });
+      }
+      return json(200, card([state]));
+    });
+    renderCard();
+
+    const offer = await screen.findByTestId('telegram-business-auto');
+    expect(within(offer).getByText('Черновиков отправлено без правок: 3 из 20.')).toBeVisible();
+    expect(within(offer).getByText(/агент может ошибиться/)).toBeVisible();
+    const turnOn = within(offer).getByRole('button', { name: 'Пусть отвечает сам' });
+    expect(turnOn).toBeDisabled();
+    fireEvent.click(within(offer).getByRole('checkbox', { name: /от моего имени без проверки/ }));
+    fireEvent.click(turnOn);
+    expect(await screen.findByText(/этот агент отвечает клиентам сам/)).toBeVisible();
+    const patches = () => calls.filter((call) => call.method === 'PATCH');
+    expect(patches()[0]?.body).toEqual({ mode: 'auto', confirm: true });
+    expect(screen.queryByTestId('telegram-business-auto')).toBeNull();
+    expect(screen.queryByText(/только после «Отправить»/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Вернуть черновики' }));
+    expect(await screen.findByText('Готово: агент снова готовит черновики.')).toBeVisible();
+    expect(patches()[1]?.body).toEqual({ mode: 'draft' });
+    // Согласие — на один раз: галочка снова пустая.
+    expect(await screen.findByRole('checkbox')).not.toBeChecked();
+  });
+
+  it('«Сам»: 20 черновиков — без галочки; что мешает; выключен в Ketner — не предлагается', async () => {
+    signIn();
+    const show = async (extra: Record<string, unknown>) => {
+      const calls = stubFetch((call) =>
+        call.method === 'PATCH'
+          ? json(409, {
+              error: { code: 'auto_owner_unseen', message: 'Ответьте кому-нибудь сами.' },
+            })
+          : json(200, card([connection({ agent: AGENTS[0], ...extra })])),
+      );
+      const view = renderCard();
+      await screen.findByTestId('telegram-business-connection');
+      return { calls, unmount: view.unmount };
+    };
+
+    const proven = await show({ auto: { blocked: null, approvedDrafts: 24, needed: 20 } });
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Пусть отвечает сам' }));
+    // Отказ сервера — его текстом.
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ответьте кому-нибудь сами.');
+    expect(proven.calls.find((call) => call.method === 'PATCH')?.body).toEqual({ mode: 'auto' });
+    proven.unmount();
+
+    const unseen = await show({ auto: { blocked: 'owner_unseen', approvedDrafts: 0, needed: 20 } });
+    expect(screen.getByText(/Сначала ответьте любому клиенту сами/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Пусть отвечает сам' })).toBeNull();
+    unseen.unmount();
+
+    const off = await show({});
+    expect(screen.queryByTestId('telegram-business-auto')).toBeNull();
+    off.unmount();
+
+    // Режим «Сам» остался, а выключатель Ketner выключен: агент готовит черновики — так и написано.
+    await show({ mode: 'auto' });
+    expect(screen.getByRole('alert')).toHaveTextContent(/сейчас выключены в Ketner/);
+    expect(screen.getByText(/отвечает этот агент — черновиками/)).toBeVisible();
   });
 
   it('исключённые чаты: «Открыть в Telegram» по id и «Отвечать в этом чате»; ошибка сервера — его текстом', async () => {
