@@ -21,6 +21,7 @@ import type { TaskCaller } from '../discovery/run-task.js';
 import type { Language } from '../types.js';
 import { draftReply, type DraftBusiness } from './draft-reply.js';
 import type { MailMessage, MailStore } from './mail-store.js';
+import type { MailStyle } from './style.js';
 import { triageLetter, type Letter } from './triage.js';
 
 export const MAIL_WORKER_MS = 60_000;
@@ -42,6 +43,8 @@ export interface MailWorkerDeps {
   solutions: () => Agents | null;
   gateway: Pick<AIGateway, 'stream'>;
   owner: (userId: string) => TaskCaller | null;
+  /** Как владелец пишет письма — для черновика (mail/style.ts). */
+  styleOf?: (userId: string) => MailStyle | null;
   tierUsage: Pick<TierUsage, 'decision' | 'noteCounted'>;
   costCheck: (userId: string) => CostBlock | null;
   enabled: () => boolean;
@@ -184,7 +187,8 @@ export class MailWorker {
     );
     if (!result.ok) return result.code;
     // Черновик не вышел — письмо всё равно разобрано: заявка важнее черновика.
-    const { draft } = await draftReply({ ...common, triage: result.triage }).catch(() => ({
+    const style = this.deps.styleOf?.(message.userId) ?? null;
+    const { draft } = await draftReply({ ...common, triage: result.triage, style }).catch(() => ({
       draft: null,
     }));
     if (!(await store.finish(message.id, result.triage, draft))) return null;

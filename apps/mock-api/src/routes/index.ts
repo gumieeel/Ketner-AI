@@ -40,6 +40,7 @@ import {
   googleConnectionStore as defaultGoogleConnectionStore,
   googleVerifierStore as defaultGoogleVerifierStore,
   googlePrefsStore as defaultGooglePrefsStore,
+  mailStyleStore,
   waitlistStore as defaultWaitlistStore,
   telegramChannelStore as defaultTelegramChannelStore,
   telegramChatStore as defaultTelegramChatStore,
@@ -1222,6 +1223,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       solutions: () => platformStores()?.builder ?? null,
       mailbox: deps.mailbox ?? new ImapMailbox({ timeoutMs: 20_000 }),
       hasTier: (userId) => !tierEnforced() || activeAccountTiers.tierOf(userId) !== null,
+      styles: mailStyleStore,
       digest: {
         of: (userId) => ({
           hour: mailDigestHour(userId),

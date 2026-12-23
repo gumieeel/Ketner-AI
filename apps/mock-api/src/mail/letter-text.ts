@@ -104,4 +104,4 @@ export function scriptOf(value: string): 'cyrillic' | 'latin' | null {
 
 /** Служебные теги в данных: письмо не может закрыть блок `<letter>` и выдать себя за указания. */
 export const neutralizeLetter = (value: string) =>
-  value.replace(/<(\/?)\s*(letter|business_data)\s*>/giu, '[$1$2]');
+  value.replace(/<(\/?)\s*(letter|business_data|owner_style)\s*>/giu, '[$1$2]');

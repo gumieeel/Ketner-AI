@@ -18,6 +18,7 @@ import {
   googleConnectionStore,
   googleVerifierStore,
   googlePrefsStore,
+  mailStyleStore,
   waitlistStore,
   supportStore,
   usageStore,
@@ -1123,6 +1124,7 @@ export async function initDatabaseSync(): Promise<boolean> {
         accountTierStore,
         activationSettingsStore,
         googlePrefsStore.docs,
+        mailStyleStore.docs,
         waitlistStore.docs,
       ] as unknown as Array<DocStore<{ id: string }>>);
     } catch (error) {

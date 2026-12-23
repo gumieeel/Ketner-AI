@@ -8,6 +8,7 @@
  *   PATCH  /api/mail-accounts/:id    — агент (`solutionId`, `null` — выбрать автоматически)
  *   DELETE /api/mail-accounts/:id    — отключить: пароль стирается сразу
  *   PUT    /api/mail-accounts/digest — час утренней сводки (`hour`, `null` — не присылать)
+ *   PUT    /api/mail-accounts/style  — как владелец пишет: заметка и примеры писем для черновиков
  *
  * Пароль не возвращается и не пишется в лог. Попытки входа ограничены: иначе через Ketner можно было
  * бы подбирать пароли к чужим ящикам.
@@ -24,6 +25,7 @@ import {
   type MailProvider,
   type MailStore,
 } from '../mail/mail-store.js';
+import { STYLE_LIMITS, type MailStyleStore } from '../mail/style.js';
 import { requireAuth } from '../middleware/auth.js';
 import { sendError } from '../middleware/errors.js';
 import { RateLimiter, clientIp } from '../middleware/rate-limit.js';
@@ -42,6 +44,7 @@ export interface MailAccountsRouterDeps {
   mailbox: Pick<Mailbox, 'check'>;
   /** Без тарифа письма приходят, но не разбираются. */
   hasTier: (userId: string) => boolean;
+  styles: Pick<MailStyleStore, 'of' | 'set'>;
   digest: {
     /** `telegram` — бот Ketner привязан: без него сводке некуда прийти. */
     of: (userId: string) => { hour: number | null; timeZone: string; telegram: boolean };
@@ -93,6 +96,12 @@ const connectSchema = z
   })
   .strict();
 const patchSchema = z.object({ solutionId: z.string().max(100).nullable() }).strict();
+const styleSchema = z
+  .object({
+    note: z.string().max(STYLE_LIMITS.note),
+    samples: z.array(z.string().max(STYLE_LIMITS.sample)).max(STYLE_LIMITS.samples),
+  })
+  .strict();
 const digestSchema = z
   .object({
     hour: z.number().int().min(DIGEST_HOURS.min).max(DIGEST_HOURS.max).nullable(),
@@ -179,6 +188,7 @@ export function createMailAccountsRouter(deps: MailAccountsRouterDeps): Router {
       agents: [...names].map(([id, name]) => ({ id, name })),
       accounts: (await stores.mail.accountsOf(userId)).map((account) => view(account, names)),
       digest: deps.digest.of(userId),
+      style: deps.styles.of(userId) ?? { note: '', samples: [] },
     });
   });
 
@@ -286,6 +296,20 @@ export function createMailAccountsRouter(deps: MailAccountsRouterDeps): Router {
     if (parsed.data.timeZone) deps.digest.rememberTimeZone(userId, parsed.data.timeZone);
     deps.digest.setHour(userId, parsed.data.hour);
     response.json(deps.digest.of(userId));
+  });
+
+  router.put(`${base}/style`, async (request: Request, response: Response) => {
+    const parsed = styleSchema.safeParse(request.body);
+    if (!parsed.success) {
+      sendError(
+        response,
+        400,
+        'invalid_style',
+        `Заметка — до ${STYLE_LIMITS.note} знаков, примеров — до ${STYLE_LIMITS.samples}, каждый до ${STYLE_LIMITS.sample} знаков.`,
+      );
+      return;
+    }
+    response.json(await deps.styles.set(request.user!.id, parsed.data));
   });
 
   router.patch(`${base}/:id`, async (request: Request, response: Response) => {

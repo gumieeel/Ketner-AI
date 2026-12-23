@@ -20,6 +20,7 @@ import { attachTelegramChannelStore } from '../telegram-channel/db.js';
 import { createWhatsAppChannelStore } from '../whatsapp-channel/channel-store.js';
 import { attachWhatsAppChannelStore } from '../whatsapp-channel/db.js';
 import { createGooglePrefsStore } from '../google/prefs.js';
+import { createMailStyleStore } from '../mail/style.js';
 import { createGoogleVerifierStore } from '../google/verifier-store.js';
 import { createWaitlistStore } from '../discovery/waitlist.js';
 import { attachDocStoreSql } from '../store/doc-store-sql.js';
@@ -81,6 +82,8 @@ export async function runEraseAccount(
   await attachGoogleStores(deps.sql, { connections, verifiers });
   const prefs = createGooglePrefsStore();
   await attachDocStoreSql(deps.sql, prefs.docs);
+  const mailStyles = createMailStyleStore();
+  await attachDocStoreSql(deps.sql, mailStyles.docs);
   const waitlist = createWaitlistStore();
   await attachDocStoreSql(deps.sql, waitlist.docs);
   const telegramChannels = createTelegramChannelStore({ secret: deps.secret });
@@ -167,7 +170,7 @@ export async function runEraseAccount(
     implementationRequests: { sql: () => deps.sql },
     solutions: { sql: () => deps.sql, widgetInstalls },
     payments: { sql: () => deps.sql },
-    mail: { sql: () => deps.sql },
+    mail: { sql: () => deps.sql, styles: mailStyles },
   });
 
   const report = args.confirm

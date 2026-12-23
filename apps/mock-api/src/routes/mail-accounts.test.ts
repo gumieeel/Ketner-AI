@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import type { Solution } from '../builder/types.js';
 import { AUTH_CODE, MailboxError, type MailboxLogin } from '../mail/mailbox.js';
 import { MemoryMailStore } from '../mail/mail-store.js';
+import { createMailStyleStore } from '../mail/style.js';
 import { setMailInboxPilotForTests } from '../mail/switch.js';
 import { readJson, startTestServer } from '../testing/server.js';
 import { signupAndVerify } from '../testing/signup.js';
@@ -64,6 +65,7 @@ async function setup(t: test.TestContext) {
         },
       },
       hasTier: () => false,
+      styles: createMailStyleStore(),
       digest: {
         of: () => ({ hour: state.hour, timeZone: state.timeZone, telegram: true }),
         setHour: (_userId, hour) => void (state.hour = hour),
@@ -208,6 +210,35 @@ test('утренняя сводка: час, пояс браузера, выкл
   assert.equal(state.hour, 7);
   assert.equal((await call('PUT', '/digest', { hour: null })).status, 200);
   assert.equal(state.hour, null);
+});
+
+test('как пишет владелец: сохранить, увидеть, стереть; чужое не видно; лишнее — отказ', async (t) => {
+  const { call } = await setup(t);
+  type Style = { note: string; samples: string[] };
+  const read = async (user = 'u-a') =>
+    (await readJson<{ style: Style }>(await call('GET', '', undefined, user))).style;
+  assert.deepEqual(await read(), { note: '', samples: [] });
+  const saved = await call('PUT', '/style', {
+    note: '  На «вы», коротко ',
+    samples: ['Добрый день!\nВсё готово.\n> цитата клиента', '  '],
+  });
+  assert.equal(saved.status, 200);
+  const style = { note: 'На «вы», коротко', samples: ['Добрый день!\nВсё готово.'] };
+  assert.deepEqual(await saved.json(), style);
+  assert.deepEqual(await read(), style);
+  assert.deepEqual(await read('u-b'), { note: '', samples: [] });
+  for (const body of [
+    {},
+    { note: 'я'.repeat(501), samples: [] },
+    { note: '', samples: ['я'.repeat(1501)] },
+    { note: '', samples: Array(6).fill('Пример') },
+    { note: '', samples: [], extra: 1 },
+  ]) {
+    assert.equal((await call('PUT', '/style', body)).status, 400);
+  }
+  assert.deepEqual(await read(), style);
+  assert.equal((await call('PUT', '/style', { note: '', samples: [' '] })).status, 200);
+  assert.deepEqual(await read(), { note: '', samples: [] });
 });
 
 test('закрыто — 503; на сервере: без входа — 401, вне пилота — 503, пилоту — карточка', async (t) => {
