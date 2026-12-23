@@ -3245,6 +3245,7 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.booking.channel.web': 'website',
   'builder.bot.booking.channel.telegram': 'Telegram',
   'builder.bot.booking.channel.whatsapp': 'WhatsApp',
+  'builder.bot.booking.channel.telegram_business': 'Personal Telegram',
   'builder.bot.booking.conversationDeleted': 'conversation deleted',
   'builder.bot.booking.cancelConfirm':
     'Cancel this booking? The time becomes free, the Google Calendar event is cancelled and the customer gets a message.',
@@ -3276,9 +3277,15 @@ export const en: Record<TranslationKey, string> = {
     'No reminder: the customer has not written in WhatsApp for more than a day',
   'builder.bot.booking.reminder.failed':
     'Reminder not delivered: the customer blocked the bot or the connection failed',
+  'builder.bot.booking.reminder.personal.skipped_window':
+    'You send this reminder: the text is ready in the Ketner bot',
+  'builder.bot.booking.reminder.personal.skipped_no_channel':
+    'No reminder: the chat is excluded, the conversation was deleted or the customer asked not to write',
+  'builder.bot.booking.reminder.personal.failed':
+    'The reminder may not have arrived — check the chat with the customer',
   'builder.bot.booking.reminders': 'Remind customers the day before',
   'builder.bot.booking.remindersHint':
-    'Ketner sends the customer one reminder the day before, in the channel where they booked: always in Telegram, in WhatsApp if the customer wrote within the last day. There are no reminders on the website. Applies to bookings confirmed after you turn it on.',
+    'Ketner sends the customer one reminder the day before, in the channel where they booked: always in Telegram, in WhatsApp if the customer wrote within the last day. In your personal Telegram the agent sends it when it replies on its own and the customer wrote within the last day; otherwise the text comes to you in the Ketner bot. There are no reminders on the website. Applies to bookings confirmed after you turn it on.',
   'builder.bot.booking.reminderHour': 'Reminder time',
   'builder.bot.booking.catalog.title': 'Prices and stock',
   'builder.bot.booking.catalog.lead':

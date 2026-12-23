@@ -12,7 +12,9 @@
  *   повторов нет: обрыв или падение процесса во время отправки — `failed` (исход неизвестен), а не
  *   вторая попытка.
  * - **Канал.** Telegram — отправка (заблокировал бота — `failed`); WhatsApp — только в окне 24 часа
- *   (`skipped_window`) и если клиент не написал «стоп»; сайт и удалённый разговор —
+ *   (`skipped_window`) и если клиент не написал «стоп»; личный Telegram владельца — сам агент только
+ *   в режиме «Сам» и в окне 24 часа, иначе готовый текст получает владелец (`owner_sends` →
+ *   `skipped_window`; docs/PRODUCT_V2.md, 1.5); сайт и удалённый разговор —
  *   `skipped_no_channel`. Отправленное напоминание остаётся строкой в разговоре: ответ клиента
  *   («перенесите») модель понимает в контексте.
  * - **Перед отправкой проверяется заново:** запись подтверждена, до начала больше часа, напоминания
@@ -95,14 +97,15 @@ export function reminderPlan(
 
 /**
  * Итог отправки клиенту → статус напоминания. `web` и `no_conversation` — каналов нет; `stopped` —
- * клиент написал «стоп» (писать ему нельзя); `blocked` и сбои — `failed`.
+ * клиент написал «стоп» (писать ему нельзя); `owner_sends` — личный чат, готовый текст у владельца;
+ * `ignored` — личный чат исключён; `blocked` и сбои — `failed`.
  */
 export function reminderStatusOf(delivery: string): ReminderStatus {
   if (delivery === 'sent') return 'sent';
-  if (delivery === 'outside_window') return 'skipped_window';
+  if (delivery === 'outside_window' || delivery === 'owner_sends') return 'skipped_window';
   if (delivery === 'late') return 'skipped_late';
   if (delivery === 'not_needed') return 'none';
-  if (['web', 'no_channel', 'no_conversation', 'stopped'].includes(delivery)) {
+  if (['web', 'no_channel', 'no_conversation', 'stopped', 'ignored'].includes(delivery)) {
     return 'skipped_no_channel';
   }
   return 'failed';

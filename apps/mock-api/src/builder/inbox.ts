@@ -16,7 +16,7 @@
 
 import { followupDeadline, followupsOn } from '../telegram/business-followups.js';
 import type { FollowupStore } from '../telegram/followup-store.js';
-import type { BookingStore, Booking } from './worker/store.js';
+import type { Booking, BookingChannel, BookingStore } from './worker/store.js';
 import type { BuilderStore } from './store.js';
 import type { BotConversation, BotMessage, Solution } from './types.js';
 import { conversationChannel, humanReplying, takeoverUntil } from './owner-takeover.js';
@@ -58,7 +58,7 @@ export type InboxItem =
       kind: 'booking';
       id: string;
       conversationId: string | null;
-      channel: InboxChannel;
+      channel: BookingChannel;
       change: 'create' | 'reschedule' | 'cancel';
       customerName: string;
       serviceName: string;

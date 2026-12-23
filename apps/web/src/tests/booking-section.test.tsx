@@ -387,6 +387,12 @@ describe('«Запись клиентов» в кабинете бота', () =>
               reminder: 'skipped_window',
             }),
             booking({ id: 'bk' + 'c'.repeat(24), customerName: 'Вера', reminder: 'sent' }),
+            booking({
+              id: 'bk' + 'd'.repeat(24),
+              customerName: 'Глеб',
+              channel: 'telegram_business',
+              reminder: 'skipped_window',
+            }),
           ],
         });
       if (call.path === '/b1/worker' && call.method === 'PUT') {
@@ -403,6 +409,11 @@ describe('«Запись клиентов» в кабинете бота', () =>
     ).toBeVisible();
     const vera = screen.getByText(/Вера/).closest('li')!;
     expect(within(vera).getByText('Напоминание отправлено')).toBeVisible();
+    const gleb = screen.getByText(/Глеб/).closest('li')!;
+    expect(within(gleb).getByText(/Личный Telegram/)).toBeVisible();
+    expect(
+      within(gleb).getByText('Напоминание отправляете вы: готовый текст — в боте Ketner'),
+    ).toBeVisible();
 
     expect(screen.queryByLabelText('Во сколько напоминать')).toBeNull();
     fireEvent.click(screen.getByLabelText(/Напоминать клиентам накануне/));

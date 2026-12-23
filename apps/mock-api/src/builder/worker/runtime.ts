@@ -26,10 +26,16 @@ import type { ApprovalPolicy } from '../../platform/risk.js';
 import type { Language } from '../../types.js';
 import { SALES_FROM } from '../sales-stage.js';
 import type { BuilderStore } from '../store.js';
-import { isToolConfig, type Solution } from '../types.js';
+import { isToolConfig, type BotConversation, type Solution } from '../types.js';
 import { CatalogError, CatalogReader, findItems, type CatalogFailure } from './catalog.js';
 import { bookingCalendarName, ownerBusy } from './google.js';
-import { customerOutcomeText, ownerCancelText, type DecisionRequest } from './notices.js';
+import {
+  customerOutcomeText,
+  ownerCancelText,
+  type DecisionRequest,
+  type OwnerSendsReason,
+  type OwnerSendsRequest,
+} from './notices.js';
 import { WORKER_ACTIONS, workerApprovalPolicy } from './policy.js';
 import { BookingReminders, reminderRuleOf } from './reminders.js';
 import {
@@ -64,7 +70,8 @@ export type WorkerNotice = BookingNotice | 'daily_cap' | 'catalog_unavailable';
  * Итог доставки сообщения клиенту: `sent` — ушло в мессенджер; `in_chat` — сайт, строка в разговоре
  * (клиент увидит при следующем открытии); `outside_window` — WhatsApp, окно 24 часа закрыто (строка
  * в разговоре осталась); `blocked`/`stopped` — клиент заблокировал бота или написал «стоп»;
- * `no_channel` — канал отключён; `no_conversation` — разговор удалён владельцем; иначе — код сбоя.
+ * `owner_sends` — личный Telegram владельца: агент сам не отправил, готовый текст ушёл владельцу;
+ * `ignored` — личный чат исключён; `no_channel` — канал отключён; `no_conversation` — разговор удалён владельцем; иначе — код сбоя.
  */
 export type CustomerDelivery =
   | 'sent'
@@ -72,16 +79,23 @@ export type CustomerDelivery =
   | 'outside_window'
   | 'blocked'
   | 'stopped'
+  | 'owner_sends'
+  | 'ignored'
   | 'no_channel'
   | 'no_conversation'
   | (string & {});
 
-/** Отправка клиенту в мессенджер (telegram-channel, whatsapp-channel): `visitorId` разговора. */
+/**
+ * Отправка клиенту в мессенджер (telegram-channel, whatsapp-channel, личный Telegram владельца):
+ * `visitorId` разговора. `automatic` — без решения владельца по этому сообщению: в личном чате оно
+ * уходит только в режиме «Сам», иначе `needs_owner`.
+ */
 export type CustomerSender = (
-  channel: 'telegram' | 'whatsapp',
+  channel: 'telegram' | 'whatsapp' | 'telegram_business',
   solutionId: string,
   visitorId: string,
   text: string,
+  options?: { automatic?: boolean },
 ) => Promise<CustomerDelivery>;
 
 export interface WorkerRuntimeDeps {
@@ -115,6 +129,8 @@ export interface WorkerRuntimeDeps {
   notifyDecision?: (userId: string, request: DecisionRequest) => Promise<void>;
   /** Сообщение клиенту в Telegram или WhatsApp; нет — только строка в разговоре. */
   customers?: CustomerSender;
+  /** Личный чат: готовый текст клиенту — владельцу в бот Ketner. Не ушло — исключение. */
+  ownerSends?: (userId: string, request: OwnerSendsRequest) => Promise<void>;
   /**
    * Access-токен подключения Google Таблицы (`drive.file`) для таблицы цен (5.4); нет — выбрать
    * таблицу цен нельзя, инструмента `catalog_lookup` нет.
@@ -176,9 +192,18 @@ export type OwnerResult<T> =
 
 const text = (language: Language, ru: string, en: string) => (language === 'en' ? en : ru);
 
+/** Код доставки в личный чат → почему отправляет владелец; прочее — `error`. */
+const OWNER_SENDS_REASON: Partial<Record<string, OwnerSendsReason>> = {
+  needs_owner: 'needs_owner',
+  outside_window: 'outside_window',
+  no_rights: 'no_rights',
+  no_channel: 'off',
+};
+
 export function channelOf(visitorId: string): BookingChannel {
   if (visitorId.startsWith('tg:')) return 'telegram';
   if (visitorId.startsWith('wa:')) return 'whatsapp';
+  if (visitorId.startsWith('tgb:')) return 'telegram_business';
   return 'web';
 }
 
@@ -329,7 +354,7 @@ export class WorkerRuntime {
       limits: { ip: this.ipLimiter, conversation: this.conversationLimiter },
       changed: (booking) => {
         this.sync.kick(booking);
-        if (input.visitorId.startsWith('tgb:')) this.noteBooked(booking);
+        if (channel === 'telegram_business') this.noteBooked(booking);
       },
       dailyCapReached: () => this.dailyCap(input.userId, input.solutionId, settings),
       requested: (booking, previous) => this.requested(booking, previous, settings),
@@ -484,16 +509,32 @@ export class WorkerRuntime {
   /**
    * Сообщение клиенту (6.1, пункт 5): строка в разговоре всегда (на сайте клиент увидит её при
    * следующем открытии), в Telegram — сразу, в WhatsApp — если открыто окно 24 часа. Разговор удалён
-   * владельцем — сообщить нечем.
+   * владельцем — сообщить нечем. Личный Telegram владельца — `personal`. `automatic` — владелец это
+   * сообщение не решал (срок вышел).
    */
-  private async tellCustomer(booking: Booking, text: string): Promise<CustomerDelivery> {
+  private async tellCustomer(
+    booking: Booking,
+    text: string,
+    automatic = false,
+  ): Promise<CustomerDelivery> {
     const store = this.deps.solutions();
     if (!booking.conversationId || !store) return 'no_conversation';
     const conversation = await store.getConversation(booking.solutionId, booking.conversationId);
     if (!conversation) return 'no_conversation';
-    await store.addBotMessage({
+    if (booking.channel === 'telegram_business') {
+      return this.personal(booking, conversation, text, automatic);
+    }
+    await this.saveLine(booking, conversation.id, text);
+    if (booking.channel === 'web') return 'in_chat';
+    if (!this.deps.customers) return 'no_channel';
+    return this.deps.customers(booking.channel, booking.solutionId, conversation.visitorId, text);
+  }
+
+  /** Строка агента в разговоре с клиентом. */
+  private async saveLine(booking: Booking, conversationId: string, text: string): Promise<void> {
+    await this.deps.solutions()!.addBotMessage({
       id: randomUUID(),
-      conversationId: conversation.id,
+      conversationId,
       solutionId: booking.solutionId,
       ownerId: booking.userId,
       role: 'assistant',
@@ -504,9 +545,54 @@ export class WorkerRuntime {
       status: 'complete',
       createdAt: new Date(this.now()).toISOString(),
     });
-    if (booking.channel === 'web') return 'in_chat';
-    if (!this.deps.customers) return 'no_channel';
-    return this.deps.customers(booking.channel, booking.solutionId, conversation.visitorId, text);
+  }
+
+  /**
+   * Клиенту в личный чат владельца (docs/PRODUCT_V2.md, 1.5): от его имени через подключение
+   * Telegram Business. Не ушло (окно 24 часа, режим «Черновик», нет права) — готовый текст получает
+   * владелец (`owner_sends`) и отправляет сам. Строка в разговоре — только про ушедшее: иначе
+   * кабинет и модель считали бы, что клиент это прочитал. Повторов нет.
+   */
+  private async personal(
+    booking: Booking,
+    conversation: BotConversation,
+    text: string,
+    automatic: boolean,
+  ): Promise<CustomerDelivery> {
+    // Клиент просил не писать — сам агент первым не пишет, решает владелец.
+    const delivery =
+      automatic && conversation.followupsOptOutAt
+        ? 'needs_owner'
+        : ((await this.deps.customers?.(
+            'telegram_business',
+            booking.solutionId,
+            conversation.visitorId,
+            text,
+            { automatic },
+          )) ?? 'no_channel');
+    if (delivery === 'sent') {
+      await this.saveLine(booking, conversation.id, text);
+      return 'sent';
+    }
+    // Чат исключён владельцем или как личный: ни клиенту, ни владельцу.
+    if (delivery === 'ignored') return 'ignored';
+    const chatId = /^tgb:(\d{1,20})$/.exec(conversation.visitorId)?.[1];
+    if (!chatId || !this.deps.ownerSends) return 'error';
+    const reason = OWNER_SENDS_REASON[delivery] ?? 'error';
+    try {
+      await this.deps.ownerSends(booking.userId, {
+        solutionId: booking.solutionId,
+        conversationId: conversation.id,
+        chatId: Number(chatId),
+        customerName: booking.customerName,
+        text,
+        reason,
+      });
+    } catch (error) {
+      this.log(`[booking] текст клиенту по ${booking.id} владельцу не ушёл: ${errorCode(error)}`);
+      return 'error';
+    }
+    return reason === 'error' ? 'error' : 'owner_sends';
   }
 
   /**
@@ -519,6 +605,11 @@ export class WorkerRuntime {
     if (booking.channel === 'web') return 'web';
     const conversation = await store.getConversation(booking.solutionId, booking.conversationId);
     if (!conversation) return 'no_conversation';
+    if (booking.channel === 'telegram_business') {
+      // «Не пишите» — напоминания нет ни от агента, ни через владельца.
+      if (conversation.followupsOptOutAt) return 'stopped';
+      return this.personal(booking, conversation, text, true);
+    }
     if (!this.deps.customers) return 'no_channel';
     const delivery = await this.deps.customers(
       booking.channel,
@@ -526,21 +617,7 @@ export class WorkerRuntime {
       conversation.visitorId,
       text,
     );
-    if (delivery === 'sent') {
-      await store.addBotMessage({
-        id: randomUUID(),
-        conversationId: conversation.id,
-        solutionId: booking.solutionId,
-        ownerId: booking.userId,
-        role: 'assistant',
-        content: text,
-        model: null,
-        offerContact: false,
-        creditsUsd: 0,
-        status: 'complete',
-        createdAt: new Date(this.now()).toISOString(),
-      });
-    }
+    if (delivery === 'sent') await this.saveLine(booking, conversation.id, text);
     return delivery;
   }
 
@@ -610,6 +687,7 @@ export class WorkerRuntime {
     const delivery = await this.tellCustomer(
       booking,
       customerOutcomeText(decided, settings.timeZone, language, free),
+      outcome === 'expired',
     );
     this.log(`[booking] итог ${change}/${outcome} по ${booking.id}: клиенту — ${delivery}`);
     return delivery;
@@ -1411,6 +1489,10 @@ function decisionMessage(
     outside_window: [
       'Сообщение в WhatsApp не отправлено: клиент не писал больше суток (правило WhatsApp). Ответ сохранён в диалоге.',
       'The WhatsApp message was not sent: the customer has not written for over 24 hours (WhatsApp rule). The answer is saved in the conversation.',
+    ],
+    owner_sends: [
+      'Клиенту напишите сами: готовый текст — в боте Ketner.',
+      'Message the customer yourself: the text is ready in the Ketner bot.',
     ],
     no_conversation: [
       'Диалог с клиентом удалён — сообщить ему некуда.',

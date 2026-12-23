@@ -164,7 +164,16 @@ const CHANNEL_KEY: Record<BookingView['channel'], TranslationKey> = {
   web: 'builder.bot.booking.channel.web',
   telegram: 'builder.bot.booking.channel.telegram',
   whatsapp: 'builder.bot.booking.channel.whatsapp',
+  telegram_business: 'builder.bot.booking.channel.telegram_business',
 };
+
+/** В личном Telegram причины свои: там не отправленное агентом отправляет владелец. */
+function reminderKey({ channel, reminder }: BookingView): TranslationKey {
+  const personal =
+    channel === 'telegram_business' &&
+    (reminder === 'skipped_window' || reminder === 'skipped_no_channel' || reminder === 'failed');
+  return `builder.bot.booking.reminder.${personal ? 'personal.' : ''}${reminder}` as TranslationKey;
+}
 
 const LOCALES: Record<Language, string> = { ru: 'ru-RU', en: 'en-GB' };
 
@@ -319,7 +328,7 @@ function BookingList({
                       ? t('builder.bot.booking.reminder.scheduled', {
                           when: formatSlot(booking.remindAt, timeZone, language),
                         })
-                      : t(`builder.bot.booking.reminder.${booking.reminder}` as TranslationKey)}
+                      : t(reminderKey(booking))}
                   </p>
                 ) : null}
                 {booking.pendingChange && booking.decisionUntil ? (

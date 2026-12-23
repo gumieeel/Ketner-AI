@@ -9,7 +9,7 @@ import { createFakeBookingCalendar } from '../../testing/fake-booking-calendar.j
 import { createFakePriceSheet, PRICE_SHEET_TOKEN } from '../../testing/fake-price-sheet.js';
 import { MemoryBuilderStore } from '../store.js';
 import type { Solution } from '../types.js';
-import type { DecisionRequest } from './notices.js';
+import { ownerSendsText, type DecisionRequest, type OwnerSendsRequest } from './notices.js';
 import { defaultWorkerSettings, type WorkerSettings } from './settings.js';
 import { parseLocalStamp } from './slots.js';
 import { MemoryBookingStore } from './store.js';
@@ -130,6 +130,9 @@ async function harness(options: Options = {}) {
   };
   const requests: DecisionRequest[] = [];
   const sent: { channel: string; visitorId: string; text: string }[] = [];
+  const automatic: boolean[] = [];
+  const ownerTexts: OwnerSendsRequest[] = [];
+  const owner = { fails: false };
   let tokens: 'refreshed' | 'reconnect_required' = options.tokens ?? 'refreshed';
   type Delivery = CustomerDelivery | 'throw';
   let delivery: Delivery | ((visitorId: string) => Delivery) = options.delivery ?? 'sent';
@@ -155,8 +158,13 @@ async function harness(options: Options = {}) {
     notifyDecision: async (_user, request) => {
       requests.push(request);
     },
-    customers: async (channel, _solution, visitorId, text) => {
+    ownerSends: async (_user, request) => {
+      if (owner.fails) throw new Error('blocked');
+      ownerTexts.push(request);
+    },
+    customers: async (channel, _solution, visitorId, text, extra) => {
       sent.push({ channel, visitorId, text });
+      automatic.push(extra?.automatic === true);
       const result = typeof delivery === 'function' ? delivery(visitorId) : delivery;
       if (result === 'throw') throw Object.assign(new Error('network'), { code: 'network' });
       return result;
@@ -183,6 +191,10 @@ async function harness(options: Options = {}) {
     logs,
     requests,
     sent,
+    /** Личный чат: `automatic` каждой отправки и готовые тексты, ушедшие владельцу. */
+    automatic,
+    ownerTexts,
+    owner,
     builder,
     /** Сообщения клиенту в разговоре (строки, которые увидит клиент). */
     async said(conversationId: string) {
@@ -1927,4 +1939,123 @@ test('AGENT_WORKER=off: инструментов нет и напоминани�
   h.advance(at('2026-12-14T18:00') - h.now());
   await h.runtime.sweep();
   assert.equal(h.sent.length, 0);
+});
+
+// ─── Личный Telegram владельца (docs/PRODUCT_V2.md, 1.5, шаг 1f) ──────────────────────────────
+
+const bookPersonal = async (
+  h: Awaited<ReturnType<typeof harness>>,
+  start: string,
+  name = 'Анна',
+) => {
+  const result = await call(h.chat('tgb:777')!.tools, 'book', { service: 'cut', start, name });
+  await h.runtime.drain();
+  return { result, id: String(result.meta?.bookingId) };
+};
+
+test('личный чат: канал telegram_business, телефон не нужен; «требовать телефон» действует', async () => {
+  const h = await harness({ settings: REMINDING });
+  const { result, id } = await bookPersonal(h, '2026-12-15T10:00');
+  assert.equal(result.meta?.result, 'confirmed');
+  assert.equal(h.bookings.rows.get(id)?.channel, 'telegram_business');
+  assert.equal(h.bookings.rows.get(id)?.customerContact, null);
+
+  const strict = await harness({ settings: workerSettings({ requirePhone: true }) });
+  assert.equal(
+    (await bookPersonal(strict, '2026-12-15T10:00')).result.meta?.result,
+    'phone_required',
+  );
+});
+
+test('личный чат: напоминание «Сам» уходит клиенту и остаётся строкой разговора', async () => {
+  const h = await harness({ settings: REMINDING });
+  const { id } = await bookPersonal(h, '2026-12-15T10:00');
+  h.advance(at('2026-12-14T18:00') - h.now());
+  await h.runtime.sweep();
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0].channel, 'telegram_business');
+  assert.deepEqual(h.automatic, [true], 'владелец это сообщение не решал');
+  assert.equal(h.bookings.rows.get(id)?.reminderStatus, 'sent');
+  assert.ok((await h.said('conv-tgb:777')).includes(h.sent[0].text));
+  assert.equal(h.ownerTexts.length, 0);
+});
+
+test('личный чат: «Черновик», окно 24 часа, нет права, выключен — текст владельцу один раз', async () => {
+  for (const [delivery, reason] of [
+    ['needs_owner', 'needs_owner'],
+    ['outside_window', 'outside_window'],
+    ['no_rights', 'no_rights'],
+    ['no_channel', 'off'],
+  ] as const) {
+    const h = await harness({ settings: REMINDING, delivery });
+    const { id } = await bookPersonal(h, '2026-12-15T10:00');
+    h.advance(at('2026-12-14T18:00') - h.now());
+    await Promise.all([h.runtime.sweep(), h.runtime.sweep()]);
+    await h.runtime.sweep();
+    assert.equal(h.ownerTexts.length, 1, delivery);
+    assert.equal(h.ownerTexts[0].reason, reason);
+    assert.equal(h.ownerTexts[0].chatId, 777);
+    assert.match(h.ownerTexts[0].text, /^Напоминаем: завтра/);
+    assert.equal(h.bookings.rows.get(id)?.reminderStatus, 'skipped_window');
+    // Клиент этого не получил — в разговоре строки нет.
+    assert.ok(!(await h.said('conv-tgb:777')).some((line) => line.startsWith('Напоминаем')));
+  }
+});
+
+test('личный чат: исключён или «не пишите» — тишина; владельцу не ушло — failed', async () => {
+  const ignored = await harness({ settings: REMINDING, delivery: 'ignored' });
+  const first = await bookPersonal(ignored, '2026-12-15T10:00');
+  ignored.advance(at('2026-12-14T18:00') - ignored.now());
+  await ignored.runtime.sweep();
+  assert.equal(ignored.ownerTexts.length, 0);
+  assert.equal(ignored.bookings.rows.get(first.id)?.reminderStatus, 'skipped_no_channel');
+
+  const optOut = await harness({ settings: REMINDING });
+  const second = await bookPersonal(optOut, '2026-12-15T10:00');
+  const conversation = await optOut.builder.getConversation(SOLUTION, 'conv-tgb:777');
+  const getConversation = optOut.builder.getConversation.bind(optOut.builder);
+  optOut.builder.getConversation = async (solutionId, id) => {
+    const row = await getConversation(solutionId, id);
+    return row ? { ...row, followupsOptOutAt: conversation!.createdAt } : row;
+  };
+  optOut.advance(at('2026-12-14T18:00') - optOut.now());
+  await optOut.runtime.sweep();
+  assert.equal(optOut.sent.length + optOut.ownerTexts.length, 0);
+  assert.equal(optOut.bookings.rows.get(second.id)?.reminderStatus, 'skipped_no_channel');
+
+  const lost = await harness({ settings: REMINDING, delivery: 'needs_owner' });
+  lost.owner.fails = true;
+  const third = await bookPersonal(lost, '2026-12-15T10:00');
+  lost.advance(at('2026-12-14T18:00') - lost.now());
+  await lost.runtime.sweep();
+  assert.equal(lost.bookings.rows.get(third.id)?.reminderStatus, 'failed');
+});
+
+test('личный чат: решение владельца уходит само; окно закрыто — «напишите сами»; срок вышел — текст владельцу', async () => {
+  const settings = workerSettings({
+    confirm: { create: 'owner', change: 'owner', changeBeforeHours: 24, autoPerDay: 20 },
+  });
+  const h = await harness({ settings });
+  const { id } = await bookPersonal(h, '2026-12-15T10:00', '<b>Анна</b>');
+  assert.equal(h.requests[0].channel, 'telegram_business');
+  const ok = await h.runtime.decide(USER, SOLUTION, id, true, 'ru');
+  assert.ok(ok.ok && ok.delivery === 'sent');
+  assert.deepEqual(h.automatic, [false], 'владелец нажал кнопку — режим не важен');
+
+  h.setDelivery('outside_window');
+  const cancelled = await h.runtime.cancel(USER, SOLUTION, id, 'ru');
+  assert.ok(cancelled.ok && cancelled.delivery === 'owner_sends');
+  const html = ownerSendsText(h.ownerTexts[0]);
+  assert.match(html, /tg:\/\/user\?id=777/);
+  assert.ok(html.includes('&#60;b&#62;Анна&#60;/b&#62;') && !html.includes('<b>Анна'));
+  assert.match(html, /клиент не писал больше суток/);
+
+  const expired = await harness({ settings, delivery: 'needs_owner' });
+  await bookPersonal(expired, '2026-12-15T10:00');
+  expired.advance(48 * 60 * 60_000);
+  await expired.runtime.sweep();
+  await expired.runtime.sweep();
+  assert.deepEqual(expired.automatic, [true]);
+  assert.equal(expired.ownerTexts.length, 1);
+  assert.match(expired.ownerTexts[0].text, /не подтвердили/);
 });

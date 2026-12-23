@@ -94,7 +94,7 @@ export type BusinessMessageOutcome =
   | 'failed';
 
 export type BusinessDelivery =
-  'sent' | 'no_channel' | 'no_rights' | 'outside_window' | 'ignored' | 'error';
+  'sent' | 'no_channel' | 'no_rights' | 'outside_window' | 'ignored' | 'needs_owner' | 'error';
 
 export interface BusinessRepliesDeps {
   connections: () => BusinessConnectionStore | null;
@@ -162,6 +162,12 @@ export class BusinessReplies {
       return false;
     }
     return true;
+  }
+
+  /** Можно ли писать клиенту без решения владельца: «Сам», выключатель, владелец не в разговоре. */
+  private alone(connection: BusinessConnection, chat: TelegramBusinessChat): boolean {
+    if (connection.mode !== 'auto' || !(this.deps.autoEnabled?.() ?? false)) return false;
+    return !chat.ownerOutboundAt || this.now() - Date.parse(chat.ownerOutboundAt) >= OWNER_PAUSE_MS;
   }
 
   /** Все фоновые обработки завершились (тесты). */
@@ -476,13 +482,15 @@ export class BusinessReplies {
 
   /**
    * Сообщение клиенту от имени владельца: решение по черновику («Отправить» / «Исправить») или ответ
-   * владельца из Ketner. `agent` — текст агента: первый в чате получает подпись.
+   * владельца из Ketner. `agent` — текст агента: первый в чате получает подпись. `automatic` —
+   * владелец это сообщение не решал (напоминание о записи): уходит только в режиме «Сам» и если он не
+   * пишет клиенту прямо сейчас, иначе `needs_owner`.
    */
   async notifyCustomer(
     solutionId: string,
     visitorId: string,
     text: string,
-    options: { agent?: boolean } = {},
+    options: { agent?: boolean; automatic?: boolean } = {},
   ): Promise<BusinessDelivery> {
     const match = /^tgb:(\d{1,20})$/.exec(visitorId);
     const connections = this.deps.connections();
@@ -508,6 +516,7 @@ export class BusinessReplies {
     if (!chat.lastInboundAt || this.now() - Date.parse(chat.lastInboundAt) >= REPLY_WINDOW_MS) {
       return 'outside_window';
     }
+    if (options.automatic && !this.alone(connection, chat)) return 'needs_owner';
     let body = text;
     let signedAt: string | null = null;
     if (options.agent) {
