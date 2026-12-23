@@ -518,9 +518,66 @@ test('агента сменили — новый разговор; «Ответ�
   const taken = await h.bots.takeOver(OWNER, 'bot-2', after);
   assert.equal(taken.ok, true);
   if (taken.ok) assert.equal(taken.notice, null);
+  assert.equal((await h.store.getConversation('bot-2', after))?.salesStage, 'handed_over');
   const released = await h.bots.release(OWNER, 'bot-2', after);
   if (released.ok) assert.equal(released.notice, null);
   assert.equal(h.sent.length, 0);
+});
+
+test('1e: этап продажи — по ушедшему ответу; «не пишите» закрывает, новое сообщение открывает', async () => {
+  const h = await setup();
+  const conversation = async () => {
+    const chat = (await h.chats.get(CONNECTION, CUSTOMER))!;
+    return (await h.store.getConversation('bot-1', chat.conversationId!))!;
+  };
+  // Черновик ждёт владельца: клиент ответа не видел — этапа нет.
+  await h.receive('Сколько стоит?');
+  assert.equal((await conversation()).salesStage ?? null, null);
+  // Отправлен: в ответе цена.
+  const sent = await h.bots.decideDraft(OWNER, h.notified[0]!.draftId, { kind: 'send' });
+  assert.equal(sent.ok, true);
+  assert.equal((await conversation()).salesStage, 'price');
+
+  // Владелец написал клиенту сам — передан; «не пишите» действует и в его паузу.
+  await h.receive('Я сам отвечу', { from: { id: OWNER_TG } });
+  assert.equal((await conversation()).salesStage, 'handed_over');
+  assert.equal(await h.receive('Спасибо, не пишите больше'), 'owner_active');
+  const stopped = await conversation();
+  assert.equal(stopped.salesStage, 'closed');
+  assert.equal(stopped.followupsOptOutAt, NOW.toISOString());
+
+  // Клиент написал снова: разговор открыт, просьба не писать остаётся.
+  h.clock.now += OWNER_PAUSE_MS + 1;
+  assert.equal(await h.receive('А на субботу есть время?'), 'accepted');
+  const reopened = await conversation();
+  assert.equal(reopened.salesStage, 'qualify');
+  assert.equal(reopened.followupsOptOutAt, NOW.toISOString());
+});
+
+test('1e: ответ не ушёл клиенту — этапа нет; ответ на «не пишите» разговор не открывает; «Сам»', async () => {
+  const h = await setup({ auto: true });
+  await h.connections.setMode(OWNER, CONNECTION, 'auto');
+  const conversation = async () => {
+    const chat = (await h.chats.get(CONNECTION, CUSTOMER))!;
+    return (await h.store.getConversation('bot-1', chat.conversationId!))!;
+  };
+  h.failSend(true);
+  await h.receive('Сколько стоит?');
+  assert.equal((await conversation()).salesStage ?? null, null);
+  h.failSend(false);
+  await h.receive('Так сколько?');
+  assert.equal((await conversation()).salesStage, 'price');
+  const before = h.sent.length;
+  await h.receive('Уже не актуально');
+  assert.equal(h.sent.length, before + 1, 'агент ответил');
+  assert.equal((await conversation()).salesStage, 'closed');
+
+  // Сбой записи этапа ответу не мешает.
+  h.store.setSalesStage = async () => {
+    throw new Error('db');
+  };
+  await h.receive('Хотя запишите на субботу');
+  assert.equal(h.sent.length, before + 2);
 });
 
 test('1c-2b: новый чат — проверка «личное»; «личное» исключает чат без следа текста', async () => {

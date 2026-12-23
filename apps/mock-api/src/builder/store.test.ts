@@ -1069,11 +1069,41 @@ async function takeoverContract(store: BuilderStore): Promise<void> {
   assert.equal(await store.rateBotMessage('alice', 't1', 'tc1', 'notice_1', 'good'), null);
 }
 
-test('«Ответить самому» в памяти: взять, продлить, вернуть, ответ один раз', async () => {
-  await takeoverContract(new MemoryBuilderStore());
+// Этап продажи и «не пишите» (builder/sales-stage.ts, 0027) — на разговоре из takeoverContract.
+async function salesContract(store: BuilderStore): Promise<void> {
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 23, 10, minute)).toISOString();
+  const get = async () => (await store.getConversation('t1', 'tc1'))!;
+  assert.equal((await get()).salesStage ?? null, null);
+  assert.equal((await get()).followupsOptOutAt ?? null, null);
+
+  // Этап меняется, только если нынешний входит в `from`; тот же этап и чужой агент — без изменений.
+  assert.equal(await store.setSalesStage('t1', 'tc1', 'qualify', ['closed'], at(0)), false);
+  assert.equal(await store.setSalesStage('other', 'tc1', 'qualify', [null], at(0)), false);
+  assert.equal(await store.setSalesStage('t1', 'tc1', 'qualify', [null], at(0)), true);
+  assert.equal(await store.setSalesStage('t1', 'tc1', 'qualify', [null, 'qualify'], at(1)), false);
+  assert.equal((await get()).salesStageAt, at(0));
+  assert.equal(await store.setSalesStage('t1', 'tc1', 'price', [null, 'qualify'], at(2)), true);
+  assert.equal(await store.setSalesStage('t1', 'tc1', 'closed', [null, 'qualify'], at(3)), false);
+  assert.equal((await get()).salesStage, 'price');
+  assert.equal((await get()).salesStageAt, at(2));
+
+  // «Не пишите»: остаётся первая отметка; список разговоров видит то же.
+  await store.optOutFollowups('other', 'tc1', at(4));
+  assert.equal((await get()).followupsOptOutAt ?? null, null);
+  await store.optOutFollowups('t1', 'tc1', at(5));
+  await store.optOutFollowups('t1', 'tc1', at(6));
+  assert.equal((await get()).followupsOptOutAt, at(5));
+  const listed = (await store.listConversations('alice', 't1', 10)).find((c) => c.id === 'tc1');
+  assert.equal(listed?.salesStage, 'price');
+}
+
+test('«Ответить самому» и этап продажи в памяти: взять, продлить, вернуть, ответ один раз', async () => {
+  const store = new MemoryBuilderStore();
+  await takeoverContract(store);
+  await salesContract(store);
 });
 
-test('«Ответить самому» в Postgres: та же логика', async (t) => {
+test('«Ответить самому» и этап продажи в Postgres: та же логика', async (t) => {
   const sql = await openTestSql();
   if (!sql) {
     t.skip('нет PGlite и TEST_DATABASE_URL');
@@ -1081,7 +1111,9 @@ test('«Ответить самому» в Postgres: та же логика', as
   }
   try {
     await runMigrations(sql.db, MIGRATIONS);
-    await takeoverContract(new PostgresBuilderStore(sql.runner));
+    const store = new PostgresBuilderStore(sql.runner);
+    await takeoverContract(store);
+    await salesContract(store);
   } finally {
     await sql.close();
   }

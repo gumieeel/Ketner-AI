@@ -22,6 +22,7 @@ import type {
   BotReplyDraftStatus,
 } from './types.js';
 import type { ContactState } from './contact-policy.js';
+import type { SalesStage } from './sales-stage.js';
 
 /** Опубликованный бот: чей, какой и по какому адресу. */
 export interface PublishedBot {
@@ -103,6 +104,19 @@ export interface BuilderStore {
     conversationId: string,
     activeAt: string | null,
   ): Promise<boolean>;
+  /**
+   * Этап продажи (builder/sales-stage.ts) — одной командой, только если нынешний этап входит в
+   * `from` (`null` — этапа не было). `true` — этап сменился.
+   */
+  setSalesStage(
+    solutionId: string,
+    conversationId: string,
+    stage: SalesStage,
+    from: ReadonlyArray<SalesStage | null>,
+    at: string,
+  ): Promise<boolean>;
+  /** Клиент попросил не писать: первая отметка остаётся. */
+  optOutFollowups(solutionId: string, conversationId: string, at: string): Promise<void>;
   /** Последние `limit` сообщений диалога (старые — первыми). */
   botHistory(solutionId: string, conversationId: string, limit: number): Promise<BotMessage[]>;
   /** Показывалась ли в разговоре форма заявки и оставлена ли заявка (builder/contact-policy.ts). */
@@ -565,6 +579,27 @@ export class MemoryBuilderStore implements BuilderStore {
     if (activeAt !== null && found.takeover.activeAt !== activeAt) return false;
     found.takeover = null;
     return true;
+  }
+
+  async setSalesStage(
+    solutionId: string,
+    conversationId: string,
+    stage: SalesStage,
+    from: ReadonlyArray<SalesStage | null>,
+    at: string,
+  ) {
+    const found = this.conversations.get(conversationId);
+    if (!found || found.solutionId !== solutionId) return false;
+    const current = found.salesStage ?? null;
+    if (current === stage || !from.includes(current)) return false;
+    found.salesStage = stage;
+    found.salesStageAt = at;
+    return true;
+  }
+
+  async optOutFollowups(solutionId: string, conversationId: string, at: string) {
+    const found = this.conversations.get(conversationId);
+    if (found && found.solutionId === solutionId) found.followupsOptOutAt ??= at;
   }
 
   async addBotMessage(message: BotMessage) {
@@ -1139,11 +1174,14 @@ interface ConversationRow {
   taken_over_by: string | null;
   taken_over_at: string | Date | null;
   owner_active_at: string | Date | null;
+  sales_stage: SalesStage | null;
+  sales_stage_at: string | Date | null;
+  followups_opt_out_at: string | Date | null;
 }
 
 const CONVERSATION_INSERT_COLUMNS =
   'id, solution_id, user_id, visitor_id, message_count, created_at, updated_at';
-const CONVERSATION_COLUMNS = `${CONVERSATION_INSERT_COLUMNS}, taken_over_by, taken_over_at, owner_active_at`;
+const CONVERSATION_COLUMNS = `${CONVERSATION_INSERT_COLUMNS}, taken_over_by, taken_over_at, owner_active_at, sales_stage, sales_stage_at, followups_opt_out_at`;
 
 const toConversation = (row: ConversationRow): BotConversation => ({
   id: row.id,
@@ -1161,6 +1199,9 @@ const toConversation = (row: ConversationRow): BotConversation => ({
           activeAt: iso(row.owner_active_at),
         }
       : null,
+  salesStage: row.sales_stage ?? null,
+  salesStageAt: row.sales_stage_at ? iso(row.sales_stage_at) : null,
+  followupsOptOutAt: row.followups_opt_out_at ? iso(row.followups_opt_out_at) : null,
 });
 
 interface BotMessageRow {
@@ -1736,6 +1777,31 @@ export class PostgresBuilderStore implements BuilderStore {
       [conversationId, solutionId, activeAt],
     );
     return rows.length > 0;
+  }
+
+  async setSalesStage(
+    solutionId: string,
+    conversationId: string,
+    stage: SalesStage,
+    from: ReadonlyArray<SalesStage | null>,
+    at: string,
+  ) {
+    const rows = await this.db.query<{ id: string }>(
+      `UPDATE bot_conversations SET sales_stage = $3, sales_stage_at = $5::timestamptz
+        WHERE id = $1 AND solution_id = $2 AND sales_stage IS DISTINCT FROM $3
+          AND COALESCE(sales_stage, 'none') = ANY(string_to_array($4, ','))
+        RETURNING id`,
+      [conversationId, solutionId, stage, from.map((item) => item ?? 'none').join(','), at],
+    );
+    return rows.length > 0;
+  }
+
+  async optOutFollowups(solutionId: string, conversationId: string, at: string) {
+    await this.db.query(
+      `UPDATE bot_conversations SET followups_opt_out_at = $3::timestamptz
+        WHERE id = $1 AND solution_id = $2 AND followups_opt_out_at IS NULL`,
+      [conversationId, solutionId, at],
+    );
   }
 
   async contactState(solutionId: string, conversationId: string): Promise<ContactState> {

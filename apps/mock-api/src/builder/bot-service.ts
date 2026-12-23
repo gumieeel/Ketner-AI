@@ -39,6 +39,7 @@ import {
   type ContactState,
 } from './contact-policy.js';
 import type { BuilderCaller, BuilderService } from './service.js';
+import { asksNotToWrite, SALES_FROM, stageOfReply, type SalesStage } from './sales-stage.js';
 import type { BuilderStore } from './store.js';
 import type {
   AssistantConfig,
@@ -541,6 +542,60 @@ export class BotService {
   /** Код доставки ответа агента, отправленного каналом (личный чат в режиме «Сам», шаг 1d). */
   async recordDelivery(solution: Solution, messageId: string, delivery: string): Promise<void> {
     await this.deps.store.setBotMessageDelivery(solution.id, messageId, delivery);
+  }
+
+  // ─── Этапы продажи в личном чате (builder/sales-stage.ts, PRODUCT_V2.md, 1.4) ─
+
+  /**
+   * Клиент написал в личном чате: «не пишите» — напоминаний больше нет, разговор закрыт; другое
+   * сообщение открывает закрытый разговор снова (просьба не писать остаётся).
+   */
+  async noteSalesInbound(solutionId: string, conversationId: string, text: string): Promise<void> {
+    const at = this.now().toISOString();
+    await this.noteSales(async () => {
+      if (asksNotToWrite(text)) {
+        await this.deps.store.optOutFollowups(solutionId, conversationId, at);
+        await this.setStage(solutionId, conversationId, 'closed', at);
+      } else {
+        const { store } = this.deps;
+        await store.setSalesStage(solutionId, conversationId, 'qualify', ['closed'], at);
+      }
+    });
+  }
+
+  /** Ответ агента (или правка владельца) ушёл клиенту: уточняем, назвали цену или передали человеку. */
+  async noteSalesReply(
+    solutionId: string,
+    conversationId: string,
+    text: string,
+    offerContact: boolean,
+  ): Promise<void> {
+    await this.noteSales(() =>
+      this.setStage(solutionId, conversationId, stageOfReply(text, offerContact)),
+    );
+  }
+
+  /** Владелец ведёт личный чат сам: написал клиенту из Telegram или нажал «Ответить самому». */
+  async noteSalesHandover(solutionId: string, conversationId: string): Promise<void> {
+    await this.noteSales(() => this.setStage(solutionId, conversationId, 'handed_over'));
+  }
+
+  private async setStage(
+    solutionId: string,
+    conversationId: string,
+    stage: SalesStage,
+    at = this.now().toISOString(),
+  ): Promise<void> {
+    await this.deps.store.setSalesStage(solutionId, conversationId, stage, SALES_FROM[stage], at);
+  }
+
+  /** Этап — отметка для напоминаний и отчёта: его сбой не должен мешать ответу клиенту. */
+  private async noteSales(write: () => Promise<void>): Promise<void> {
+    try {
+      await write();
+    } catch (error) {
+      console.error('[sales] этап разговора не записан:', error);
+    }
   }
 
   /** Сообщение диалога по id (обработчик канала после перезапуска). */
@@ -1332,6 +1387,8 @@ export class BotService {
     if (!result) return { ok: false, status: 404, code: 'not_found', message: 'Диалог не найден' };
     // «Черновик»: ждущий черновик отменяется — дальше отвечает владелец (DRAFT_MODE.md, раздел 2).
     await this.cancelDrafts(target.solution, { conversationId }, 'takeover');
+    if (isBusinessChat(result.conversation))
+      await this.noteSalesHandover(target.solution.id, conversationId);
     let notice: BotMessage | null = null;
     // Личный чат владельца: клиент и так пишет владельцу — уведомления «подключился сотрудник» нет.
     if (result.started && !isBusinessChat(result.conversation)) {
@@ -1823,6 +1880,8 @@ export class BotService {
     });
     if (delivery !== 'in_chat')
       await this.deps.store.setBotMessageDelivery(solution.id, message.id, delivery);
+    if (delivery === 'sent' && isBusinessChat(conversation))
+      await this.noteSalesReply(solution.id, conversation.id, content, offerContact);
     await this.closeOwnerMessage(solution, result.draft);
     return {
       ok: true,
