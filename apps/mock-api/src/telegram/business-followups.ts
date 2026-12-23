@@ -114,6 +114,16 @@ export function planSteps(
   return [{ step: 1, dueMs: morning, delivery: 'owner' }, ...later];
 }
 
+/** До какого времени готовый текст можно решить: срок ожидания, для шага бота — и окно Telegram. */
+export function followupDeadline(
+  row: Pick<Followup, 'delivery' | 'dueAt'>,
+  lastInboundAt: string | null,
+): number {
+  const due = Date.parse(row.dueAt);
+  if (row.delivery === 'owner') return due + OWNER_DRAFT_TTL_MS;
+  return Math.min(due + BOT_DRAFT_TTL_MS, Date.parse(lastInboundAt ?? row.dueAt) + REPLY_WINDOW_MS);
+}
+
 const clock = (ms: number, timeZone: string) =>
   new Intl.DateTimeFormat('ru-RU', {
     timeZone,
@@ -358,10 +368,7 @@ export class BusinessFollowups {
   ): Promise<void> {
     if (!(await store.draft(row.id, content.text, this.at()))) return;
     const { solution, conversation, chat } = context;
-    const until = Math.min(
-      Date.parse(row.dueAt) + BOT_DRAFT_TTL_MS,
-      Date.parse(chat.lastInboundAt ?? row.dueAt) + REPLY_WINDOW_MS,
-    );
+    const until = followupDeadline(row, chat.lastInboundAt);
     try {
       await this.deps.notify?.(row.userId, {
         id: row.id,
@@ -454,7 +461,18 @@ export class BusinessFollowups {
     return { ok: true };
   }
 
-  // ─── Решения владельца (кнопки в боте Ketner; «Входящие» — шаг 3b) ──────────
+  // ─── Решения владельца (кнопки в боте Ketner и «Входящие») ──────────────────
+
+  /** Напоминание владельца; `solutionId` — из адреса кабинета: чужой агент — «не найдено». */
+  private async owned(
+    store: FollowupStore | null,
+    ownerId: string,
+    id: string,
+    solutionId?: string,
+  ): Promise<Followup | null> {
+    const row = store ? await store.get(ownerId, id) : null;
+    return row && (solutionId === undefined || row.solutionId === solutionId) ? row : null;
+  }
 
   /** Решать нечего: что стало с напоминанием — для ответа владельцу. */
   private async decided(store: FollowupStore, row: Followup): Promise<FollowupDecision> {
@@ -463,9 +481,9 @@ export class BusinessFollowups {
   }
 
   /** «Отправить» готовый шаг бота. Условия и окно проверяются снова. */
-  async send(ownerId: string, id: string): Promise<FollowupDecision> {
+  async send(ownerId: string, id: string, solutionId?: string): Promise<FollowupDecision> {
     const store = this.deps.followups();
-    const row = store ? await store.get(ownerId, id) : null;
+    const row = await this.owned(store, ownerId, id, solutionId);
     if (!store || !row || row.delivery !== 'bot') return { ok: false, code: 'not_found' };
     if (row.status !== 'drafted' || !row.content) return this.decided(store, row);
     const context = this.deps.enabled()
@@ -485,9 +503,9 @@ export class BusinessFollowups {
   }
 
   /** «Отправил сам» — шаг владельца. */
-  async ownerSent(ownerId: string, id: string): Promise<FollowupDecision> {
+  async ownerSent(ownerId: string, id: string, solutionId?: string): Promise<FollowupDecision> {
     const store = this.deps.followups();
-    const row = store ? await store.get(ownerId, id) : null;
+    const row = await this.owned(store, ownerId, id, solutionId);
     if (!store || !row || row.delivery !== 'owner') return { ok: false, code: 'not_found' };
     return (await store.ownerSent(ownerId, id, this.at()))
       ? { ok: true }
@@ -495,9 +513,9 @@ export class BusinessFollowups {
   }
 
   /** «Не напоминать»: вся цепочка разговора снимается. */
-  async dismiss(ownerId: string, id: string): Promise<FollowupDecision> {
+  async dismiss(ownerId: string, id: string, solutionId?: string): Promise<FollowupDecision> {
     const store = this.deps.followups();
-    const row = store ? await store.get(ownerId, id) : null;
+    const row = await this.owned(store, ownerId, id, solutionId);
     if (!store || !row) return { ok: false, code: 'not_found' };
     return (await store.stop(row.conversationId, 'closed', this.at())) > 0
       ? { ok: true }

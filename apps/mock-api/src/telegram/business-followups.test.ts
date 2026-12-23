@@ -380,6 +380,7 @@ test('«Черновик»: шаг 1 ждёт владельца; «Отправ
   assert.equal(h.notices.length, 1);
   assert.match(h.notices[0]!.html, /Отправить можно до 14:00/);
   assert.deepEqual(await h.followups.send('other', id), { ok: false, code: 'not_found' });
+  assert.deepEqual(await h.followups.send(OWNER, id, 'bot-2'), { ok: false, code: 'not_found' });
   const [first, second] = await Promise.all([
     h.followups.send(OWNER, id),
     h.followups.send(OWNER, id),
@@ -532,6 +533,11 @@ async function storeContract(store: FollowupStore): Promise<void> {
   assert.equal(await store.ownerSent(OWNER, two.id, at(5)), false, 'текст ещё не готов');
   assert.equal(await store.draft(two.id, 'Напомню', at(5)), true);
   assert.equal(await store.draft(two.id, 'Ещё раз', at(5)), false);
+  assert.deepEqual(
+    (await store.listReady(OWNER, 10)).map((row) => [row.id, row.content]),
+    [[two.id, 'Напомню']],
+  );
+  assert.deepEqual(await store.listReady('other', 10), []);
   assert.equal(await store.ownerSent('other', two.id, at(5)), false);
   assert.equal(await store.ownerSent(OWNER, two.id, at(6)), true);
   await store.inbound('c1', at(7));

@@ -18,6 +18,7 @@ import { Router, type Request, type Response } from 'express';
 import type { BuilderStore } from '../builder/store.js';
 import { requireAuth } from '../middleware/auth.js';
 import { sendError } from '../middleware/errors.js';
+import { followupsOn } from '../telegram/business-followups.js';
 import type { TelegramBusinessChatStore } from '../telegram/business-chat-store.js';
 import type { BusinessReplies } from '../telegram/business-replies.js';
 import type { BusinessConnection, BusinessConnectionStore } from '../telegram/business-store.js';
@@ -40,6 +41,8 @@ export interface TelegramBusinessRouterDeps {
   botUsername: () => string | null;
   /** Выключатель режима «Сам» (`TELEGRAM_BUSINESS_AUTO`). */
   autoEnabled: () => boolean;
+  /** Выключатель напоминаний замолчавшему клиенту (`TELEGRAM_BUSINESS_FOLLOWUPS`). */
+  followupsEnabled: () => boolean;
 }
 
 /**
@@ -141,9 +144,11 @@ export function createTelegramBusinessRouter(deps: TelegramBusinessRouterDeps): 
     const stores = storesOr503(response);
     if (!stores) return;
     const userId = request.user!.id;
-    const agents = (await stores.solutions.listSolutions(userId))
-      .filter((solution) => solution.type === 'customer_bot')
-      .map((solution) => ({ id: solution.id, name: solution.name }));
+    const bots = (await stores.solutions.listSolutions(userId)).filter(
+      (solution) => solution.type === 'customer_bot',
+    );
+    const agents = bots.map((solution) => ({ id: solution.id, name: solution.name }));
+    const reminding = new Set(bots.filter(followupsOn).map((solution) => solution.id));
     const names = new Map(agents.map((agent) => [agent.id, agent.name]));
     const connections = await stores.connections.activeForUser(userId);
     const autoEnabled = deps.autoEnabled();
@@ -163,6 +168,11 @@ export function createTelegramBusinessRouter(deps: TelegramBusinessRouterDeps): 
               : null,
           problem: problemOf(connection),
           auto: await autoState(stores, connection, autoEnabled),
+          // Настройка агента; меняется `PUT /api/solutions/:id/bot` (`followups.enabled`).
+          followups: {
+            available: deps.followupsEnabled(),
+            enabled: connection.solutionId !== null && reminding.has(connection.solutionId),
+          },
           connectedAt: connection.connectedAt,
           // Имён клиентов Ketner не хранит: чат открывается в Telegram по ссылке на собеседника.
           ignoredChats: (await stores.chats.listIgnored(connection.id, IGNORED_CHATS_SHOWN)).map(

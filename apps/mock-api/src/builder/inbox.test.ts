@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildInbox, INBOX_LIMIT, INBOX_TEXT_CHARS, type InboxDeps } from './inbox.js';
+import type { Followup } from '../telegram/followup-store.js';
 import type { Booking } from './worker/store.js';
 import type { BotConversation, BotLead, BotMessage, BotReplyDraft, Solution } from './types.js';
 
@@ -132,6 +133,7 @@ function deps(
     messages: BotMessage[];
     leads: BotLead[];
     bookings: Booking[] | null;
+    followups: Followup[] | null;
   }> = {},
 ) {
   const calls: string[] = [];
@@ -142,6 +144,7 @@ function deps(
     messages: [] as BotMessage[],
     leads: [] as BotLead[],
     bookings: [] as Booking[] | null,
+    followups: null as Followup[] | null,
     ...overrides,
   };
   const value: InboxDeps = {
@@ -176,6 +179,15 @@ function deps(
         );
       },
     },
+    followups:
+      data.followups === null
+        ? null
+        : {
+            async listReady(userId, limit) {
+              calls.push('followups');
+              return data.followups!.filter((item) => item.userId === userId).slice(0, limit);
+            },
+          },
     bookings:
       data.bookings === null
         ? null
@@ -251,7 +263,7 @@ test('«Входящие»: черновики, записи на решении
       'lead:ld-older',
     ],
   );
-  assert.deepEqual(inbox.counts, { draft: 2, booking: 2, reply: 1, lead: 2 });
+  assert.deepEqual(inbox.counts, { draft: 2, booking: 2, followup: 0, reply: 1, lead: 2 });
   assert.equal(inbox.truncated, false);
 
   const first = inbox.items[0]!;
@@ -298,7 +310,7 @@ test('«Входящие»: только владелец; без агента-�
   const stranger = await buildInbox('u-stranger', value);
   assert.deepEqual(stranger, {
     items: [],
-    counts: { draft: 0, booking: 0, reply: 0, lead: 0 },
+    counts: { draft: 0, booking: 0, followup: 0, reply: 0, lead: 0 },
     truncated: false,
   });
 });
@@ -317,4 +329,64 @@ test('«Входящие»: не больше INBOX_LIMIT карточек, ис
   assert.equal(inbox.truncated, true);
   assert.equal(inbox.items[0]?.kind, 'draft');
   assert.equal(calls.filter((call) => call === 'messages:c-1').length, 1);
+});
+
+function followup(id: string, extra: Partial<Followup> = {}): Followup {
+  return {
+    id,
+    userId: OWNER,
+    solutionId: 'bot-a',
+    conversationId: 'c-silent',
+    anchorMessageId: 'm1',
+    step: 1,
+    dueAt: at(-10),
+    delivery: 'bot',
+    status: 'drafted',
+    skipReason: null,
+    content: 'Здравствуйте! Ваш вопрос ещё актуален?',
+    sentMessageId: null,
+    repliedAt: null,
+    createdAt: at(-1200),
+    updatedAt: at(-10),
+    ...extra,
+  };
+}
+
+test('«Входящие»: готовые напоминания — со сроком; без настройки агента и просроченные не видны', async () => {
+  const reminding = solution('bot-a');
+  reminding.bot!.followups = { enabled: true };
+  const data = {
+    solutions: [reminding, solution('bot-b')],
+    conversations: [
+      conversation('c-silent', { visitorId: 'tgb:777' }),
+      conversation('c-b', { visitorId: 'tgb:778', solutionId: 'bot-b' }),
+    ],
+    // Окно Telegram закрывается через час — раньше, чем два часа на решение.
+    messages: [message('m1', 'c-silent', 'user', 'Сколько <b>стоит</b>?', -23 * 60)],
+    followups: [
+      followup('fu-owner', { step: 2, delivery: 'owner', dueAt: at(-60) }),
+      followup('fu-bot'),
+      followup('fu-late', { step: 3, delivery: 'owner', dueAt: at(-8 * 24 * 60) }),
+      followup('fu-other-agent', { solutionId: 'bot-b', conversationId: 'c-b' }),
+      followup('fu-gone', { conversationId: 'c-deleted' }),
+    ],
+  };
+  const inbox = await buildInbox(OWNER, deps(data).value);
+  assert.deepEqual(
+    inbox.items.map((item) => ('id' in item ? item.id : '')),
+    ['fu-bot', 'fu-owner'],
+  );
+  assert.equal(inbox.counts.followup, 2);
+  const [bot, owner] = inbox.items;
+  assert.ok(bot?.kind === 'followup' && owner?.kind === 'followup');
+  assert.equal(bot.decideUntil, at(60));
+  assert.equal(bot.question, 'Сколько <b>стоит</b>?');
+  assert.equal(bot.chatUrl, 'tg://user?id=777');
+  assert.equal(bot.channel, 'telegram');
+  assert.equal(owner.decideUntil, at(7 * 24 * 60 - 60));
+
+  // Ни один агент не напоминает — таблица напоминаний не читается.
+  const off = deps({ ...data, solutions: [solution('bot-b')] });
+  assert.deepEqual((await buildInbox(OWNER, off.value)).items, []);
+  assert.ok(!off.calls.includes('followups'));
 });

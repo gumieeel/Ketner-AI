@@ -6,6 +6,7 @@ import { getDiscoveryStores } from '../discovery/runtime.js';
 import {
   setTelegramBusinessAutoForTests,
   setTelegramBusinessEnabledForTests,
+  setTelegramBusinessFollowupsForTests,
 } from '../telegram/business-observer.js';
 import { readJson, startTestServer, type TestServer } from '../testing/server.js';
 import { signupAndVerify } from '../testing/signup.js';
@@ -23,6 +24,7 @@ async function setup(t: test.TestContext, enabled = true) {
   t.after(async () => {
     setTelegramBusinessEnabledForTests(null);
     setTelegramBusinessAutoForTests(null);
+    setTelegramBusinessFollowupsForTests(null);
     await server.close();
   });
   return server;
@@ -107,6 +109,7 @@ interface Card {
     agent: { id: string; name: string } | null;
     problem: string | null;
     auto: { blocked: string | null; approvedDrafts: number; needed: number };
+    followups: { available: boolean; enabled: boolean };
     ignoredChats: Array<{ chatId: number; reason: string; hasConversation: boolean }>;
   }>;
 }
@@ -367,4 +370,121 @@ test('«отвечать в этом чате» — агент берётся з
       hasConversation: true,
     },
   ]);
+});
+
+test('напоминания: настройка агента, карточка во «Входящих», решения — только владельцу', async (t) => {
+  const server = await setup(t);
+  const owner = await signup(server, 'tgb-followups');
+  const stranger = await signup(server, 'tgb-followups-other');
+  const agent = await createAgent(owner, 'Салон');
+  const { ref, CONNECTION } = await connect(owner, agent);
+  const stores = getDiscoveryStores()!;
+  const solutions = (session: AuthSession, method: string, path: string, body?: unknown) =>
+    fetch(`${server.baseUrl}/api/solutions${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  const followups = async () =>
+    (await readJson<Card>(await call(server, owner, 'GET', ''))).connections.find(
+      (item) => item.ref === ref,
+    )!.followups;
+  const inbox = async (session: AuthSession) =>
+    (
+      await readJson<{ items: Array<{ kind: string; id: string }> }>(
+        await solutions(session, 'GET', '/inbox'),
+      )
+    ).items.map((item) => `${item.kind}:${item.id}`);
+
+  assert.deepEqual(await followups(), { available: false, enabled: false });
+  setTelegramBusinessFollowupsForTests(true);
+  const on = await solutions(owner, 'PUT', `/${agent}/bot`, { followups: { enabled: true } });
+  assert.equal(on.status, 200);
+  assert.deepEqual(await followups(), { available: true, enabled: true });
+
+  // Готовый текст: шаг владельца (бот сам его не отправляет).
+  const now = Date.now();
+  const iso = (ms: number) => new Date(now + ms).toISOString();
+  const conversationId = `conv-${Math.random().toString(36).slice(2, 10)}`;
+  await stores.builder.createConversation({
+    id: conversationId,
+    solutionId: agent,
+    ownerId: owner.user.id,
+    visitorId: 'tgb:777',
+    messageCount: 0,
+    createdAt: iso(-1),
+    updatedAt: iso(-1),
+  });
+  await stores.businessChats!.setConversation(CONNECTION, 777, conversationId);
+  const store = stores.followups!;
+  const prepare = async (anchorMessageId: string, steps: ReadonlyArray<1 | 2 | 3>) => {
+    await store.plan(
+      steps.map((step) => ({
+        userId: owner.user.id,
+        solutionId: agent,
+        conversationId,
+        anchorMessageId,
+        step,
+        dueAt: iso(-1000),
+        delivery: step === 1 ? ('bot' as const) : ('owner' as const),
+      })),
+      iso(0),
+    );
+    const ids: string[] = [];
+    for (const row of (await store.due(iso(0), 100)).filter(
+      (item) => item.conversationId === conversationId,
+    )) {
+      await store.draft(row.id, 'Ваш вопрос ещё актуален?', iso(0));
+      ids.push(row.id);
+    }
+    return ids;
+  };
+  const [id] = (await prepare('m1', [2])) as [string];
+  assert.deepEqual(await inbox(owner), [`followup:${id}`]);
+  assert.deepEqual(await inbox(stranger), []);
+
+  const act = (session: AuthSession, action: string, solutionId = agent, item = id) =>
+    solutions(session, 'POST', `/${solutionId}/followups/${item}/${action}`);
+  const other = await createAgent(owner, 'Другой агент');
+  for (const refused of [
+    await act(stranger, 'owner-sent'),
+    await act(owner, 'owner-sent', other),
+    await act(owner, 'send'),
+    await act(owner, 'constructor'),
+  ]) {
+    assert.equal(refused.status, 404);
+    assert.equal((await readJson<Refusal>(refused)).error.code, 'followup_not_found');
+  }
+  assert.equal(
+    (
+      await fetch(`${server.baseUrl}/api/solutions/${agent}/followups/${id}/dismiss`, {
+        method: 'POST',
+      })
+    ).status,
+    401,
+  );
+  assert.equal((await act(owner, 'owner-sent')).status, 200);
+  const again = await act(owner, 'owner-sent');
+  assert.equal(again.status, 409);
+  assert.equal((await readJson<Refusal>(again)).error.code, 'followup_decided');
+  assert.deepEqual(await inbox(owner), []);
+
+  // Шаг бота без открытого окна: отказ с причиной, карточка уходит.
+  const [bot] = (await prepare('m2', [1])) as [string];
+  assert.deepEqual(await inbox(owner), [`followup:${bot}`]);
+  const closed = await act(owner, 'send', agent, bot);
+  assert.equal(closed.status, 409);
+  assert.equal((await readJson<Refusal>(closed)).error.code, 'followup_not_sent');
+  assert.deepEqual(await inbox(owner), []);
+
+  // «Не напоминать» снимает все шаги разговора.
+  const [first] = (await prepare('m3', [2, 3])) as [string];
+  assert.equal((await act(owner, 'dismiss', agent, first)).status, 200);
+  assert.deepEqual(await inbox(owner), []);
+
+  // Выключатель выключен — ни карточек, ни решений.
+  const [last] = (await prepare('m4', [2])) as [string];
+  setTelegramBusinessFollowupsForTests(false);
+  assert.deepEqual(await inbox(owner), []);
+  assert.equal((await act(owner, 'owner-sent', agent, last)).status, 404);
 });

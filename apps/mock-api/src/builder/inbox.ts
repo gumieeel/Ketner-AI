@@ -4,14 +4,18 @@
  *
  * - `draft` — агент предлагает ответ («Черновик», `bot_reply_drafts` в `pending`);
  * - `booking` — запись, перенос или отмена ждут решения (`agent_bookings`, `pending_change`);
+ * - `followup` — готово напоминание замолчавшему клиенту личного чата (`conversation_followups` в
+ *   `drafted`): отправит бот или сам владелец;
  * - `reply` — владелец ведёт разговор сам («Ответить самому»), а последним написал клиент;
  * - `lead` — клиент оставил контакт и ждёт звонка (`bot_leads` в `new`, последние 7 дней).
  *
- * Действия — существующие адреса кабинета (черновики, записи, «Ответить самому», заявки). Лента
+ * Действия — адреса кабинета (черновики, записи, напоминания, «Ответить самому», заявки). Лента
  * только владельца: каждая выборка — по `ownerId` из сессии. Всё, что написал клиент, отдаётся как
  * есть — простой текст; кабинет показывает его текстом, без HTML.
  */
 
+import { followupDeadline, followupsOn } from '../telegram/business-followups.js';
+import type { FollowupStore } from '../telegram/followup-store.js';
 import type { BookingStore, Booking } from './worker/store.js';
 import type { BuilderStore } from './store.js';
 import type { BotConversation, BotMessage, Solution } from './types.js';
@@ -63,6 +67,21 @@ export type InboxItem =
       decideUntil: string;
     })
   | (InboxBase & {
+      kind: 'followup';
+      id: string;
+      conversationId: string;
+      channel: InboxChannel;
+      step: 1 | 2 | 3;
+      /** Кто отправляет: бот по кнопке или сам владелец в своём чате. */
+      delivery: 'bot' | 'owner';
+      /** Последнее сообщение клиента. */
+      question: string;
+      proposal: string;
+      /** Чат с клиентом в Telegram (открывается, если клиент не скрыл профиль). */
+      chatUrl: string | null;
+      decideUntil: string;
+    })
+  | (InboxBase & {
       kind: 'reply';
       conversationId: string;
       channel: InboxChannel;
@@ -84,7 +103,7 @@ export type InboxItem =
 
 export interface InboxView {
   items: InboxItem[];
-  counts: { draft: number; booking: number; reply: number; lead: number };
+  counts: { draft: number; booking: number; followup: number; reply: number; lead: number };
   /** Карточек больше, чем отдано (`INBOX_LIMIT`), или агентов больше `INBOX_MAX_BOTS`. */
   truncated: boolean;
 }
@@ -101,6 +120,8 @@ export interface InboxDeps {
   >;
   /** Записи клиентов; `null` — агент-работник не настроен. */
   bookings: Pick<BookingStore, 'listForOwner'> | null;
+  /** Напоминания замолчавшим клиентам; `null` — выключены. */
+  followups: Pick<FollowupStore, 'listReady'> | null;
   now: Date;
 }
 
@@ -124,7 +145,8 @@ function bookingPending(
 
 /** Сверху — со сроком (ближайший первым), затем «ждёт ответа» и заявки (новые первыми). */
 function order(a: InboxItem, b: InboxItem): number {
-  const deadline = (item: InboxItem) => item.kind === 'draft' || item.kind === 'booking';
+  const deadline = (item: InboxItem) =>
+    item.kind === 'draft' || item.kind === 'booking' || item.kind === 'followup';
   if (deadline(a) !== deadline(b)) return deadline(a) ? -1 : 1;
   if (deadline(a)) return Date.parse(a.at) - Date.parse(b.at);
   return Date.parse(b.at) - Date.parse(a.at);
@@ -138,6 +160,9 @@ export async function buildInbox(ownerId: string, deps: InboxDeps): Promise<Inbo
   const bots = allBots.slice(0, INBOX_MAX_BOTS);
   const leadsSince = now - INBOX_LEAD_DAYS * 86_400_000;
   const items: InboxItem[] = [];
+  const ready = bots.some(followupsOn)
+    ? ((await deps.followups?.listReady(ownerId, INBOX_LIMIT)) ?? [])
+    : [];
 
   for (const bot of bots) {
     const base = { solutionId: bot.id, solutionName: bot.name };
@@ -192,6 +217,33 @@ export async function buildInbox(ownerId: string, deps: InboxDeps): Promise<Inbo
       });
     }
 
+    for (const followup of followupsOn(bot) ? ready : []) {
+      if (followup.solutionId !== bot.id || !followup.content) continue;
+      const conversation = await conversationOf(followup.conversationId);
+      if (!conversation) continue;
+      const question = (await messages(followup.conversationId)).find(
+        (message) => message.id === followup.anchorMessageId,
+      );
+      const until = followupDeadline(followup, question?.createdAt ?? null);
+      if (until <= now) continue;
+      const chatId = /^tgb:(\d+)$/.exec(conversation.visitorId)?.[1];
+      const decideUntil = new Date(until).toISOString();
+      items.push({
+        ...base,
+        kind: 'followup',
+        id: followup.id,
+        conversationId: followup.conversationId,
+        channel: conversationChannel(conversation),
+        step: followup.step,
+        delivery: followup.delivery,
+        question: clip(question?.content ?? ''),
+        proposal: followup.content,
+        chatUrl: chatId ? `tg://user?id=${chatId}` : null,
+        decideUntil,
+        at: decideUntil,
+      });
+    }
+
     if (deps.bookings) {
       for (const booking of await deps.bookings.listForOwner(ownerId, bot.id, now, 200)) {
         if (!bookingPending(booking, now)) continue;
@@ -229,7 +281,7 @@ export async function buildInbox(ownerId: string, deps: InboxDeps): Promise<Inbo
   }
 
   items.sort(order);
-  const counts = { draft: 0, booking: 0, reply: 0, lead: 0 };
+  const counts = { draft: 0, booking: 0, followup: 0, reply: 0, lead: 0 };
   for (const item of items) counts[item.kind] += 1;
   return {
     items: items.slice(0, INBOX_LIMIT),

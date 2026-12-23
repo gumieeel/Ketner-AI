@@ -31,6 +31,8 @@
  *   GET    /api/solutions/:id/drafts                       «Черновик»: ждущие и счётчики за 7 дней
  *   POST   /api/solutions/:id/drafts/:draftId/send         отправить черновик как есть
  *   POST   /api/solutions/:id/drafts/:draftId/edit         отправить исправленным { content }
+ *   POST   /api/solutions/:id/followups/:followupId/{send,owner-sent,dismiss}  напоминание замолчавшему
+ *                                                  клиенту: отправить, «я отправил», не напоминать
  *   GET    /api/solutions/:id/leads                заявки; PATCH …/leads/:leadId `{ status }`
  *
  * Чужой помощник — 404.
@@ -82,6 +84,8 @@ import {
   isBusinessChat,
 } from '../builder/owner-takeover.js';
 import { buildInbox } from '../builder/inbox.js';
+import type { BusinessFollowups } from '../telegram/business-followups.js';
+import { followupAnswer } from '../telegram/followup-notice.js';
 import { BuilderService, CHAT_HISTORY, type BuilderCaller } from '../builder/service.js';
 import type {
   BotConversation,
@@ -155,6 +159,8 @@ const ASSISTANT_CHAT_CAP_USD = 0.05;
 const bookingDecisionSchema = z.object({ decision: z.enum(['confirm', 'decline']) }).strict();
 
 export interface SolutionsRouterDeps {
+  /** Решения по напоминаниям (telegram/business-followups.ts); `null` — выключены. */
+  followupDecisions?: () => Pick<BusinessFollowups, 'send' | 'ownerSent' | 'dismiss'> | null;
   /** Тарифы аккаунтов (P3): лимит создания по тарифу; по умолчанию — общее хранилище. */
   accountTiers?: AccountTiers;
   /** Тариф и счётчик обращений для ответов ботов посетителям (P3). */
@@ -758,6 +764,7 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
         await buildInbox(caller.userId, {
           store: ready.builder,
           bookings: ready.bookings ?? null,
+          followups: deps.followupDecisions?.() ? (ready.followups ?? null) : null,
           now: new Date(),
         }),
       );
@@ -1721,6 +1728,41 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
       );
       if (!result.ok) return takeoverFail(response, result);
       response.json({ message: ownerBotMessage(result.message), draft: draftView(result.draft) });
+    }),
+  );
+
+  // Напоминание замолчавшему клиенту (docs/PRODUCT_V2.md, 3.2): те же решения, что кнопки в боте.
+  const FOLLOWUP_ACTIONS = { send: 's', 'owner-sent': 'o', dismiss: 'x' } as const;
+  router.post(
+    '/:id/followups/:followupId/:action',
+    handle(async (_builder, caller, request, response) => {
+      const name = String(request.params.action);
+      const action = Object.hasOwn(FOLLOWUP_ACTIONS, name)
+        ? FOLLOWUP_ACTIONS[name as keyof typeof FOLLOWUP_ACTIONS]
+        : null;
+      const followups = deps.followupDecisions?.();
+      if (!action || !followups) {
+        sendError(response, 404, 'followup_not_found', 'Напоминание не найдено');
+        return;
+      }
+      if (limited(editLimiter, response, caller.userId)) return;
+      const decide = { s: 'send', o: 'ownerSent', x: 'dismiss' } as const;
+      const decision = await followups[decide[action]](
+        caller.userId,
+        String(request.params.followupId),
+        String(request.params.id),
+      );
+      const answer = followupAnswer(action, decision);
+      if (!decision.ok) {
+        sendError(
+          response,
+          decision.code === 'not_found' ? 404 : decision.reason === 'error' ? 502 : 409,
+          `followup_${decision.code}`,
+          answer.message,
+        );
+        return;
+      }
+      response.json({ ok: true, message: answer.message });
     }),
   );
 
