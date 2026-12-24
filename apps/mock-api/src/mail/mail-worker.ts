@@ -69,7 +69,7 @@ const toLetter = (message: MailMessage, text: string): Letter => ({
 });
 
 /**
- * Чьими данными отвечать: агент, которого владелец выбрал для ящика. Не выбран — единственный
+ * Чьими данными отвечать: агент, которого владелец выбрал для ящика; он выключен — ничьими. Не выбран — единственный
  * включённый агент для клиентов; их несколько — ничьими, иначе в письмо попали бы цены другого бизнеса.
  */
 export async function businessOf(
@@ -78,7 +78,7 @@ export async function businessOf(
   chosen: string | null,
 ): Promise<Business> {
   const agents = chosen
-    ? [await store.getSolution(userId, chosen)]
+    ? [await store.getSolution(userId, chosen)].filter((item) => item?.status === 'active')
     : (await store.listSolutions(userId)).filter(
         (item) => item.type === 'customer_bot' && item.status === 'active' && item.activeVersion,
       );

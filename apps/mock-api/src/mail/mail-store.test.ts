@@ -430,3 +430,95 @@ test('«Входящие»: письма, которые ждут владель
     assert.equal(await store.close('u-a', last, true), false);
   });
 });
+
+test('сводка: письма за период, ответы, счета и задачи со сроком сегодня', async (t) => {
+  await eachStore(t, async (store) => {
+    const today = '2026-12-24';
+    const mine = await store.connect(box('u-a'));
+    const second = await store.connect(box('u-a', 'second@example.com'));
+    const other = await store.connect(box('u-b'));
+    assert.deepEqual((await store.owners()).sort(), ['u-a', 'u-b']);
+    const add = async (
+      account: string,
+      id: string,
+      days: number,
+      done: Partial<MailTriage> | null,
+      letter: Partial<Letter> = {},
+    ) => {
+      await store.add(account, incoming(id, { subject: id, receivedAt: ago(days), ...letter }));
+      const row = (await store.queued(100, 100)).find((item) => item.subject === id)!;
+      if (done) await store.finish(row.id, triage({ tasks: [], amounts: [], ...done }), null);
+      return row.id;
+    };
+    const due = (text: string, date: string | null) => ({ text, due: date });
+    await add(mine.id, 'заявка', 2, { summary: 'Спрашивает цену' });
+    await add(second.id, 'без имени', 1, { summary: null }, { fromName: null });
+    const closed = await add(mine.id, 'закрыто', 1, {});
+    await store.close('u-a', closed, true);
+    await add(mine.id, 'счёт', 1, {
+      category: 'invoice',
+      needsReply: false,
+      amounts: [
+        { value: 15000, currency: 'KZT', what: 'аренда' },
+        { value: 20.5, currency: null, what: 'свет' },
+      ],
+      tasks: [due('Оплатить аренду', today), due('Оплатить свет', '2026-12-25')],
+    });
+    await add(mine.id, 'старая задача', 9, {
+      category: 'supplier',
+      needsReply: false,
+      amounts: [{ value: 7, currency: 'USD', what: 'не счёт' }],
+      tasks: [due('Без срока', null), due('Забрать заказ', today)],
+    });
+    await add(mine.id, 'в очереди', 1, null);
+    await store.add(
+      mine.id,
+      incoming('рассылка', {}, { triage: triage({ category: 'newsletter', needsReply: false }) }),
+    );
+    await add(other.id, 'чужое', 1, { tasks: [due('Чужая задача', today)] });
+
+    const period = { since: ago(1), until: ago(-1), today };
+    const digest = await store.digest('u-a', period, 10);
+    assert.deepEqual(
+      Object.fromEntries(digest.counts.map((item) => [String(item.category), item.count])),
+      { lead: 3, invoice: 1, supplier: 1, newsletter: 1, null: 1 },
+    );
+    assert.deepEqual(digest.toAnswer, {
+      total: 2,
+      items: [
+        { from: 'daria@example.com', about: 'без имени' },
+        { from: 'Дарья', about: 'Спрашивает цену' },
+      ],
+    });
+    assert.deepEqual(digest.invoices, {
+      total: 2,
+      items: [
+        { value: 15000, currency: 'KZT', what: 'аренда', from: 'Дарья' },
+        { value: 20.5, currency: null, what: 'свет', from: 'Дарья' },
+      ],
+    });
+    assert.deepEqual(digest.tasks, {
+      total: 2,
+      items: [
+        { text: 'Оплатить аренду', from: 'Дарья' },
+        { text: 'Забрать заказ', from: 'Дарья' },
+      ],
+    });
+    const short = await store.digest('u-a', period, 1);
+    assert.deepEqual([short.toAnswer.total, short.toAnswer.items.length], [2, 1]);
+    assert.deepEqual([short.tasks.total, short.tasks.items.length], [2, 1]);
+
+    // Письма пришли не в этот период, а задачи дня — всё равно есть.
+    const empty = await store.digest('u-a', { ...period, until: ago(0.5) }, 10);
+    assert.deepEqual(
+      [empty.counts, empty.toAnswer.total, empty.invoices.total, empty.tasks.total],
+      [[], 0, 0, 2],
+    );
+
+    await store.disconnect('u-a', mine.id);
+    const left = await store.digest('u-a', period, 10);
+    assert.deepEqual([left.counts, left.tasks.total], [[{ category: 'lead', count: 1 }], 0]);
+    await store.disconnect('u-a', second.id);
+    assert.deepEqual(await store.owners(), ['u-b']);
+  });
+});

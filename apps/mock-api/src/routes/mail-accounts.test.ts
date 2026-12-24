@@ -28,7 +28,12 @@ interface View {
 type Refusal = { error: { code: string; message: string } };
 
 async function setup(t: test.TestContext) {
-  const state = { failure: null as string | null, enabled: true };
+  const state = {
+    failure: null as string | null,
+    enabled: true,
+    hour: 8 as number | null,
+    timeZone: 'Europe/Moscow',
+  };
   const logins: MailboxLogin[] = [];
   const store = new MemoryMailStore('mail-routes-test-secret-at-least-32-ch');
   const solutions = [
@@ -59,6 +64,11 @@ async function setup(t: test.TestContext) {
         },
       },
       hasTier: () => false,
+      digest: {
+        of: () => ({ hour: state.hour, timeZone: state.timeZone, telegram: true }),
+        setHour: (_userId, hour) => void (state.hour = hour),
+        rememberTimeZone: (_userId, timeZone) => void (state.timeZone = timeZone),
+      },
     }),
   );
   const server = app.listen(0);
@@ -184,6 +194,22 @@ test('подбор пароля: предел на владельца и на я
   assert.equal(logins.length, before, 'почту больше не спрашиваем');
 });
 
+test('утренняя сводка: час, пояс браузера, выключение; неверный час — отказ', async (t) => {
+  const { state, call, connect } = await setup(t);
+  await connect('owner@gmail.com', 'u-a', { timeZone: 'Asia/Almaty' });
+  const card = await readJson<{ digest: unknown }>(await call('GET'));
+  assert.deepEqual(card.digest, { hour: 8, timeZone: 'Asia/Almaty', telegram: true });
+  const saved = await call('PUT', '/digest', { hour: 7, timeZone: 'Asia/Tokyo' });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await saved.json(), { hour: 7, timeZone: 'Asia/Tokyo', telegram: true });
+  for (const body of [{}, { hour: 4 }, { hour: 13 }, { hour: 7.5 }, { hour: '7' }]) {
+    assert.equal((await call('PUT', '/digest', body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal(state.hour, 7);
+  assert.equal((await call('PUT', '/digest', { hour: null })).status, 200);
+  assert.equal(state.hour, null);
+});
+
 test('закрыто — 503; на сервере: без входа — 401, вне пилота — 503, пилоту — карточка', async (t) => {
   const { state, call } = await setup(t);
   state.enabled = false;
@@ -214,5 +240,26 @@ test('закрыто — 503; на сервере: без входа — 401, в
   setMailInboxPilotForTests([session.user.id]);
   const card = await get();
   assert.equal(card.status, 200);
-  assert.deepEqual((await readJson<{ accounts: View[] }>(card)).accounts, []);
+  const body = await readJson<{ accounts: View[]; digest: unknown }>(card);
+  assert.deepEqual(body.accounts, []);
+  assert.deepEqual(body.digest, { hour: 8, timeZone: 'Europe/Moscow', telegram: false });
+  // Настоящие хранилища: час и пояс сохраняются, «не присылать» — не то же, что «не выбрано».
+  const put = (value: unknown) =>
+    fetch(`${url}/digest`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(value),
+    });
+  assert.equal((await put({ hour: null, timeZone: 'Asia/Almaty' })).status, 200);
+  assert.deepEqual((await readJson<{ digest: unknown }>(await get())).digest, {
+    hour: null,
+    timeZone: 'Asia/Almaty',
+    telegram: false,
+  });
+  await put({ hour: 9, timeZone: 'нет такого' });
+  assert.deepEqual((await readJson<{ digest: unknown }>(await get())).digest, {
+    hour: 9,
+    timeZone: 'Asia/Almaty',
+    telegram: false,
+  });
 });
