@@ -176,8 +176,11 @@ export function createFakeAmocrm(): FakeAmocrm {
       const from = url.searchParams.get('filter[created_at][from]');
       if (url.pathname === '/api/v4/leads' && from !== null) {
         const found = [...fake.deals.values()].filter((deal) => deal.created_at >= Number(from));
-        if (!found.length) return new Response(null, { status: 204 });
-        return json(200, { _embedded: { leads: found } });
+        const limit = Number(url.searchParams.get('limit') ?? 50);
+        const start = (Number(url.searchParams.get('page') ?? 1) - 1) * limit;
+        const leads = found.slice(start, start + limit);
+        if (!leads.length) return new Response(null, { status: 204 });
+        return json(200, { _embedded: { leads } });
       }
       if (url.pathname === '/api/v4/leads') {
         const query = url.searchParams.get('query') ?? '';

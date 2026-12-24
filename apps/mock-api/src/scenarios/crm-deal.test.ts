@@ -9,6 +9,7 @@ import {
   FAKE_STAGE,
   createFakeAmocrm,
 } from '../testing/fake-amocrm.js';
+import { findNewAmocrmDeal } from '../n8n/amocrm-api.js';
 import { openTestSql } from '../testing/sql.js';
 import { scenarioActions, undoAction } from './actions.js';
 import { DEAL_UNDO_MS, dealName, type DealDeps } from './crm-deal.js';
@@ -158,6 +159,34 @@ test('ответ потерян, а сделка создана: повтор е
   assert.equal((await action()).status, 'done');
   // Примечание до обрыва не дошло — владелец видит это, а не «всё записано».
   assert.equal((await action()).details.noteMissing, true);
+});
+
+test('поток сделок: свою ищем и дальше первой страницы; не нашли среди всех — не «точно нет»', async () => {
+  const amo = createFakeAmocrm();
+  const add = (count: number, name: string) => {
+    for (let left = count; left > 0; left -= 1) {
+      const id = 9001 + amo.deals.size;
+      amo.deals.set(id, {
+        id,
+        name,
+        price: 0,
+        pipeline_id: FAKE_PIPELINE,
+        status_id: FAKE_STAGE,
+        created_at: 100,
+        is_deleted: false,
+        contacts: [],
+        notes: [],
+      });
+    }
+  };
+  const find = () => findNewAmocrmDeal(FAKE_AMOCRM_HOST, amo.accessToken, '#m1', 0, amo.fetchImpl);
+  add(300, 'Чужая');
+  assert.equal(await find(), null);
+  add(1, 'Кухня #m1');
+  assert.equal((await find())?.name, 'Кухня #m1');
+  amo.deals.clear();
+  add(1_000, 'Чужая');
+  await assert.rejects(find());
 });
 
 test('проба с потерянным ответом: «не знаем», а не «не получилось»', async (t) => {
