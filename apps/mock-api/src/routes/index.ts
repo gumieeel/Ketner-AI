@@ -1533,6 +1533,10 @@ export function createApiRouter(deps: ApiDeps): Router {
     bots: builderRuntime.bots,
     journal: () => platformStores()?.journal ?? null,
     enabledFor: telegramChannelEnabledFor,
+    siteLeads: {
+      openTo: (userId) => scenariosEnabledFor(userId),
+      link: async (input) => conversations?.link(input),
+    },
     webhookUrl: (channelId) =>
       channelWebhookUrl((deps.telegramWebhookBase ?? siteUrl)(), channelId),
     notifyBroken: (channel, code) =>

@@ -30,6 +30,8 @@ export function createFakeScenarioSheets() {
     writes: 0,
     /** Ответить этим статусом на следующую запись; `lost` — применить и оборвать связь. */
     nextWrite: null as number | 'lost' | 'lost_before' | null,
+    /** Запись доходит не сразу: два запроса успевают прочитать одно и то же. */
+    writeDelayMs: 0,
     /** Статус на любое чтение. */
     readStatus: 200,
   };
@@ -72,6 +74,7 @@ export function createFakeScenarioSheets() {
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     if (url.endsWith(':batchUpdate')) {
       state.writes += 1;
+      if (state.writeDelayMs > 0) await new Promise((done) => setTimeout(done, state.writeDelayMs));
       const mode = state.nextWrite;
       state.nextWrite = null;
       if (typeof mode === 'number') return json(mode, {});
