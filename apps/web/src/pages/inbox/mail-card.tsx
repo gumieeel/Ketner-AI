@@ -9,6 +9,7 @@ import {
   type MailCardState,
   type MailDigestSettings,
   type MailProvider,
+  type MailStyle,
 } from '@/features/mail/api';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { formatDateTime } from '@/lib/format-date';
@@ -21,6 +22,14 @@ const PROVIDERS: ReadonlyArray<{ id: MailProvider; password: string }> = [
 
 /** Часы сводки (сервер: `DIGEST_HOURS`, mail/digest.ts). */
 const DIGEST_HOURS = [5, 6, 7, 8, 9, 10, 11, 12];
+
+/** Пределы — как на сервере: `STYLE_LIMITS`, mail/style.ts. */
+const STYLE_NOTE_MAX = 500;
+const STYLE_SAMPLES = 5;
+const STYLE_SAMPLE_MAX = 1500;
+
+const areaClass =
+  'w-full rounded-xl border border-stroke bg-surface px-4 py-3 text-base leading-6 text-text md:text-[15px]';
 
 const selectClass =
   'h-12 w-full rounded-xl border border-stroke bg-surface px-3 text-base text-text md:h-11 md:text-[15px]';
@@ -106,7 +115,12 @@ export function MailCard() {
         />
       ))}
 
-      {state.accounts.length > 0 ? <Digest digest={state.digest} busy={busy} onRun={run} /> : null}
+      {state.accounts.length > 0 ? (
+        <>
+          <Digest digest={state.digest} busy={busy} onRun={run} />
+          <Style style={state.style} busy={busy} onRun={run} />
+        </>
+      ) : null}
 
       {form ? (
         <ConnectForm
@@ -308,6 +322,115 @@ function Digest({
         </p>
       ) : null}
     </div>
+  );
+}
+
+/** Тон черновиков (docs/PRODUCT_V2.md, 2.5, шаг 2c): заметка и примеры писем владельца. */
+function Style({ style, busy, onRun }: { style: MailStyle; busy: boolean; onRun: Run }) {
+  const { t } = useTranslation();
+  const formId = useId();
+  const [draft, setDraft] = useState<MailStyle | null>(null);
+  const empty = !style.note && style.samples.length === 0;
+
+  if (!draft) {
+    return (
+      <div className="mt-4 max-w-md">
+        <p className="text-[13px] font-medium text-text">{t('mail.style')}</p>
+        <p className="mt-1 text-[13px] text-muted">
+          {empty ? t('mail.styleHint') : t('mail.styleSet', { count: style.samples.length })}
+        </p>
+        <Button
+          size="sm"
+          variant="outline"
+          className="mt-2"
+          disabled={busy}
+          onClick={() =>
+            setDraft({ note: style.note, samples: style.samples.length ? style.samples : [''] })
+          }
+        >
+          {t(empty ? 'mail.styleAdd' : 'mail.styleEdit')}
+        </Button>
+      </div>
+    );
+  }
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const next = { note: draft.note, samples: draft.samples.filter((sample) => sample.trim()) };
+    const cleared = !next.note.trim() && next.samples.length === 0;
+    const done = await onRun(
+      () => mailApi.setStyle(next),
+      t(cleared ? 'mail.styleClearedNotice' : 'mail.styleNotice'),
+    );
+    if (done) setDraft(null);
+  };
+
+  return (
+    <form
+      aria-label={t('mail.style')}
+      className="mt-4 flex max-w-xl flex-col gap-4 rounded-xl bg-surface-2/60 px-4 py-4"
+      onSubmit={(event) => void submit(event)}
+    >
+      <Field id={`${formId}-note`} label={t('mail.styleNote')} hint={t('mail.styleNoteHint')}>
+        {({ id, 'aria-describedby': describedBy }) => (
+          <textarea
+            id={id}
+            aria-describedby={describedBy}
+            className={areaClass}
+            rows={2}
+            maxLength={STYLE_NOTE_MAX}
+            value={draft.note}
+            disabled={busy}
+            onChange={(event) => setDraft({ ...draft, note: event.target.value })}
+          />
+        )}
+      </Field>
+      <p className="text-[14px] leading-6 text-text">{t('mail.styleAbout')}</p>
+      {draft.samples.map((sample, index) => (
+        <Field
+          key={index}
+          id={`${formId}-sample-${index}`}
+          label={t('mail.styleSample', { number: index + 1 })}
+        >
+          {({ id }) => (
+            <textarea
+              id={id}
+              className={areaClass}
+              rows={4}
+              maxLength={STYLE_SAMPLE_MAX}
+              value={sample}
+              disabled={busy}
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  samples: draft.samples.map((item, at) =>
+                    at === index ? event.target.value : item,
+                  ),
+                })
+              }
+            />
+          )}
+        </Field>
+      ))}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" type="submit" loading={busy} disabled={busy}>
+          {t('mail.styleSave')}
+        </Button>
+        {draft.samples.length < STYLE_SAMPLES ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => setDraft({ ...draft, samples: [...draft.samples, ''] })}
+          >
+            {t('mail.styleMore')}
+          </Button>
+        ) : null}
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDraft(null)}>
+          {t('mail.cancel')}
+        </Button>
+      </div>
+    </form>
   );
 }
 

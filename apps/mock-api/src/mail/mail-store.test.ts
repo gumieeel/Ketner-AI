@@ -12,6 +12,7 @@ import {
   type IncomingLetter,
   type MailStore,
 } from './mail-store.js';
+import { createMailStyleStore } from './style.js';
 import type { Letter, MailTriage } from './triage.js';
 
 // Один набор на память и Postgres: поведение хранилищ совпадает.
@@ -281,14 +282,15 @@ test('удаление аккаунта: ящики и письма владел
   }
   t.after(() => sql.close());
   const registry = new AccountErasure();
-  registerMailErasure(registry, { sql: () => sql.runner });
+  const styles = createMailStyleStore();
+  registerMailErasure(registry, { sql: () => sql.runner, styles });
   const counts = (report: { steps: { items: { count: number }[] }[] }) =>
     report.steps[0]!.items.map((item) => item.count);
 
   // До миграции 0028 шаг проходит и ничего не находит.
   const before = await registry.erase('u-a');
   assert.equal(before.complete, true);
-  assert.deepEqual(counts(before), [0, 0]);
+  assert.deepEqual(counts(before), [0, 0, 0]);
 
   await runMigrations(sql.db, MIGRATIONS);
   const store = new PostgresMailStore(sql.runner, SECRET);
@@ -298,11 +300,15 @@ test('удаление аккаунта: ящики и письма владел
   await store.add(mine.id, incoming('<2@example.com>'));
   await store.add(other.id, incoming('<1@example.com>'));
 
-  assert.deepEqual(counts(await registry.preview('u-a')), [1, 2]);
+  await styles.set('u-a', { note: 'Коротко', samples: [] });
+  await styles.set('u-b', { note: 'Подробно', samples: [] });
+  assert.deepEqual(counts(await registry.preview('u-a')), [1, 2, 1]);
+  assert.ok(styles.of('u-a'));
   assert.equal((await store.accountsOf('u-a')).length, 1, 'сводка ничего не удаляет');
   const report = await registry.erase('u-a');
   assert.equal(report.complete, true);
-  assert.deepEqual(counts(report), [1, 2]);
+  assert.deepEqual(counts(report), [1, 2, 1]);
+  assert.deepEqual([styles.of('u-a'), styles.of('u-b')?.note], [null, 'Подробно']);
   assert.match(report.steps[0]!.notes[0]!, /отозвать их может только владелец/);
   assert.deepEqual(await store.accountsOf('u-a'), []);
   assert.deepEqual(
@@ -312,7 +318,7 @@ test('удаление аккаунта: ящики и письма владел
 
   // База не подключена — шаг честно падает.
   const broken = new AccountErasure();
-  registerMailErasure(broken, { sql: () => null });
+  registerMailErasure(broken, { sql: () => null, styles });
   assert.equal((await broken.erase('u-a')).complete, false);
 });
 

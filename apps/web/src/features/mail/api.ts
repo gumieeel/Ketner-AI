@@ -29,6 +29,12 @@ export interface MailDigestSettings {
   telegram: boolean;
 }
 
+/** Как владелец пишет письма: по ним Ketner подбирает манеру черновиков. */
+export interface MailStyle {
+  note: string;
+  samples: string[];
+}
+
 export interface MailCardState {
   available: boolean;
   /** Без тарифа письма приходят, но не разбираются. */
@@ -38,6 +44,7 @@ export interface MailCardState {
   agents: Array<{ id: string; name: string }>;
   accounts: MailAccountView[];
   digest: MailDigestSettings;
+  style: MailStyle;
 }
 
 async function request<T>(
@@ -99,5 +106,7 @@ export const mailApi = {
       method: 'PUT',
       body: { hour, ...browserTimeZone() },
     }),
+  /** Пустые заметка и примеры — Ketner их стирает. */
+  setStyle: (style: MailStyle) => request<MailStyle>('/style', { method: 'PUT', body: style }),
   disconnect: (id: string) => request<{ ok: true }>(one(id), { method: 'DELETE' }),
 };

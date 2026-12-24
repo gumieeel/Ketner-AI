@@ -34,6 +34,7 @@ const mailState = (extra: Partial<MailCardState> = {}): MailCardState => ({
   ],
   accounts: [],
   digest: { hour: 8, timeZone: 'Asia/Almaty', telegram: true },
+  style: { note: '', samples: [] },
   ...extra,
 });
 
@@ -246,5 +247,36 @@ describe('«Почта» на странице «Входящие» (docs/PRODUC
     expect(box('c@gmail.com').getByText(/Первые письма появятся/)).toBeVisible();
     expect(region.getByRole('alert')).toHaveTextContent('Без тарифа');
     expect(region.queryByRole('button', { name: /Подключить/ })).toBeNull();
+  });
+
+  it('как вы пишете: заметка и письма сохраняются, пустые поля не уходят, потом их можно стереть', async () => {
+    const state = mailState({ accounts: [account()] });
+    const calls = server(state, (call) => {
+      state.style = call.body as unknown as MailCardState['style'];
+      return json(200, state.style);
+    });
+    renderRoute('/inbox');
+    const card = within(await mail());
+    fireEvent.click(card.getByRole('button', { name: 'Показать свои письма' }));
+    fireEvent.change(card.getByLabelText('Заметка для Ketner'), { target: { value: 'Коротко' } });
+    fireEvent.change(card.getByLabelText('Ваше письмо 1'), { target: { value: 'Добрый день!' } });
+    for (let index = 0; index < 4; index += 1) {
+      fireEvent.click(card.getByRole('button', { name: 'Добавить ещё письмо' }));
+    }
+    expect(card.queryByRole('button', { name: 'Добавить ещё письмо' })).toBeNull();
+    fireEvent.click(card.getByRole('button', { name: 'Сохранить' }));
+    await card.findByText('Сохранено. Действует для новых черновиков.');
+    expect(actions(calls)).toEqual([
+      { method: 'PUT', path: '/style', body: { note: 'Коротко', samples: ['Добрый день!'] } },
+    ]);
+    await card.findByText('Черновики пишутся в вашей манере. Примеров писем: 1.');
+
+    fireEvent.click(card.getByRole('button', { name: 'Изменить' }));
+    expect(card.getByLabelText('Ваше письмо 1')).toHaveValue('Добрый день!');
+    fireEvent.change(card.getByLabelText('Заметка для Ketner'), { target: { value: '' } });
+    fireEvent.change(card.getByLabelText('Ваше письмо 1'), { target: { value: ' ' } });
+    fireEvent.click(card.getByRole('button', { name: 'Сохранить' }));
+    await card.findByText('Примеры стёрты. Черновики снова пишутся в обычном тоне.');
+    expect(actions(calls)[1]!.body).toEqual({ note: '', samples: [] });
   });
 });

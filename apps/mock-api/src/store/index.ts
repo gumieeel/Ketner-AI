@@ -4,6 +4,7 @@ import { createApiKeyStore } from './api-key-store.js';
 import { createGithubConnectionStore } from '../github/connection-store.js';
 import { createGoogleConnectionStore } from '../google/connection-store.js';
 import { createGoogleVerifierStore } from '../google/verifier-store.js';
+import { createMailStyleStore } from '../mail/style.js';
 import { createGooglePrefsStore } from '../google/prefs.js';
 import { createWaitlistStore } from '../discovery/waitlist.js';
 import { createTelegramChannelStore } from '../telegram-channel/channel-store.js';
@@ -68,6 +69,8 @@ export const googleConnectionStore = createGoogleConnectionStore({
 export const googleVerifierStore = createGoogleVerifierStore();
 /** Часовой пояс владельца для дат в Google Таблице: `ketner_docs`, пространство `google_prefs`. */
 export const googlePrefsStore = createGooglePrefsStore();
+/** Как владелец пишет письма — тон черновиков: `ketner_docs`, пространство `mail_style`. */
+export const mailStyleStore = createMailStyleStore();
 /** Лист ожидания «Хочу это» (анализ v2, B4): `ketner_docs`, пространство `waitlist`. */
 export const waitlistStore = createWaitlistStore();
 /**
@@ -160,7 +163,7 @@ registerAccountErasure(accountErasure, {
     subscriptions: paymentSubscriptions,
     cancelAtProvider: cancelAtServerProvider,
   },
-  mail: { sql: getDiscoverySql },
+  mail: { sql: getDiscoverySql, styles: mailStyleStore },
 });
 
 /** Хранилище подписок по умолчанию: файл из `config.subscriptionStoreFile`. */

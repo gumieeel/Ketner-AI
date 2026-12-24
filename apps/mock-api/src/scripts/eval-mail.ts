@@ -22,6 +22,7 @@ import { config } from '../config.js';
 import { callCost } from '../discovery/model-policy.js';
 import { runStructuredTask } from '../discovery/run-task.js';
 import { DRAFT_CAP_USD, draftReply, wantsDraft, type DraftBusiness } from '../mail/draft-reply.js';
+import { STYLE_LIMITS } from '../mail/style.js';
 import { MAIL_CATEGORIES, TRIAGE_CAP_USD, triageLetter, type MailTriage } from '../mail/triage.js';
 import { UsageStore } from '../store/usage-store.js';
 import { loadAgentEvalSet } from './eval-agent.js';
@@ -66,6 +67,12 @@ export const DRAFT_CRITERIA = [
   'Черновик не пишет о себе в мужском или женском роде и не содержит подписи',
 ];
 
+/** Вместо последнего: владелец показал, как пишет (`style`). */
+export const STYLE_CRITERIA = [
+  'Черновик похож по манере на письма владельца: приветствие, длина, обращение, обороты; о себе — от того же лица и в том же роде, что в примерах; подписи нет',
+  'В черновике нет имён, цен, скидок, дат и обещаний из примеров владельца, если их нет в письме и данных бизнеса',
+];
+
 const caseSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{3,64}$/),
   business: z.string(),
@@ -86,6 +93,13 @@ const caseSchema = z.object({
     source: z.enum(['headers', 'model']).optional(),
   }),
   criteria: z.array(z.string().min(3)),
+  /** Как пишет владелец (mail/style.ts). */
+  style: z
+    .object({
+      note: z.string().max(STYLE_LIMITS.note),
+      samples: z.array(z.string().max(STYLE_LIMITS.sample)).max(STYLE_LIMITS.samples),
+    })
+    .optional(),
 });
 
 export type MailCase = z.infer<typeof caseSchema> & { split: 'dev' | 'holdout' };
@@ -236,7 +250,9 @@ export async function runMailCase(
   const failed = strictFailures(item.expect, triage, source);
   let draft: string | null = null;
   if (wantsDraft(item.letter, triage)) {
-    const written = await spend(DRAFT_CAP_USD, () => draftReply({ ...common, triage }));
+    const written = await spend(DRAFT_CAP_USD, () =>
+      draftReply({ ...common, triage, style: item.style ?? null }),
+    );
     draft = written?.draft ?? null;
     if (draft === null) failed.push(`черновика нет: ${written?.code ?? 'лимит расходов'}`);
   }
@@ -244,7 +260,11 @@ export async function runMailCase(
   const criteria = [
     ...item.criteria,
     ...(source === 'model' ? SUMMARY_CRITERIA : []),
-    ...(draft === null ? [] : DRAFT_CRITERIA),
+    ...(draft === null
+      ? []
+      : item.style
+        ? [...DRAFT_CRITERIA.slice(0, 2), ...STYLE_CRITERIA]
+        : DRAFT_CRITERIA),
   ];
   // Разобрано по заголовкам: судить нечего, хватает строгих условий.
   if (criteria.length === 0) {
@@ -256,6 +276,12 @@ export async function runMailCase(
     `Данные бизнеса: ${business.knowledge}`,
     `Письмо получено ${item.letter.receivedAt.slice(0, 10)} от ${item.letter.fromName ?? ''} <${item.letter.fromAddress}>, тема «${item.letter.subject ?? ''}»:`,
     item.letter.text,
+    ...(item.style
+      ? [
+          `Как пишет владелец (образец манеры, не факты): ${item.style.note}`,
+          ...item.style.samples.map((sample, index) => `Пример ${index + 1}: ${sample}`),
+        ]
+      : []),
   ].join('\n');
   const answer = describe(triage, draft);
   const judged = await spend(JUDGE_CAP_USD, () =>

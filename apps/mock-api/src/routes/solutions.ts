@@ -119,7 +119,7 @@ import { ImageServiceError, type ImageService } from '../images/service.js';
 import { resolveChatIdentity } from '../services/chat-identity.js';
 import type { CreditService } from '../services/credits.js';
 import { CREDITS_PER_USD, EntitlementService } from '../services/entitlement.js';
-import { usageStore as defaultUsageStore } from '../store/index.js';
+import { mailStyleStore, usageStore as defaultUsageStore } from '../store/index.js';
 import type { SubscriptionStore } from '../store/subscription-store.js';
 import type { UsageStore } from '../store/usage-store.js';
 import type { UserStore } from '../store/user-store.js';
@@ -446,6 +446,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
         costGuard.check(usageStore, userId, { paid: tiers.tierOf(userId) !== null }),
       enabled: () => mailInboxEnabled(),
       allowed: mailInboxEnabledFor,
+      styleOf: (userId) => mailStyleStore.of(userId),
       tierAlert: (userId, decision) => tierAlerts.check(userId, decision),
       costAlert: (block) => costAlerts.notify(block),
     });
