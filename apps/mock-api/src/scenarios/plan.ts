@@ -167,8 +167,9 @@ export type PlannedStep =
   /** Готовый ответ на заявку: отправляет владелец (`isReadyReply`). */
   | { do: 'lead.reply'; key: string; write: string; lead: LeadFields }
   | { do: 'extract'; key: string; step: ScenarioStep & { do: 'extract' }; text: string | null }
+  | { do: 'ask'; key: string; step: ScenarioStep & { do: 'ask' } }
   | {
-      do: 'message.send' | 'ask' | 'decide' | 'booking.create' | 'booking.reminder' | 'reply.draft';
+      do: 'message.send' | 'decide' | 'booking.create' | 'booking.reminder' | 'reply.draft';
       key: string;
       step: ScenarioStep;
     };
@@ -238,6 +239,8 @@ function plan(
       const source = valueOf(fields, step.from);
       return { do: step.do, key, step, text: source === undefined ? null : String(source) };
     }
+    case 'ask':
+      return { do: step.do, key, step };
     default:
       return { do: step.do, key, step };
   }

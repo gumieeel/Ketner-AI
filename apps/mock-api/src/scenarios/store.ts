@@ -16,7 +16,9 @@
 import { newDraftId } from '../builder/draft-mode.js';
 import type { SqlRunner } from '../code/postgres-driver.js';
 import type { ActionId } from '../platform/risk.js';
+import type { AskStep } from './ask.js';
 import { parseScenario, type ScenarioSpec } from './format.js';
+import { nextStep } from './plan.js';
 
 const newId = (prefix: 'sc' | 'sr' | 'ac') => `${prefix}${newDraftId().slice(2)}`;
 
@@ -80,6 +82,11 @@ export interface ScenarioRun {
   stepKey: string | null;
   data: RunData;
   createdAt: string;
+}
+
+/** Запуск ждёт ответа клиента на этот шаг. */
+export interface AskingRun extends ScenarioRun {
+  step: AskStep;
 }
 
 export interface LeasedRun extends ScenarioRun {
@@ -506,12 +513,52 @@ export class ScenarioStore {
   }
 
   /** Ждать клиента, владельца или времени. `wakeAt` — когда проверить самому. */
-  async wait(run: LeasedRun, status: RunWaiting, wakeAt: string): Promise<boolean> {
+  async wait(
+    run: LeasedRun,
+    status: RunWaiting,
+    wakeAt: string,
+    data: RunData = run.data,
+  ): Promise<boolean> {
     return this.ifLeased(
       run,
-      `status = $4, wake_at = $5::timestamptz, lease_until = NULL, attempts = 0`,
-      [status, wakeAt],
+      `status = $4, wake_at = $5::timestamptz, data = $6::text::jsonb, lease_until = NULL,
+       attempts = 0`,
+      [status, wakeAt, JSON.stringify(data)],
     );
+  }
+
+  /** Запуск, который сейчас спрашивает клиента этого разговора; сценарий на паузе не спрашивает. */
+  async asking(userId: string, agentId: string, conversationId: string): Promise<AskingRun | null> {
+    const rows = await this.sql.query<Row>(
+      `SELECT ${RUN.replace(/\w+/g, 'r.$&')}, v.spec
+         FROM scenario_runs r
+         JOIN scenarios s ON s.id = r.scenario_id AND s.status = 'active' AND s.agent_id = $3
+         JOIN scenario_versions v
+           ON v.scenario_id = r.scenario_id AND v.number = r.scenario_version
+        WHERE r.conversation_id = $1 AND r.user_id = $2 AND r.status = 'waiting_customer'
+          AND r.wake_at > $4::timestamptz
+        ORDER BY r.created_at, s.created_at, s.id LIMIT 1`,
+      [conversationId, userId, agentId, this.at()],
+    );
+    const spec = rows[0] && specOf(rows[0].spec);
+    if (!spec) return null;
+    const run = toRun(rows[0]!);
+    const next = nextStep(spec, run.stepKey, run.data);
+    if (next.kind === 'done' || next.step.do !== 'ask') return null;
+    return { ...run, step: next.step.step };
+  }
+
+  /** Клиент ответил: сохранить поля; узнали всё — продолжить. `false` — уже не ждём. */
+  async answered(runId: string, data: RunData, complete: boolean): Promise<boolean> {
+    const rows = await this.sql.query(
+      `UPDATE scenario_runs
+          SET data = $2::text::jsonb, status = CASE WHEN $3::boolean THEN 'queued' ELSE status END,
+              wake_at = CASE WHEN $3::boolean THEN NULL ELSE wake_at END,
+              updated_at = $4::timestamptz
+        WHERE id = $1 AND status = 'waiting_customer' RETURNING id`,
+      [runId, JSON.stringify(data), complete, this.at()],
+    );
+    return rows.length > 0;
   }
 
   /** Завершить запуск. Действия, которые в нём так и не начали, больше не ждут. */

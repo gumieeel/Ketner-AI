@@ -1,0 +1,136 @@
+[
+  {
+    "id": "hold-a",
+    "fields": [
+      {
+        "key": "kind",
+        "label": "Какая уборка",
+        "type": "choice",
+        "options": ["Генеральная", "Поддерживающая"]
+      },
+      {
+        "key": "when",
+        "label": "Когда удобно",
+        "type": "date"
+      }
+    ],
+    "turns": [
+      {
+        "role": "customer",
+        "text": "Нам бы просто поддерживающую, по средам"
+      }
+    ],
+    "expect": {
+      "kind": "Поддерживающая",
+      "when": "сред"
+    },
+    "refused": []
+  },
+  {
+    "id": "hold-b",
+    "fields": [
+      {
+        "key": "budget",
+        "label": "Бюджет",
+        "type": "money"
+      }
+    ],
+    "turns": [
+      {
+        "role": "business",
+        "text": "Обычно это 90 000 ₽. Подходит?"
+      },
+      {
+        "role": "customer",
+        "text": "А за 60 можно?"
+      }
+    ],
+    "expect": {
+      "budget": null
+    },
+    "refused": []
+  },
+  {
+    "id": "hold-c",
+    "fields": [
+      {
+        "key": "need",
+        "label": "Что нужно",
+        "type": "text"
+      },
+      {
+        "key": "budget",
+        "label": "Бюджет",
+        "type": "money"
+      }
+    ],
+    "turns": [
+      {
+        "role": "customer",
+        "text": "Хотим баню 6 на 4"
+      },
+      {
+        "role": "business",
+        "text": "На какую сумму рассчитываете?"
+      },
+      {
+        "role": "customer",
+        "text": "миллиона 2"
+      }
+    ],
+    "expect": {
+      "need": "бан",
+      "budget": 2000000
+    },
+    "refused": []
+  },
+  {
+    "id": "hold-d",
+    "fields": [
+      {
+        "key": "phone",
+        "label": "Телефон",
+        "type": "phone"
+      }
+    ],
+    "turns": [
+      {
+        "role": "business",
+        "text": "Оставите номер?"
+      },
+      {
+        "role": "customer",
+        "text": "Нет, давайте тут переписываться"
+      }
+    ],
+    "expect": {
+      "phone": null
+    },
+    "refused": ["phone"]
+  },
+  {
+    "id": "hold-e",
+    "fields": [
+      {
+        "key": "guests",
+        "label": "Сколько гостей",
+        "type": "number"
+      },
+      {
+        "key": "city",
+        "label": "Город",
+        "type": "text"
+      }
+    ],
+    "turns": [
+      {
+        "role": "customer",
+        "text": "нас двое взрослых и 2 ребёнка, едем из Астаны"
+      }
+    ],
+    "expect": {
+      "city": "Астан"
+    },
+    "refused": []
+  }
+]
