@@ -162,9 +162,12 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
     base,
     on(async (request, response, store) => {
       const userId = request.user!.id;
-      const items = await store.list(userId);
+      const [items, week] = await Promise.all([store.list(userId), store.week(userId)]);
       response.json({
-        scenarios: items.map(summary),
+        scenarios: items.map((item) => ({
+          ...summary(item),
+          week: week.get(item.id) ?? { runs: 0, done: 0, failed: 0 },
+        })),
         active: {
           count: items.filter((item) => item.status === 'active').length,
           limit: deps.limitOf(userId),

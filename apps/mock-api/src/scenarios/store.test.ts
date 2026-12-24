@@ -355,3 +355,31 @@ test('разговор: перед удалением подробности д�
   const after = await store.action('u-a', action.id);
   assert.deepEqual([after?.status, after?.details], ['expired', {}]);
 });
+
+test('за неделю: пробы, чужое и старое не в счёт', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  const { time, store, active, start } = env;
+  const scenario = await active();
+  const act = async (key: string, status: 'done' | 'failed', mode: 'live' | 'trial' = 'live') => {
+    const run = (await start(scenario, key, mode))!;
+    const { action } = await store.beginAction({
+      run,
+      agentId: 'sol-a',
+      stepKey: 'row',
+      action: 'sheet.append_row',
+      details: {},
+    });
+    await store.settleAction(action.id, { status });
+  };
+  await act('form:old', 'done');
+  time.now += 8 * 24 * 60 * 60_000;
+  await act('form:1', 'done');
+  await act('form:2', 'failed');
+  await act('form:3', 'done', 'trial');
+  assert.deepEqual(
+    [...(await store.week('u-a'))],
+    [[scenario.id, { runs: 2, done: 1, failed: 1 }]],
+  );
+  assert.equal((await store.week('u-b')).size, 0);
+});

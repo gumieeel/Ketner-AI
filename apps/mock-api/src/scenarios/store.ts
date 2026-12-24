@@ -141,6 +141,14 @@ export function detailsJson(details: Record<string, unknown>): string {
   return short;
 }
 
+export interface WeekStats {
+  /** Сколько раз сработал. */
+  runs: number;
+  done: number;
+  /** Не получилось или неизвестно, получилось ли. */
+  failed: number;
+}
+
 /** Чем закончилось действие. */
 export interface ActionOutcome {
   status: 'done' | 'failed' | 'unknown';
@@ -274,6 +282,41 @@ export class ScenarioStore {
       [userId],
     );
     return rows.map(toScenario);
+  }
+
+  /**
+   * Что сделали сценарии за неделю: посчитанные строки, пробы не в счёт. Сценария нет в ответе —
+   * ничего не было.
+   */
+  async week(userId: string): Promise<Map<string, WeekStats>> {
+    const since = this.at(-7 * 24 * 60 * 60_000);
+    const stats = new Map<string, WeekStats>();
+    const of = (id: unknown) => {
+      const found = stats.get(String(id)) ?? { runs: 0, done: 0, failed: 0 };
+      stats.set(String(id), found);
+      return found;
+    };
+    const runs = await this.sql.query<Row>(
+      `SELECT scenario_id, count(*)::int AS runs FROM scenario_runs
+        WHERE user_id = $1 AND mode = 'live' AND created_at >= $2::timestamptz
+        GROUP BY scenario_id`,
+      [userId, since],
+    );
+    for (const row of runs) of(row.scenario_id).runs = Number(row.runs);
+    const actions = await this.sql.query<Row>(
+      `SELECT scenario_id,
+              (count(*) FILTER (WHERE status = 'done'))::int AS done,
+              (count(*) FILTER (WHERE status IN ('failed', 'unknown')))::int AS failed
+         FROM ai_actions
+        WHERE user_id = $1 AND NOT trial AND scenario_id IS NOT NULL
+          AND created_at >= $2::timestamptz
+        GROUP BY scenario_id`,
+      [userId, since],
+    );
+    for (const row of actions) {
+      Object.assign(of(row.scenario_id), { done: Number(row.done), failed: Number(row.failed) });
+    }
+    return stats;
   }
 
   /** `null` — нет такой версии у владельца или её словаря больше нет. */

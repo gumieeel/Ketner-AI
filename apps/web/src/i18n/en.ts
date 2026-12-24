@@ -4227,4 +4227,7 @@ export const en: Record<TranslationKey, string> = {
   'scenarios.action.why.crmUnpaid': 'amoCRM is not paid for, so it does not accept new deals.',
   'scenarios.action.why.noteMissing':
     'The note was not added to the deal. Add it in amoCRM yourself.',
+  'scenarios.week': 'This week: runs {runs}, actions {done}',
+  'scenarios.week.failed': ', failed {failed}',
+  'scenarios.week.none': 'Has not run this week.',
 };

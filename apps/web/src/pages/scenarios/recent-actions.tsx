@@ -5,6 +5,7 @@ import { useTranslation, type TranslationKey } from '@/i18n';
 import { ActionCard } from './parts';
 
 const SHOWN = 3;
+const ALL = 'self-start text-[14px] text-text underline underline-offset-4';
 
 /**
  * Первые строки журнала на другом экране: «Ждут вас» в списке, «Что сделал» в сценарии. Нечего
@@ -15,11 +16,14 @@ export function RecentActions({
   scenario,
   waiting = false,
   names,
+  open,
 }: {
   title: TranslationKey;
   scenario?: string;
   waiting?: boolean;
   names?: ReadonlyMap<string, string>;
+  /** Mini App: адрес сайта открывается во внешнем браузере. */
+  open?: (path: string) => void;
 }) {
   const { t } = useTranslation();
   const [actions, setActions] = useState<ScenarioAction[]>([]);
@@ -40,6 +44,7 @@ export function RecentActions({
     ...(scenario ? { scenario } : {}),
     ...(waiting ? { waiting: '1' } : {}),
   });
+  const path = `/scenarios/journal?${query.toString()}`;
   return (
     <section aria-label={t(title)} className="mt-8 flex flex-col gap-3">
       <h2 className="text-[18px] font-medium text-text">{t(title)}</h2>
@@ -50,14 +55,15 @@ export function RecentActions({
           scenarioName={action.scenarioId ? names?.get(action.scenarioId) : undefined}
         />
       ))}
-      {actions.length > SHOWN ? (
-        <Link
-          to={`/scenarios/journal?${query.toString()}`}
-          className="self-start text-[14px] text-text underline underline-offset-4"
-        >
+      {actions.length <= SHOWN ? null : open ? (
+        <button type="button" className={ALL} onClick={() => open(path)}>
+          {t('scenarios.journal.showAll')}
+        </button>
+      ) : (
+        <Link to={path} className={ALL}>
           {t('scenarios.journal.showAll')}
         </Link>
-      ) : null}
+      )}
     </section>
   );
 }

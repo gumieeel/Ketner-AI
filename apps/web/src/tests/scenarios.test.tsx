@@ -115,7 +115,13 @@ function stubServer(
         });
       case 'GET /scenarios':
         return reply({
-          body: { scenarios: options.items ?? [], active: { count: 0, limit: 1 } },
+          body: {
+            scenarios: (options.items ?? []).map((item) => ({
+              week: { runs: 0, done: 0, failed: 0 },
+              ...item,
+            })),
+            active: { count: 0, limit: 1 },
+          },
         });
       case 'GET /scenarios/starters':
         return reply({ body: { starters: [{ id: 'site_leads', ...view() }] } });
@@ -432,5 +438,17 @@ describe('Сценарии', () => {
     expect(card.querySelector('img')).toBeNull();
     expect(within(card).getByRole('link', { name: 'Открыть сделку' })).toBeInTheDocument();
     expect(within(card).getByRole('button', { name: 'Закрыть сделку' })).toBeInTheDocument();
+  });
+
+  it('за неделю: числа с сервера; работает, но не срабатывал — сказано прямо', async () => {
+    const worked = { ...summary({ status: 'active' }), week: { runs: 14, done: 22, failed: 1 } };
+    stubServer({
+      items: [worked, summary({ id: 'sc2', status: 'active' }), summary({ id: 'sc3' })],
+    });
+    renderRoute('/scenarios');
+    expect(await screen.findByText(/За неделю: запусков 14, действий 22/)).toHaveTextContent(
+      'не получилось 1',
+    );
+    expect(screen.getAllByText('За неделю не срабатывал.')).toHaveLength(1);
   });
 });

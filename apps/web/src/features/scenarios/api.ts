@@ -59,6 +59,11 @@ export interface ScenarioDraft {
   question: { text: string; options: string[] } | null;
 }
 
+/** Строка списка: сценарий и что он сделал за неделю. */
+export interface ScenarioListItem extends ScenarioSummary {
+  week: { runs: number; done: number; failed: number };
+}
+
 export type ActionStatus =
   | 'waiting_owner'
   | 'scheduled'
@@ -113,7 +118,7 @@ const send = (method: string, body?: unknown): RequestInit => ({
 const call = <T>(path: string, init?: RequestInit) => callApi<T>(`/scenarios${path}`, init);
 
 export const scenariosApi = {
-  list: () => call<{ scenarios: ScenarioSummary[]; active: { count: number; limit: number } }>(''),
+  list: () => call<{ scenarios: ScenarioListItem[]; active: { count: number; limit: number } }>(''),
   starters: (language: Language) =>
     call<{ starters: Array<ScenarioView & { id: string }> }>(`/starters?language=${language}`),
   /** Собрать по описанию; с `current` — изменить готовый. */

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { buttonClasses } from '@/components/ui/button-classes';
 import { Spinner } from '@/components/ui/spinner';
-import { isClosed, scenariosApi, type ScenarioSummary } from '@/features/scenarios/api';
+import { isClosed, scenariosApi, type ScenarioListItem } from '@/features/scenarios/api';
 import { useTranslation } from '@/i18n';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
@@ -20,7 +20,7 @@ export function ScenariosPage() {
 
 function ScenarioList() {
   const { t } = useTranslation();
-  const [items, setItems] = useState<ScenarioSummary[] | null>(null);
+  const [items, setItems] = useState<ScenarioListItem[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
     scenariosApi.list().then(({ scenarios }) => setItems(scenarios), setError);
@@ -73,6 +73,7 @@ function ScenarioList() {
                     {t(`scenarios.paused.${item.pausedReason}`)}
                   </span>
                 ) : null}
+                <Week item={item} />
               </Link>
             </li>
           ))}
@@ -94,6 +95,24 @@ function ScenarioList() {
         </div>
       ) : null}
     </Page>
+  );
+}
+
+/** За неделю — только посчитанное: запуски, сделанное и неудачи. */
+function Week({ item: { status, week } }: { item: ScenarioListItem }) {
+  const { t } = useTranslation();
+  if (week.runs === 0 && week.done === 0 && week.failed === 0) {
+    return status === 'active' ? (
+      <span className="w-full text-[14px] text-muted">{t('scenarios.week.none')}</span>
+    ) : null;
+  }
+  return (
+    <span className="w-full text-[14px] text-muted">
+      {t('scenarios.week', { runs: week.runs, done: week.done })}
+      {week.failed > 0 ? (
+        <span className="text-danger">{t('scenarios.week.failed', { failed: week.failed })}</span>
+      ) : null}
+    </span>
   );
 }
 
