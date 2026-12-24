@@ -279,14 +279,46 @@ const cellsOf = (value: unknown): SheetCell[] =>
     ? value.filter((item) => typeof item === 'string' || typeof item === 'number')
     : [];
 
+/** Сколько ждать, пока закончится другая отмена в этом сценарии. */
+const UNDO_WAITS = 20;
+const UNDO_WAIT_MS = 300;
+
 /** «Убрать строку» (раздел 6). Строку уже убрали руками — тоже «отменено». */
 export async function undoAction(
-  deps: Pick<ScenarioActionDeps, 'sheets' | 'fetchImpl' | 'now'> & { store: ScenarioStore },
+  deps: UndoDeps,
   userId: string,
   actionId: string,
 ): Promise<UndoResult> {
-  const action = await deps.store.action(userId, actionId);
+  const { store } = deps;
+  const action = await store.action(userId, actionId);
   if (!action || !undoable(action, deps.now?.() ?? Date.now())) return { result: 'not_available' };
+  for (let waits = 0; ; waits += 1) {
+    const claim = await store.claimUndo(userId, actionId);
+    if (claim === 'claimed') break;
+    if (claim === 'not_available') {
+      // Второе нажатие дождалось первого: строка убрана.
+      const undone = (await store.action(userId, actionId))?.status === 'undone';
+      return { result: undone && waits > 0 ? 'undone' : 'not_available' };
+    }
+    if (waits === UNDO_WAITS) return { result: 'failed', code: 'busy' };
+    // Со случайной добавкой: двое, уступившие друг другу, не столкнутся снова.
+    await new Promise((resolve) => setTimeout(resolve, UNDO_WAIT_MS * (0.5 + Math.random())));
+  }
+  let removed: UndoResult;
+  try {
+    removed = await removeRow(deps, userId, action);
+  } catch (error) {
+    await store.releaseUndo(userId, actionId);
+    throw error;
+  }
+  if (removed.result === 'undone') await store.undone(userId, actionId);
+  else await store.releaseUndo(userId, actionId);
+  return removed;
+}
+
+type UndoDeps = Pick<ScenarioActionDeps, 'sheets' | 'fetchImpl' | 'now'> & { store: ScenarioStore };
+
+async function removeRow(deps: UndoDeps, userId: string, action: AiAction): Promise<UndoResult> {
   const target = action.targetRef!;
   const removed = await deps.sheets.withSheet(userId, async ({ accessToken, spreadsheetId }) => {
     try {
@@ -312,9 +344,7 @@ export async function undoAction(
   if (!removed.ok) return { result: 'failed', code: removed.code };
   if (removed.value === 'old_sheet') return { result: 'failed', code: 'old_sheet' };
   if (removed.value === 'changed') return { result: 'changed', url: action.targetUrl };
-  return (await deps.store.undone(userId, actionId))
-    ? { result: 'undone' }
-    : { result: 'not_available' };
+  return { result: 'undone' };
 }
 
 /** Можно ли сейчас отменить — для кнопки в журнале. */

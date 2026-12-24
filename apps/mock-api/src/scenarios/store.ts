@@ -190,6 +190,9 @@ const toAction = (row: Row): AiAction => ({
   createdAt: iso(row.created_at)!,
 });
 
+/** Дольше самой долгой отмены: пять обращений к Google по 20 секунд. */
+const UNDO_LEASE_MS = 3 * 60_000;
+
 export class ScenarioStore {
   constructor(
     private readonly sql: SqlRunner,
@@ -737,14 +740,54 @@ export class ScenarioStore {
     return rows.map(toAction);
   }
 
-  /** Отменено: срок отмены ещё не прошёл. `false` — отменить нельзя или уже отменили. */
+  /**
+   * Занять отмену до обращения к Google или CRM. Два нажатия сразу нашли бы одну и ту же строку
+   * таблицы и удалили бы по номеру: второе — уже соседнюю. Поэтому и отмены разных строк одного
+   * сценария идут по одной. Отметка живёт `UNDO_LEASE_MS`: сервер упал — отмену можно повторить.
+   */
+  async claimUndo(userId: string, id: string): Promise<'claimed' | 'busy' | 'not_available'> {
+    const claimed = await this.sql.query<Row>(
+      `UPDATE ai_actions
+          SET details = details || jsonb_build_object('undoing', $4::text),
+              updated_at = $3::timestamptz
+        WHERE id = $1 AND user_id = $2 AND status = 'done' AND undo <> 'none'
+          AND undo_until > $3::timestamptz
+          AND coalesce((details->>'undoing')::timestamptz <= $3::timestamptz, true)
+        RETURNING scenario_id`,
+      [id, userId, this.at(), this.at(UNDO_LEASE_MS)],
+    );
+    if (!claimed[0]) {
+      const action = await this.action(userId, id);
+      return action?.status === 'done' && action.details.undoing ? 'busy' : 'not_available';
+    }
+    // Своя отметка уже видна всем: из двух одновременных отмен хотя бы одна увидит другую.
+    const others = await this.sql.query<Row>(
+      `SELECT id FROM ai_actions
+        WHERE user_id = $1 AND scenario_id = $2 AND id <> $3 AND status = 'done'
+          AND (details->>'undoing')::timestamptz > $4::timestamptz LIMIT 1`,
+      [userId, claimed[0].scenario_id, id, this.at()],
+    );
+    if (others.length === 0) return 'claimed';
+    await this.releaseUndo(userId, id);
+    return 'busy';
+  }
+
+  /** Не отменили: строку меняли или сервис не ответил. Можно пробовать снова. */
+  async releaseUndo(userId: string, id: string): Promise<void> {
+    await this.sql.query(
+      `UPDATE ai_actions SET details = details - 'undoing', updated_at = $3::timestamptz
+        WHERE id = $1 AND user_id = $2 AND status = 'done'`,
+      [id, userId, this.at()],
+    );
+  }
+
+  /** Отменено. Срок проверен, когда отмену заняли (`claimUndo`). `false` — уже отменили. */
   async undone(userId: string, id: string): Promise<boolean> {
     const rows = await this.sql.query(
       `UPDATE ai_actions
           SET status = 'undone', undone_at = $3::timestamptz, counted = false,
-              updated_at = $3::timestamptz
-        WHERE id = $1 AND user_id = $2 AND status = 'done' AND undo <> 'none'
-          AND undo_until > $3::timestamptz RETURNING id`,
+              details = details - 'undoing', updated_at = $3::timestamptz
+        WHERE id = $1 AND user_id = $2 AND status = 'done' AND undo <> 'none' RETURNING id`,
       [id, userId, this.at()],
     );
     return rows.length > 0;
