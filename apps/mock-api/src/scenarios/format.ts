@@ -347,7 +347,9 @@ export function checkScenario(spec: ScenarioSpec): SpecIssue[] {
         add(
           later ? 'field_not_ready' : 'unknown_field',
           `${path}.${at}`,
-          later ? `${ref} is not known at this step yet` : `unknown field: ${ref}`,
+          later
+            ? `${ref} is not known at this step yet`
+            : `unknown field: ${ref}, known: ${[...known.keys()].join(', ')}`,
         );
       }
     }

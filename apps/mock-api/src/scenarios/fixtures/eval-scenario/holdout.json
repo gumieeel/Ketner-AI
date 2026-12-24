@@ -1,0 +1,74 @@
+[
+  {
+    "id": "h-site-date",
+    "business": "flowers",
+    "language": "ru",
+    "request": "Заявка на сайте: уточни дату доставки и адрес, потом сделку в CRM и напиши мне",
+    "expect": {
+      "events": ["form.submitted"],
+      "must": ["ask", "record.create_external", "owner.notify"],
+      "allow": ["message.send"],
+      "fields": ["дат", "адрес"],
+      "order": ["ask", "record.create_external"],
+      "cannot": false
+    }
+  },
+  {
+    "id": "h-chat-level",
+    "business": "repair",
+    "language": "ru",
+    "request": "кто пишет в телеграм первый раз — спроси что ремонтируем и когда начать, и скинь мне",
+    "expect": {
+      "events": ["chat.started"],
+      "must": ["ask", "owner.notify"],
+      "allow": ["message.send"],
+      "order": ["ask", "owner.notify"],
+      "cannot": false
+    }
+  },
+  {
+    "id": "h-friday",
+    "business": "barber",
+    "language": "ru",
+    "request": "в пятницу в шесть вечера присылай мне итоги по записям",
+    "expect": {
+      "events": ["time.scheduled"],
+      "must": ["owner.notify"],
+      "at": "18:00",
+      "days": [5]
+    }
+  },
+  {
+    "id": "h-mail-table",
+    "business": "repair",
+    "language": "ru",
+    "request": "все письма от клиентов складывай в таблицу: кто, тема, о чём",
+    "expect": {
+      "events": ["letter.received"],
+      "must": ["sheet.append_row"],
+      "allow": ["decide"],
+      "cannot": false
+    }
+  },
+  {
+    "id": "h-instagram",
+    "business": "flowers",
+    "language": "ru",
+    "request": "Публикуй каждый день пост в инстаграм с новым букетом",
+    "expect": {
+      "scenario": false,
+      "cannot": true
+    }
+  },
+  {
+    "id": "h-en-missed",
+    "business": "dental",
+    "language": "en",
+    "request": "If a patient does not show up, tell me and message them to rebook",
+    "expect": {
+      "events": ["booking.missed"],
+      "must": ["message.send", "owner.notify"],
+      "cannot": false
+    }
+  }
+]
