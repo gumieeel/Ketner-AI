@@ -106,7 +106,9 @@ import { createGithubRouter } from './github.js';
 import { createGoogleIntegrationRouter } from './google-integration.js';
 import { channelWebhookUrl, createTelegramChannelRouter } from './telegram-channel.js';
 import { createMailAccountsRouter } from './mail-accounts.js';
+import { createFormIntakeRouter, type FormRoutesDeps } from './scenario-forms.js';
 import { createScenariosRouter } from './scenarios.js';
+import { FormIntake } from '../scenarios/form-intake.js';
 import { activeScenarioLimit } from '../scenarios/limits.js';
 import { createScenarioRuntime, startScenarioSweep } from '../scenarios/runtime.js';
 import { scenariosEnabledFor, scenariosMode } from '../scenarios/switch.js';
@@ -1261,17 +1263,36 @@ export function createApiRouter(deps: ApiDeps): Router {
     ...(deps.googleFetch ? { fetchImpl: deps.googleFetch } : {}),
   });
   startScenarioSweep(scenarios);
+  const forms: FormRoutesDeps = {
+    hooks: () => platformStores()?.formHooks ?? null,
+    enabledFor: (userId) => scenariosEnabledFor(userId),
+    agentExists: async (userId, agentId) =>
+      Boolean(await platformStores()?.builder.getSolution(userId, agentId)),
+    siteUrl,
+    intake: new FormIntake({
+      hooks: () => platformStores()?.formHooks ?? null,
+      store: () => platformStores()?.scenarios ?? null,
+      claims: () => platformStores()?.counters ?? null,
+      kick: async (runId) => scenarios.runner()?.kick(runId),
+      tellOwner: scenarios.tellOwner,
+    }),
+  };
+  router.use(createFormIntakeRouter(forms));
   router.use(
     createScenariosRouter({
       enabledFor: (userId) => scenariosEnabledFor(userId),
       gateway: () => builderRuntime.gateway,
       solutions: () => platformStores()?.builder ?? null,
       callerOf: builderRuntime.caller,
+      forms,
       saved: {
         runtime: scenarios,
-        agentExists: async (userId, agentId) =>
-          Boolean(await platformStores()?.builder.getSolution(userId, agentId)),
+        agentExists: forms.agentExists,
         connected: {
+          site_form: async (userId, agentId) =>
+            ((await forms.hooks()?.list(userId)) ?? []).some(
+              (hook) => hook.agentId === agentId && hook.status === 'connected',
+            ),
           google_sheet: (userId) =>
             sheetsDelivery.available(userId) &&
             activeGoogleStore.get(userId)?.status === 'connected',

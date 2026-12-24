@@ -22,6 +22,7 @@ import { REQUEST_CHARS, buildScenario } from '../scenarios/build.js';
 import { parseScenario, type ScenarioSpec } from '../scenarios/format.js';
 import { STARTER_IDS, starterScenario } from '../scenarios/starters.js';
 import type { Language } from '../types.js';
+import { addFormRoutes, type FormRoutesDeps } from './scenario-forms.js';
 import {
   addSavedScenarioRoutes,
   scenarioView,
@@ -39,6 +40,8 @@ export interface ScenariosRouterDeps {
   callerOf: (userId: string) => TaskCaller | null;
   /** Сохранённые сценарии и журнал. */
   saved?: SavedScenariosDeps;
+  /** Адреса для заявок с форм. */
+  forms?: FormRoutesDeps;
   now?: () => number;
 }
 
@@ -170,6 +173,8 @@ export function createScenariosRouter(deps: ScenariosRouterDeps): Router {
     }
   });
 
+  // Раньше `/:id`: «forms» — не id сценария.
+  if (deps.forms) addFormRoutes(router, deps.forms);
   if (deps.saved) addSavedScenarioRoutes(router, deps.saved);
   return router;
 }

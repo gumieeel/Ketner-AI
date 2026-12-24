@@ -35,6 +35,8 @@ export interface ScenarioRuntime {
   handlers: ActionHandlers;
   store(): ScenarioStore | null;
   runner(): ScenarioRunner | null;
+  /** Сообщение владельцу обычным текстом. `false` — не дошло ни одним каналом. */
+  tellOwner(userId: string, subject: string, text: string): Promise<boolean>;
   undo(userId: string, actionId: string): Promise<UndoResult>;
   sweep(): Promise<void>;
 }
@@ -46,7 +48,7 @@ export function createScenarioRuntime(deps: ScenarioRuntimeDeps): ScenarioRuntim
   let purgedAt = 0;
 
   /** Telegram, а если он не привязан или не принял — письмо. */
-  const tell = async (userId: string, subject: string, text: string) => {
+  const tell = async (userId: string, subject: string, text: string): Promise<boolean> => {
     const { telegram, ...mail } = deps.notice;
     if (telegram?.canNotify(userId)) {
       const html = `<b>${escapeHtml(subject)}</b>\n${escapeHtml(text)}`;
@@ -54,9 +56,10 @@ export function createScenarioRuntime(deps: ScenarioRuntimeDeps): ScenarioRuntim
         () => true,
         () => false,
       );
-      if (sent) return;
+      if (sent) return true;
     }
-    await sendOwnerNotice(mail, userId, '[scenarios]', { subject, text });
+    const { email } = await sendOwnerNotice(mail, userId, '[scenarios]', { subject, text });
+    return email === 'sent';
   };
   const link = () => `${deps.siteUrl()}/solutions`;
 
@@ -102,6 +105,7 @@ export function createScenarioRuntime(deps: ScenarioRuntimeDeps): ScenarioRuntim
     handlers,
     store: deps.store,
     runner,
+    tellOwner: tell,
     async undo(userId, actionId) {
       const store = deps.store();
       if (!store) return { result: 'failed', code: 'unavailable' };

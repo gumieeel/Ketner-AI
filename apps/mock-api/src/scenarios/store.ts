@@ -550,6 +550,15 @@ export class ScenarioStore {
       : null;
   }
 
+  /** Приходило ли сценарию событие с этим ключом. */
+  async eventSeen(scenarioId: string, eventKey: string): Promise<boolean> {
+    const rows = await this.sql.query(
+      `SELECT 1 FROM scenario_runs WHERE scenario_id = $1 AND mode = 'live' AND event_key = $2`,
+      [scenarioId, eventKey],
+    );
+    return rows.length > 0;
+  }
+
   /** Проб аккаунта за сутки. */
   async trialsToday(userId: string): Promise<number> {
     const [row] = await this.sql.query<Row>(
