@@ -298,7 +298,7 @@ describe('правовые страницы и контакты', () => {
           /Ваш личный Telegram — .*Личный чат исключается, и его текст мы не сохраняем/,
           /личного Telegram и письма из подключённой почты получают только те поставщики моделей, которые не хранят запросы и не обучаются/,
           /текст письма хранится 30 дней .*разбор и черновик — 180 дней/,
-          /отключаете ящик, пароль приложения стирается сразу/,
+          /отключаете ящик, пароль приложения стирается сразу.*«Удалить письма».*запись без отправителя и текста.*Адрес отключённого ящика хранится/,
         ],
       ],
       [
@@ -308,7 +308,7 @@ describe('правовые страницы и контакты', () => {
           /Your personal Telegram — .*personal chat is excluded, and we do not keep its text/,
           /personal Telegram, and emails from a connected mailbox, are sent only to model providers that do not keep requests or train/,
           /text of an email is kept for 30 days .*the draft for 180 days/,
-          /disconnect the mailbox, the app password is erased at once/,
+          /disconnect the mailbox, the app password is erased at once.*“Delete emails”.*a record without the sender or text.*address of a disconnected mailbox is kept/,
         ],
       ],
     ] as const) {

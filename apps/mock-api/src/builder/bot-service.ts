@@ -15,6 +15,7 @@ import { opsMonitor } from '../ops/runtime.js';
 import type { FollowupTurn } from './followup-writer.js';
 import type { PersonalVerdict } from './personal-check.js';
 import { randomUUID } from 'node:crypto';
+import { withNoTraining } from '../ai/no-training.js';
 import { leadNotifyOf } from './lead-notify.js';
 import { modelsChanged } from './auto-check.js';
 import { botSolutionSpec } from './bot-spec.js';
@@ -647,7 +648,8 @@ export class BotService {
   /**
    * Проверка «личное» перед первым ответом в новом личном чате владельца (Telegram Business, шаг
    * 1c-2b). `verdict: null` — агент выключен (`code: 'no_agent'`), модель не ответила или ответ не
-   * прочитался: чат не берётся и не исключается.
+   * прочитался: чат не берётся и не исключается. Модель — без обучения на запросах: текст может быть
+   * личным.
    */
   async checkBusinessChat(
     solution: Solution,
@@ -658,23 +660,25 @@ export class BotService {
     const owner = this.deps.owner(solution.ownerId);
     if (!config || !owner || solution.status !== 'active')
       return { verdict: null, code: 'no_agent' };
-    const checked = await this.deps.builder.personalCheck(
-      {
-        userId: owner.userId,
-        plan: owner.plan,
-        ...(owner.email ? { email: owner.email } : {}),
-        isVip: owner.isVip,
-        anonymous: false,
-        language: config.language,
-      },
-      { taskId, agentName: config.name || solution.name, purpose: config.purpose, text },
+    const checked = await withNoTraining(() =>
+      this.deps.builder.personalCheck(
+        {
+          userId: owner.userId,
+          plan: owner.plan,
+          ...(owner.email ? { email: owner.email } : {}),
+          isVip: owner.isVip,
+          anonymous: false,
+          language: config.language,
+        },
+        { taskId, agentName: config.name || solution.name, purpose: config.purpose, text },
+      ),
     );
     return { verdict: checked.verdict, code: checked.code };
   }
 
   /**
    * Фраза напоминания по разговору (шаг 1e-3b); `null` — берётся шаблон. Сбой модели напоминанию не
-   * мешает; причина — в `code`, без текста.
+   * мешает; причина — в `code`, без текста. Разговор — из личного чата: без обучения на запросах.
    */
   async followupLine(
     solution: Solution,
@@ -685,22 +689,24 @@ export class BotService {
     const config = await this.activeConfig(solution);
     const owner = this.deps.owner(solution.ownerId);
     if (!config || !owner) return { line: null, code: 'no_agent' };
-    const written = await this.deps.builder.followupLine(
-      {
-        userId: owner.userId,
-        plan: owner.plan,
-        ...(owner.email ? { email: owner.email } : {}),
-        isVip: owner.isVip,
-        anonymous: false,
-        language,
-      },
-      {
-        taskId,
-        language,
-        agentName: config.name || solution.name,
-        purpose: config.purpose,
-        turns,
-      },
+    const written = await withNoTraining(() =>
+      this.deps.builder.followupLine(
+        {
+          userId: owner.userId,
+          plan: owner.plan,
+          ...(owner.email ? { email: owner.email } : {}),
+          isVip: owner.isVip,
+          anonymous: false,
+          language,
+        },
+        {
+          taskId,
+          language,
+          agentName: config.name || solution.name,
+          purpose: config.purpose,
+          turns,
+        },
+      ),
     );
     return { line: written.line, code: written.code };
   }

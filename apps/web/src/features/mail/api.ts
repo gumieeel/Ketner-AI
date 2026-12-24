@@ -43,6 +43,8 @@ export interface MailCardState {
   max: number;
   agents: Array<{ id: string; name: string }>;
   accounts: MailAccountView[];
+  /** Писем, оставшихся от отключённых ящиков. */
+  leftover: number;
   digest: MailDigestSettings;
   style: MailStyle;
 }
@@ -108,5 +110,7 @@ export const mailApi = {
     }),
   /** Пустые заметка и примеры — Ketner их стирает. */
   setStyle: (style: MailStyle) => request<MailStyle>('/style', { method: 'PUT', body: style }),
+  /** Стереть письма отключённых ящиков, не дожидаясь срока хранения. */
+  eraseLetters: () => request<{ erased: number }>('/letters', { method: 'DELETE' }),
   disconnect: (id: string) => request<{ ok: true }>(one(id), { method: 'DELETE' }),
 };

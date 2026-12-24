@@ -34,6 +34,7 @@
 | Удаление аккаунта: что удаляется                                                     | `platform/account-erasure-setup.ts` (реестр) + `UNREGISTERED_ACCOUNT_DATA` (вручную, скрипт поддержки)                 |
 | Почта: текст письма 30 дней, разбор 180 дней                                         | `mail/mail-store.ts`, `MAIL_BODY_DAYS`, `MAIL_ROW_DAYS`; `mail/mail-sweep.ts`, `purge` раз в сутки                     |
 | Почта: только чтение, «прочитано» не меняется, первые три дня                        | `mail/mailbox.ts` (`EXAMINE`, `BODY.PEEK`, `FIRST_READ_DAYS`)                                                          |
+| Почта: «Удалить письма» — запись без отправителя и текста для счёта тарифа           | `mail/mail-store.ts`, `eraseLeftover`, `countTriaged`                                                                  |
 | Почта: отключение стирает пароль; аккаунт — ящики, письма и примеры                  | `mail/mail-store.ts`, `disconnect`; `mail/erasure.ts`                                                                  |
 | Личный Telegram: личный чат исключается без текста, у своих сообщений — только время | `telegram/business-replies.ts`; `builder/personal-check.ts`                                                            |
 | Личный Telegram и почта — только провайдерам без обучения                            | `ai/no-training.ts`: `telegram/business-replies.ts`, `builder/bot-service.ts`, `mail/triage.ts`, `mail/draft-reply.ts` |
