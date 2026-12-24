@@ -181,3 +181,33 @@ test('готовые сценарии проходят до конца, даже
     }
   }
 });
+
+test('сделка из разговора: контакт — тот, что клиент назвал сценарию', () => {
+  const chat: ScenarioSpec = {
+    schemaVersion: 1,
+    name: 'Чат',
+    event: { type: 'chat.started' },
+    steps: [
+      {
+        key: 'ask',
+        do: 'ask',
+        fields: [
+          { key: 'need', label: 'Что нужно', type: 'text' },
+          { key: 'phone', label: 'Телефон', type: 'phone' },
+        ],
+        giveUpAfterHours: 24,
+      },
+      { key: 'deal', do: 'record.create_external', title: '{event.name}', approval: 'auto' },
+    ],
+  };
+  const contact = (fields: RunFields) => {
+    const next = nextStep(chat, 'ask', fields);
+    assert.ok(next.kind === 'step' && next.step.do === 'record.create_external');
+    return next.step.lead.contact;
+  };
+  assert.equal(
+    contact({ 'ask.phone': '+7 700 000-00-00', 'ask.need': 'стрижка' }),
+    '+7 700 000-00-00',
+  );
+  assert.equal(contact({ 'ask.need': 'стрижка' }), null);
+});

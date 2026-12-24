@@ -188,9 +188,14 @@ function plan(
     const value = valueOf(fields, ref);
     return value === undefined ? null : String(value);
   };
+  // В разговоре контакта сначала нет: его узнаёт шаг «узнать у клиента».
+  const asked = [...known].find(
+    ([ref, field]) =>
+      !ref.startsWith('event.') && ['phone', 'email'].includes(field.type) && text(ref),
+  );
   const lead: LeadFields = {
     name: text('event.name'),
-    contact: text('event.contact'),
+    contact: text('event.contact') ?? (asked ? text(asked[0]) : null),
     question: text('event.question'),
   };
   if (step.do === 'message.send' && isReadyReply(step, spec.event.type)) {

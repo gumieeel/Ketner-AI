@@ -3,6 +3,7 @@
  * сохранение, проба, включение и журнал в routes/scenarios-saved.ts.
  *
  *   GET  /api/scenarios/starters — готовые сценарии словами
+ *   GET  /api/scenarios/suggested — что поручить по последнему готовому анализу (или `analysis`)
  *   POST /api/scenarios/draft    — собрать по описанию (`request`) или изменить (`current`)
  *
  * Только вошедшему владельцу, которому сценарии открыты (scenarios/switch.ts). Описание владельца в
@@ -15,11 +16,13 @@ import { z } from 'zod';
 import type { AIGateway } from '../ai/gateway.js';
 import type { BuilderStore } from '../builder/store.js';
 import type { TaskCaller } from '../discovery/run-task.js';
+import type { DiscoveryStore } from '../discovery/store.js';
 import { requireAuth } from '../middleware/auth.js';
 import { sendError } from '../middleware/errors.js';
 import { RateLimiter } from '../middleware/rate-limit.js';
 import { REQUEST_CHARS, buildScenario } from '../scenarios/build.js';
 import { parseScenario, type ScenarioSpec } from '../scenarios/format.js';
+import { suggestedScenarios } from '../scenarios/from-analysis.js';
 import { STARTER_IDS, starterScenario } from '../scenarios/starters.js';
 import type { Language } from '../types.js';
 import { addFormRoutes, type FormRoutesDeps } from './scenario-forms.js';
@@ -36,6 +39,10 @@ export interface ScenariosRouterDeps {
   enabledFor: (userId: string) => boolean;
   gateway: () => Pick<AIGateway, 'stream'>;
   solutions: () => Pick<BuilderStore, 'getSolution' | 'getVersion'> | null;
+  /** Анализы владельца: по ним предлагаем, что поручить. */
+  analyses?: () => Pick<DiscoveryStore, 'get' | 'list' | 'opportunities'> | null;
+  /** Открыта ли владельцу amoCRM. */
+  crmOpen?: (userId: string) => boolean;
   /** Тариф и почта вызывающего: их проверяет шлюз моделей. */
   callerOf: (userId: string) => TaskCaller | null;
   /** Сохранённые сценарии и журнал. */
@@ -44,6 +51,9 @@ export interface ScenariosRouterDeps {
   forms?: FormRoutesDeps;
   now?: () => number;
 }
+
+/** Среди скольких последних анализов искать готовый. */
+const RECENT_ANALYSES = 10;
 
 const draftSchema = z.strictObject({
   request: z.string().trim().min(3).max(REQUEST_CHARS),
@@ -81,6 +91,34 @@ export function createScenariosRouter(deps: ScenariosRouterDeps): Router {
         ...scenarioView(starterScenario(id, language), language),
       })),
     });
+  });
+
+  router.get(`${base}/suggested`, async (request, response, next) => {
+    const userId = request.user!.id;
+    const language: Language = request.query.language === 'en' ? 'en' : 'ru';
+    const { analysis: id } = request.query;
+    try {
+      const store = deps.analyses?.() ?? null;
+      const analysis =
+        typeof id === 'string'
+          ? await store?.get(userId, id)
+          : (await store?.list(userId, RECENT_ANALYSES))?.find((item) => item.status === 'ready');
+      const found = analysis
+        ? suggestedScenarios(
+            await store!.opportunities(userId, analysis.id),
+            language,
+            deps.crmOpen?.(userId) ?? false,
+          )
+        : [];
+      response.json({
+        suggested: found.map(({ opportunityId, spec }) => ({
+          id: opportunityId,
+          ...scenarioView(spec, language),
+        })),
+      });
+    } catch (error) {
+      next(error);
+    }
   });
 
   router.post(`${base}/draft`, async (request, response, next) => {

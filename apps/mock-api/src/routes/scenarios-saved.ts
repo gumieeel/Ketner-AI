@@ -72,7 +72,7 @@ const saveSchema = z.strictObject({
   agentId: z.string().min(1).max(100),
   spec: z.unknown(),
   request: z.string().trim().max(REQUEST_CHARS).optional(),
-  source: z.enum(['described', 'starter']).default('described'),
+  source: z.enum(['described', 'analysis', 'starter']).default('described'),
 });
 const editSchema = z.strictObject({
   version: z.number().int().min(1),

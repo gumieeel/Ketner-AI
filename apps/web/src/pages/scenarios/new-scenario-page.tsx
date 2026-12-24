@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { buttonClasses } from '@/components/ui/button-classes';
 import { Spinner } from '@/components/ui/spinner';
@@ -29,9 +29,11 @@ export function NewScenarioPage() {
 function NewScenario() {
   const { t, language } = useTranslation();
   const navigate = useNavigate();
+  const analysis = useSearchParams()[0].get('analysis') ?? undefined;
   const [agents, setAgents] = useState<SolutionView[] | null>(null);
   const [agentId, setAgentId] = useState('');
   const [starters, setStarters] = useState<Array<ScenarioView & { id: string }>>([]);
+  const [suggested, setSuggested] = useState<Array<ScenarioView & { id: string }>>([]);
   const [words, setWords] = useState('');
   /** Что собрано и из каких слов. */
   const [built, setBuilt] = useState<{ draft: ScenarioDraft; request: string } | null>(null);
@@ -52,10 +54,17 @@ function NewScenario() {
         if (live) setError(caught);
       },
     );
+    // Подсказка по анализу: не ответила — остальной экран от неё не зависит.
+    scenariosApi.suggested(language, analysis).then(
+      (found) => {
+        if (live) setSuggested(found.suggested);
+      },
+      () => undefined,
+    );
     return () => {
       live = false;
     };
-  }, [language]);
+  }, [language, analysis]);
 
   const run = async (name: string, action: () => Promise<void>) => {
     setBusy(name);
@@ -73,13 +82,18 @@ function NewScenario() {
       const draft = await scenariosApi.draft({ request, language, agentId });
       setBuilt({ draft, request });
     });
-  const save = (name: string, view: ScenarioView, request?: string) =>
+  const save = (
+    name: string,
+    view: ScenarioView,
+    source: 'described' | 'analysis' | 'starter',
+    request?: string,
+  ) =>
     run(name, async () => {
       const { scenario } = await scenariosApi.create(
         {
           agentId,
           spec: view.spec,
-          source: request === undefined ? 'starter' : 'described',
+          source,
           ...(request === undefined ? {} : { request }),
         },
         language,
@@ -192,7 +206,7 @@ function NewScenario() {
                 className="mt-4"
                 loading={busy === 'save'}
                 disabled={busy !== null}
-                onClick={() => void save('save', built.draft.scenario!, built.request)}
+                onClick={() => void save('save', built.draft.scenario!, 'described', built.request)}
               >
                 {t('scenarios.new.save')}
               </Button>
@@ -204,26 +218,63 @@ function NewScenario() {
         </section>
       ) : null}
 
-      <h2 className="mt-10 text-[18px] font-medium text-text">{t('scenarios.new.starters')}</h2>
+      {suggested.length > 0 ? (
+        <ReadyList
+          title={t('scenarios.new.suggested')}
+          items={suggested}
+          busy={busy}
+          onTake={(item) => void save(item.id, item, 'analysis')}
+        />
+      ) : null}
+      <ReadyList
+        title={t('scenarios.new.starters')}
+        items={starters}
+        busy={busy}
+        onTake={(item) => void save(item.id, item, 'starter')}
+      />
+    </Page>
+  );
+}
+
+type ReadyItem = ScenarioView & { id: string };
+
+/** Сценарии, которые остаётся взять: по анализу и готовые. */
+function ReadyList({
+  title,
+  items,
+  busy,
+  onTake,
+}: {
+  title: string;
+  items: ReadyItem[];
+  busy: string | null;
+  onTake: (item: ReadyItem) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <section aria-label={title}>
+      <h2 className="mt-10 text-[18px] font-medium text-text">{title}</h2>
       <ul className="mt-4 flex flex-col gap-3">
-        {starters.map((starter) => (
-          <li key={starter.id} className={cardClass}>
-            <h3 className="mb-2 text-[16px] font-medium text-text">{starter.described.name}</h3>
-            <ScenarioSteps view={starter} />
+        {items.map((item) => (
+          <li key={item.id} className={cardClass}>
+            <h3 className="mb-2 text-[16px] font-medium break-words text-text">
+              {item.described.name}
+            </h3>
+            <ScenarioSteps view={item} />
             <Button
               variant="outline"
               size="sm"
               className="mt-4"
-              aria-label={`${t('scenarios.new.take')}: ${starter.described.name}`}
-              loading={busy === starter.id}
+              aria-label={`${t('scenarios.new.take')}: ${item.described.name}`}
+              loading={busy === item.id}
               disabled={busy !== null}
-              onClick={() => void save(starter.id, starter)}
+              onClick={() => onTake(item)}
             >
               {t('scenarios.new.take')}
             </Button>
           </li>
         ))}
       </ul>
-    </Page>
+    </section>
   );
 }

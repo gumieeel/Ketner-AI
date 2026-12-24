@@ -4,6 +4,7 @@ import test from 'node:test';
 import express from 'express';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import type { Solution, SolutionVersion } from '../builder/types.js';
+import type { Analysis, Opportunity } from '../discovery/types.js';
 import { REQUEST_CHARS } from '../scenarios/build.js';
 import { STARTER_IDS, starterScenario } from '../scenarios/starters.js';
 import { scenariosEnabledFor, scenariosMode } from '../scenarios/switch.js';
@@ -32,6 +33,11 @@ async function setup(t: test.TestContext) {
     { id: 'sol-a', ownerId: 'u-a', name: 'Салон', currentVersion: 3 },
     { id: 'sol-b', ownerId: 'u-b', name: 'Чужой', currentVersion: 1 },
   ] as Solution[];
+  const analyses = [
+    { id: 'an-new', ownerId: 'u-a', status: 'discovering' },
+    { id: 'an-a', ownerId: 'u-a', status: 'ready' },
+    { id: 'an-b', ownerId: 'u-b', status: 'ready' },
+  ] as Analysis[];
   const app = express();
   app.use(express.json());
   app.use((request, _response, next) => {
@@ -67,6 +73,27 @@ async function setup(t: test.TestContext) {
             ? ({ config: { purpose: 'Запись на стрижку' } } as SolutionVersion)
             : null,
       }),
+      analyses: () => ({
+        get: async (ownerId, id) =>
+          analyses.find((item) => item.ownerId === ownerId && item.id === id) ?? null,
+        list: async (ownerId) => analyses.filter((item) => item.ownerId === ownerId),
+        opportunities: async (ownerId, id) => [
+          {
+            id: `${id}-o`,
+            ownerId,
+            title: `По анализу ${id}`,
+            priority: 1,
+            feasibility: { status: 'ready', blockers: [], available: [] },
+            flow: {
+              trigger: 'т',
+              steps: [],
+              result: 'р',
+              event: 'form.submitted',
+              actions: ['owner.notify'],
+            },
+          } as unknown as Opportunity,
+        ],
+      }),
       callerOf: (userId) =>
         userId === 'gone' ? null : { userId, plan: 'free', isVip: false, anonymous: false },
     }),
@@ -87,6 +114,10 @@ async function setup(t: test.TestContext) {
         headers: headers(user),
         body: JSON.stringify(body),
       }),
+    suggested: async (query = '', user = 'u-a') => {
+      const response = await fetch(`${base}/suggested${query}`, { headers: headers(user) });
+      return ((await response.json()) as { suggested: Array<{ id: string }> }).suggested;
+    },
     starters: (query = '', user?: string) =>
       fetch(`${base}/starters${query}`, { headers: headers(user) }),
   };
@@ -208,4 +239,15 @@ test('частота: сверх лимита — 429, у другого вла�
   assert.equal((await draft({ request: WORDS }, 'u-b')).status, 200);
   state.now = 61_000;
   assert.equal((await draft({ request: WORDS })).status, 200);
+});
+
+test('по анализу: последний готовый или указанный; чужой не виден; модель не вызывается', async (t) => {
+  const { suggested, requests } = await setup(t);
+  const ids = async (query?: string, user?: string) =>
+    (await suggested(query, user)).map((item) => item.id);
+  assert.deepEqual(await ids(), ['an-a-o'], 'незаконченный пропущен');
+  assert.deepEqual(await ids('?analysis=an-b'), [], 'чужой анализ');
+  assert.deepEqual(await ids('?analysis=an-b', 'u-b'), ['an-b-o']);
+  assert.deepEqual(await ids('', 'u-c'), []);
+  assert.equal(requests.length, 0);
 });

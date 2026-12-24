@@ -1333,6 +1333,8 @@ export function createApiRouter(deps: ApiDeps): Router {
       gateway: () => builderRuntime.gateway,
       solutions: () => platformStores()?.builder ?? null,
       callerOf: builderRuntime.caller,
+      analyses: () => platformStores()?.store ?? null,
+      crmOpen: amocrmTemplateEnabledFor,
       forms,
       saved: {
         runtime: scenarios,
