@@ -31,10 +31,14 @@
  * в окне 24 часа после последнего сообщения клиента. Первый ответ агента в чате — с подписью
  * «— ИИ-помощник <агент>» (решение владельца 19.12.2026); ответ, исправленный владельцем, — без неё.
  *
+ * Модели — без обучения на запросах (ai/no-training.ts), как у почты и WhatsApp: это личная переписка
+ * владельца, и до проверки «личное» в неё попадают и письма близких.
+ *
  * В журнал — только короткий id подключения и коды: ни текста, ни имён, ни id чатов.
  */
 
 import { createHash, randomUUID } from 'node:crypto';
+import { withNoTraining } from '../ai/no-training.js';
 import { BOT_LIMITS, type BotService } from '../builder/bot-service.js';
 import type { BotConversation } from '../builder/types.js';
 import { RateLimiter } from '../middleware/rate-limit.js';
@@ -397,14 +401,16 @@ export class BusinessReplies {
       return;
     }
     const autoSend = this.autoSend(connection, chat.chatId);
-    const reply = await bots.channelReply({
-      solution,
-      conversation,
-      userMessage,
-      executionId: execution.id,
-      triggerRef: execution.triggerRef,
-      ...(autoSend ? { autoSend: true } : {}),
-    });
+    const reply = await withNoTraining(() =>
+      bots.channelReply({
+        solution,
+        conversation,
+        userMessage,
+        executionId: execution.id,
+        triggerRef: execution.triggerRef,
+        ...(autoSend ? { autoSend: true } : {}),
+      }),
+    );
     if (reply.skipped) {
       if (!reply.journaled) {
         await finish('cancelled', 'owner_takeover', {
