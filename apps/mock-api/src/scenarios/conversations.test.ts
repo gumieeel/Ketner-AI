@@ -7,7 +7,7 @@ import { openTestSql } from '../testing/sql.js';
 import { ScenarioConversations } from './conversations.js';
 import type { ScenarioSpec } from './format.js';
 import type { PlannedStep } from './plan.js';
-import { ScenarioRunner, unsupportedSteps } from './runner.js';
+import { ScenarioRunner } from './runner.js';
 import { ScenarioStore } from './store.js';
 
 /** Разговор с клиентом в сценарии на настоящей базе; модель — подделка. */
@@ -47,7 +47,7 @@ async function setup(t: test.TestContext) {
     `INSERT INTO bot_conversations (id, solution_id, user_id, visitor_id)
      VALUES ('conv-1', 'sol-a', 'u-a', 'v1'), ('conv-2', 'sol-a', 'u-a', 'v2')`,
   );
-  const state = { now: Date.parse('2026-12-24T10:00:00Z'), enabled: true, slow: false };
+  const state = { now: Date.parse('2026-12-24T10:00:00Z'), enabled: true, slow: false, chat: true };
   const store = new ScenarioStore(sql.runner, () => state.now);
   const told: Array<Record<string, string | null>> = [];
   const runner = new ScenarioRunner({
@@ -64,6 +64,7 @@ async function setup(t: test.TestContext) {
       },
     },
     languageOf: () => 'ru',
+    leadChat: () => state.chat,
     askOwner: async () => undefined,
     onFailed: async () => undefined,
     now: () => state.now,
@@ -213,7 +214,7 @@ test('два сценария спрашивают по очереди, отве
   assert.deepEqual(await env.write('…'), ['city']);
 });
 
-test('проба вопросов не ждёт; у заявки с формы спросить пока негде', async (t) => {
+test('проба вопросов не ждёт', async (t) => {
   const env = await setup(t);
   if (!env) return;
   const id = await env.activate();
@@ -227,7 +228,56 @@ test('проба вопросов не ждёт; у заявки с формы �
   });
   await env.runner.kick(run!.id);
   assert.equal((await env.store.run('u-a', run!.id))?.status, 'done');
-  const form = { ...spec, event: { type: 'form.submitted' as const } };
-  assert.deepEqual(unsupportedSteps(form, { ask: true }), ['ask', 'tell']);
-  assert.deepEqual(unsupportedSteps(spec, { ask: true }), ['tell']);
+});
+
+test('заявка с формы: клиент назвал свой телефон в чате — спрашиваем там; чужому ничего', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  const id = await env.activate({ ...spec, event: { type: 'form.submitted' } });
+  const submit = async (contact: string | null) => {
+    const run = await env.store.startRun({
+      userId: 'u-a',
+      scenarioId: id,
+      scenarioVersion: 1,
+      mode: 'live',
+      eventKey: `form:${contact}`,
+      data: { 'event.question': 'Кухня?', ...(contact ? { 'event.contact': contact } : {}) },
+    });
+    await env.runner.kick(run!.id);
+    return async () => (await env.store.run('u-a', run!.id))?.status;
+  };
+  const lead = await submit('+7 (700) 000-00-00, Anna@Example.com');
+  assert.equal(await lead(), 'waiting_customer');
+  assert.deepEqual(await env.write('Здравствуйте', true), [], 'не назвался — не связываем');
+  assert.deepEqual(await env.write('Мой номер +7 701 111 22 33'), []);
+  const stranger = { ...env.where('conv-1', 'u-b'), first: false, channel: '' };
+  assert.deepEqual(
+    await env.conversations.before({ ...stranger, text: '87000000000' }),
+    [],
+    'чужой аккаунт',
+  );
+  assert.deepEqual(await env.write('8 700 000 00 00'), ['need', 'budget']);
+  // Заявка уже в этом разговоре: второй чат с тем же номером её не получает.
+  assert.deepEqual(await env.write('anna@example.com', false, 'conv-2'), []);
+  env.replies.push({ values: { need: 'кухня', budget: 300_000 } });
+  await env.read('Кухня, тысяч 300');
+  assert.equal(await lead(), 'done');
+  assert.equal(env.told[0]!['Бюджет'], '300 000');
+
+  // WhatsApp: номер известен без вопроса.
+  const second = await submit('87020000000');
+  const found = await env.conversations.before({
+    ...env.where('conv-2'),
+    first: false,
+    text: 'Привет',
+    channel: 'WhatsApp',
+    phone: '77020000000',
+  });
+  assert.equal(found.length, 2);
+  assert.equal(await second(), 'waiting_customer');
+
+  // Ждать некого: контакта нет или бота у агента нет.
+  assert.equal(await (await submit(null))(), 'done');
+  env.state.chat = false;
+  assert.equal(await (await submit('87030000000'))(), 'done');
 });

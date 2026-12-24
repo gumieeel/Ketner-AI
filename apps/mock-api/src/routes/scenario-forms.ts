@@ -34,6 +34,8 @@ export interface FormRoutesDeps {
   enabledFor: (userId: string) => boolean;
   agentExists: (userId: string, agentId: string) => Promise<boolean>;
   siteUrl: () => string;
+  /** Ссылка «Продолжить в Telegram» для страницы «Спасибо»; `null` — бот к агенту не подключён. */
+  continueUrl?: (userId: string, agentId: string) => string | null;
   now?: () => number;
 }
 
@@ -99,7 +101,10 @@ export function addFormRoutes(router: Router, deps: FormRoutesDeps): void {
   const missing = (response: Response) =>
     sendError(response, 404, 'not_found', 'Адрес для заявок не найден.');
   const id = (request: Request) => String(request.params.id);
-  const view = ({ userId: _owner, ...hook }: FormHook) => hook;
+  const view = ({ userId, ...hook }: FormHook) => ({
+    ...hook,
+    continueUrl: deps.continueUrl?.(userId, hook.agentId) ?? null,
+  });
   const withAddress = ({ hook, secret }: { hook: FormHook; secret: string }) => ({
     form: view(hook),
     address: `${deps.siteUrl()}/api/forms/${hook.id}/${secret}`,

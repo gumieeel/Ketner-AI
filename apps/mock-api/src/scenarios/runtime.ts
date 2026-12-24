@@ -25,6 +25,8 @@ export interface ScenarioRuntimeDeps extends ScenarioActionDeps {
   /** Открыты ли сценарии хоть кому-то. Нет — запуски стоят, сроки хранения считаются всё равно. */
   enabled: () => boolean;
   siteUrl: () => string;
+  /** Чат агента, куда приходит клиент заявки (`RunnerDeps.leadChat`). */
+  leadChat?: (userId: string, agentId: string) => boolean;
   /** Готовый ответ на заявку; нет — шаг не поддерживается. */
   reply?: ReplyDeps;
   /** Сколько ждать итога, прежде чем ответить на нажатие. */
@@ -141,6 +143,7 @@ export function createScenarioRuntime(deps: ScenarioRuntimeDeps): ScenarioRuntim
           handlers,
           languageOf: () => 'ru',
           askOwner,
+          ...(deps.leadChat ? { leadChat: deps.leadChat } : {}),
           onFailed: (run, code) => onFailed(store, run, code),
           now,
         }),

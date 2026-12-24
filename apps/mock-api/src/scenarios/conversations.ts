@@ -10,6 +10,7 @@ import type { AIGateway } from '../ai/gateway.js';
 import type { TaskCaller } from '../discovery/run-task.js';
 import type { Language } from '../types.js';
 import { openFields, readAnswers, withAnswers, type AskField, type AskTurn } from './ask.js';
+import { contactsIn } from './chat-links.js';
 import { collectFields } from './plan.js';
 import type { ScenarioRunner } from './runner.js';
 import type { AskingRun, ScenarioStore } from './store.js';
@@ -45,17 +46,43 @@ export class ScenarioConversations {
    * клиента. Сбой — пусто: клиент получит обычный ответ.
    */
   async before(
-    input: ConversationInput & { first: boolean; text: string; channel: string },
+    input: ConversationInput & {
+      first: boolean;
+      text: string;
+      channel: string;
+      /** Номер, с которого клиент пишет (WhatsApp). */
+      phone?: string;
+    },
   ): Promise<AskField[]> {
     const store = this.deps.store();
     if (!store || !this.deps.enabledFor(input.userId)) return [];
     try {
+      await this.join(store, input);
       if (input.first) await this.start(store, input);
       const run = await store.asking(input.userId, input.agentId, input.conversationId);
       return run ? openFields(run.step, run.data) : [];
     } catch (error) {
       console.error(`[scenarios] разговор ${input.conversationId}: ${errorName(error)}`);
       return [];
+    }
+  }
+
+  /**
+   * Человек оставил заявку на сайте и продолжил в чате. Связываем, только если он сам назвал телефон
+   * или почту из заявки. Назвать их мог и чужой, поэтому из заявки агент ничего не узнаёт: он
+   * получает только вопросы.
+   */
+  private async join(
+    store: ScenarioStore,
+    input: ConversationInput & { text: string; phone?: string },
+  ) {
+    const said = contactsIn(input.phone ? `${input.text}\n+${input.phone}` : input.text);
+    if (said.size === 0) return;
+    for (const lead of await store.waitingLeads(input.userId, input.agentId)) {
+      const left = contactsIn(String(lead.data['event.contact'] ?? ''));
+      if ([...left].some((contact) => said.has(contact))) {
+        await store.joinChat(input.userId, lead.id, input.conversationId);
+      }
     }
   }
 

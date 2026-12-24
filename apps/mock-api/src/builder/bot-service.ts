@@ -911,6 +911,9 @@ export class BotService {
         first: !history.some((item) => item.role === 'assistant'),
         text: userMessage.content,
         channel: channelName(conversation, language),
+        ...(conversation.visitorId.startsWith('wa:')
+          ? { phone: conversation.visitorId.slice(3) }
+          : {}),
       })) ?? [];
     // Была ли уже форма заявки и оставлена ли заявка: показывать форму решает сервер
     // (builder/contact-policy.ts), модель только говорит, что нужен человек.

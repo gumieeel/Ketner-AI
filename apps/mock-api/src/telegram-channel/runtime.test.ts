@@ -446,6 +446,24 @@ test('длинное сообщение обрезается до лимита �
   assert.equal(t.executions()[0]!.inputMeta.truncated, true);
 });
 
+test('ссылка со страницы «Спасибо»: просим телефон, свой номер — обычное сообщение, чужой — нет', async () => {
+  const t = await setup();
+  await t.send(t.message({ text: '/start lead' }));
+  assert.match(t.api.sent.at(-1)!.text, /телефон или почту из заявки/);
+  assert.equal(t.api.sent.at(-1)!.keyboard![0], 'Поделиться номером');
+  assert.equal(t.requests.length, 0);
+  await t.send(
+    t.message({ contact: { phone_number: '+70000000000', user_id: 999 }, from: { id: 555 } }),
+  );
+  assert.match(t.api.sent.at(-1)!.text, /понимаю только текст/);
+  const shared = { phone_number: '77011234567', user_id: 555 };
+  assert.deepEqual(await t.send(t.message({ contact: shared, from: { id: 555 } })), {
+    status: 200,
+    outcome: 'accepted',
+  });
+  assert.equal((await t.conversationMessages())[0]!.content, '+77011234567');
+});
+
 test('диалог заявки: «Оставить заявку» → имя → «Поделиться номером» → заявка тем же путём; без модели', async () => {
   const t = await setup();
   await t.send(t.message({ text: 'Сколько стоит доставка?' }));

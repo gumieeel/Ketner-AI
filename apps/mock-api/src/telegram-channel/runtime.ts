@@ -103,12 +103,24 @@ const LEADS_PER_CHAT_HOUR = 5;
 /** Сколько последних `update_id` без журнала помнить (повтор Telegram после потерянного `200`). */
 const SEEN_UPDATES = 5_000;
 
+/** `?start=` ссылки со страницы «Спасибо»: человек уже оставил заявку на сайте. */
+export const SITE_LEAD_START = 'lead';
+
 /** Кнопка, которая открывает диалог заявки (как постоянная кнопка страницы бота, #37). */
 export const LEAVE_REQUEST = { ru: 'Оставить заявку', en: 'Leave a request' } as const;
 const NO_THANKS = { ru: 'Нет, спасибо', en: 'No, thanks' } as const;
 const SHARE_PHONE = { ru: 'Поделиться номером', en: 'Share my number' } as const;
 
 const text = (language: Language, ru: string, en: string) => (language === 'en' ? en : ru);
+
+/** Номер из «Поделиться номером»; чужая карточка контакта — не номер клиента. */
+function ownPhone({ contact, from }: NonNullable<Update['message']>): string | null {
+  return typeof contact?.phone_number === 'string' &&
+    contact.user_id !== undefined &&
+    contact.user_id === from?.id
+    ? contact.phone_number.replace(/^(?=\d)/, '+')
+    : null;
+}
 
 export class TelegramChannelRuntime {
   private readonly fetchImpl: typeof fetch;
@@ -240,8 +252,15 @@ export class TelegramChannelRuntime {
       this.seen.add(seenKey);
       if (this.seen.size > SEEN_UPDATES) this.seen.delete(this.seen.values().next().value!);
     };
-    const content = typeof message.text === 'string' ? message.text.trim() : '';
     const known = await this.deps.chats.get(channel.id, chatId);
+
+    // «Поделиться номером» вне диалога заявки — клиент назвал свой номер.
+    const content =
+      typeof message.text === 'string'
+        ? message.text.trim()
+        : known?.leadStep
+          ? ''
+          : (ownPhone(message) ?? '');
 
     // «/start» — новый диалог и приветствие, без модели и без обращения; диалог заявки сбрасывается.
     if (/^\/start(?:@\w+)?(?:\s|$)/i.test(content)) {
@@ -249,6 +268,16 @@ export class TelegramChannelRuntime {
       await this.deps.chats.upsert(channel.id, chatId, conversation.id);
       await this.deps.chats.setLead(channel.id, chatId, null);
       remember();
+      if (content.split(/\s+/)[1] === SITE_LEAD_START) {
+        const hello = text(
+          language,
+          'Здравствуйте! Вы оставили заявку на сайте — продолжим здесь. Напишите телефон или почту из заявки, чтобы я её нашёл. Или просто задайте вопрос.',
+          'Hello! You left a request on the website — let us continue here. Type the phone or email from the request so that I can find it. Or just ask a question.',
+        );
+        const share = { text: SHARE_PHONE[language], requestContact: true as const };
+        this.background(this.sendPlain(channel, chatId, hello, [share, ...mainKeyboard]));
+        return { status: 200, outcome: 'replied_without_model' };
+      }
       const greeting =
         bot.greeting.trim() ||
         text(language, 'Здравствуйте! Чем помочь?', 'Hello! How can I help?');
@@ -543,15 +572,7 @@ export class TelegramChannelRuntime {
     }
 
     // Шаг «контакт»: номер из «Поделиться номером» (только свой) или текст.
-    const shared = message.contact;
-    const ownPhone =
-      shared &&
-      typeof shared.phone_number === 'string' &&
-      shared.user_id === message.from?.id &&
-      shared.user_id !== undefined
-        ? shared.phone_number
-        : null;
-    const contact = (ownPhone ?? content).slice(0, BOT_LIMITS.leadContact);
+    const contact = (ownPhone(message) ?? content).slice(0, BOT_LIMITS.leadContact);
     if (!contact) {
       reply(
         text(

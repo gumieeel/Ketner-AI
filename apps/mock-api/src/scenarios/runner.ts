@@ -15,6 +15,7 @@
 
 import type { Language } from '../types.js';
 import { askDeadline, openFields, withDeadline, type AskStep } from './ask.js';
+import { contactsIn } from './chat-links.js';
 import { isReadyReply, stepApproval, type ScenarioSpec, type ScenarioStep } from './format.js';
 import { nextStep, type PlannedStep } from './plan.js';
 import {
@@ -89,6 +90,8 @@ export interface RunnerDeps {
   languageOf: (userId: string) => Language;
   /** Спросить владельца о действии. Сбой не страшен: вопрос виден и в журнале. */
   askOwner: (scenario: Scenario, action: AiAction) => Promise<unknown>;
+  /** Есть ли чат, куда клиент заявки придёт сам (бот агента). Нет — ждать его незачем. */
+  leadChat?: (userId: string, agentId: string) => boolean;
   /** Запуск остановлен, а не завершён: сказать владельцу. */
   onFailed: (run: ScenarioRun, code: string) => Promise<unknown>;
   now?: () => number;
@@ -98,11 +101,7 @@ export interface RunnerDeps {
 export function unsupportedSteps(spec: ScenarioSpec, handlers: ActionHandlers): string[] {
   const kind = (step: ScenarioStep) =>
     isReadyReply(step, spec.event.type) ? 'lead.reply' : step.do;
-  const supported = (step: ScenarioStep) =>
-    Object.hasOwn(handlers, kind(step)) &&
-    // У заявки с формы разговора с клиентом пока нет: спросить негде.
-    !(step.do === 'ask' && spec.event.type === 'form.submitted');
-  return spec.steps.filter((step) => !supported(step)).map((step) => step.key);
+  return spec.steps.filter((step) => !Object.hasOwn(handlers, kind(step))).map((step) => step.key);
 }
 
 const errorName = (error: unknown) => (error instanceof Error ? error.name : 'unknown');
@@ -213,7 +212,7 @@ export class ScenarioRunner {
       }
       const planned = next.step;
       if (planned.do === 'ask' && this.deps.handlers.ask) {
-        const waits = await this.ask(planned.step, run);
+        const waits = await this.ask(planned.step, run, scenario, spec.event.type);
         if (waits) return;
         const moved = await store.stepDone(run, planned.key, run.data, RUN_LEASE_MS);
         if (!moved) return;
@@ -242,11 +241,21 @@ export class ScenarioRunner {
   }
 
   /**
-   * `true` — ждём клиента. Дальше идём, когда узнали всё, вышел срок или спросить негде: у заявки
-   * с формы разговора нет, а в пробе нет клиента.
+   * `true` — ждём клиента. Дальше идём, когда узнали всё, вышел срок или спросить негде. Клиент
+   * заявки с формы придёт в чат сам (`ScenarioConversations.join`), а в пробе клиента нет.
    */
-  private async ask(step: AskStep, run: LeasedRun): Promise<boolean> {
-    if (run.mode === 'trial' || !run.conversationId) return false;
+  private async ask(
+    step: AskStep,
+    run: LeasedRun,
+    scenario: Scenario,
+    event: string,
+  ): Promise<boolean> {
+    if (run.mode === 'trial') return false;
+    const comes =
+      event === 'form.submitted' &&
+      contactsIn(String(run.data['event.contact'] ?? '')).size > 0 &&
+      this.deps.leadChat?.(run.userId, scenario.agentId) === true;
+    if (!run.conversationId && !comes) return false;
     if (openFields(step, run.data).length === 0) return false;
     const until = askDeadline(step, run.data) ?? this.now() + step.giveUpAfterHours * HOUR;
     if (until <= this.now()) return false;

@@ -548,6 +548,34 @@ export class ScenarioStore {
     return { ...run, step: next.step.step };
   }
 
+  /** Заявки с формы, которые ждут клиента в чате этого агента: новые первыми. */
+  async waitingLeads(
+    userId: string,
+    agentId: string,
+  ): Promise<Array<{ id: string; data: RunData }>> {
+    const rows = await this.sql.query<{ id: string; data: RunData }>(
+      `SELECT r.id, r.data
+         FROM scenario_runs r
+         JOIN scenarios s ON s.id = r.scenario_id AND s.status = 'active' AND s.agent_id = $2
+        WHERE r.user_id = $1 AND r.status = 'waiting_customer' AND r.conversation_id IS NULL
+          AND r.wake_at > $3::timestamptz
+        ORDER BY r.created_at DESC LIMIT 500`,
+      [userId, agentId, this.at()],
+    );
+    return rows;
+  }
+
+  /** Клиент заявки пришёл в чат: дальше запуск спрашивает в этом разговоре. */
+  async joinChat(userId: string, runId: string, conversationId: string): Promise<boolean> {
+    const rows = await this.sql.query(
+      `UPDATE scenario_runs SET conversation_id = $3, updated_at = $4::timestamptz
+        WHERE id = $2 AND user_id = $1 AND status = 'waiting_customer' AND conversation_id IS NULL
+        RETURNING id`,
+      [userId, runId, conversationId, this.at()],
+    );
+    return rows.length > 0;
+  }
+
   /** Клиент ответил: сохранить поля; узнали всё — продолжить. `false` — уже не ждём. */
   async answered(runId: string, data: RunData, complete: boolean): Promise<boolean> {
     const rows = await this.sql.query(
