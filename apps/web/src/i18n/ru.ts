@@ -3943,7 +3943,7 @@ export const ru = {
   'inbox.empty.text':
     'Здесь появятся черновики ответов, записи на подтверждение, разговоры, где клиент ждёт человека, и новые заявки. Страница обновляется сама.',
   'inbox.empty.agents': 'Мои агенты',
-  'inbox.truncated': 'Показаны первые 100. Остальные — в кабинетах агентов.',
+  'inbox.truncated': 'Показаны не все карточки. Остальные — в кабинетах агентов и в вашей почте.',
   'mail.title': 'Почта',
   'mail.lead':
     'Ketner читает новые письма, коротко пересказывает их и готовит черновики ответов. Сам он ничего не отправляет.',
@@ -3999,6 +3999,20 @@ export const ru = {
   'mail.connectedNotice': 'Почта подключена.',
   'mail.passwordNotice': 'Новый пароль подошёл, Ketner снова читает почту.',
   'mail.error': 'Не получилось. Попробуйте ещё раз.',
+  'inbox.kind.mail': 'Письмо ждёт вас',
+  'inbox.mail.summary': 'Суть',
+  'inbox.mail.unsorted': 'Ketner не разобрал это письмо: прочитайте его сами.',
+  'inbox.mail.text': 'Текст письма',
+  'inbox.mail.proposal': 'Готовый ответ',
+  'inbox.mail.noDraft': 'Готового ответа нет: здесь лучше решить вам.',
+  'inbox.mail.replyTo': 'Отвечать на адрес {address}',
+  'inbox.mail.noReply': 'Ответить письмом нельзя: этот адрес не принимает почту.',
+  'inbox.mail.copy': 'Скопировать ответ',
+  'inbox.mail.open': 'Написать письмо',
+  'inbox.mail.replied': 'Я ответил',
+  'inbox.mail.dismiss': 'Не отвечать',
+  'inbox.done.mailReplied': 'Отмечено: вы ответили.',
+  'inbox.done.mailDismissed': 'Письмо убрано из «Входящих» Ketner. В вашей почте оно осталось.',
 } as const;
 
 export type TranslationKey = keyof typeof ru;

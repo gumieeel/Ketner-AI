@@ -4,6 +4,7 @@
  *   GET    /api/solutions                          помощники пользователя
  *   GET    /api/solutions/draft-quote              цена черновика из возможности
  *   GET    /api/solutions/inbox                    «Входящие»: что ждёт владельца (builder/inbox.ts)
+ *   POST   /api/solutions/inbox/mail/:id/{replied,dismiss}  письмо: ответил сам / не отвечать
  *   GET    /api/solutions/templates                галерея включённых инструментов
  *   POST   /api/solutions                          пустой помощник `{ name, language }` или инструмент `{ template, name? }`
  *   POST   /api/solutions/from-opportunity         черновик моделью `{ analysisId, opportunityId, confirm }`
@@ -561,6 +562,8 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
   const editLimiter = new RateLimiter(60_000, 60);
   // «Входящие» опрашиваются раз в 15 секунд, пока экран открыт (PRODUCT_V2.md, 3.3): 4 в минуту.
   const inboxLimiter = new RateLimiter(60_000, 30);
+  // Письма закрывают подряд, по одному нажатию на каждое.
+  const mailCloseLimiter = new RateLimiter(60_000, 60);
   const runtime = deps.runtime ?? createBuilderRuntime(deps);
   const getService = runtime.builder;
   const images = (): ImageService => deps.images ?? getImageService(usageStore, deps.credits);
@@ -800,11 +803,35 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
           store: ready.builder,
           bookings: ready.bookings ?? null,
           followups: deps.followupDecisions?.() ? (ready.followups ?? null) : null,
+          mail: mailInboxEnabledFor(caller.userId) ? (ready.mail ?? null) : null,
           now: new Date(),
         }),
       );
     }),
   );
+
+  // Письмо из «Входящих»: отвечает владелец из своей почты, Ketner только убирает карточку.
+  for (const [action, replied] of [
+    ['replied', true],
+    ['dismiss', false],
+  ] as const) {
+    router.post(
+      `/inbox/mail/:messageId/${action}`,
+      handle(async (_builder, caller, request, response) => {
+        const mail = mailInboxEnabledFor(caller.userId) ? stores()?.mail : null;
+        if (!mail) {
+          sendError(response, 503, 'feature_unavailable', 'Почта пока недоступна.');
+          return;
+        }
+        if (limited(mailCloseLimiter, response, caller.userId)) return;
+        if (!(await mail.close(caller.userId, String(request.params.messageId), replied))) {
+          sendError(response, 404, 'letter_not_found', 'Письмо не найдено или уже закрыто.');
+          return;
+        }
+        response.json({ ok: true });
+      }),
+    );
+  }
 
   // Бесплатный лимит создания и проверки (P2): сколько потрачено за месяц и сутки и когда обновится.
   router.get(

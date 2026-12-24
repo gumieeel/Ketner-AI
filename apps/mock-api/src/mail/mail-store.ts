@@ -63,6 +63,23 @@ export interface MailMessage {
   text: string | null;
 }
 
+/** Письмо, которое ждёт владельца: нужен ответ или разобрать не вышло. */
+export interface WaitingLetter {
+  id: string;
+  /** Ящик, в который письмо пришло. */
+  account: string;
+  receivedAt: string;
+  fromAddress: string;
+  fromName: string | null;
+  replyTo: string | null;
+  subject: string | null;
+  text: string | null;
+  /** `false` — разбора нет (нет тарифа или сбой модели): что в письме, решает владелец. */
+  sorted: boolean;
+  summary: string | null;
+  draft: string | null;
+}
+
 /** Письмо из ящика. `triage` — если рассылку или уведомление узнали по заголовкам, без модели. */
 export interface IncomingLetter {
   letter: Letter;
@@ -109,6 +126,13 @@ export interface MailStore {
   finish(messageId: string, triage: MailTriage, draft: string | null): Promise<boolean>;
   /** Разобрать не вышло: письмо видно владельцу без разбора, обращением не считается. */
   fail(messageId: string): Promise<boolean>;
+  /** «Входящие»: письма с `since`, которые владелец ещё не закрыл, — новые первыми. */
+  waiting(userId: string, since: string, limit: number): Promise<WaitingLetter[]>;
+  /**
+   * Владелец разобрался с письмом: ответил из своей почты (`replied`) или отвечать не будет.
+   * `false` — такого письма у него нет или оно уже закрыто.
+   */
+  close(userId: string, messageId: string, replied: boolean): Promise<boolean>;
   /** Обращения тарифа за период: письма, пришедшие в `[since, until)` и разобранные моделью. */
   countTriaged(since: string, until: string, userId?: string): Promise<RequestCount[]>;
   /** Срок хранения: стереть тексты старше 30 дней, удалить строки старше 180. */
@@ -168,6 +192,7 @@ type MessageState = Omit<MailMessage, 'solutionId'> & {
   triage: MailTriage | null;
   draft: string | null;
   createdAt: string;
+  closed: 'replied' | 'dismissed' | null;
 };
 
 export class MemoryMailStore implements MailStore {
@@ -279,6 +304,7 @@ export class MemoryMailStore implements MailStore {
       triage: incoming.triage,
       draft: null,
       createdAt: this.now(),
+      closed: null,
     });
     return true;
   }
@@ -294,10 +320,20 @@ export class MemoryMailStore implements MailStore {
         return count <= perAccount;
       })
       .slice(0, limit)
-      .map(({ key: _k, status: _s, triage: _t, draft: _d, createdAt: _c, ...message }) => ({
-        ...structuredClone(message),
-        solutionId: this.accounts.get(message.accountId)?.solutionId ?? null,
-      }));
+      .map(
+        ({
+          key: _k,
+          status: _s,
+          triage: _t,
+          draft: _d,
+          createdAt: _c,
+          closed: _x,
+          ...message
+        }) => ({
+          ...structuredClone(message),
+          solutionId: this.accounts.get(message.accountId)?.solutionId ?? null,
+        }),
+      );
   }
 
   async finish(messageId: string, triage: MailTriage, draft: string | null) {
@@ -311,6 +347,42 @@ export class MemoryMailStore implements MailStore {
     const row = this.messages.get(messageId);
     if (row?.status !== 'queued') return false;
     row.status = 'failed';
+    return true;
+  }
+
+  private open(row: MessageState | undefined, userId: string): row is MessageState {
+    return (
+      row?.userId === userId &&
+      row.closed === null &&
+      (row.status === 'failed' || (row.status === 'done' && row.triage?.needsReply === true)) &&
+      this.accounts.get(row.accountId)?.status !== 'disconnected'
+    );
+  }
+
+  async waiting(userId: string, since: string, limit: number) {
+    return [...this.messages.values()]
+      .filter((row) => this.open(row, userId) && row.receivedAt >= since)
+      .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))
+      .slice(0, limit)
+      .map((row) => ({
+        id: row.id,
+        account: this.accounts.get(row.accountId)!.address,
+        receivedAt: row.receivedAt,
+        fromAddress: row.fromAddress,
+        fromName: row.fromName,
+        replyTo: row.replyTo,
+        subject: row.subject,
+        text: row.text,
+        sorted: row.status === 'done',
+        summary: row.triage?.summary ?? null,
+        draft: row.draft,
+      }));
+  }
+
+  async close(userId: string, messageId: string, replied: boolean) {
+    const row = this.messages.get(messageId);
+    if (!this.open(row, userId)) return false;
+    row.closed = replied ? 'replied' : 'dismissed';
     return true;
   }
 
@@ -404,6 +476,17 @@ const toMessage = (row: MessageRow): MailMessage => ({
   subject: row.subject,
   text: row.body_text,
 });
+
+interface WaitingRow extends MessageRow {
+  account: string;
+  triage_status: string;
+  summary: string | null;
+  draft: string | null;
+}
+
+/** Ждёт владельца: `m` — письмо, `a` — его ящик. `seen_at` ставится, когда владелец закрыл письмо. */
+const WAITING = `m.user_id = $1 AND m.seen_at IS NULL AND a.status <> 'disconnected'
+  AND (m.triage_status = 'failed' OR (m.triage_status = 'done' AND m.needs_reply))`;
 
 export class PostgresMailStore implements MailStore {
   constructor(
@@ -579,6 +662,44 @@ export class PostgresMailStore implements MailStore {
       `UPDATE email_messages SET triage_status = 'failed', updated_at = now()
         WHERE id = $1 AND triage_status = 'queued' RETURNING id`,
       [messageId],
+    );
+    return rows.length > 0;
+  }
+
+  async waiting(userId: string, since: string, limit: number) {
+    const rows = await this.sql.query<WaitingRow>(
+      `SELECT m.*, a.address AS account
+         FROM email_messages m JOIN email_accounts a ON a.id = m.account_id
+        WHERE ${WAITING} AND m.received_at >= $2::timestamptz
+        ORDER BY m.received_at DESC, m.id LIMIT $3`,
+      [userId, since, limit],
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      account: row.account,
+      receivedAt: new Date(row.received_at).toISOString(),
+      fromAddress: row.from_address,
+      fromName: row.from_name,
+      replyTo: row.reply_to,
+      subject: row.subject,
+      text: row.body_text,
+      sorted: row.triage_status === 'done',
+      summary: row.summary,
+      draft: row.draft,
+    }));
+  }
+
+  async close(userId: string, messageId: string, replied: boolean) {
+    // Письмо без черновика хранит reply_status = 'none' (ограничение таблицы): закрыто — по seen_at.
+    const rows = await this.sql.query(
+      `UPDATE email_messages m
+          SET seen_at = now(), updated_at = now(),
+              reply_status = CASE WHEN m.draft IS NULL THEN 'none'
+                                  WHEN $3::boolean THEN 'sent' ELSE 'dismissed' END,
+              replied_at = CASE WHEN m.draft IS NOT NULL AND $3::boolean THEN now() END
+         FROM email_accounts a
+        WHERE a.id = m.account_id AND m.id = $2 AND ${WAITING} RETURNING m.id`,
+      [userId, messageId, replied],
     );
     return rows.length > 0;
   }

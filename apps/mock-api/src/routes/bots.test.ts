@@ -3,6 +3,8 @@
  * лимиты, страница встраивается в чужие сайты, а кабинет — нет.
  */
 
+import { MemoryMailStore } from '../mail/mail-store.js';
+import { setMailInboxPilotForTests } from '../mail/switch.js';
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import type { Server } from 'node:http';
@@ -45,7 +47,10 @@ const gateway = {
   },
 };
 
-async function start(extra: { botService?: TelegramBotService } = {}) {
+async function start({
+  mail,
+  ...extra
+}: { botService?: TelegramBotService; mail?: MemoryMailStore } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ketner-bots-'));
   const codeMails: MailMessage[] = [];
   const otherMails: MailMessage[] = [];
@@ -57,6 +62,7 @@ async function start(extra: { botService?: TelegramBotService } = {}) {
     budget: new MemoryBudgetStore(),
     builder: builderStore,
     ...tools,
+    ...(mail ? { mail } : {}),
   });
   const builder = new BuilderService({
     store: builderStore,
@@ -1157,7 +1163,14 @@ test('«Входящие» по HTTP: черновик, «ждёт вашего 
         .sort(),
       ['lead', 'reply'],
     );
-    assert.deepEqual(listed.counts, { draft: 1, booking: 0, followup: 0, reply: 1, lead: 1 });
+    assert.deepEqual(listed.counts, {
+      draft: 1,
+      booking: 0,
+      followup: 0,
+      reply: 1,
+      lead: 1,
+      mail: 0,
+    });
     const draftItem = listed.items[0]!;
     assert.equal(draftItem.conversationId, asked.conversationId);
     assert.equal(draftItem.question, 'Сколько стоит?');
@@ -1183,4 +1196,62 @@ test('«Входящие» по HTTP: черновик, «ждёт вашего 
   } finally {
     await app.close();
   }
+});
+
+test('письмо во «Входящих» по HTTP: только при открытой почте; закрывает владелец, один раз', async (t) => {
+  const mail = new MemoryMailStore('bots-mail-test-secret-at-least-32-chars');
+  const app = await start({ mail });
+  t.after(() => {
+    app.close();
+    delete process.env.MAIL_INBOX_ENABLED;
+    setMailInboxPilotForTests(null);
+  });
+  const owner = await signup(app.base, 'letters-owner@example.com');
+  const stranger = await signup(app.base, 'letters-stranger@example.com');
+  const account = await mail.connect({
+    userId: owner.userId,
+    provider: 'gmail',
+    address: 'owner@gmail.com',
+    password: 'app-password-1',
+  });
+  await mail.add(account.id, {
+    letter: {
+      fromAddress: 'daria@example.com',
+      fromName: 'Дарья',
+      subject: 'Вопрос',
+      text: 'Сколько стоит стрижка?',
+      headers: {},
+      receivedAt: new Date().toISOString(),
+    },
+    messageId: '<1@x>',
+    replyTo: null,
+    triage: null,
+  });
+  const [queued] = await mail.queued(1, 1);
+  await mail.fail(queued!.id);
+
+  const inbox = `${app.base}/api/solutions/inbox`;
+  const letters = async (headers: Record<string, string>) =>
+    ((await (await fetch(inbox, { headers })).json()) as { items: Array<{ kind: string }> }).items;
+  const close = async (headers: Record<string, string>, action = 'replied') =>
+    (await fetch(`${inbox}/mail/${queued!.id}/${action}`, { method: 'POST', headers })).status;
+
+  assert.deepEqual(await letters(owner.headers), [], 'почта закрыта');
+  assert.equal(await close(owner.headers), 503);
+  process.env.MAIL_INBOX_ENABLED = 'on';
+  setMailInboxPilotForTests([owner.userId, stranger.userId]);
+  assert.deepEqual(
+    (await letters(owner.headers)).map((item) => item.kind),
+    ['mail'],
+  );
+  assert.deepEqual(await letters(stranger.headers), []);
+  assert.equal(
+    (await fetch(`${inbox}/mail/${queued!.id}/replied`, { method: 'POST' })).status,
+    401,
+  );
+  assert.equal(await close(stranger.headers), 404);
+  assert.equal(await close(owner.headers, 'send'), 404);
+  assert.equal(await close(owner.headers, 'dismiss'), 200);
+  assert.equal(await close(owner.headers), 404, 'уже закрыто');
+  assert.deepEqual(await letters(owner.headers), []);
 });

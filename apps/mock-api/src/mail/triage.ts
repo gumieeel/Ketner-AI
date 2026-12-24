@@ -97,6 +97,9 @@ const ROBOT =
 const MATTERS =
   /заявк|заказ|сч[её]т|оплат|плат[её]ж|задолж|долг|договор|(?<!\p{L})акт(?!\p{L})|накладн|бронь|брониров|запис(ь|ал)|обращени|сообщение с сайта|претензи|налог|штраф|блокир|приостанов|invoice|payment|overdue|\border\b|booking|enquiry|inquiry|contact form|submission|contract|suspend|\btax\b/iu;
 
+/** `no-reply@…` и подобные: письмо туда никто не прочтёт. */
+export const isRobot = (address: string): boolean => ROBOT.test(address);
+
 /**
  * Куда уйдёт ответ: `Reply-To`, иначе отправитель; `null` — писать некому (`no-reply@…`). Форма сайта
  * шлёт заявку со своего адреса, а почту клиента кладёт в `Reply-To`.
@@ -104,7 +107,7 @@ const MATTERS =
 export function replyAddress(letter: Letter): string | null {
   const replyTo = /[^\s<>,;"']+@[^\s<>,;"']+/u.exec(letter.headers['reply-to'] ?? '')?.[0];
   const address = replyTo ?? letter.fromAddress;
-  return address.length <= 320 && !ROBOT.test(address) ? address : null;
+  return address.length <= 320 && !isRobot(address) ? address : null;
 }
 
 /** Рассылка или уведомление по заголовкам; `null` — решает модель. */

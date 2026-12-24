@@ -3975,7 +3975,8 @@ export const en: Record<TranslationKey, string> = {
   'inbox.empty.text':
     'Reply drafts, bookings to confirm, conversations where a customer needs a person and new leads will show up here. The page refreshes by itself.',
   'inbox.empty.agents': 'My agents',
-  'inbox.truncated': 'Showing the first 100. The rest are in the agent pages.',
+  'inbox.truncated':
+    'Not all cards are shown. The rest are in the agent pages and in your mailbox.',
   'mail.title': 'Email',
   'mail.lead':
     'Ketner reads new emails, sums them up and drafts replies. It never sends anything on its own.',
@@ -4031,4 +4032,18 @@ export const en: Record<TranslationKey, string> = {
   'mail.connectedNotice': 'Email connected.',
   'mail.passwordNotice': 'The new password works, Ketner is reading your email again.',
   'mail.error': 'That did not work. Please try again.',
+  'inbox.kind.mail': 'Email for you',
+  'inbox.mail.summary': 'Summary',
+  'inbox.mail.unsorted': 'Ketner could not sort this email: please read it yourself.',
+  'inbox.mail.text': 'Email text',
+  'inbox.mail.proposal': 'Suggested reply',
+  'inbox.mail.noDraft': 'No suggested reply: this one is better decided by you.',
+  'inbox.mail.replyTo': 'Reply to {address}',
+  'inbox.mail.noReply': 'You cannot reply by email: this address does not accept mail.',
+  'inbox.mail.copy': 'Copy reply',
+  'inbox.mail.open': 'Write an email',
+  'inbox.mail.replied': 'I replied',
+  'inbox.mail.dismiss': 'No reply needed',
+  'inbox.done.mailReplied': 'Marked as replied.',
+  'inbox.done.mailDismissed': 'Removed from the Ketner inbox. The email is still in your mailbox.',
 };
