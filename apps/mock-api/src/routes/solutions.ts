@@ -44,6 +44,7 @@ import { randomUUID } from 'node:crypto';
 import { escapeHtml, notifyLead } from '../builder/lead-notify.js';
 import { Router, type Request, type Response } from 'express';
 import { AIGateway } from '../ai/gateway.js';
+import type { TaskCaller } from '../discovery/run-task.js';
 import {
   WorkerRuntime,
   ownerBooking,
@@ -233,6 +234,9 @@ export interface BuilderRuntime {
   worker: () => WorkerRuntime | null;
   /** Разбор почты владельца (mail/mail-worker.ts); null — без счётчика тарифа. */
   mail: () => MailWorker | null;
+  /** Сборка сценария (routes/scenarios.ts): тот же шлюз, что у Builder, и владелец как вызывающий. */
+  gateway: Pick<AIGateway, 'stream'>;
+  caller: (userId: string) => TaskCaller | null;
 }
 
 /**
@@ -421,6 +425,10 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
     });
     return bots;
   };
+  const caller = (userId: string): TaskCaller | null => {
+    const found = owner(userId);
+    return found ? { ...found, anonymous: false } : null;
+  };
   let mail: MailWorker | null = null;
   const getMail = (): MailWorker | null => {
     if (mail) return mail;
@@ -437,10 +445,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       store: () => stores()?.mail ?? null,
       solutions: () => stores()?.builder ?? null,
       gateway,
-      owner: (userId) => {
-        const found = owner(userId);
-        return found ? { ...found, anonymous: false } : null;
-      },
+      owner: caller,
       tierUsage: deps.tierUsage,
       costCheck: (userId) =>
         costGuard.check(usageStore, userId, { paid: tiers.tierOf(userId) !== null }),
@@ -493,6 +498,8 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
     attempts: getAttempts,
     worker: () => worker,
     mail: getMail,
+    gateway,
+    caller,
   };
 }
 

@@ -106,6 +106,8 @@ import { createGithubRouter } from './github.js';
 import { createGoogleIntegrationRouter } from './google-integration.js';
 import { channelWebhookUrl, createTelegramChannelRouter } from './telegram-channel.js';
 import { createMailAccountsRouter } from './mail-accounts.js';
+import { createScenariosRouter } from './scenarios.js';
+import { scenariosEnabledFor } from '../scenarios/switch.js';
 import { createTelegramBusinessRouter } from './telegram-business.js';
 import { notifyBrokenChannel } from '../telegram-channel/notices.js';
 import type { WhatsAppChannelStore } from '../whatsapp-channel/channel-store.js';
@@ -1235,6 +1237,15 @@ export function createApiRouter(deps: ApiDeps): Router {
         rememberTimeZone: (userId, timeZone) =>
           void activeGooglePrefs.rememberTimeZone(userId, timeZone),
       },
+    }),
+  );
+  // Сценарии (docs/CORE_V3.md): пока только сборка по описанию — за SCENARIOS, по умолчанию выключено.
+  router.use(
+    createScenariosRouter({
+      enabledFor: (userId) => scenariosEnabledFor(userId),
+      gateway: () => builderRuntime.gateway,
+      solutions: () => platformStores()?.builder ?? null,
+      callerOf: builderRuntime.caller,
     }),
   );
   // Утренняя сводка по почте в боте Ketner (2b). В памяти отметки не переживают перезапуск.
