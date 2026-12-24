@@ -1,0 +1,231 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { OwnerNoticeDeps } from '../google/delivery-runtime.js';
+import { scenarioTabId } from '../google/scenario-sheet.js';
+import { GoogleSheetsError } from '../google/sheets.js';
+import { runMigrations } from '../db/migrate.js';
+import { MIGRATIONS } from '../db/migration-list.js';
+import { createFakeScenarioSheets } from '../testing/fake-scenario-sheets.js';
+import { openTestSql } from '../testing/sql.js';
+import { ROW_UNDO_MS, scenarioActions, undoAction } from './actions.js';
+import type { ScenarioSpec } from './format.js';
+import { ScenarioRunner } from './runner.js';
+import { ScenarioStore } from './store.js';
+
+/** Настоящие обработчики и исполнитель; Google, Telegram и почта — подставные. */
+
+const spec: ScenarioSpec = {
+  schemaVersion: 1,
+  name: 'Заявки <сайт>',
+  event: { type: 'form.submitted' },
+  steps: [
+    {
+      key: 'row',
+      do: 'sheet.append_row',
+      values: [
+        { column: 'Имя', value: '{event.name}' },
+        { column: 'Контакт', value: '{event.contact}' },
+      ],
+      approval: 'auto',
+    },
+    { key: 'tell', do: 'owner.notify', include: ['event.name', 'event.contact'] },
+  ],
+};
+
+async function setup(t: test.TestContext) {
+  const sql = await openTestSql();
+  if (!sql) {
+    t.skip('нет PGlite и TEST_DATABASE_URL');
+    return null;
+  }
+  t.after(() => sql.close());
+  await runMigrations(sql.db, MIGRATIONS);
+  await sql.runner.query(
+    `INSERT INTO solutions (id, user_id, type, status, name, current_version, template)
+     VALUES ('sol-a', 'u-a', 'customer_bot', 'draft', 'Агент', 1, 'support_bot')`,
+  );
+  const time = { now: Date.parse('2026-12-24T10:00:00.000Z') };
+  const store = new ScenarioStore(sql.runner, () => time.now);
+  const google = createFakeScenarioSheets();
+  const world = {
+    /** Код поломки подключения или `null`. */
+    broken: null as string | null,
+    spreadsheetId: 'sheet-1',
+    telegram: 'ok' as 'ok' | 'down' | 'none',
+    mail: true,
+  };
+  const sent: Array<[string, string]> = [];
+  const notice: OwnerNoticeDeps = {
+    ownerEmail: () => (world.mail ? 'owner@example.com' : null),
+    mailer: {
+      kind: 'smtp',
+      send: async (letter: { subject: string; text: string; html?: string }) => {
+        sent.push(['mail', `${letter.subject}\n${letter.text}`]);
+      },
+    } as unknown as NonNullable<OwnerNoticeDeps['mailer']>,
+    telegram: {
+      canNotify: () => world.telegram !== 'none',
+      notifyOwner: async (_userId, html) => {
+        if (world.telegram === 'down') throw new Error('нет связи');
+        sent.push(['telegram', html]);
+      },
+    },
+    log: () => undefined,
+  };
+  const deps = {
+    sheets: {
+      withSheet: (async (_userId, run) => {
+        if (world.broken) return { ok: false, code: world.broken, retry: true };
+        try {
+          return {
+            ok: true,
+            value: await run({ accessToken: 'token', spreadsheetId: world.spreadsheetId }),
+          };
+        } catch (error) {
+          if (!(error instanceof GoogleSheetsError)) throw error;
+          return { ok: false, code: error.code, retry: true };
+        }
+      }) as Parameters<typeof scenarioActions>[0]['sheets']['withSheet'],
+    },
+    notice,
+    fetchImpl: google.fetchImpl,
+    now: () => time.now,
+  };
+  const runner = new ScenarioRunner({
+    store,
+    handlers: scenarioActions(deps),
+    languageOf: () => 'ru',
+    askOwner: async () => undefined,
+    onFailed: async () => undefined,
+    now: () => time.now,
+  });
+  const made = await store.create({
+    userId: 'u-a',
+    agentId: 'sol-a',
+    spec,
+    source: 'described',
+    createdBy: 'ai',
+  });
+  let count = 0;
+  const go = async (mode: 'live' | 'trial' = 'live') => {
+    count += 1;
+    const run = (await store.startRun({
+      userId: 'u-a',
+      scenarioId: made.id,
+      scenarioVersion: 1,
+      mode,
+      eventKey: `form:${count}`,
+      data: { 'event.name': 'Айгерим <b>', 'event.contact': '+7 700 000 00 00' },
+    }))!;
+    await runner.kick(run.id);
+    return run;
+  };
+  const enable = async () => {
+    await store.trialPassed('u-a', made.id, 1);
+    await store.enable('u-a', made.id, made.version, 1);
+  };
+  const action = async (runId: string, stepKey: string) =>
+    (await store.actionsOf(runId)).find((item) => item.stepKey === stepKey)!;
+  const rows = () => google.tabs.get(scenarioTabId(made.id))?.rows ?? [];
+  return { sql, time, store, google, world, sent, deps, runner, made, go, enable, action, rows };
+}
+
+test('проба: строка с пометкой и уведомление с пометкой; «убрать строку» её убирает', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  const run = await env.go('trial');
+  assert.deepEqual(env.rows()[1]!.slice(0, 3), ['Айгерим <b>', '+7 700 000 00 00', 'Проба']);
+  assert.equal(env.sent.length, 1);
+  const [channel, html] = env.sent[0]!;
+  assert.equal(channel, 'telegram');
+  assert.match(html, /^<b>Проба: Заявки &#60;сайт&#62;<\/b>/);
+  assert.ok(html.includes('Айгерим &#60;b&#62;'), 'текст клиента экранирован');
+  assert.ok((await env.store.versionOf('u-a', env.made.id, 1))!.trialPassedAt);
+
+  const row = await env.action(run.id, 'row');
+  assert.match(row.targetUrl ?? '', /^https:\/\/docs\.google\.com\/.+#gid=\d+$/);
+  assert.deepEqual(await undoAction({ ...env.deps, store: env.store }, 'u-b', row.id), {
+    result: 'not_available',
+  });
+  assert.deepEqual(await undoAction({ ...env.deps, store: env.store }, 'u-a', row.id), {
+    result: 'undone',
+  });
+  assert.equal(env.rows().length, 1);
+  assert.deepEqual(await undoAction({ ...env.deps, store: env.store }, 'u-a', row.id), {
+    result: 'not_available',
+  });
+});
+
+test('ответ Google потерялся: строка одна, итог верный', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  await env.enable();
+  env.google.state.nextWrite = 'lost';
+  const written = await env.go();
+  assert.equal((await env.action(written.id, 'row')).status, 'done');
+  assert.equal(env.rows().length, 2);
+
+  env.google.state.nextWrite = 'lost_before';
+  const again = await env.go();
+  assert.equal(env.rows().length, 2, 'не записалась');
+  env.time.now += 2 * 60_000;
+  await env.runner.sweep();
+  assert.equal((await env.action(again.id, 'row')).status, 'done');
+  assert.equal(env.rows().length, 3);
+  assert.equal(env.sent.length, 2, 'уведомление — по одному на заявку');
+});
+
+test('таблица отключена: строка ждёт, после починки записывается', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  await env.enable();
+  env.world.broken = 'reconnect_required';
+  const run = await env.go();
+  assert.equal(env.rows().length, 0);
+  env.world.broken = null;
+  env.time.now += 2 * 60_000;
+  await env.runner.sweep();
+  assert.equal((await env.action(run.id, 'row')).status, 'done');
+
+  env.world.broken = 'sheet_missing';
+  const trial = await env.go('trial');
+  const failed = await env.action(trial.id, 'row');
+  assert.deepEqual([failed.status, failed.errorCode], ['failed', 'sheet_missing'], 'причина видна');
+});
+
+test('уведомление: Telegram не принял — письмо; нет ни одного канала — видно в журнале', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  await env.enable();
+  env.world.telegram = 'down';
+  await env.go();
+  assert.equal(env.sent[0]![0], 'mail');
+  assert.ok(env.sent[0]![1].includes('Айгерим <b>'), 'в тексте письма — как есть');
+
+  env.world.telegram = 'none';
+  env.world.mail = false;
+  const run = await env.go();
+  const tell = await env.action(run.id, 'tell');
+  assert.deepEqual([tell.status, tell.errorCode], ['failed', 'no_channel']);
+});
+
+test('отмена: изменённую строку не трогаем, срок — 30 дней, прежняя таблица — своя причина', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  await env.enable();
+  const undo = async (runId: string) =>
+    undoAction({ ...env.deps, store: env.store }, 'u-a', (await env.action(runId, 'row')).id);
+  const run = await env.go();
+  env.rows()[1]![1] = 'другой номер';
+  const changed = await undo(run.id);
+  assert.equal(changed.result, 'changed');
+  assert.equal(env.rows().length, 2);
+
+  const second = await env.go();
+  env.world.spreadsheetId = 'sheet-2';
+  env.google.state.readStatus = 404;
+  assert.deepEqual(await undo(second.id), { result: 'failed', code: 'old_sheet' });
+  env.google.state.readStatus = 200;
+  env.time.now += ROW_UNDO_MS + 1;
+  assert.deepEqual(await undo(second.id), { result: 'not_available' });
+});

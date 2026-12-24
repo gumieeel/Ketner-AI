@@ -147,7 +147,7 @@ export interface NoticeLine {
 
 /** Шаг с готовыми значениями: исполнителю остаётся только выполнить. */
 export type PlannedStep =
-  | { do: 'sheet.append_row'; key: string; columns: string[]; cells: string[] }
+  | { do: 'sheet.append_row'; key: string; columns: string[]; cells: FieldValue[] }
   | {
       do: 'record.create_external';
       key: string;
@@ -178,10 +178,14 @@ function plan(
         do: step.do,
         key,
         columns: step.values.map((item) => item.column),
-        // Число в таблице — без пробелов: по нему считают.
-        cells: step.values.map((item) =>
-          neutralizeFormula(oneLine(fill(item.value, fields, String), CELL_CHARS)),
-        ),
+        cells: step.values.map((item) => {
+          const [only, ...rest] = splitTemplate(item.value) ?? [];
+          const value =
+            only?.kind === 'field' && rest.length === 0 ? valueOf(fields, only.ref) : undefined;
+          // Числовое поле — числом: по нему в таблице считают.
+          if (typeof value === 'number') return value;
+          return neutralizeFormula(oneLine(fill(item.value, fields, String), CELL_CHARS));
+        }),
       };
     case 'record.create_external': {
       const amount = step.amount === undefined ? undefined : valueOf(fields, step.amount);

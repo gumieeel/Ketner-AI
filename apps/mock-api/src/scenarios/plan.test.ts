@@ -84,7 +84,7 @@ test('строка таблицы: число без пробелов, неиз�
     return next.step;
   };
   assert.deepEqual(row(known).columns, ['Имя', 'Вопрос', 'Бюджет']);
-  assert.deepEqual(row(known).cells, ['Айгерим', 'Спросил: цена?', '150000']);
+  assert.deepEqual(row(known).cells, ['Айгерим', 'Спросил: цена?', 150000]);
   assert.deepEqual(row({}).cells, ['', 'Спросил:', '']);
   assert.equal(row({ 'event.name': '=HYPERLINK("x")' }).cells[0], `'=HYPERLINK("x")`);
   // Подстановка — один раз: чужая ссылка в имени остаётся текстом.
