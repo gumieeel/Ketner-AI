@@ -282,7 +282,10 @@ async function replies(t: test.TestContext) {
       scenarioVersion: 1,
       mode,
       eventKey: `lead:${count}`,
-      data: { 'event.name': 'Айгерим <b>', ...(contact ? { 'event.contact': contact } : {}) },
+      data: {
+        'event.name': 'Айгерим <a href="x">',
+        ...(contact ? { 'event.contact': contact } : {}),
+      },
     }))!;
     await runner.kick(run.id);
     return { run, action: await env.action(run.id, 'hello') };
@@ -299,7 +302,7 @@ test('готовый ответ: кнопки открывают чат с кл�
   assert.deepEqual(env.shown[0]!.buttons, [], 'номера нет — и кнопок нет');
   const { action } = await env.lead('8 (700) 000-00-00, a@example.com');
   const { html, buttons } = env.shown.at(-1)!;
-  assert.match(html, /Имя: Айгерим &#60;b&#62;/);
+  assert.ok(html.includes('Имя: Айгерим &#60;a href=') && !html.includes('<a href="x"'));
   assert.match(html, /<code>Здравствуйте! 2 200 ₽ &#38; удобно\?<\/code>/);
   const text = encodeURIComponent('Здравствуйте! 2 200 ₽ & удобно?');
   assert.deepEqual(buttons, [

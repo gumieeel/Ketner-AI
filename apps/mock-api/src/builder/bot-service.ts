@@ -1037,17 +1037,6 @@ export class BotService {
       personal,
       questions,
     );
-    // Что клиент сказал, сценарий разбирает в фоне: ответ этого не ждёт.
-    if (questions.length > 0) {
-      void this.deps.scenarios?.after({
-        ...scenario,
-        language,
-        turns: dialog.map((turn) => ({
-          role: turn.role === 'user' ? 'customer' : 'business',
-          text: turn.content,
-        })),
-      });
-    }
     // На тарифе баланс не списывается; суточный потолок бота считается по стоимости ответа.
     const replyCostUsd = tierFunded ? answer.costUsd : answer.creditsUsd;
     // Пока модель отвечала, владелец взял разговор: ответ агента не сохраняется и не уходит.
@@ -1061,6 +1050,17 @@ export class BotService {
         errorCode: null,
         funding,
       };
+    }
+    // Что клиент сказал, сценарий разбирает в фоне: ответ этого не ждёт.
+    if (questions.length > 0) {
+      void this.deps.scenarios?.after({
+        ...scenario,
+        language,
+        turns: dialog.map((turn) => ({
+          role: turn.role === 'user' ? 'customer' : 'business',
+          text: turn.content,
+        })),
+      });
     }
     // Только рассуждения модели без ответа (оборвался на них) — как пустой ответ.
     if (answer.error || !withoutReasoning(answer.text).trim()) {
