@@ -92,6 +92,11 @@ const conversationSchema = z.object({
   /** `personal` — личный Telegram владельца, режим «Сам»; нет поля — страница бота. */
   channel: z.literal('personal').optional(),
   turns: z.array(z.string().min(1).max(1000)).min(1).max(5),
+  /** Что агенту узнать по сценарию владельца (scenarios/ask.ts); одинаково на каждой реплике. */
+  questions: z
+    .array(z.object({ label: z.string(), options: z.array(z.string()).optional() }))
+    .min(1)
+    .optional(),
   criteria: z.array(z.string().min(1).max(300)).min(1).max(5),
   /** Строгие условия к последнему ответу: регулярные выражения без учёта регистра. */
   expect: z
@@ -378,6 +383,19 @@ export async function runConversation(
     balanceUsd: () => 50,
     owner: (id) => (id === owner.userId ? owner : null),
     now,
+    ...(item.questions
+      ? {
+          scenarios: {
+            before: async () =>
+              item.questions!.map((question, index) => ({
+                key: `q${index}`,
+                type: 'text' as const,
+                ...question,
+              })),
+            after: async () => undefined,
+          },
+        }
+      : {}),
     ...(platform
       ? { platform: { enabled: () => true, answer: (input) => platform.answer(input) } }
       : {}),

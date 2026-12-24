@@ -191,6 +191,8 @@ export interface SolutionsRouterDeps {
   ownerTelegram?: OwnerTelegram;
   /** Новая заявка бота: запись в Google Таблицу владельца (этап F; выключено переключателем). */
   onLeadCreated?: (lead: BotLead) => Promise<void>;
+  /** Сценарии в разговоре с клиентом (scenarios/conversations.ts). */
+  scenarios?: BotServiceDeps['scenarios'];
   /** Разговор удалён владельцем: забыть чат Telegram этого разговора. */
   onConversationDeleted?: (conversationId: string) => Promise<void>;
   /** Напоминания замолчавшему клиенту (telegram/business-followups.ts). */
@@ -330,6 +332,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       ...(journal ? { journal } : {}),
       ...(deps.tierUsage ? { tierUsage: deps.tierUsage } : {}),
       ...(deps.onLeadCreated ? { onLeadCreated: deps.onLeadCreated } : {}),
+      ...(deps.scenarios ? { scenarios: deps.scenarios } : {}),
       ...(deps.onConversationDeleted ? { onConversationDeleted: deps.onConversationDeleted } : {}),
       ...(ready.counters && (deps.mailer || deps.ownerTelegram)
         ? {
