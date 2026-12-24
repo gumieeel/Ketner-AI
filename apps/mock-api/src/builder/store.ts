@@ -1345,6 +1345,17 @@ const toLead = (row: LeadRow): BotLead => ({
   updatedAt: iso(row.updated_at),
 });
 
+/**
+ * Журнал действий ИИ (`ai_actions`, 0029): агента или разговор удаляют — подробности с данными
+ * клиента стираются тем же запросом. После удаления связь обнуляется, и строк уже не найти. Сама
+ * строка остаётся для счёта; ждавшее решения больше не выполнится.
+ */
+const forgetActions = (column: 'agent_id' | 'conversation_id', owner = '$2') =>
+  `UPDATE ai_actions
+      SET details = '{}'::jsonb, target_url = NULL, target_ref = NULL, updated_at = now(),
+          status = CASE WHEN status = 'waiting_owner' THEN 'expired' ELSE status END
+    WHERE ${column} = $1 AND user_id = ${owner}`;
+
 export class PostgresBuilderStore implements BuilderStore {
   constructor(private readonly db: SqlRunner) {}
 
@@ -1414,7 +1425,8 @@ export class PostgresBuilderStore implements BuilderStore {
 
   async deleteSolution(ownerId: string, id: string) {
     const rows = await this.db.query<{ id: string }>(
-      `DELETE FROM solutions WHERE id = $1 AND user_id = $2 RETURNING id`,
+      `WITH actions AS (${forgetActions('agent_id')})
+       DELETE FROM solutions WHERE id = $1 AND user_id = $2 RETURNING id`,
       [id, ownerId],
     );
     return rows.length > 0;
@@ -1871,6 +1883,7 @@ export class PostgresBuilderStore implements BuilderStore {
       `WITH conversation AS (
          DELETE FROM bot_conversations WHERE id = $1 AND solution_id = $2 AND user_id = $3
          RETURNING id
+       ), actions AS (${forgetActions('conversation_id', '$3')} AND agent_id = $2
        ), leads AS (
          DELETE FROM bot_leads
           WHERE solution_id = $2 AND user_id = $3

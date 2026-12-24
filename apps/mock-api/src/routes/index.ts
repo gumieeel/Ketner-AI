@@ -107,7 +107,9 @@ import { createGoogleIntegrationRouter } from './google-integration.js';
 import { channelWebhookUrl, createTelegramChannelRouter } from './telegram-channel.js';
 import { createMailAccountsRouter } from './mail-accounts.js';
 import { createScenariosRouter } from './scenarios.js';
-import { scenariosEnabledFor } from '../scenarios/switch.js';
+import { activeScenarioLimit } from '../scenarios/limits.js';
+import { createScenarioRuntime, startScenarioSweep } from '../scenarios/runtime.js';
+import { scenariosEnabledFor, scenariosMode } from '../scenarios/switch.js';
 import { createTelegramBusinessRouter } from './telegram-business.js';
 import { notifyBrokenChannel } from '../telegram-channel/notices.js';
 import type { WhatsAppChannelStore } from '../whatsapp-channel/channel-store.js';
@@ -128,6 +130,7 @@ import { startPaymentSweep } from '../payments/sweep.js';
 import type { PaymentMailDeps } from '../payments/emails.js';
 import { opsMonitor } from '../ops/runtime.js';
 import {
+  type OwnerNoticeDeps,
   createSheetsDelivery,
   sendOwnerNotice,
   startSheetsSweep,
@@ -1239,13 +1242,46 @@ export function createApiRouter(deps: ApiDeps): Router {
       },
     }),
   );
-  // Сценарии (docs/CORE_V3.md): пока только сборка по описанию — за SCENARIOS, по умолчанию выключено.
+  // Сценарии (docs/CORE_V3.md) — за SCENARIOS, по умолчанию выключено.
+  const scenarioNotice: OwnerNoticeDeps = {
+    ownerEmail: (userId) => activeUserStore.findById(userId)?.email ?? null,
+    mailer: ownerMailer(deps),
+    telegram: {
+      canNotify: (userId) => (deps.botService ?? telegramBotService).canNotifyUser(userId),
+      notifyOwner: (userId, html) =>
+        (deps.botService ?? telegramBotService).notifyOwner(userId, html),
+    },
+  };
+  const scenarios = createScenarioRuntime({
+    store: () => platformStores()?.scenarios ?? null,
+    enabled: () => scenariosMode() !== 'off',
+    sheets: sheetsDelivery,
+    notice: scenarioNotice,
+    siteUrl,
+    ...(deps.googleFetch ? { fetchImpl: deps.googleFetch } : {}),
+  });
+  startScenarioSweep(scenarios);
   router.use(
     createScenariosRouter({
       enabledFor: (userId) => scenariosEnabledFor(userId),
       gateway: () => builderRuntime.gateway,
       solutions: () => platformStores()?.builder ?? null,
       callerOf: builderRuntime.caller,
+      saved: {
+        runtime: scenarios,
+        agentExists: async (userId, agentId) =>
+          Boolean(await platformStores()?.builder.getSolution(userId, agentId)),
+        connected: {
+          google_sheet: (userId) =>
+            sheetsDelivery.available(userId) &&
+            activeGoogleStore.get(userId)?.status === 'connected',
+          owner_notice: (userId) =>
+            scenarioNotice.telegram!.canNotify(userId) ||
+            (scenarioNotice.mailer?.kind !== 'none' && scenarioNotice.ownerEmail(userId) !== null),
+        },
+        limitOf: (userId) =>
+          activeScenarioLimit(activeAccountTiers.tierOf(userId), { enforced: tierEnforced() }),
+      },
     }),
   );
   // Утренняя сводка по почте в боте Ketner (2b). В памяти отметки не переживают перезапуск.

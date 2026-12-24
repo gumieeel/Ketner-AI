@@ -23,6 +23,7 @@ import {
   type FollowupStore,
 } from '../telegram/followup-store.js';
 import { config } from '../config.js';
+import { ScenarioStore } from '../scenarios/store.js';
 import { MemoryMailStore, PostgresMailStore, type MailStore } from '../mail/mail-store.js';
 import { MemoryBudgetStore, PostgresBudgetStore, type BudgetStore } from './budget.js';
 import {
@@ -114,6 +115,8 @@ export interface DiscoveryStores {
   followups?: FollowupStore;
   /** Почтовые ящики владельцев и письма — таблицы 0028. */
   mail?: MailStore;
+  /** Сценарии, запуски и журнал действий — таблицы 0029. Только в Postgres (scenarios/store.ts). */
+  scenarios?: ScenarioStore;
 }
 
 let databaseExpected = false;
@@ -143,6 +146,7 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
     businessChats: new PostgresBusinessChatStore(runner),
     followups: new PostgresFollowupStore(runner),
     mail: new PostgresMailStore(runner, config.betterAuthSecret),
+    scenarios: new ScenarioStore(runner),
     n8nDeliveries: new PostgresDeliveryJournal(runner, N8N_DELIVERY, transaction),
     ...(transaction
       ? {

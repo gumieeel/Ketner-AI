@@ -360,8 +360,9 @@ export class ScenarioStore {
   }
 
   /**
-   * Стереть подробности действий перед удалением сценария, агента или разговора: после удаления
-   * связь обнуляется, и найти эти строки уже нельзя. Ждавшее решения больше не выполнится.
+   * Стереть подробности действий перед удалением сценария: после удаления связь обнуляется, и
+   * найти эти строки уже нельзя. Ждавшее решения больше не выполнится. Удаление агента и разговора
+   * делает то же самое само (builder/store.ts).
    */
   async forget(
     userId: string,
@@ -534,6 +535,29 @@ export class ScenarioStore {
         WHERE run_id = $1 AND status = 'waiting_owner'`,
       [runId, this.at()],
     );
+  }
+
+  async run(
+    userId: string,
+    id: string,
+  ): Promise<{ status: string; errorCode: string | null } | null> {
+    const [row] = await this.sql.query<Row>(
+      `SELECT status, error_code FROM scenario_runs WHERE id = $1 AND user_id = $2`,
+      [id, userId],
+    );
+    return row
+      ? { status: String(row.status), errorCode: (row.error_code as string | null) ?? null }
+      : null;
+  }
+
+  /** Проб аккаунта за сутки. */
+  async trialsToday(userId: string): Promise<number> {
+    const [row] = await this.sql.query<Row>(
+      `SELECT count(*) AS count FROM scenario_runs
+        WHERE user_id = $1 AND mode = 'trial' AND created_at > $2::timestamptz`,
+      [userId, this.at(-24 * 60 * 60_000)],
+    );
+    return Number(row?.count ?? 0);
   }
 
   /** Дождались: клиент ответил или владелец решил. `false` — запуск ничего такого не ждёт. */
