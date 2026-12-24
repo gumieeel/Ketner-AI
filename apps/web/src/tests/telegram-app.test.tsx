@@ -691,7 +691,7 @@ describe('«Входящие» в Mini App (шаг 3a-3)', () => {
       trial: false,
       status: 'waiting_owner',
       details: { columns: ['Имя'], cells: ['<b>Анна</b>'] },
-      targetUrl: null,
+      targetUrl: 'https://docs.google.com/spreadsheets/d/x',
       decisionUntil: null,
       undo: null,
       errorCode: null,
@@ -712,6 +712,8 @@ describe('«Входящие» в Mini App (шаг 3a-3)', () => {
     expect(calls.find((call) => call.url === '/api/scenarios/actions?waiting=1')?.auth).toBe(
       'Bearer tok',
     );
+    fireEvent.click(within(section).getAllByRole('link')[0]!);
+    expect(app.openLink).toHaveBeenCalledWith('https://docs.google.com/spreadsheets/d/x');
     fireEvent.click(within(section).getByRole('button', { name: 'Показать все' }));
     expect(app.openLink).toHaveBeenCalledWith('https://ketner.org/scenarios/journal?waiting=1');
   });

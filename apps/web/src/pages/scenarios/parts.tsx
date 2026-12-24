@@ -195,9 +195,12 @@ function reasonKey({ status, errorCode, action, details }: ScenarioAction): Tran
 export function ActionCard({
   initial,
   scenarioName,
+  openUrl,
 }: {
   initial: ScenarioAction;
   scenarioName?: string | undefined;
+  /** Mini App: ссылка открывается во внешнем браузере. */
+  openUrl?: ((url: string) => void) | undefined;
 }) {
   const { t, language } = useTranslation();
   const [action, setAction] = useState(initial);
@@ -272,6 +275,11 @@ export function ActionCard({
             target="_blank"
             rel="noopener noreferrer"
             className="text-[14px] text-text underline underline-offset-4"
+            onClick={(event) => {
+              if (!openUrl) return;
+              event.preventDefault();
+              openUrl(url);
+            }}
           >
             {t(deal ? 'scenarios.action.openDeal' : 'scenarios.action.open')}
           </a>

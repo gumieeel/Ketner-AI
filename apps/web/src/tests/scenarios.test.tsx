@@ -296,6 +296,11 @@ describe('Сценарии', () => {
     expect(await button('Включить')).toBeDisabled();
     fireEvent.change(screen.getByLabelText('имя'), { target: { value: 'Анна' } });
     state.replies['POST /scenarios/sc1/trial'] = {
+      body: { passed: false, status: 'done', errorCode: null, actions: [] },
+    };
+    fireEvent.click(await button('Попробовать'));
+    expect(await screen.findByText(/условия не сошлись/)).toBeInTheDocument();
+    state.replies['POST /scenarios/sc1/trial'] = {
       body: { passed: true, status: 'done', errorCode: null, actions: [row()] },
     };
     state.detail = {

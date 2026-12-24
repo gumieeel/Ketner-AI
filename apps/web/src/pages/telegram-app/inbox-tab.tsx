@@ -13,7 +13,7 @@ import { useMiniApp } from './shared';
  */
 export function InboxTab() {
   const { t } = useTranslation();
-  const { token, openSite } = useMiniApp();
+  const { app, token, openSite } = useMiniApp();
   // Лента грузится только после того, как клиент Builder получил токен: эффект дочернего
   // компонента иначе сработал бы раньше и ушёл без входа.
   const [ready, setReady] = useState(false);
@@ -32,6 +32,7 @@ export function InboxTab() {
             title="scenarios.journal.waiting"
             waiting
             open={(path) => void openSite(path)}
+            openUrl={(url) => app.openLink(url)}
           />
           <InboxOpenProvider open={(path) => void openSite(path)}>
             <InboxFeed />
