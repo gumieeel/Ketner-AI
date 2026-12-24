@@ -17,13 +17,10 @@ export function phoneDigits(contact: string): string | null {
   return null;
 }
 
-const EMAIL = /[^\s@,;:<>()"']+@[^\s@,;:<>()"']+\.[\p{L}\d-]{2,}/gu;
-
-/** Телефоны и почты в тексте в одном виде: так их можно сравнить. */
-export function contactsIn(text: string): Set<string> {
+/** Все понятные номера в тексте: в заявке их бывает несколько. */
+export function phonesIn(text: string): Set<string> {
   const phones = [...text.matchAll(new RegExp(PHONE, 'gu'))].map(([item]) => phoneDigits(item));
-  const emails = [...text.matchAll(EMAIL)].map(([item]) => item.toLowerCase());
-  return new Set([...phones, ...emails].filter((item) => item !== null));
+  return new Set(phones.filter((item) => item !== null));
 }
 
 export interface ChatLink {

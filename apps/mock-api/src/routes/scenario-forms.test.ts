@@ -8,6 +8,7 @@ import { MIGRATIONS } from '../db/migration-list.js';
 import { FormHookStore } from '../scenarios/form-hooks.js';
 import { FormIntake, REPEAT_WINDOW_MS, SAMPLE_MS } from '../scenarios/form-intake.js';
 import type { ScenarioSpec } from '../scenarios/format.js';
+import { createScenarioRuntime } from '../scenarios/runtime.js';
 import { ScenarioStore } from '../scenarios/store.js';
 import { openTestSql } from '../testing/sql.js';
 import {
@@ -20,6 +21,8 @@ import {
 import { createScenariosRouter } from './scenarios.js';
 
 /** Приём заявок по HTTP на настоящей базе: повторы, чужие адреса, потерянные сообщения. */
+
+type TellOwner = ReturnType<typeof createScenarioRuntime>['tellOwner'];
 
 const spec: ScenarioSpec = {
   schemaVersion: 1,
@@ -53,7 +56,12 @@ async function setup(t: test.TestContext) {
   const store = new ScenarioStore(sql.runner);
   const hooks = new FormHookStore(sql.runner);
   const claims = new MemoryCounterStore();
-  const state = { now: Date.parse('2026-12-24T10:00:00Z'), told: true, enabled: true };
+  const state = {
+    now: Date.parse('2026-12-24T10:00:00Z'),
+    told: true,
+    enabled: true,
+    tellOwner: null as TellOwner | null,
+  };
   const messages: string[] = [];
   const kicked: string[] = [];
   const deps: FormRoutesDeps = {
@@ -68,7 +76,8 @@ async function setup(t: test.TestContext) {
       store: () => store,
       claims: () => claims,
       kick: async (id) => kicked.push(id),
-      tellOwner: async (_userId, subject, text) => {
+      tellOwner: async (userId, subject, text) => {
+        if (state.tellOwner) return state.tellOwner(userId, subject, text);
         if (state.told) messages.push(`${subject}\n${text}`);
         return state.told;
       },
@@ -185,6 +194,52 @@ test('сценария нет: заявка целиком у владельца
   assert.equal(await env.submit(address, lead('1:1', { Услуга: 'Маникюр' })), 200);
   assert.equal(env.messages.length, 1);
   assert.match(env.messages[0]!, /Айгерим[\s\S]*\+77000000000[\s\S]*Услуга: Маникюр/);
+});
+
+test('сценария нет, номера заявки нет: повтор на границе окна не сообщает второй раз', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  const { address } = await env.create();
+  env.state.now = REPEAT_WINDOW_MS * 1_000 - 1_000;
+  env.state.told = false;
+  assert.equal(await env.submit(address, lead(null)), 503);
+  env.state.told = true;
+  assert.equal(await env.submit(address, lead(null)), 200);
+  env.state.now += 2_000;
+  assert.equal(await env.submit(address, lead(null)), 200);
+  assert.equal(env.messages.length, 1);
+});
+
+test('сценария нет: чужая разметка из формы доходит в Telegram текстом', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  const html: string[] = [];
+  const runtime = createScenarioRuntime({
+    store: () => null,
+    enabled: () => true,
+    siteUrl: () => 'https://example.com',
+    sheets: { withSheet: async () => assert.fail('таблица не нужна') },
+    notice: {
+      ownerEmail: () => null,
+      telegram: {
+        canNotify: () => true,
+        notifyOwner: async (_userId, message) => html.push(message),
+      },
+      log: () => undefined,
+    },
+  });
+  env.state.tellOwner = runtime.tellOwner;
+  const { address } = await env.create();
+  const hostile = `<a href="https://evil.example">x</a> 1 < 2`;
+  assert.equal(
+    await env.submit(address, lead('1:1', { Name: hostile, '<b>Услуга': hostile })),
+    200,
+  );
+  assert.equal(html.length, 1);
+  assert.equal(html[0]!.split('&#60;a href=').length, 3, 'имя и своё поле');
+  assert.ok(html[0]!.includes('1 &#60; 2'));
+  assert.ok(html[0]!.includes('&#60;b&#62;Услуга'), 'название поля — тоже чужой текст');
+  assert.doesNotMatch(html[0]!.replace(/^<b>[^<]*<\/b>/, ''), /[<>]/);
 });
 
 test('адрес: неверный, заменённый и чужой не принимают; в базе и списке секрета нет', async (t) => {

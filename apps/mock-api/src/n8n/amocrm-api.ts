@@ -234,6 +234,8 @@ export async function getAmocrmDeal(
 }
 
 const PAGE = 250;
+/** Столько страниц новых сделок просматриваем: тысяча за один повтор — уже не обычный аккаунт. */
+const PAGES = 4;
 
 /**
  * Сделка с меткой в названии среди созданных после `since` — по списку, а не поиском `query`:
@@ -246,20 +248,23 @@ export async function findNewAmocrmDeal(
   since: number,
   fetchImpl: typeof fetch = fetch,
 ): Promise<AmocrmDeal | null> {
-  const query = new URLSearchParams({
-    'filter[created_at][from]': String(Math.floor(since / 1000)),
-    'order[created_at]': 'asc',
-    limit: String(PAGE),
-  });
-  const data = (await call(host, token, `/api/v4/leads?${query}`, fetchImpl)) as {
-    _embedded?: { leads?: unknown[] };
-  } | null;
-  const leads = data?._embedded?.leads ?? [];
-  const found = leads.map(dealOf).find((deal) => deal?.name.endsWith(mark));
-  if (found) return found;
-  // Список не поместился: сказать «точно нет» нельзя.
-  if (leads.length >= PAGE) throw new AmocrmApiError('bad_response');
-  return null;
+  for (let page = 1; page <= PAGES; page += 1) {
+    const query = new URLSearchParams({
+      'filter[created_at][from]': String(Math.floor(since / 1000)),
+      'order[created_at]': 'asc',
+      limit: String(PAGE),
+      page: String(page),
+    });
+    const data = (await call(host, token, `/api/v4/leads?${query}`, fetchImpl)) as {
+      _embedded?: { leads?: unknown[] };
+    } | null;
+    const leads = data?._embedded?.leads ?? [];
+    const found = leads.map(dealOf).find((deal) => deal?.name.endsWith(mark));
+    if (found) return found;
+    if (leads.length < PAGE) return null;
+  }
+  // Просмотрели не всё: сказать «точно нет» нельзя.
+  throw new AmocrmApiError('bad_response');
 }
 
 /** «Закрыто и не реализовано» в той же воронке. */
