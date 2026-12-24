@@ -1,0 +1,705 @@
+/**
+ * Сценарии, их запуски и журнал действий в Postgres (таблицы 0029; docs/CORE_V3.md, разделы 2.4 и 6).
+ *
+ * Только Postgres: вторая реализация «в памяти» неизбежно разошлась бы с ограничениями базы, на
+ * которых держится «не сделать дважды». Нет базы — сценариев нет, маршруты отвечают 503.
+ *
+ * - Запрос владельца всегда с `user_id`; агента и разговор проверяют внешние ключи и вызывающий.
+ * - Место остановки (`stepKey`) — последний завершённый шаг. Какой шаг следующий, решает `plan.ts`.
+ * - Запуск выполняет тот, у кого аренда: `leaseUntil` — её ключ. Обработчик, чья аренда истекла и
+ *   досталась другому, ничего не запишет.
+ * - Один шаг запуска — одна строка журнала: повтор обработки получает прежнюю.
+ */
+
+import { newDraftId } from '../builder/draft-mode.js';
+import type { SqlRunner } from '../code/postgres-driver.js';
+import type { ActionId } from '../platform/risk.js';
+import { parseScenario, type ScenarioSpec } from './format.js';
+
+const newId = (prefix: 'sc' | 'sr' | 'ac') => `${prefix}${newDraftId().slice(2)}`;
+
+/** Запуск, который столько раз подряд обрывался на одном месте, останавливается. */
+export const MAX_RUN_ATTEMPTS = 5;
+/** Сроки хранения (раздел 6): данные запуска и подробности действия. */
+export const RUN_DATA_DAYS = 30;
+export const ACTION_DETAILS_DAYS = 180;
+
+export type ScenarioStatus = 'draft' | 'active' | 'paused';
+export type PausedReason = 'owner' | 'tier' | 'connection' | 'failures';
+export type ScenarioSource = 'described' | 'analysis' | 'starter';
+export type RunMode = 'live' | 'trial';
+export type RunWaiting = 'waiting_customer' | 'waiting_owner' | 'waiting_time';
+export type RunFinal = 'done' | 'failed' | 'cancelled';
+export type ActionStatus =
+  'waiting_owner' | 'running' | 'done' | 'failed' | 'unknown' | 'declined' | 'expired' | 'undone';
+
+/** Известные поля запуска: `event.name`, `ask.budget` (значения уже приведены к типу). */
+export type RunData = Record<string, string | number>;
+
+export interface Scenario {
+  id: string;
+  userId: string;
+  agentId: string;
+  name: string;
+  status: ScenarioStatus;
+  pausedReason: PausedReason | null;
+  source: ScenarioSource;
+  currentVersion: number;
+  activeVersion: number | null;
+  /** Версия строки: правка по устаревшей не проходит. */
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScenarioVersion {
+  number: number;
+  spec: ScenarioSpec;
+  request: string | null;
+  createdBy: 'ai' | 'owner' | 'starter';
+  trialPassedAt: string | null;
+}
+
+export interface NewVersion {
+  spec: ScenarioSpec;
+  request?: string | null;
+  createdBy: ScenarioVersion['createdBy'];
+}
+
+export interface ScenarioRun {
+  id: string;
+  userId: string;
+  scenarioId: string;
+  scenarioVersion: number;
+  mode: RunMode;
+  eventKey: string;
+  conversationId: string | null;
+  /** Последний завершённый шаг; `null` — ещё ни одного. */
+  stepKey: string | null;
+  data: RunData;
+  createdAt: string;
+}
+
+export interface LeasedRun extends ScenarioRun {
+  /** Ключ аренды: с ним записывается всё, что делает обработчик. */
+  leaseUntil: string;
+}
+
+export interface AiAction {
+  id: string;
+  userId: string;
+  agentId: string | null;
+  scenarioId: string | null;
+  runId: string | null;
+  conversationId: string | null;
+  stepKey: string | null;
+  action: string;
+  trial: boolean;
+  status: ActionStatus;
+  details: Record<string, unknown>;
+  targetUrl: string | null;
+  targetRef: string | null;
+  decisionUntil: string | null;
+  decidedAt: string | null;
+  undo: 'none' | 'full' | 'partial';
+  undoUntil: string | null;
+  errorCode: string | null;
+  createdAt: string;
+}
+
+/** Чем закончилось действие. */
+export interface ActionOutcome {
+  status: 'done' | 'failed' | 'unknown';
+  details?: Record<string, unknown>;
+  targetUrl?: string;
+  targetRef?: string;
+  undo?: { kind: 'full' | 'partial'; until: string };
+  errorCode?: string;
+}
+
+const iso = (value: unknown): string | null =>
+  value === null || value === undefined ? null : new Date(value as string).toISOString();
+
+const SCENARIO = `id, user_id, agent_id, name, status, paused_reason, source, current_version,
+  active_version, version, created_at, updated_at`;
+type Row = Record<string, unknown>;
+const toScenario = (row: Row): Scenario => ({
+  id: String(row.id),
+  userId: String(row.user_id),
+  agentId: String(row.agent_id),
+  name: String(row.name),
+  status: row.status as ScenarioStatus,
+  pausedReason: (row.paused_reason as PausedReason | null) ?? null,
+  source: row.source as ScenarioSource,
+  currentVersion: Number(row.current_version),
+  activeVersion: row.active_version === null ? null : Number(row.active_version),
+  version: Number(row.version),
+  createdAt: iso(row.created_at)!,
+  updatedAt: iso(row.updated_at)!,
+});
+
+/** Сценарий из базы проверяется заново: словарь мог измениться после сохранения. */
+function specOf(value: unknown): ScenarioSpec | null {
+  const parsed = parseScenario(value);
+  return parsed.ok ? parsed.spec : null;
+}
+
+const RUN = `id, user_id, scenario_id, scenario_version, mode, event_key, conversation_id, step_key,
+  data, lease_until, created_at`;
+const toRun = (row: Row): ScenarioRun => ({
+  id: String(row.id),
+  userId: String(row.user_id),
+  scenarioId: String(row.scenario_id),
+  scenarioVersion: Number(row.scenario_version),
+  mode: row.mode as RunMode,
+  eventKey: String(row.event_key),
+  conversationId: (row.conversation_id as string | null) ?? null,
+  stepKey: (row.step_key as string | null) ?? null,
+  data: row.data as RunData,
+  createdAt: iso(row.created_at)!,
+});
+
+const ACTION = `id, user_id, agent_id, scenario_id, run_id, conversation_id, step_key, action, trial,
+  status, details, target_url, target_ref, decision_until, decided_at, undo, undo_until, error_code,
+  created_at`;
+const toAction = (row: Row): AiAction => ({
+  id: String(row.id),
+  userId: String(row.user_id),
+  agentId: (row.agent_id as string | null) ?? null,
+  scenarioId: (row.scenario_id as string | null) ?? null,
+  runId: (row.run_id as string | null) ?? null,
+  conversationId: (row.conversation_id as string | null) ?? null,
+  stepKey: (row.step_key as string | null) ?? null,
+  action: String(row.action),
+  trial: row.trial === true,
+  status: row.status as ActionStatus,
+  details: row.details as Record<string, unknown>,
+  targetUrl: (row.target_url as string | null) ?? null,
+  targetRef: (row.target_ref as string | null) ?? null,
+  decisionUntil: iso(row.decision_until),
+  decidedAt: iso(row.decided_at),
+  undo: row.undo as AiAction['undo'],
+  undoUntil: iso(row.undo_until),
+  errorCode: (row.error_code as string | null) ?? null,
+  createdAt: iso(row.created_at)!,
+});
+
+export class ScenarioStore {
+  constructor(
+    private readonly sql: SqlRunner,
+    private readonly clock: () => number = Date.now,
+  ) {}
+
+  private at(offsetMs = 0): string {
+    return new Date(this.clock() + offsetMs).toISOString();
+  }
+
+  // ─── Сценарии и версии ─────────────────────────────────────────────────────────────────────
+
+  /** Агент принадлежит владельцу — проверяет внешний ключ. */
+  async create(
+    input: NewVersion & { userId: string; agentId: string; source: ScenarioSource },
+  ): Promise<Scenario> {
+    const rows = await this.sql.query<Row>(
+      `WITH created AS (
+         INSERT INTO scenarios
+           (id, user_id, agent_id, name, status, source, current_version, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'draft', $5, 1, $6::timestamptz, $6::timestamptz)
+         RETURNING ${SCENARIO}
+       ), first AS (
+         INSERT INTO scenario_versions (scenario_id, number, spec, request, created_by, created_at)
+         SELECT id, 1, $7::text::jsonb, $8, $9, $6::timestamptz FROM created
+       )
+       SELECT * FROM created`,
+      [
+        newId('sc'),
+        input.userId,
+        input.agentId,
+        input.spec.name,
+        input.source,
+        this.at(),
+        JSON.stringify(input.spec),
+        input.request ?? null,
+        input.createdBy,
+      ],
+    );
+    return toScenario(rows[0]!);
+  }
+
+  async get(userId: string, id: string): Promise<Scenario | null> {
+    const rows = await this.sql.query<Row>(
+      `SELECT ${SCENARIO} FROM scenarios WHERE id = $1 AND user_id = $2`,
+      [id, userId],
+    );
+    return rows[0] ? toScenario(rows[0]) : null;
+  }
+
+  async list(userId: string): Promise<Scenario[]> {
+    const rows = await this.sql.query<Row>(
+      `SELECT ${SCENARIO} FROM scenarios WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT 200`,
+      [userId],
+    );
+    return rows.map(toScenario);
+  }
+
+  /** `null` — нет такой версии у владельца или её словаря больше нет. */
+  async versionOf(userId: string, id: string, number: number): Promise<ScenarioVersion | null> {
+    const [row] = await this.sql.query<Row>(
+      `SELECT v.number, v.spec, v.request, v.created_by, v.trial_passed_at
+         FROM scenario_versions v JOIN scenarios s ON s.id = v.scenario_id
+        WHERE v.scenario_id = $1 AND s.user_id = $2 AND v.number = $3::int`,
+      [id, userId, number],
+    );
+    const spec = row && specOf(row.spec);
+    if (!row || !spec) return null;
+    return {
+      number: Number(row.number),
+      spec,
+      request: (row.request as string | null) ?? null,
+      createdBy: row.created_by as ScenarioVersion['createdBy'],
+      trialPassedAt: iso(row.trial_passed_at),
+    };
+  }
+
+  /** Новая версия. Включённая версия продолжает работать. `null` — сценарий уже изменили. */
+  async addVersion(
+    userId: string,
+    id: string,
+    expected: number,
+    next: NewVersion,
+  ): Promise<Scenario | null> {
+    const rows = await this.sql.query<Row>(
+      `WITH changed AS (
+         UPDATE scenarios
+            SET current_version = current_version + 1, name = $4, version = version + 1,
+                updated_at = $5::timestamptz
+          WHERE id = $1 AND user_id = $2 AND version = $3::int
+          RETURNING ${SCENARIO}
+       ), added AS (
+         INSERT INTO scenario_versions (scenario_id, number, spec, request, created_by, created_at)
+         SELECT id, current_version, $6::text::jsonb, $7, $8, $5::timestamptz FROM changed
+       )
+       SELECT * FROM changed`,
+      [
+        id,
+        userId,
+        expected,
+        next.spec.name,
+        this.at(),
+        JSON.stringify(next.spec),
+        next.request ?? null,
+        next.createdBy,
+      ],
+    );
+    return rows[0] ? toScenario(rows[0]) : null;
+  }
+
+  /** Проба этой версии прошла до конца. */
+  async trialPassed(userId: string, id: string, number: number): Promise<boolean> {
+    const rows = await this.sql.query(
+      `UPDATE scenario_versions v SET trial_passed_at = coalesce(trial_passed_at, $4::timestamptz)
+         FROM scenarios s
+        WHERE s.id = v.scenario_id AND s.user_id = $2 AND v.scenario_id = $1 AND v.number = $3::int
+        RETURNING v.number`,
+      [id, userId, number, this.at()],
+    );
+    return rows.length > 0;
+  }
+
+  /**
+   * Включить версию, у которой прошла проба (3.2). `null` — пробы не было, версии нет или сценарий
+   * уже изменили. Тариф и подключения проверяет вызывающий.
+   */
+  async enable(
+    userId: string,
+    id: string,
+    expected: number,
+    number: number,
+  ): Promise<Scenario | null> {
+    const rows = await this.sql.query<Row>(
+      `UPDATE scenarios s
+          SET status = 'active', paused_reason = NULL, active_version = v.number,
+              active_event = v.spec #>> '{event,type}', next_fire_at = NULL,
+              version = s.version + 1, updated_at = $5::timestamptz
+         FROM scenario_versions v
+        WHERE s.id = $1 AND s.user_id = $2 AND s.version = $3::int
+          AND v.scenario_id = s.id AND v.number = $4::int AND v.trial_passed_at IS NOT NULL
+        RETURNING ${SCENARIO.replace(/\w+/g, 's.$&')}`,
+      [id, userId, expected, number, this.at()],
+    );
+    return rows[0] ? toScenario(rows[0]) : null;
+  }
+
+  /** Пауза работающего сценария. `false` — он уже не работает: второго уведомления не нужно. */
+  async pause(userId: string, id: string, reason: PausedReason): Promise<boolean> {
+    const rows = await this.sql.query(
+      `UPDATE scenarios
+          SET status = 'paused', paused_reason = $3, next_fire_at = NULL, version = version + 1,
+              updated_at = $4::timestamptz
+        WHERE id = $1 AND user_id = $2 AND status = 'active' RETURNING id`,
+      [id, userId, reason, this.at()],
+    );
+    return rows.length > 0;
+  }
+
+  /**
+   * Удалить сценарий с версиями и запусками. Строки журнала остаются для счёта тарифа, но без
+   * подробностей: в них имя и контакт клиента.
+   */
+  async remove(userId: string, id: string): Promise<boolean> {
+    if (!(await this.get(userId, id))) return false;
+    await this.forget(userId, { scenarioId: id });
+    await this.sql.query(`DELETE FROM scenarios WHERE id = $1 AND user_id = $2`, [id, userId]);
+    return true;
+  }
+
+  /**
+   * Стереть подробности действий перед удалением сценария, агента или разговора: после удаления
+   * связь обнуляется, и найти эти строки уже нельзя. Ждавшее решения больше не выполнится.
+   */
+  async forget(
+    userId: string,
+    of: { scenarioId: string } | { agentId: string } | { conversationId: string },
+  ): Promise<number> {
+    const [column, id] =
+      'scenarioId' in of
+        ? ['scenario_id', of.scenarioId]
+        : 'agentId' in of
+          ? ['agent_id', of.agentId]
+          : ['conversation_id', of.conversationId];
+    const rows = await this.sql.query(
+      `UPDATE ai_actions
+          SET details = '{}'::jsonb, target_url = NULL, target_ref = NULL,
+              status = CASE WHEN status = 'waiting_owner' THEN 'expired' ELSE status END,
+              updated_at = $3::timestamptz
+        WHERE ${column} = $1 AND user_id = $2 RETURNING id`,
+      [id, userId, this.at()],
+    );
+    return rows.length;
+  }
+
+  /** Работающие сценарии агента на это событие: самый ранний первым — он и ведёт разговор (2.4). */
+  async matching(
+    userId: string,
+    agentId: string,
+    event: string,
+  ): Promise<Array<{ scenario: Scenario; spec: ScenarioSpec }>> {
+    const rows = await this.sql.query<Row>(
+      `SELECT ${SCENARIO.replace(/\w+/g, 's.$&')}, v.spec
+         FROM scenarios s JOIN scenario_versions v
+           ON v.scenario_id = s.id AND v.number = s.active_version
+        WHERE s.agent_id = $1 AND s.active_event = $2 AND s.status = 'active' AND s.user_id = $3
+        ORDER BY s.created_at, s.id LIMIT 50`,
+      [agentId, event, userId],
+    );
+    return rows.flatMap((row) => {
+      const spec = specOf(row.spec);
+      return spec ? [{ scenario: toScenario(row), spec }] : [];
+    });
+  }
+
+  // ─── Запуски ───────────────────────────────────────────────────────────────────────────────
+
+  /** Записать событие. `null` — это событие сценарий уже получил. */
+  async startRun(input: {
+    userId: string;
+    scenarioId: string;
+    scenarioVersion: number;
+    mode: RunMode;
+    eventKey: string;
+    conversationId?: string | null;
+    data: RunData;
+  }): Promise<ScenarioRun | null> {
+    const rows = await this.sql.query<Row>(
+      `INSERT INTO scenario_runs (id, user_id, scenario_id, scenario_version, mode, event_key,
+         conversation_id, status, data, created_at, updated_at)
+       VALUES ($1, $2, $3, $4::int, $5, $6, $7, 'queued', $8::text::jsonb, $9::timestamptz,
+         $9::timestamptz)
+       ON CONFLICT (scenario_id, mode, event_key) DO NOTHING RETURNING ${RUN}`,
+      [
+        newId('sr'),
+        input.userId,
+        input.scenarioId,
+        input.scenarioVersion,
+        input.mode,
+        input.eventKey,
+        input.conversationId ?? null,
+        JSON.stringify(input.data),
+        this.at(),
+      ],
+    );
+    return rows[0] ? toRun(rows[0]) : null;
+  }
+
+  /**
+   * Взять запуски в работу: новые, дождавшиеся срока и брошенные (аренда истекла). Каждый достаётся
+   * одному обработчику. `id` — взять именно этот, сразу после события.
+   */
+  async lease(limit: number, leaseMs: number, id: string | null = null): Promise<LeasedRun[]> {
+    const rows = await this.sql.query<Row>(
+      `UPDATE scenario_runs r
+          SET attempts = CASE WHEN r.status = 'running' THEN r.attempts + 1 ELSE r.attempts END,
+              status = 'running', lease_until = $2::timestamptz, wake_at = NULL,
+              updated_at = $1::timestamptz
+        WHERE r.id IN (
+          SELECT id FROM scenario_runs
+           WHERE ($4::text IS NULL OR id = $4::text)
+             AND (status = 'queued'
+               OR (status = 'running' AND lease_until < $1::timestamptz AND attempts < $5::int)
+               OR (status LIKE 'waiting_%' AND wake_at <= $1::timestamptz))
+           ORDER BY created_at LIMIT $3::int FOR UPDATE SKIP LOCKED)
+        RETURNING ${RUN}`,
+      [this.at(), this.at(leaseMs), limit, id, MAX_RUN_ATTEMPTS],
+    );
+    return rows
+      .map((row) => ({ ...toRun(row), leaseUntil: iso(row.lease_until)! }))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  /** Запуски, которые раз за разом обрываются: закрыть и вернуть, чтобы сказать владельцу. */
+  async closeStuck(limit: number): Promise<ScenarioRun[]> {
+    const rows = await this.sql.query<Row>(
+      `UPDATE scenario_runs
+          SET status = 'failed', error_code = 'stuck', lease_until = NULL,
+              finished_at = $1::timestamptz, updated_at = $1::timestamptz
+        WHERE id IN (
+          SELECT id FROM scenario_runs
+           WHERE status = 'running' AND lease_until < $1::timestamptz AND attempts >= $2::int
+           ORDER BY lease_until LIMIT $3::int FOR UPDATE SKIP LOCKED)
+        RETURNING ${RUN}`,
+      [this.at(), MAX_RUN_ATTEMPTS, limit],
+    );
+    return rows.map(toRun);
+  }
+
+  private async ifLeased(run: LeasedRun, set: string, params: unknown[]): Promise<boolean> {
+    const rows = await this.sql.query(
+      `UPDATE scenario_runs SET ${set}, updated_at = $3::timestamptz
+        WHERE id = $1 AND status = 'running' AND lease_until = $2::timestamptz RETURNING id`,
+      [run.id, run.leaseUntil, this.at(), ...params],
+    );
+    return rows.length > 0;
+  }
+
+  /** Шаг завершён: сохранить место и поля, продлить аренду. `null` — аренда уже у другого. */
+  async stepDone(
+    run: LeasedRun,
+    stepKey: string,
+    data: RunData,
+    leaseMs: number,
+  ): Promise<LeasedRun | null> {
+    const leaseUntil = this.at(leaseMs);
+    const kept = await this.ifLeased(
+      run,
+      `step_key = $4, data = $5::text::jsonb, lease_until = $6::timestamptz, attempts = 0`,
+      [stepKey, JSON.stringify(data), leaseUntil],
+    );
+    return kept ? { ...run, stepKey, data, leaseUntil } : null;
+  }
+
+  /** Ждать клиента, владельца или времени. `wakeAt` — когда проверить самому. */
+  async wait(run: LeasedRun, status: RunWaiting, wakeAt: string): Promise<boolean> {
+    return this.ifLeased(
+      run,
+      `status = $4, wake_at = $5::timestamptz, lease_until = NULL, attempts = 0`,
+      [status, wakeAt],
+    );
+  }
+
+  async finish(
+    run: LeasedRun,
+    status: RunFinal,
+    errorCode: string | null = null,
+  ): Promise<boolean> {
+    return this.ifLeased(
+      run,
+      `status = $4, error_code = $5, lease_until = NULL, finished_at = $3::timestamptz`,
+      [status, errorCode],
+    );
+  }
+
+  /** Дождались: клиент ответил или владелец решил. `false` — запуск ничего такого не ждёт. */
+  async wake(runId: string, from: RunWaiting): Promise<boolean> {
+    const rows = await this.sql.query(
+      `UPDATE scenario_runs SET status = 'queued', wake_at = NULL, updated_at = $3::timestamptz
+        WHERE id = $1 AND status = $2 RETURNING id`,
+      [runId, from, this.at()],
+    );
+    return rows.length > 0;
+  }
+
+  // ─── Журнал действий ───────────────────────────────────────────────────────────────────────
+
+  /**
+   * Строка журнала перед действием. Этот шаг уже начинали — прежняя строка и `created: false`: по её
+   * состоянию видно, сделано ли действие. `decisionUntil` — сначала спросить владельца.
+   */
+  async beginAction(input: {
+    run: ScenarioRun;
+    agentId: string;
+    stepKey: string;
+    action: ActionId;
+    details: Record<string, unknown>;
+    decisionUntil?: string;
+  }): Promise<{ action: AiAction; created: boolean }> {
+    const { run } = input;
+    const rows = await this.sql.query<Row>(
+      `INSERT INTO ai_actions (id, user_id, agent_id, scenario_id, run_id, conversation_id, origin,
+         step_key, action, trial, status, details, decision_until, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, 'scenario', $7, $8, $9::boolean, $10, $11::text::jsonb,
+         $12::timestamptz, $13::timestamptz, $13::timestamptz)
+       ON CONFLICT (run_id, step_key) WHERE run_id IS NOT NULL AND step_key IS NOT NULL
+       DO NOTHING RETURNING ${ACTION}`,
+      [
+        newId('ac'),
+        run.userId,
+        input.agentId,
+        run.scenarioId,
+        run.id,
+        run.conversationId,
+        input.stepKey,
+        input.action,
+        run.mode === 'trial',
+        input.decisionUntil ? 'waiting_owner' : 'running',
+        JSON.stringify(input.details),
+        input.decisionUntil ?? null,
+        this.at(),
+      ],
+    );
+    if (rows[0]) return { action: toAction(rows[0]), created: true };
+    const [before] = await this.sql.query<Row>(
+      `SELECT ${ACTION} FROM ai_actions WHERE run_id = $1 AND step_key = $2`,
+      [run.id, input.stepKey],
+    );
+    if (!before) throw new Error('scenario run is gone');
+    return { action: toAction(before), created: false };
+  }
+
+  /**
+   * Итог действия. Засчитывается в тариф только удавшееся и не проба. `false` — итог уже записан.
+   * `unknown` потом можно уточнить: сделано или нет. Сценарий тем временем удалили — подробности
+   * обратно не записываются.
+   */
+  async settleAction(id: string, outcome: ActionOutcome, counted = false): Promise<boolean> {
+    const rows = await this.sql.query(
+      `UPDATE ai_actions
+          SET status = $2,
+              details = CASE WHEN scenario_id IS NULL THEN details
+                             ELSE coalesce($3::text::jsonb, details) END,
+              target_url = CASE WHEN scenario_id IS NULL THEN NULL ELSE coalesce($4, target_url) END,
+              target_ref = CASE WHEN scenario_id IS NULL THEN NULL ELSE coalesce($5, target_ref) END,
+              undo = $6, undo_until = $7::timestamptz, error_code = $8,
+              counted = $9::boolean AND NOT trial AND $2 = 'done', updated_at = $10::timestamptz
+        WHERE id = $1 AND status IN ('running', 'unknown') RETURNING id`,
+      [
+        id,
+        outcome.status,
+        outcome.details ? JSON.stringify(outcome.details) : null,
+        outcome.targetUrl ?? null,
+        outcome.targetRef ?? null,
+        outcome.undo?.kind ?? 'none',
+        outcome.undo?.until ?? null,
+        outcome.errorCode ?? null,
+        counted,
+        this.at(),
+      ],
+    );
+    return rows.length > 0;
+  }
+
+  /** Решение владельца. `null` — решать нечего: чужое, уже решено или срок прошёл. */
+  async decide(userId: string, id: string, approved: boolean): Promise<AiAction | null> {
+    const rows = await this.sql.query<Row>(
+      `UPDATE ai_actions SET status = $3, decided_at = $4::timestamptz, updated_at = $4::timestamptz
+        WHERE id = $1 AND user_id = $2 AND status = 'waiting_owner'
+          AND decision_until > $4::timestamptz
+        RETURNING ${ACTION}`,
+      [id, userId, approved ? 'running' : 'declined', this.at()],
+    );
+    return rows[0] ? toAction(rows[0]) : null;
+  }
+
+  /** Владелец не ответил вовремя: действие уже не выполняется. */
+  async expireActions(limit: number): Promise<AiAction[]> {
+    const rows = await this.sql.query<Row>(
+      `UPDATE ai_actions SET status = 'expired', updated_at = $1::timestamptz
+        WHERE id IN (
+          SELECT id FROM ai_actions
+           WHERE status = 'waiting_owner' AND decision_until <= $1::timestamptz
+           ORDER BY decision_until LIMIT $2::int FOR UPDATE SKIP LOCKED)
+        RETURNING ${ACTION}`,
+      [this.at(), limit],
+    );
+    return rows.map(toAction);
+  }
+
+  async action(userId: string, id: string): Promise<AiAction | null> {
+    const rows = await this.sql.query<Row>(
+      `SELECT ${ACTION} FROM ai_actions WHERE id = $1 AND user_id = $2`,
+      [id, userId],
+    );
+    return rows[0] ? toAction(rows[0]) : null;
+  }
+
+  /** Отменено: срок отмены ещё не прошёл. `false` — отменить нельзя или уже отменили. */
+  async undone(userId: string, id: string): Promise<boolean> {
+    const rows = await this.sql.query(
+      `UPDATE ai_actions
+          SET status = 'undone', undone_at = $3::timestamptz, counted = false,
+              updated_at = $3::timestamptz
+        WHERE id = $1 AND user_id = $2 AND status = 'done' AND undo <> 'none'
+          AND undo_until > $3::timestamptz RETURNING id`,
+      [id, userId, this.at()],
+    );
+    return rows.length > 0;
+  }
+
+  /** Журнал владельца, новые первыми. `before` — момент и id последней показанной строки. */
+  async journal(
+    userId: string,
+    options: {
+      limit: number;
+      scenarioId?: string;
+      waiting?: boolean;
+      before?: { createdAt: string; id: string };
+    },
+  ): Promise<AiAction[]> {
+    const rows = await this.sql.query<Row>(
+      `SELECT ${ACTION} FROM ai_actions
+        WHERE user_id = $1 AND ($3::text IS NULL OR scenario_id = $3::text)
+          AND (NOT $4::boolean OR status = 'waiting_owner')
+          AND ($5::text IS NULL
+            OR (date_trunc('milliseconds', created_at), id) < ($5::text::timestamptz, $6::text))
+        ORDER BY date_trunc('milliseconds', created_at) DESC, id DESC LIMIT $2::int`,
+      [
+        userId,
+        options.limit,
+        options.scenarioId ?? null,
+        options.waiting ?? false,
+        options.before?.createdAt ?? null,
+        options.before?.id ?? '',
+      ],
+    );
+    return rows.map(toAction);
+  }
+
+  /**
+   * Срок хранения (раздел 6): завершённые запуски — 30 дней, подробности действий — 180. Строка
+   * действия остаётся: по ней считается тариф.
+   */
+  async purge(): Promise<{ runs: number; actions: number }> {
+    const day = 24 * 60 * 60_000;
+    const runs = await this.sql.query(
+      `DELETE FROM scenario_runs WHERE finished_at < $1::timestamptz RETURNING id`,
+      [this.at(-RUN_DATA_DAYS * day)],
+    );
+    const actions = await this.sql.query(
+      `UPDATE ai_actions SET details = '{}'::jsonb, target_url = NULL, target_ref = NULL
+        WHERE created_at < $1::timestamptz
+          AND (details <> '{}'::jsonb OR target_url IS NOT NULL OR target_ref IS NOT NULL)
+        RETURNING id`,
+      [this.at(-ACTION_DETAILS_DAYS * day)],
+    );
+    return { runs: runs.length, actions: actions.length };
+  }
+}
