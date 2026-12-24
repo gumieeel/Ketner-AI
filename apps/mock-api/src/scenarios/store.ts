@@ -9,6 +9,8 @@
  * - Запуск выполняет тот, у кого аренда: `leaseUntil` — её ключ. Обработчик, чья аренда истекла и
  *   досталась другому, ничего не запишет.
  * - Один шаг запуска — одна строка журнала: повтор обработки получает прежнюю.
+ * - `running` в журнале значит «вызов сервиса начат». Разрешённое, но не начатое действие — это
+ *   `waiting_owner` с `decided_at` (`isPermitted`): после обрыва видно, могло ли оно выполниться.
  */
 
 import { newDraftId } from '../builder/draft-mode.js';
@@ -106,6 +108,10 @@ export interface AiAction {
   errorCode: string | null;
   createdAt: string;
 }
+
+/** Разрешено, но ещё не начато: владелец согласился или действие отложено до повтора. */
+export const isPermitted = (action: Pick<AiAction, 'status' | 'decidedAt'>): boolean =>
+  action.status === 'waiting_owner' && action.decidedAt !== null;
 
 /** Чем закончилось действие. */
 export interface ActionOutcome {
@@ -607,16 +613,42 @@ export class ScenarioStore {
     return rows.length > 0;
   }
 
-  /** Решение владельца. `null` — решать нечего: чужое, уже решено или срок прошёл. */
+  /**
+   * Решение владельца. `null` — решать нечего: чужое, уже решено или срок прошёл. Согласие только
+   * разрешает действие (`isPermitted`); начинает его исполнитель через `startAction`.
+   */
   async decide(userId: string, id: string, approved: boolean): Promise<AiAction | null> {
     const rows = await this.sql.query<Row>(
       `UPDATE ai_actions SET status = $3, decided_at = $4::timestamptz, updated_at = $4::timestamptz
-        WHERE id = $1 AND user_id = $2 AND status = 'waiting_owner'
+        WHERE id = $1 AND user_id = $2 AND status = 'waiting_owner' AND decided_at IS NULL
           AND decision_until > $4::timestamptz
         RETURNING ${ACTION}`,
-      [id, userId, approved ? 'running' : 'declined', this.at()],
+      [id, userId, approved ? 'waiting_owner' : 'declined', this.at()],
     );
     return rows[0] ? toAction(rows[0]) : null;
+  }
+
+  /** Начать разрешённое действие: сразу после этого — вызов сервиса. `false` — его уже начали. */
+  async startAction(id: string): Promise<boolean> {
+    const rows = await this.sql.query(
+      `UPDATE ai_actions SET status = 'running', updated_at = $2::timestamptz
+        WHERE id = $1 AND status = 'waiting_owner' AND decided_at IS NOT NULL RETURNING id`,
+      [id, this.at()],
+    );
+    return rows.length > 0;
+  }
+
+  /** Сервис точно ничего не сделал и позже может сделать: вернуть в «разрешено, не начато». */
+  async postponeAction(id: string): Promise<boolean> {
+    const rows = await this.sql.query(
+      `UPDATE ai_actions
+          SET status = 'waiting_owner', decided_at = coalesce(decided_at, $2::timestamptz),
+              decision_until = coalesce(decision_until, $2::timestamptz),
+              updated_at = $2::timestamptz
+        WHERE id = $1 AND status = 'running' RETURNING id`,
+      [id, this.at()],
+    );
+    return rows.length > 0;
   }
 
   /** Владелец не ответил вовремя: действие уже не выполняется. */
@@ -625,7 +657,8 @@ export class ScenarioStore {
       `UPDATE ai_actions SET status = 'expired', updated_at = $1::timestamptz
         WHERE id IN (
           SELECT id FROM ai_actions
-           WHERE status = 'waiting_owner' AND decision_until <= $1::timestamptz
+           WHERE status = 'waiting_owner' AND decided_at IS NULL
+             AND decision_until <= $1::timestamptz
            ORDER BY decision_until LIMIT $2::int FOR UPDATE SKIP LOCKED)
         RETURNING ${ACTION}`,
       [this.at(), limit],
@@ -639,6 +672,15 @@ export class ScenarioStore {
       [id, userId],
     );
     return rows[0] ? toAction(rows[0]) : null;
+  }
+
+  /** Действия запуска по порядку: из них складывается итог пробы. */
+  async actionsOf(runId: string): Promise<AiAction[]> {
+    const rows = await this.sql.query<Row>(
+      `SELECT ${ACTION} FROM ai_actions WHERE run_id = $1 ORDER BY created_at, id LIMIT 200`,
+      [runId],
+    );
+    return rows.map(toAction);
   }
 
   /** Отменено: срок отмены ещё не прошёл. `false` — отменить нельзя или уже отменили. */
@@ -667,7 +709,7 @@ export class ScenarioStore {
     const rows = await this.sql.query<Row>(
       `SELECT ${ACTION} FROM ai_actions
         WHERE user_id = $1 AND ($3::text IS NULL OR scenario_id = $3::text)
-          AND (NOT $4::boolean OR status = 'waiting_owner')
+          AND (NOT $4::boolean OR (status = 'waiting_owner' AND decided_at IS NULL))
           AND ($5::text IS NULL
             OR (date_trunc('milliseconds', created_at), id) < ($5::text::timestamptz, $6::text))
         ORDER BY date_trunc('milliseconds', created_at) DESC, id DESC LIMIT $2::int`,

@@ -5,7 +5,7 @@ import { runMigrations } from '../db/migrate.js';
 import { MIGRATIONS } from '../db/migration-list.js';
 import { openTestSql } from '../testing/sql.js';
 import { starterScenario } from './starters.js';
-import { MAX_RUN_ATTEMPTS, ScenarioStore, type Scenario } from './store.js';
+import { MAX_RUN_ATTEMPTS, ScenarioStore, isPermitted, type Scenario } from './store.js';
 
 /** Хранилище сценариев на настоящем Postgres: на его ограничениях держится «не сделать дважды». */
 
@@ -229,6 +229,17 @@ test('журнал: одно действие на шаг, решение вла
   ]);
   assert.equal(decided.filter(Boolean).length, 1, 'два нажатия — одно решение');
 
+  // Согласие — ещё не действие: начинает его один обработчик, отложенное можно начать снова.
+  const { action: yes } = await begin('third', time.now + HOUR);
+  assert.equal(await store.startAction(yes.id), false, 'без решения не начинается');
+  const allowed = (await store.decide('u-a', yes.id, true))!;
+  assert.ok(isPermitted(allowed) && !isPermitted(yes));
+  const started = await Promise.all([store.startAction(yes.id), store.startAction(yes.id)]);
+  assert.deepEqual(started.sort(), [false, true]);
+  assert.equal(await store.postponeAction(yes.id), true);
+  assert.ok(isPermitted((await store.action('u-a', yes.id))!));
+  assert.equal(await store.startAction(yes.id), true);
+
   const { action: late } = await begin('second', time.now + HOUR);
   time.now += 2 * HOUR;
   assert.equal(await store.decide('u-a', late.id, true), null, 'срок прошёл');
@@ -238,7 +249,7 @@ test('журнал: одно действие на шаг, решение вла
   );
 
   const all = await store.journal('u-a', { limit: 10 });
-  assert.equal(all.length, 3);
+  assert.equal(all.length, 4);
   const last = all[0]!;
   const rest = await store.journal('u-a', { limit: 10, before: last });
   assert.deepEqual(
