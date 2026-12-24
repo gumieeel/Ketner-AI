@@ -911,7 +911,7 @@ export class BotService {
         first: !history.some((item) => item.role === 'assistant'),
         text: userMessage.content,
         channel: channelName(conversation, language),
-        ...(conversation.visitorId.startsWith('wa:')
+        ...(/^wa:\d+$/.test(conversation.visitorId)
           ? { phone: conversation.visitorId.slice(3) }
           : {}),
       })) ?? [];
