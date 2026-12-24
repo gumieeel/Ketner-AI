@@ -101,7 +101,7 @@ export class FormIntake {
       });
       if (run) runs.push(run.id);
     }
-    if (matching.length === 0 && !(await this.notify(claims, hook, key, event))) {
+    if (matching.length === 0 && !(await this.notify(claims, hook, { key, previous }, event))) {
       return { result: 'unavailable' };
     }
     this.remember(hook.id, fields);
@@ -128,11 +128,14 @@ export class FormIntake {
   private async notify(
     claims: Pick<CounterStore, 'claim' | 'release'>,
     hook: FormHook,
-    key: string,
+    { key, previous }: { key: string; previous: string | null },
     event: Record<string, string>,
   ): Promise<boolean> {
     const claim = `form-notice:${key}`;
     if (!(await claims.claim(claim))) return true;
+    // Повтор на границе окна: о заявке уже сообщили под прежним ключом.
+    const before = previous && `form-notice:${previous}`;
+    if (before && !(await claims.claim(before))) return true;
     const labels = EVENTS['form.submitted'].fields;
     const text = Object.entries(event)
       .map(([field, value]) => `${labels[field]?.label.ru ?? field}: ${value}`)
@@ -140,7 +143,7 @@ export class FormIntake {
     const sent = await this.deps
       .tellOwner(hook.userId, 'Новая заявка с сайта', text)
       .catch(() => false);
-    if (!sent) await claims.release(claim);
+    if (!sent) await Promise.all([claim, before].map((mark) => mark && claims.release(mark)));
     return sent;
   }
 }
