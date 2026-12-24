@@ -1,14 +1,17 @@
 /**
- * Прямые запросы Ketner к amoCRM (docs/N8N_AMOCRM.md, 4): воронки и этапы для выбора владельцем и
- * поиск сделки заявки при неясном исходе. Сделку создаёт n8n (шаблон `lead_to_amocrm`), не Ketner.
+ * Прямые запросы Ketner к amoCRM (docs/N8N_AMOCRM.md, 4): воронки и этапы для выбора владельцем,
+ * поиск сделки заявки при неясном исходе и сделки сценариев (`scenarios/crm-deal.ts`). Сделку шаблона
+ * `lead_to_amocrm` создаёт n8n.
  *
- * Формат — по документации amoCRM на 10.12.2026 (leads_pipelines, leads-api). Ошибки — только коды;
- * ответ amoCRM в логи не попадает.
+ * Формат — по документации amoCRM на 10.12.2026 и 24.12.2026 (leads_pipelines, leads-api,
+ * filters-api). Ошибки — только коды; ответ amoCRM в логи не попадает.
  */
 
 const TIMEOUT_MS = 15_000;
+/** «Закрыто и не реализовано»: этот этап есть в каждой воронке. */
+export const AMOCRM_LOST = 143;
 /** Закрытые этапы каждой воронки: «Успешно реализовано» и «Закрыто и не реализовано». */
-const CLOSED_STATUSES = new Set([142, 143]);
+const CLOSED_STATUSES = new Set([142, AMOCRM_LOST]);
 
 export type AmocrmApiErrorCode =
   | 'unauthorized'
@@ -16,6 +19,8 @@ export type AmocrmApiErrorCode =
   | 'forbidden'
   | 'rate_limited'
   | 'unavailable'
+  /** Запись не принята: amoCRM ничего не изменила. */
+  | 'rejected'
   | 'bad_response';
 
 export class AmocrmApiError extends Error {
@@ -43,11 +48,17 @@ async function call(
   token: string,
   path: string,
   fetchImpl: typeof fetch,
+  write?: { method: 'POST' | 'PATCH'; body: unknown },
 ): Promise<unknown> {
   let response: Response;
   try {
     response = await fetchImpl(`https://${host}${path}`, {
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+        ...(write ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(write ? { method: write.method, body: JSON.stringify(write.body) } : {}),
       redirect: 'manual',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -59,6 +70,9 @@ async function call(
   if (response.status === 402) throw new AmocrmApiError('payment_required');
   if (response.status === 403) throw new AmocrmApiError('forbidden');
   if (response.status === 429) throw new AmocrmApiError('rate_limited');
+  if (write && response.status >= 400 && response.status < 500) {
+    throw new AmocrmApiError('rejected');
+  }
   if (!response.ok) throw new AmocrmApiError('unavailable');
   const data = (await response.json().catch(() => undefined)) as unknown;
   if (data === undefined) throw new AmocrmApiError('bad_response');
@@ -125,6 +139,140 @@ export async function findAmocrmLead(
     }
   }
   return null;
+}
+
+export interface NewAmocrmDeal {
+  name: string;
+  price: number | null;
+  pipelineId: number;
+  statusId: number;
+  /** Имя и, если это телефон или почта, контакт в своём поле. */
+  contact: { name: string; kind: 'PHONE' | 'EMAIL' | null; value: string } | null;
+}
+
+/**
+ * Сделка с контактом одним запросом (`POST /api/v4/leads/complex`). Коды `unavailable` и
+ * `bad_response` значат «не знаем, создана ли»: повторять, не поискав, нельзя.
+ */
+export async function createAmocrmDeal(
+  host: string,
+  token: string,
+  deal: NewAmocrmDeal,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  const { contact } = deal;
+  const person = contact && {
+    name: contact.name,
+    ...(contact.kind
+      ? {
+          custom_fields_values: [
+            { field_code: contact.kind, values: [{ enum_code: 'WORK', value: contact.value }] },
+          ],
+        }
+      : {}),
+  };
+  const data = (await call(host, token, '/api/v4/leads/complex', fetchImpl, {
+    method: 'POST',
+    body: [
+      {
+        name: deal.name,
+        ...(deal.price === null ? {} : { price: deal.price }),
+        pipeline_id: deal.pipelineId,
+        status_id: deal.statusId,
+        _embedded: { tags: [{ name: 'Ketner' }], ...(person ? { contacts: [person] } : {}) },
+      },
+    ],
+  })) as Array<{ id?: unknown }> | null;
+  const created = id(Array.isArray(data) ? data[0]?.id : null);
+  if (!created) throw new AmocrmApiError('bad_response');
+  return String(created);
+}
+
+/** Обычное примечание к сделке. */
+export async function addAmocrmNote(
+  host: string,
+  token: string,
+  leadId: string,
+  text: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  await call(host, token, `/api/v4/leads/${encodeURIComponent(leadId)}/notes`, fetchImpl, {
+    method: 'POST',
+    body: [{ note_type: 'common', params: { text } }],
+  });
+}
+
+export interface AmocrmDeal {
+  id: string;
+  name: string;
+  price: number;
+  pipelineId: number;
+  statusId: number;
+}
+
+function dealOf(raw: unknown): AmocrmDeal | null {
+  const lead = (raw ?? {}) as Record<string, unknown>;
+  const [leadId, pipelineId, statusId] = [id(lead.id), id(lead.pipeline_id), id(lead.status_id)];
+  if (!leadId || !pipelineId || !statusId || lead.is_deleted === true) return null;
+  return {
+    id: String(leadId),
+    name: typeof lead.name === 'string' ? lead.name : '',
+    price: typeof lead.price === 'number' ? lead.price : 0,
+    pipelineId,
+    statusId,
+  };
+}
+
+/** Сделка по id; `null` — её нет или она удалена. */
+export async function getAmocrmDeal(
+  host: string,
+  token: string,
+  leadId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<AmocrmDeal | null> {
+  return dealOf(await call(host, token, `/api/v4/leads/${encodeURIComponent(leadId)}`, fetchImpl));
+}
+
+const PAGE = 250;
+
+/**
+ * Сделка с меткой в названии среди созданных после `since` — по списку, а не поиском `query`:
+ * сразу ли он видит новую сделку, amoCRM не обещает. `null` — такой точно нет.
+ */
+export async function findNewAmocrmDeal(
+  host: string,
+  token: string,
+  mark: string,
+  since: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<AmocrmDeal | null> {
+  const query = new URLSearchParams({
+    'filter[created_at][from]': String(Math.floor(since / 1000)),
+    'order[created_at]': 'asc',
+    limit: String(PAGE),
+  });
+  const data = (await call(host, token, `/api/v4/leads?${query}`, fetchImpl)) as {
+    _embedded?: { leads?: unknown[] };
+  } | null;
+  const leads = data?._embedded?.leads ?? [];
+  const found = leads.map(dealOf).find((deal) => deal?.name.endsWith(mark));
+  if (found) return found;
+  // Список не поместился: сказать «точно нет» нельзя.
+  if (leads.length >= PAGE) throw new AmocrmApiError('bad_response');
+  return null;
+}
+
+/** «Закрыто и не реализовано» в той же воронке. */
+export async function closeAmocrmDeal(
+  host: string,
+  token: string,
+  deal: Pick<AmocrmDeal, 'id' | 'pipelineId'>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  await call(host, token, `/api/v4/leads/${encodeURIComponent(deal.id)}`, fetchImpl, {
+    method: 'PATCH',
+    body: { pipeline_id: deal.pipelineId, status_id: AMOCRM_LOST },
+  });
 }
 
 /** Ссылка на сделку в интерфейсе amoCRM. */

@@ -4085,7 +4085,7 @@ export const ru = {
   'scenarios.connect.mailbox': 'Почта',
   'scenarios.connect.booking': 'Запись клиентов',
   'scenarios.connect.google_sheet': 'Google Таблица',
-  'scenarios.connect.crm': 'CRM',
+  'scenarios.connect.crm': 'amoCRM',
   'scenarios.connect.owner_notice': 'Telegram или почта, куда писать вам',
   'scenarios.connect.open': 'Подключить',
   'scenarios.connect.soon': 'пока не поддерживается',
@@ -4181,6 +4181,18 @@ export const ru = {
   'scenarios.journal.showAll': 'Показать все',
   'scenarios.journal.kept': 'Подробности действий храним 180 дней.',
   'scenarios.action.until': 'Решите до {date}, иначе действие не выполнится.',
+  'scenarios.action.deal': 'Сделка в amoCRM',
+  'scenarios.action.deal.title': 'Название',
+  'scenarios.action.deal.amount': 'Сумма',
+  'scenarios.action.deal.name': 'Имя',
+  'scenarios.action.deal.contact': 'Контакт',
+  'scenarios.action.deal.note': 'Примечание',
+  'scenarios.action.openDeal': 'Открыть сделку',
+  'scenarios.action.closeDeal': 'Закрыть сделку',
+  'scenarios.action.why.crm': 'Проверьте подключение amoCRM и попробуйте ещё раз.',
+  'scenarios.action.why.crmUnpaid': 'amoCRM не оплачена: она не принимает новые сделки.',
+  'scenarios.action.why.noteMissing':
+    'Примечание к сделке не записалось. Добавьте его в amoCRM сами.',
 } as const;
 
 export type TranslationKey = keyof typeof ru;

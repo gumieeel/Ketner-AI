@@ -165,6 +165,33 @@ describe('amoCRM: подключение и одноразовый refresh-то�
     );
   });
 
+  it('прямой доступ не зависит от n8n: новый токен годен, даже если n8n его не принял', async () => {
+    const h = createN8nTemplatesHarness();
+    assert.equal(await h.amocrmConnections.direct(OWNER), 'disconnected');
+    const connection = await h.connectAmocrm();
+    const exchanges = () =>
+      h.amocrm.requests.filter((r) => r.body?.grant_type === 'refresh_token').length;
+    const access = { accessToken: h.amocrm.accessToken, host: FAKE_AMOCRM_HOST };
+    assert.deepEqual(await h.amocrmConnections.direct(OWNER), access);
+    assert.equal(exchanges(), 0);
+
+    h.n8n.down = 'unavailable';
+    h.advance(24 * 60 * MINUTE);
+    const renewed = await h.amocrmConnections.direct(OWNER);
+    assert.deepEqual(renewed, { ...access, accessToken: h.amocrm.accessToken });
+    assert.notEqual(h.amocrm.accessToken, access.accessToken);
+    // amoCRM отклонила действующий по сроку токен.
+    await h.amocrmConnections.direct(OWNER, true);
+    assert.equal(exchanges(), 2);
+    // Продлить не вышло — прежний отклонённый токен за новый не выдаём.
+    h.amocrm.tokenStatus = 500;
+    assert.equal(await h.amocrmConnections.direct(OWNER, true), 'unavailable');
+    h.amocrm.refreshToken = 'revoked-elsewhere';
+    assert.equal(await h.amocrmConnections.direct(OWNER, true), 'reconnect');
+    assert.equal(h.connections.get(connection.id)!.status, 'reconnect_required');
+    assert.equal(await h.amocrmConnections.direct(OWNER), 'reconnect');
+  });
+
   it('refresh-токен отозван — reconnect_required; токен ещё годен — без обмена', async () => {
     const h = createN8nTemplatesHarness();
     const connection = await h.connectAmocrm();

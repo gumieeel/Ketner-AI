@@ -60,6 +60,7 @@ import type { AmocrmConnections } from '../n8n/amocrm-connections.js';
 import type { AmocrmOAuthSettings } from '../n8n/amocrm-oauth.js';
 import { createAmocrmIntegrationRouter } from './amocrm-integration.js';
 import { startAmocrmRefreshSweep } from '../n8n/amocrm-runtime.js';
+import { amocrmTemplateEnabledFor } from '../n8n/amocrm-switch.js';
 import type { GoogleTemplatesStateStore } from '../n8n/google-state-store.js';
 import type { GoogleConnections } from '../n8n/google-connections.js';
 import { createGoogleTemplatesRouter } from './google-templates-integration.js';
@@ -1279,6 +1280,13 @@ export function createApiRouter(deps: ApiDeps): Router {
     enabled: () => scenariosMode() !== 'off',
     sheets: sheetsDelivery,
     notice: scenarioNotice,
+    crm: {
+      access: async (userId, renew) =>
+        amocrmTemplateEnabledFor(userId)
+          ? (deps.amocrm?.connections ?? defaultAmocrmConnections).direct(userId, renew)
+          : 'disconnected',
+      ...(deps.amocrm?.fetchImpl ? { fetchImpl: deps.amocrm.fetchImpl } : {}),
+    },
     reply: {
       composeReply: replyComposer({
         gateway: builderRuntime.gateway,
@@ -1341,10 +1349,13 @@ export function createApiRouter(deps: ApiDeps): Router {
           google_sheet: (userId) =>
             sheetsDelivery.available(userId) &&
             activeGoogleStore.get(userId)?.status === 'connected',
+          crm: (userId) => n8nDeps.store.activeOf(userId, 'amocrm')?.status === 'connected',
           owner_notice: (userId) =>
             scenarioNotice.telegram!.canNotify(userId) ||
             (scenarioNotice.mailer?.kind !== 'none' && scenarioNotice.ownerEmail(userId) !== null),
         },
+        // amoCRM для всех ждёт публичной интеграции (docs/N8N_AMOCRM.md, 1).
+        openTo: (userId, connection) => connection !== 'crm' || amocrmTemplateEnabledFor(userId),
         limitOf: (userId) =>
           activeScenarioLimit(activeAccountTiers.tierOf(userId), { enforced: tierEnforced() }),
       },

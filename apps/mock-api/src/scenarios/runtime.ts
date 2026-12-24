@@ -55,6 +55,15 @@ export function actionQuestion(action: Pick<AiAction, 'action' | 'details'>): st
     const row = columns.map((column, at) => `${column}: ${clip(String(cells[at] ?? ''), 150)}`);
     return `Добавить строку в таблицу?\n${row.join('\n')}`;
   }
+  if (action.action === 'record.create_external') {
+    const { title, amount, contact } = action.details;
+    return [
+      'Создать сделку в amoCRM?',
+      clip(String(title ?? ''), 200),
+      ...(typeof amount === 'number' ? [`Сумма: ${amount}`] : []),
+      ...(typeof contact === 'string' ? [`Контакт: ${clip(contact, 150)}`] : []),
+    ].join('\n');
+  }
   return 'Выполнить действие?';
 }
 

@@ -46,6 +46,8 @@ export interface SavedScenariosDeps {
   agentExists: (userId: string, agentId: string) => Promise<boolean>;
   /** Подключено ли. Подключения нет в списке — сценарии с ним работать ещё не умеют. */
   connected: Partial<Record<ConnectionId, ConnectionCheck>>;
+  /** Подключение открыто не всем (amoCRM — пилот). Нет функции — открыто. */
+  openTo?: (userId: string, connection: ConnectionId) => boolean;
   /** Сколько сценариев может работать у аккаунта. */
   limitOf: (userId: string) => number;
 }
@@ -129,13 +131,15 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
   const blockers = async ({ userId, agentId }: Scenario, spec: ScenarioSpec) => {
     const needed = requiredConnections(spec);
     const connect: ConnectionId[] = [];
-    for (const item of needed) {
+    const open = (item: ConnectionId) =>
+      deps.connected[item] !== undefined && (deps.openTo?.(userId, item) ?? true);
+    for (const item of needed.filter(open)) {
       const check = deps.connected[item];
       if (check && !(await check(userId, agentId))) connect.push(item);
     }
     return {
       unsupportedSteps: unsupportedSteps(spec, deps.runtime.handlers),
-      unsupportedConnections: needed.filter((item) => !deps.connected[item]),
+      unsupportedConnections: needed.filter((item) => !open(item)),
       connect,
     };
   };
@@ -253,6 +257,10 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
     on(async (request, response, store) => {
       const userId = request.user!.id;
       const undone = await deps.runtime.undo(userId, id(request));
+      const deal =
+        undone.result === 'changed' || undone.result === 'failed'
+          ? (await store.action(userId, id(request)))?.action === 'record.create_external'
+          : false;
       switch (undone.result) {
         case 'undone': {
           const action = await store.action(userId, id(request));
@@ -265,8 +273,10 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
           return sendError(
             response,
             409,
-            'row_changed',
-            'Вы изменили эту строку, поэтому мы её не трогаем. Удалите её в таблице сами.',
+            deal ? 'deal_changed' : 'row_changed',
+            deal
+              ? 'Сделку уже изменили, поэтому мы её не трогаем. Закройте её в amoCRM сами.'
+              : 'Вы изменили эту строку, поэтому мы её не трогаем. Удалите её в таблице сами.',
             { url: undone.url },
           );
         case 'failed':
@@ -274,7 +284,9 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
             response,
             502,
             'undo_failed',
-            'Таблица сейчас недоступна. Проверьте подключение Google и попробуйте ещё раз.',
+            deal
+              ? 'amoCRM сейчас недоступна. Проверьте подключение и попробуйте ещё раз.'
+              : 'Таблица сейчас недоступна. Проверьте подключение Google и попробуйте ещё раз.',
           );
       }
     }),

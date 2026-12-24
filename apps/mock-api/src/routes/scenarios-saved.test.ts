@@ -52,7 +52,7 @@ async function setup(t: test.TestContext) {
   const store = new ScenarioStore(sql.runner);
   const google = createFakeScenarioSheets();
   const sent: string[] = [];
-  const state = { limit: 1, sheet: true, form: true, store: true, enabled: true };
+  const state = { limit: 1, sheet: true, form: true, store: true, enabled: true, crmOpen: false };
   const runtime = createScenarioRuntime({
     store: () => (state.store ? store : null),
     enabled: () => state.enabled,
@@ -72,11 +72,13 @@ async function setup(t: test.TestContext) {
       log: () => undefined,
     },
     fetchImpl: google.fetchImpl,
+    crm: { access: async () => 'disconnected' },
   });
   const connected: Partial<Record<ConnectionId, (userId: string) => boolean>> = {
     google_sheet: () => state.sheet,
     owner_notice: () => true,
     site_form: () => state.form,
+    crm: () => false,
   };
   const app = express();
   app.use(express.json());
@@ -95,6 +97,7 @@ async function setup(t: test.TestContext) {
         runtime,
         agentExists: async (userId, agentId) => agentId === `sol-${userId.slice(2)}`,
         connected,
+        openTo: (_userId, connection) => connection !== 'crm' || state.crmOpen,
         limitOf: () => state.limit,
       },
     }),
@@ -351,4 +354,27 @@ test('лимит: по тарифу; «один без тарифа» — отд
   assert.equal(activeScenarioLimit(null, { enforced: true, free: false }), 0);
   assert.equal(activeScenarioLimit(null, { enforced: true, free: true }), 1);
   assert.equal(activeScenarioLimit('start', { enforced: true }), 3);
+});
+
+test('amoCRM: кому не открыта — «не поддерживается», кому открыта — «подключите»', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  const { call, save, state } = env;
+  const { scenario } = await save(
+    spec({
+      steps: [
+        { key: 'deal', do: 'record.create_external', title: '{event.name}', approval: 'auto' },
+      ],
+    }),
+  );
+  const blockers = async () =>
+    (await call('GET', `/${scenario.id}`)).body.current.blockers as Record<string, string[]>;
+  const closed = await blockers();
+  assert.deepEqual(closed.unsupportedSteps, []);
+  assert.deepEqual(closed.unsupportedConnections, ['crm']);
+  assert.ok(!closed.connect!.includes('crm'));
+  state.crmOpen = true;
+  const open = await blockers();
+  assert.deepEqual(open.unsupportedConnections, []);
+  assert.ok(open.connect!.includes('crm'));
 });
