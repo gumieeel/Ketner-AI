@@ -193,6 +193,8 @@ test('«писать клиенту самому» из запроса не пр
     steps: [{ key: 'hello', do: 'message.send', write: 'Поздоровайся', approval: 'auto' }],
   });
   const { scenario, current } = await save(auto);
+  assert.ok(current.eventFields.length > 0, 'есть что вписать в пример для пробы');
+  assert.ok(current.eventFields.every((field: { label: string }) => field.label !== ''));
   assert.equal(current.spec.steps[0].approval, 'owner');
   const edited = await call('PUT', `/${scenario.id}`, { version: scenario.version, spec: auto });
   assert.equal(edited.body.current.spec.steps[0].approval, 'owner');

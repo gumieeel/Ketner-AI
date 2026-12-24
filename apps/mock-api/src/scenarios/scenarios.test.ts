@@ -198,20 +198,28 @@ test('фразы для владельца', () => {
     steps: [
       {
         key: 'hello',
+        kind: 'message.send',
         text: 'ИИ готовит ответ клиенту, отправляете вы одним нажатием: Поблагодари за заявку и ответь на вопрос по знаниям о бизнесе',
         asksOwner: false,
       },
       {
         key: 'ask',
+        kind: 'ask',
         text: 'ИИ узнаёт у клиента: Что нужно, Бюджет. Если ответа нет 24 часа, идёт дальше',
         asksOwner: false,
       },
       {
         key: 'row',
+        kind: 'sheet.append_row',
         text: 'Добавляет строку в Google Таблицу: Имя, Контакт, Вопрос, Что нужно, Бюджет',
         asksOwner: false,
       },
-      { key: 'tell', text: 'Сообщает вам: имя, контакт, Что нужно, Бюджет', asksOwner: false },
+      {
+        key: 'tell',
+        kind: 'owner.notify',
+        text: 'Сообщает вам: имя, контакт, Что нужно, Бюджет',
+        asksOwner: false,
+      },
     ],
   });
   const urgent = parseScenario(
