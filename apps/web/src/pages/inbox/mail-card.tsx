@@ -122,6 +122,8 @@ export function MailCard() {
         </>
       ) : null}
 
+      {state.leftover > 0 ? <Leftover count={state.leftover} busy={busy} onRun={run} /> : null}
+
       {form ? (
         <ConnectForm
           key={form === 'new' ? 'new' : form.id}
@@ -263,6 +265,41 @@ function Account({
           </Button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Письма отключённых ящиков: владелец может стереть их, не дожидаясь срока хранения. */
+function Leftover({ count, busy, onRun }: { count: number; busy: boolean; onRun: Run }) {
+  const { t } = useTranslation();
+  const [asking, setAsking] = useState(false);
+  return (
+    <div className="mt-4 rounded-xl border border-stroke px-4 py-3">
+      <p className="text-[14px] leading-6 text-text">{t('mail.leftover', { count })}</p>
+      <p className="text-[13px] leading-5 text-subtle">
+        {t(asking ? 'mail.eraseAbout' : 'mail.leftoverHint')}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {asking ? (
+          <>
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={busy}
+              onClick={() => void onRun(() => mailApi.eraseLetters(), t('mail.eraseNotice'))}
+            >
+              {t('mail.eraseConfirm')}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsking(false)}>
+              {t('mail.cancel')}
+            </Button>
+          </>
+        ) : (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setAsking(true)}>
+            {t('mail.erase')}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

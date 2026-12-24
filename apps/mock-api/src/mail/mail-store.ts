@@ -126,6 +126,13 @@ export interface MailStore {
   ): Promise<MailAccount | null>;
   /** Стирает пароль. `false` — такого действующего ящика у владельца нет. */
   disconnect(userId: string, accountId: string): Promise<boolean>;
+  /** Сколько писем осталось от отключённых ящиков владельца. */
+  leftover(userId: string): Promise<number>;
+  /**
+   * Стереть письма отключённых ящиков, не дожидаясь срока. От разобранного письма остаётся пустая строка
+   * (когда пришло и хеш): она держит счёт обращений тарифа. Сколько писем стёрто.
+   */
+  eraseLeftover(userId: string): Promise<number>;
   /** Кого обходить: `connected`, давно не тронутые — первыми (сбойный ящик не держит очередь). */
   toPoll(limit: number): Promise<MailAccount[]>;
   /**
@@ -203,7 +210,7 @@ function toRow(incoming: IncomingLetter) {
     // Обрезанный Message-ID — чужой: ответ без него лучше.
     headerMessageId: header && header.length <= 998 ? header : null,
     receivedAt: letter.receivedAt,
-    fromAddress: address(letter.fromAddress) ?? 'unknown',
+    fromAddress: address(letter.fromAddress) ?? UNKNOWN_SENDER,
     fromName: line(letter.fromName, 200),
     replyTo: address(incoming.replyTo),
     subject: line(letter.subject, 500),
@@ -211,6 +218,8 @@ function toRow(incoming: IncomingLetter) {
     text: triage ? null : cleanLetterText(letter.text),
   };
 }
+
+const UNKNOWN_SENDER = 'unknown';
 
 const DAY_MS = 86_400_000;
 const daysBefore = (now: string, days: number) =>
@@ -232,6 +241,9 @@ type MessageState = Omit<MailMessage, 'solutionId'> & {
   createdAt: string;
   closed: 'replied' | 'dismissed' | null;
 };
+
+/** Владелец стёр письмо: у разобранного категория есть всегда. */
+const isErased = (row: MessageState) => row.status === 'done' && row.triage === null;
 
 export class MemoryMailStore implements MailStore {
   readonly accounts = new Map<string, AccountState>();
@@ -300,6 +312,40 @@ export class MemoryMailStore implements MailStore {
     if (!row || row.userId !== userId || row.status === 'disconnected') return false;
     Object.assign(row, { status: 'disconnected', sealed: null, lastErrorCode: null });
     return true;
+  }
+
+  private left(userId: string) {
+    return [...this.messages.values()].filter(
+      (row) =>
+        row.userId === userId &&
+        this.accounts.get(row.accountId)?.status === 'disconnected' &&
+        !isErased(row),
+    );
+  }
+
+  async leftover(userId: string) {
+    return this.left(userId).length;
+  }
+
+  async eraseLeftover(userId: string) {
+    const rows = this.left(userId);
+    for (const row of rows) {
+      if (row.status !== 'done') this.messages.delete(row.id);
+      else {
+        Object.assign(row, {
+          headerMessageId: null,
+          fromAddress: UNKNOWN_SENDER,
+          fromName: null,
+          replyTo: null,
+          subject: null,
+          text: null,
+          triage: null,
+          draft: null,
+          closed: 'dismissed',
+        });
+      }
+    }
+    return rows.length;
   }
 
   async toPoll(limit: number) {
@@ -460,7 +506,9 @@ export class MemoryMailStore implements MailStore {
     const all = [...this.messages.values()]
       .filter(
         (row) =>
-          row.userId === userId && this.accounts.get(row.accountId)?.status !== 'disconnected',
+          row.userId === userId &&
+          this.accounts.get(row.accountId)?.status !== 'disconnected' &&
+          !isErased(row),
       )
       .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
     const fresh = all.filter((row) => row.createdAt >= since && row.createdAt < until);
@@ -595,6 +643,12 @@ interface WaitingRow extends MessageRow {
 const WAITING = `m.user_id = $1 AND m.seen_at IS NULL AND a.status <> 'disconnected'
   AND (m.triage_status = 'failed' OR (m.triage_status = 'done' AND m.needs_reply))`;
 
+/** То же, что `isErased`. */
+const ERASED = `(m.triage_status = 'done' AND m.category IS NULL)`;
+/** Письма отключённых ящиков владельца `$1`, которые ещё не стёрты. */
+const LEFTOVER = `m.user_id = $1 AND a.id = m.account_id AND a.user_id = $1
+  AND a.status = 'disconnected' AND NOT ${ERASED}`;
+
 export class PostgresMailStore implements MailStore {
   constructor(
     private readonly sql: SqlRunner,
@@ -659,6 +713,34 @@ export class PostgresMailStore implements MailStore {
       [accountId, userId],
     );
     return rows.length > 0;
+  }
+
+  async leftover(userId: string) {
+    const rows = await this.sql.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM email_messages m, email_accounts a WHERE ${LEFTOVER}`,
+      [userId],
+    );
+    return Number(rows[0]?.count ?? 0);
+  }
+
+  async eraseLeftover(userId: string) {
+    const deleted = await this.sql.query(
+      `DELETE FROM email_messages m USING email_accounts a
+        WHERE ${LEFTOVER} AND m.triage_status <> 'done' RETURNING m.id`,
+      [userId],
+    );
+    const emptied = await this.sql.query(
+      `UPDATE email_messages m
+          SET header_message_id = NULL, from_address = $2, from_name = NULL, reply_to = NULL,
+              subject = NULL, body_text = NULL, body_purged_at = now(), category = NULL,
+              summary = NULL, tasks = '[]'::jsonb, amounts = '[]'::jsonb, needs_reply = false,
+              draft = NULL, reply_status = 'none', replied_at = NULL, seen_at = now(),
+              updated_at = now()
+         FROM email_accounts a
+        WHERE ${LEFTOVER} RETURNING m.id`,
+      [userId, UNKNOWN_SENDER],
+    );
+    return deleted.length + emptied.length;
   }
 
   async toPoll(limit: number) {
@@ -838,7 +920,7 @@ export class PostgresMailStore implements MailStore {
     limit: number,
   ): Promise<MailDigestData> {
     const own = `email_messages m JOIN email_accounts a ON a.id = m.account_id
-        WHERE m.user_id = $1 AND a.status <> 'disconnected'`;
+        WHERE m.user_id = $1 AND a.status <> 'disconnected' AND NOT ${ERASED}`;
     const fresh = `${own} AND m.created_at >= $2::timestamptz AND m.created_at < $3::timestamptz`;
     const from = 'coalesce(m.from_name, m.from_address)';
     const counts = await this.sql.query<{ category: MailCategory | null; count: number }>(

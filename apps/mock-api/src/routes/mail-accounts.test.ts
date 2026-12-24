@@ -170,6 +170,34 @@ test('чужой ящик не виден, не меняется и не отк�
   assert.equal((await call('DELETE', `/${id}`)).status, 404);
 });
 
+test('письма отключённого ящика: сколько осталось и стереть — только свои', async (t) => {
+  const { state, store, call, connect } = await setup(t);
+  const { id } = await readJson<View>(await connect('owner@gmail.com'));
+  const letter = {
+    fromAddress: 'client@example.com',
+    fromName: null,
+    subject: 'Вопрос',
+    text: 'Сколько стоит стрижка?',
+    headers: {},
+    receivedAt: new Date().toISOString(),
+  };
+  await store.add(id, { letter, messageId: '<1@x>', replyTo: null, triage: null });
+  const leftover = async (user = 'u-a') =>
+    (await readJson<{ leftover: number }>(await call('GET', '', undefined, user))).leftover;
+  assert.equal(await leftover(), 0);
+  assert.equal((await call('DELETE', `/${id}`)).status, 200);
+  assert.equal(await leftover(), 1);
+  assert.equal(await leftover('u-b'), 0);
+  const erase = async (user = 'u-a') =>
+    readJson<{ erased: number }>(await call('DELETE', '/letters', undefined, user));
+  assert.deepEqual(await erase('u-b'), { erased: 0 });
+  assert.equal((await call('DELETE', '/letters', undefined, null)).status, 401);
+  assert.deepEqual(await erase(), { erased: 1 });
+  assert.equal(await leftover(), 0);
+  state.enabled = false;
+  assert.equal((await call('DELETE', '/letters')).status, 503);
+});
+
 test('не больше трёх ящиков; пароль подключённого меняется и на пределе', async (t) => {
   const { call, connect } = await setup(t);
   for (let i = 0; i < MAIL_ACCOUNTS_MAX; i += 1) {

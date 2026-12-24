@@ -7,6 +7,7 @@
  *   POST   /api/mail-accounts        — подключить или заменить пароль: сначала вход в ящик
  *   PATCH  /api/mail-accounts/:id    — агент (`solutionId`, `null` — выбрать автоматически)
  *   DELETE /api/mail-accounts/:id    — отключить: пароль стирается сразу
+ *   DELETE /api/mail-accounts/letters — стереть письма отключённых ящиков раньше срока
  *   PUT    /api/mail-accounts/digest — час утренней сводки (`hour`, `null` — не присылать)
  *   PUT    /api/mail-accounts/style  — как владелец пишет: заметка и примеры писем для черновиков
  *
@@ -187,6 +188,8 @@ export function createMailAccountsRouter(deps: MailAccountsRouterDeps): Router {
       max: MAIL_ACCOUNTS_MAX,
       agents: [...names].map(([id, name]) => ({ id, name })),
       accounts: (await stores.mail.accountsOf(userId)).map((account) => view(account, names)),
+      /** Писем, оставшихся от отключённых ящиков. */
+      leftover: await stores.mail.leftover(userId),
       digest: deps.digest.of(userId),
       style: deps.styles.of(userId) ?? { note: '', samples: [] },
     });
@@ -329,6 +332,13 @@ export function createMailAccountsRouter(deps: MailAccountsRouterDeps): Router {
       return;
     }
     response.json(view(account, await agentsOf(stores.solutions, userId)));
+  });
+
+  // До `/:id`: иначе «letters» сочли бы номером ящика.
+  router.delete(`${base}/letters`, async (request: Request, response: Response) => {
+    const stores = storesOr503(response);
+    if (!stores) return;
+    response.json({ erased: await stores.mail.eraseLeftover(request.user!.id) });
   });
 
   router.delete(`${base}/:id`, async (request: Request, response: Response) => {

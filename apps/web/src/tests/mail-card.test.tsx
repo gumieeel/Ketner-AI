@@ -33,6 +33,7 @@ const mailState = (extra: Partial<MailCardState> = {}): MailCardState => ({
     { id: 'b2', name: 'Магазин' },
   ],
   accounts: [],
+  leftover: 0,
   digest: { hour: 8, timeZone: 'Asia/Almaty', telegram: true },
   style: { note: '', samples: [] },
   ...extra,
@@ -195,6 +196,26 @@ describe('«Почта» на странице «Входящие» (docs/PRODUC
       { method: 'PATCH', path: '/ma1', body: { solutionId: 'b2' } },
       { method: 'DELETE', path: '/ma1', body: null },
     ]);
+  });
+
+  it('письма отключённых ящиков удаляются после подтверждения, даже когда ящиков не осталось', async () => {
+    const state = mailState({ leftover: 12 });
+    const calls = server(state, () => {
+      state.leftover = 0;
+      return json(200, { erased: 12 });
+    });
+    renderRoute('/inbox');
+    const region = within(await mail());
+    expect(region.getByText('Писем от отключённых ящиков: 12.')).toBeVisible();
+    fireEvent.click(region.getByRole('button', { name: 'Удалить письма' }));
+    expect(region.getByText(/Вернуть их нельзя/)).toBeVisible();
+    fireEvent.click(region.getByRole('button', { name: 'Отмена' }));
+    expect(actions(calls)).toEqual([]);
+    fireEvent.click(region.getByRole('button', { name: 'Удалить письма' }));
+    fireEvent.click(region.getByRole('button', { name: 'Удалить навсегда' }));
+    expect(await region.findByText('Письма удалены из Ketner.')).toBeVisible();
+    await waitFor(() => expect(region.queryByText(/отключённых ящиков/)).toBeNull());
+    expect(actions(calls)).toEqual([{ method: 'DELETE', path: '/letters', body: null }]);
   });
 
   it('утренняя сводка: час, выключение, Telegram не привязан', async () => {

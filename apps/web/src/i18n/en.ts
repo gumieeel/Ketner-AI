@@ -4022,9 +4022,16 @@ export const en: Record<TranslationKey, string> = {
   'mail.newPassword': 'New app password',
   'mail.disconnect': 'Disconnect',
   'mail.disconnectAbout':
-    'Ketner will erase the password and stop reading the mailbox at once. Emails already received stay until their storage period ends. Delete the app password itself in your mail settings.',
+    'Ketner will erase the password and stop reading the mailbox at once. Emails already received stay until their storage period ends; you can erase them sooner right here after disconnecting. Delete the app password itself in your mail settings.',
   'mail.disconnectConfirm': 'Disconnect email',
   'mail.disconnectNotice': 'Email disconnected, the password is erased.',
+  'mail.leftover': 'Emails from disconnected mailboxes: {count}.',
+  'mail.leftoverHint': 'Ketner will erase them when their storage period ends.',
+  'mail.erase': 'Delete emails',
+  'mail.eraseAbout':
+    'Ketner will erase the text, summaries and drafts of these emails. This cannot be undone. The emails stay in the mailbox itself.',
+  'mail.eraseConfirm': 'Delete forever',
+  'mail.eraseNotice': 'The emails are deleted from Ketner.',
   'mail.cancel': 'Cancel',
   'mail.provider': 'Mail service',
   'mail.provider.gmail': 'Gmail',

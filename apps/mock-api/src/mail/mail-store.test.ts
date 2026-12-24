@@ -347,6 +347,61 @@ test('обращения тарифа: только разобранные мо�
   });
 });
 
+test('письма отключённого ящика стираются раньше срока; счёт обращений остаётся', async (t) => {
+  await eachStore(t, async (store, sql) => {
+    const gone = await store.connect(box('u-a'));
+    const live = await store.connect(box('u-a', 'live@example.com'));
+    const other = await store.connect(box('u-b'));
+    for (const id of [gone.id, live.id, other.id]) await store.add(id, incoming('<1@x>'));
+    await store.add(gone.id, incoming('<2@x>'));
+    await store.add(gone.id, incoming('<3@x>', {}, { triage: triage({ category: 'newsletter' }) }));
+    const queue = await store.queued(10, 10);
+    const done = queue.find((item) => item.accountId === gone.id)!;
+    await store.finish(done.id, triage({ needsReply: true }), 'Здравствуйте!');
+    assert.equal(await store.close('u-a', done.id, true), true);
+    assert.equal(await store.leftover('u-a'), 0, 'ящик ещё подключён');
+    assert.equal(await store.eraseLeftover('u-a'), 0);
+
+    await store.disconnect('u-a', gone.id);
+    await store.disconnect('u-b', other.id);
+    assert.equal(await store.leftover('u-a'), 3);
+    assert.equal(await store.eraseLeftover('u-a'), 3);
+    assert.equal(await store.leftover('u-a'), 0);
+    assert.equal(await store.eraseLeftover('u-a'), 0, 'повтор ничего не меняет');
+    assert.equal(await store.leftover('u-b'), 1, 'чужие письма на месте');
+    const [from, to] = [ago(1), ago(-1)];
+    assert.deepEqual(await store.countTriaged(from, to, 'u-a'), [{ userId: 'u-a', count: 1 }]);
+    const left = (await store.queued(10, 10)).filter((item) => item.userId === 'u-a');
+    assert.deepEqual(
+      left.map((item) => item.accountId),
+      [live.id],
+      'письма подключённого ящика на месте',
+    );
+    if (sql) {
+      const rows = await sql.query<Record<string, unknown>>(
+        `SELECT from_address, from_name, reply_to, subject, header_message_id, body_text, summary,
+                draft, tasks, amounts, category
+           FROM email_messages WHERE account_id = $1`,
+        [gone.id],
+      );
+      const { from_address, tasks, amounts, ...rest } = rows[0]!;
+      assert.equal(rows.length, 1);
+      assert.deepEqual([from_address, tasks, amounts], ['unknown', [], []]);
+      assert.ok(
+        Object.values(rest).every((value) => value === null),
+        JSON.stringify(rest),
+      );
+    }
+
+    // Ящик подключили снова: стёртое не всплывает и второй раз обращением не становится.
+    await store.connect(box('u-a'));
+    assert.equal(await store.add(gone.id, incoming('<1@x>')), false);
+    assert.deepEqual(await store.waiting('u-a', ago(7), 10), []);
+    const digest = await store.digest('u-a', { since: from, until: to, today: '2026-12-24' }, 5);
+    assert.deepEqual(digest.counts, [{ category: null, count: 1 }], 'только письмо другого ящика');
+  });
+});
+
 test('агент ящика: выбирает владелец, письма его знают, переподключение сохраняет', async (t) => {
   await eachStore(t, async (store, sql) => {
     if (sql) {
