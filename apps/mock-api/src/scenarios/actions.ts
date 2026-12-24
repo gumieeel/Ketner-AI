@@ -25,8 +25,11 @@ import type { ActionOutcome, AiAction, ScenarioStore } from './store.js';
 /** Сколько можно убрать строку (раздел 6). */
 export const ROW_UNDO_MS = 30 * 24 * 60 * 60_000;
 
+/** Готовых ответов моделью на аккаунт за сутки; дальше — шаблон: форму сайта может завалить любой. */
+export const AI_REPLIES_PER_DAY = 100;
+
 export interface ReplyDeps {
-  /** Всегда возвращает текст: не вышло у модели — шаблон. */
+  /** Всегда возвращает текст: не вышло у модели или `allowModel: false` — шаблон. */
   composeReply: (input: {
     userId: string;
     agentId: string;
@@ -34,6 +37,7 @@ export interface ReplyDeps {
     write: string;
     lead: LeadFields;
     language: Language;
+    allowModel: boolean;
   }) => Promise<ReadyReply>;
   /** Сообщение владельцу с кнопками-ссылками; не ушло — исключение. */
   sendWithLinks: (
@@ -162,7 +166,7 @@ export function readyReplyHtml(
 
 function leadReply(
   deps: ScenarioActionDeps & ReplyDeps,
-  store: () => Pick<ScenarioStore, 'noteAction'> | null,
+  store: () => Pick<ScenarioStore, 'noteAction' | 'repliesToday'> | null,
 ): ActionHandler<'lead.reply'> {
   return {
     details: (step) => ({ write: step.write }),
@@ -179,6 +183,8 @@ function leadReply(
               write: step.write,
               lead: step.lead,
               language,
+              // Своё действие уже в журнале: одновременные заявки предел не обходят.
+              allowModel: ((await store()?.repliesToday(run.userId)) ?? 0) <= AI_REPLIES_PER_DAY,
             });
       const details = { write: step.write, text: reply.text, ai: reply.ai };
       if (typeof saved !== 'string') await store()?.noteAction(action.id, details);
@@ -260,7 +266,7 @@ function ownerNotice(deps: ScenarioActionDeps): ActionHandler<'owner.notify'> {
 
 export function scenarioActions(
   deps: ScenarioActionDeps & { reply?: ReplyDeps },
-  store: () => Pick<ScenarioStore, 'noteAction'> | null = () => null,
+  store: () => Pick<ScenarioStore, 'noteAction' | 'repliesToday'> | null = () => null,
 ): ActionHandlers {
   return {
     'sheet.append_row': sheetRow(deps),

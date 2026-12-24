@@ -202,9 +202,11 @@ function ScenarioView({ id }: { id: string }) {
             {t(
               trial.passed
                 ? 'scenarios.trial.passed'
-                : trial.actions.length === 0
-                  ? 'scenarios.trial.empty'
-                  : 'scenarios.trial.failed',
+                : trial.status !== 'done' && trial.status !== 'failed'
+                  ? 'scenarios.trial.running'
+                  : trial.actions.length === 0
+                    ? 'scenarios.trial.empty'
+                    : 'scenarios.trial.failed',
             )}
           </p>
           {trial.actions.map((action) => (

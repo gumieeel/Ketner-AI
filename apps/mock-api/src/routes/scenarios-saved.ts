@@ -29,6 +29,7 @@ import {
   isPermitted,
   type AiAction,
   type Scenario,
+  type ScenarioRun,
   type ScenarioStore,
   type ScenarioVersion,
 } from '../scenarios/store.js';
@@ -36,6 +37,8 @@ import type { Language } from '../types.js';
 
 export const SCENARIOS_PER_ACCOUNT = 100;
 export const TRIALS_PER_DAY = 10;
+/** Дольше ответ экрану не держим: проба доделается сама и появится в журнале. */
+const TRIAL_WAIT_MS = 45_000;
 const JOURNAL_PAGE = 50;
 
 /** Подключение проверяется для аккаунта, а форма сайта — ещё и для агента. */
@@ -50,6 +53,7 @@ export interface SavedScenariosDeps {
   openTo?: (userId: string, connection: ConnectionId) => boolean;
   /** Сколько сценариев может работать у аккаунта. */
   limitOf: (userId: string) => number;
+  trialWaitMs?: number;
 }
 
 export function scenarioView(spec: ScenarioSpec, language: Language) {
@@ -107,6 +111,8 @@ function summary(scenario: Scenario) {
 
 export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps): void {
   const base = '/scenarios';
+  /** Аккаунты, у которых проба идёт сейчас. Сервер у нас один. */
+  const trying = new Set<string>();
 
   /** Обработчик с хранилищем: базы нет — 503, сбой — общий обработчик ошибок. */
   const on =
@@ -355,26 +361,43 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
           missingParts,
         );
       }
-      if ((await store.trialsToday(userId)) >= TRIALS_PER_DAY) {
-        return sendError(
-          response,
-          429,
-          'too_many_requests',
-          `В сутки — до ${TRIALS_PER_DAY} проб. Попробуйте завтра.`,
-        );
+      // Место занимаем до первого ожидания: двойное нажатие не пройдёт мимо счёта за сутки.
+      if (trying.has(userId)) {
+        return sendError(response, 409, 'trial_running', 'Проба ещё идёт. Подождите минуту.');
       }
-      const run = await store.startRun({
-        userId,
-        scenarioId: id(request),
-        scenarioVersion: version.number,
-        mode: 'trial',
-        eventKey: `trial:${randomUUID()}`,
-        data: collectFields(version.spec, 'event', body.data.example),
+      trying.add(userId);
+      let work: Promise<unknown> = Promise.resolve();
+      let run: ScenarioRun;
+      try {
+        if ((await store.trialsToday(userId)) >= TRIALS_PER_DAY) {
+          return sendError(
+            response,
+            429,
+            'too_many_requests',
+            `В сутки — до ${TRIALS_PER_DAY} проб. Попробуйте завтра.`,
+          );
+        }
+        run = (await store.startRun({
+          userId,
+          scenarioId: id(request),
+          scenarioVersion: version.number,
+          mode: 'trial',
+          eventKey: `trial:${randomUUID()}`,
+          data: collectFields(version.spec, 'event', body.data.example),
+        }))!;
+        work = deps.runtime.runner()!.kick(run.id);
+      } finally {
+        const free = () => trying.delete(userId);
+        void work.then(free, free);
+      }
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise((resolve) => {
+        timer = setTimeout(resolve, deps.trialWaitMs ?? TRIAL_WAIT_MS);
       });
-      await deps.runtime.runner()!.kick(run!.id);
+      await Promise.race([work, late]).finally(() => clearTimeout(timer));
       const [state, actions, after] = await Promise.all([
-        store.run(userId, run!.id),
-        store.actionsOf(run!.id),
+        store.run(userId, run.id),
+        store.actionsOf(run.id),
         store.versionOf(userId, id(request), version.number),
       ]);
       response.json({

@@ -7,7 +7,13 @@ import { runMigrations } from '../db/migrate.js';
 import { MIGRATIONS } from '../db/migration-list.js';
 import { createFakeScenarioSheets } from '../testing/fake-scenario-sheets.js';
 import { openTestSql } from '../testing/sql.js';
-import { ROW_UNDO_MS, scenarioActions, undoAction, undoable } from './actions.js';
+import {
+  AI_REPLIES_PER_DAY,
+  ROW_UNDO_MS,
+  scenarioActions,
+  undoAction,
+  undoable,
+} from './actions.js';
 import type { ScenarioSpec } from './format.js';
 import { ScenarioRunner } from './runner.js';
 import { ScenarioStore } from './store.js';
@@ -249,7 +255,8 @@ async function replies(t: test.TestContext) {
       {
         ...env.deps,
         reply: {
-          composeReply: async () => {
+          composeReply: async ({ allowModel }) => {
+            if (!allowModel) return { text: 'Шаблон', ai: false };
             state.composed += 1;
             return { text: 'Здравствуйте! 2 200 ₽ & удобно?', ai: state.ai };
           },
@@ -385,6 +392,30 @@ test('длинная заявка: строка и уведомление дох
   assert.ok(kept[0]!.startsWith('жжж') && kept[0]!.endsWith('…'));
   // Сверить строку с сокращённой записью нельзя: «вы её меняли» было бы неправдой.
   assert.equal(undoable(action, env.time.now), false);
+});
+
+test('готовый ответ: сверх дневного предела — шаблон без модели, заявка доходит', async (t) => {
+  const env = await replies(t);
+  if (!env) return;
+  // Проба из replies() уже заняла одно место.
+  await env.sql.runner.query(
+    `INSERT INTO ai_actions (id, user_id, agent_id, scenario_id, step_key, action, origin, status, details,
+       created_at, updated_at)
+     SELECT 'ac' || lpad(n::text, 24, '0'), user_id, agent_id, scenario_id, step_key, action, origin, status, details,
+       created_at, updated_at
+       FROM ai_actions, generate_series(1, $1::int) n WHERE action = 'reply.draft'`,
+    [AI_REPLIES_PER_DAY - 2],
+  );
+  const before = env.state.composed;
+  await env.lead('+77000000000');
+  assert.equal(env.state.composed, before + 1);
+  const { action } = await env.lead('+77000000001');
+  assert.equal(env.state.composed, before + 1);
+  assert.equal(action.details.text, 'Шаблон');
+  assert.match(env.shown.at(-1)!.html, /77000000001/);
+  env.time.now += 25 * 60 * 60_000;
+  await env.lead('+77000000002');
+  assert.equal(env.state.composed, before + 2, 'на следующий день — снова моделью');
 });
 
 test('две отмены сразу: удаляется ровно своя строка, соседние целы', async (t) => {
