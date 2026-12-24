@@ -14,6 +14,7 @@ import { clip } from '../mail/letter-text.js';
 import type { Language } from '../types.js';
 import type { FieldType } from './catalog.js';
 import {
+  isReadyReply,
   scenarioFields,
   splitTemplate,
   type KnownField,
@@ -145,6 +146,13 @@ export interface NoticeLine {
   value: string | null;
 }
 
+/** Что известно о человеке, который оставил заявку. */
+export interface LeadFields {
+  name: string | null;
+  contact: string | null;
+  question: string | null;
+}
+
 /** Шаг с готовыми значениями: исполнителю остаётся только выполнить. */
 export type PlannedStep =
   | { do: 'sheet.append_row'; key: string; columns: string[]; cells: FieldValue[] }
@@ -156,6 +164,8 @@ export type PlannedStep =
       note: string | null;
     }
   | { do: 'owner.notify'; key: string; urgent: boolean; lines: NoticeLine[] }
+  /** Готовый ответ на заявку: отправляет владелец (`isReadyReply`). */
+  | { do: 'lead.reply'; key: string; write: string; lead: LeadFields }
   | { do: 'extract'; key: string; step: ScenarioStep & { do: 'extract' }; text: string | null }
   | {
       do: 'message.send' | 'ask' | 'decide' | 'booking.create' | 'booking.reminder' | 'reply.draft';
@@ -172,6 +182,18 @@ function plan(
 ): PlannedStep {
   const { key } = step;
   const show = (value: FieldValue) => shown(value, language);
+  if (step.do === 'message.send' && isReadyReply(step, spec.event.type)) {
+    const known = (ref: string) => {
+      const value = valueOf(fields, ref);
+      return value === undefined ? null : String(value);
+    };
+    const lead = {
+      name: known('event.name'),
+      contact: known('event.contact'),
+      question: known('event.question'),
+    };
+    return { do: 'lead.reply', key, write: step.write, lead };
+  }
   switch (step.do) {
     case 'sheet.append_row':
       return {

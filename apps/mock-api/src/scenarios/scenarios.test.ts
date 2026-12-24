@@ -157,18 +157,27 @@ test('сумма сделки — только число', () => {
 
 test('согласие: без включения писать клиенту нельзя, «спрашивать» сильнее разрешения', () => {
   const [hello, ask, row, tell] = site().steps;
-  assert.equal(stepApproval(hello!, { standing: true }), 'required');
+  assert.equal(stepApproval(hello!, { standing: true, event: 'chat.started' }), 'required');
+  // На заявку с формы первым пишет сам владелец: отправка и есть согласие.
+  assert.equal(stepApproval(hello!, { standing: true, event: 'form.submitted' }), 'none');
   const auto = { ...hello!, approval: 'auto' } as typeof hello;
-  assert.equal(stepApproval(auto!, { standing: false }), 'required');
-  assert.equal(stepApproval(auto!, { standing: true }), 'none');
-  assert.equal(stepApproval(ask!, { standing: false }), 'required');
-  assert.equal(stepApproval(ask!, { standing: true }), 'none');
-  assert.equal(stepApproval(row!, { standing: false }), 'none', 'низкий риск');
+  assert.equal(stepApproval(auto!, { standing: false, event: 'chat.started' }), 'required');
+  assert.equal(stepApproval(auto!, { standing: true, event: 'chat.started' }), 'none');
+  assert.equal(stepApproval(ask!, { standing: false, event: 'chat.started' }), 'required');
+  assert.equal(stepApproval(ask!, { standing: true, event: 'chat.started' }), 'none');
   assert.equal(
-    stepApproval({ ...row!, approval: 'owner' } as typeof row & object, { standing: true }),
+    stepApproval(row!, { standing: false, event: 'chat.started' }),
+    'none',
+    'низкий риск',
+  );
+  assert.equal(
+    stepApproval({ ...row!, approval: 'owner' } as typeof row & object, {
+      standing: true,
+      event: 'chat.started',
+    }),
     'required',
   );
-  assert.equal(stepApproval(tell!, { standing: false }), 'none');
+  assert.equal(stepApproval(tell!, { standing: false, event: 'chat.started' }), 'none');
 });
 
 test('подключения: только нужные шагам, без повторов', () => {
@@ -189,8 +198,8 @@ test('фразы для владельца', () => {
     steps: [
       {
         key: 'hello',
-        text: 'ИИ пишет клиенту: Поблагодари за заявку и ответь на вопрос по знаниям о бизнесе',
-        asksOwner: true,
+        text: 'ИИ готовит ответ клиенту, отправляете вы одним нажатием: Поблагодари за заявку и ответь на вопрос по знаниям о бизнесе',
+        asksOwner: false,
       },
       {
         key: 'ask',

@@ -3,6 +3,7 @@
  * владельца и уведомление владельцу. Остальные действия добавляются сюда же.
  */
 
+import { escapeHtml } from '../builder/lead-notify.js';
 import type { SheetsDelivery } from '../google/delivery.js';
 import { sendOwnerNotice, type OwnerNoticeDeps } from '../google/delivery-runtime.js';
 import {
@@ -13,13 +14,33 @@ import {
   type SheetCell,
 } from '../google/scenario-sheet.js';
 import { GoogleSheetsError } from '../google/sheets.js';
+import { clip } from '../mail/letter-text.js';
 import type { Language } from '../types.js';
-import { noticeHtml, type NoticeLine } from './plan.js';
-import type { ActionHandler, ActionHandlers } from './runner.js';
+import { chatLinks, type ChatLink } from './chat-links.js';
+import { noticeHtml, type LeadFields, type NoticeLine } from './plan.js';
+import type { ActionHandler, ActionHandlers, HandlerResult } from './runner.js';
 import type { ActionOutcome, AiAction, ScenarioStore } from './store.js';
 
 /** Сколько можно убрать строку (раздел 6). */
 export const ROW_UNDO_MS = 30 * 24 * 60 * 60_000;
+
+export interface ReplyDeps {
+  /** Всегда возвращает текст: не вышло у модели — шаблон. */
+  composeReply: (input: {
+    userId: string;
+    agentId: string;
+    taskId: string;
+    write: string;
+    lead: LeadFields;
+    language: Language;
+  }) => Promise<ReadyReply>;
+  /** Сообщение владельцу с кнопками-ссылками; не ушло — исключение. */
+  sendWithLinks: (
+    userId: string,
+    html: string,
+    buttons: ReadonlyArray<{ text: string; url: string }>,
+  ) => Promise<unknown>;
+}
 
 export interface ScenarioActionDeps {
   sheets: Pick<SheetsDelivery, 'withSheet'>;
@@ -87,6 +108,122 @@ function noticeText(lines: readonly NoticeLine[], language: Language): string {
     .join('\n');
 }
 
+export interface ReadyReply {
+  /** Готовый текст; `ai` — писала модель, иначе шаблон без фактов. */
+  text: string;
+  ai: boolean;
+}
+
+const APP_NAMES = { whatsapp: 'WhatsApp', telegram: 'Telegram' } as const;
+
+/** Заявка и готовый текст для Telegram; текст копируется нажатием. Чужое экранировано. */
+export function readyReplyHtml(
+  name: string,
+  lead: LeadFields,
+  reply: ReadyReply,
+  links: readonly ChatLink[],
+  language: Language,
+  buttons: boolean,
+): string {
+  const ru = language === 'ru';
+  // Кнопки не прошли: ссылки в тексте — только номер, без вставленного ответа.
+  const open = links
+    .map(({ app, url }) => `<a href="${escapeHtml(url.split('?')[0]!)}">${APP_NAMES[app]}</a>`)
+    .join(' · ');
+  let hint = ru
+    ? 'Номера в заявке нет: скопируйте текст нажатием.'
+    : 'There is no phone number in the request: tap the text to copy it.';
+  if (links.length > 0) {
+    hint = buttons
+      ? ru
+        ? 'Кнопка откроет чат с клиентом, текст уже вставлен. Отправляете вы.'
+        : 'The button opens a chat with the text filled in. You send it.'
+      : ru
+        ? `Скопируйте текст нажатием и откройте чат: ${open}`
+        : `Tap the text to copy it and open the chat: ${open}`;
+  }
+  const line = (label: string, value: string | null) =>
+    value === null ? [] : [`${label}: ${escapeHtml(clip(value, 600))}`];
+  return [
+    `<b>${escapeHtml(name)}</b>`,
+    ...line(ru ? 'Имя' : 'Name', lead.name),
+    ...line(ru ? 'Контакт' : 'Contact', lead.contact),
+    ...line(ru ? 'Вопрос' : 'Question', lead.question),
+    '',
+    ru ? 'Готовый ответ:' : 'Ready reply:',
+    `<code>${escapeHtml(reply.text)}</code>`,
+    '',
+    hint,
+  ].join('\n');
+}
+
+function leadReply(
+  deps: ScenarioActionDeps & ReplyDeps,
+  store: () => Pick<ScenarioStore, 'noteAction'> | null,
+): ActionHandler<'lead.reply'> {
+  return {
+    details: (step) => ({ write: step.write }),
+    async perform(step, { run, scenario, action, trial, language }) {
+      // Текст уже был готов, а отправить не вышло: второй раз модель не спрашиваем.
+      const saved = action.details.text;
+      const reply: ReadyReply =
+        typeof saved === 'string'
+          ? { text: saved, ai: action.details.ai === true }
+          : await deps.composeReply({
+              userId: run.userId,
+              agentId: scenario.agentId,
+              taskId: action.id,
+              write: step.write,
+              lead: step.lead,
+              language,
+            });
+      const details = { write: step.write, text: reply.text, ai: reply.ai };
+      if (typeof saved !== 'string') await store()?.noteAction(action.id, details);
+
+      const links = chatLinks(step.lead.contact, reply.text);
+      const mark = language === 'en' ? 'Test run' : 'Проба';
+      const name = trial ? `${mark}: ${scenario.name}` : scenario.name;
+      const done: HandlerResult = { status: 'done', details, counted: reply.ai };
+      const { telegram, ...mail } = deps.notice;
+      const linked = telegram?.canNotify(run.userId) === true;
+      if (linked) {
+        const html = (withButtons: boolean) =>
+          readyReplyHtml(name, step.lead, reply, links, language, withButtons);
+        const buttons = links.map(({ app, url }) => ({ text: APP_NAMES[app], url }));
+        try {
+          await deps.sendWithLinks(run.userId, html(true), buttons);
+          return done;
+        } catch {
+          // Telegram мог не принять ссылку: заявка важнее кнопок.
+          const sent = await telegram.notifyOwner(run.userId, html(false)).then(
+            () => true,
+            () => false,
+          );
+          if (sent) return done;
+        }
+      }
+      const { name: who, contact, question } = step.lead;
+      const { email } = await sendOwnerNotice(mail, run.userId, `[scenarios] ${run.id}`, {
+        subject: name,
+        text: [
+          ...[who, contact, question].filter((value) => value !== null),
+          '',
+          language === 'en' ? 'Ready reply:' : 'Готовый ответ:',
+          reply.text,
+          '',
+          ...links.map(({ app, url }) => `${APP_NAMES[app]}: ${url}`),
+        ].join('\n'),
+      });
+      if (email === 'sent') return done;
+      return linked || email.startsWith('failed:')
+        ? { status: 'later', errorCode: 'notice_failed' }
+        : { status: 'failed', errorCode: 'no_channel' };
+    },
+    // Вторая копия владельцу безобиднее пропавшей заявки.
+    check: async () => 'not_done',
+  };
+}
+
 /** Сначала Telegram: письмо — если он не привязан или не принял. */
 function ownerNotice(deps: ScenarioActionDeps): ActionHandler<'owner.notify'> {
   return {
@@ -118,8 +255,15 @@ function ownerNotice(deps: ScenarioActionDeps): ActionHandler<'owner.notify'> {
   };
 }
 
-export function scenarioActions(deps: ScenarioActionDeps): ActionHandlers {
-  return { 'sheet.append_row': sheetRow(deps), 'owner.notify': ownerNotice(deps) };
+export function scenarioActions(
+  deps: ScenarioActionDeps & { reply?: ReplyDeps },
+  store: () => Pick<ScenarioStore, 'noteAction'> | null = () => null,
+): ActionHandlers {
+  return {
+    'sheet.append_row': sheetRow(deps),
+    'owner.notify': ownerNotice(deps),
+    ...(deps.reply ? { 'lead.reply': leadReply({ ...deps, ...deps.reply }, store) } : {}),
+  };
 }
 
 export type UndoResult =

@@ -9,6 +9,7 @@ import { clip } from '../mail/letter-text.js';
 import {
   scenarioActions,
   undoAction,
+  type ReplyDeps,
   type ScenarioActionDeps,
   type UndoResult,
 } from './actions.js';
@@ -24,6 +25,8 @@ export interface ScenarioRuntimeDeps extends ScenarioActionDeps {
   /** Открыты ли сценарии хоть кому-то. Нет — запуски стоят, сроки хранения считаются всё равно. */
   enabled: () => boolean;
   siteUrl: () => string;
+  /** Готовый ответ на заявку; нет — шаг не поддерживается. */
+  reply?: ReplyDeps;
   /** Сколько ждать итога, прежде чем ответить на нажатие. */
   decisionWaitMs?: number;
   /** Вопрос с кнопками «Подтвердить» и «Отклонить» в боте Ketner. */
@@ -70,7 +73,7 @@ export interface ScenarioRuntime {
 }
 
 export function createScenarioRuntime(deps: ScenarioRuntimeDeps): ScenarioRuntime {
-  const handlers = scenarioActions(deps);
+  const handlers = scenarioActions(deps, deps.store);
   const now = deps.now ?? Date.now;
   let current: { store: ScenarioStore; runner: ScenarioRunner } | null = null;
   let purgedAt = 0;

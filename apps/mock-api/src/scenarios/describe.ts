@@ -6,6 +6,7 @@
 
 import type { Language } from '../types.js';
 import {
+  isReadyReply,
   scenarioFields,
   splitTemplate,
   stepApproval,
@@ -106,6 +107,7 @@ function describeCondition(
 
 function describeAction(
   step: ScenarioStep,
+  event: ScenarioEvent,
   name: (ref: string) => string,
   language: Language,
 ): string {
@@ -117,6 +119,11 @@ function describeAction(
       .join('');
   switch (step.do) {
     case 'message.send':
+      if (isReadyReply(step, event.type)) {
+        return ru
+          ? `ИИ готовит ответ клиенту, отправляете вы одним нажатием: ${step.write}`
+          : `AI prepares a reply to the customer, you send it in one tap: ${step.write}`;
+      }
       return ru ? `ИИ пишет клиенту: ${step.write}` : `AI writes to the customer: ${step.write}`;
     case 'ask': {
       const labels = list(step.fields.map((item) => item.label));
@@ -175,12 +182,13 @@ export function describeScenario(spec: ScenarioSpec, language: Language = 'ru'):
     name: spec.name,
     event: describeEvent(spec.event, language),
     steps: spec.steps.map((step) => {
-      const action = describeAction(step, name, language);
+      const action = describeAction(step, spec.event, name, language);
       // «ИИ» остаётся заглавным, остальное после условия — со строчной.
       const text = step.when
         ? `${describeCondition(step.when, name, language)}: ${/^(ИИ|AI) /.test(action) ? action : lowerFirst(action)}`
         : action;
-      return { key: step.key, text, asksOwner: stepApproval(step, { standing: true }) !== 'none' };
+      const approval = stepApproval(step, { standing: true, event: spec.event.type });
+      return { key: step.key, text, asksOwner: approval !== 'none' };
     }),
   };
 }
