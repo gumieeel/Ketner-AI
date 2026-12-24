@@ -7,7 +7,7 @@ import { runMigrations } from '../db/migrate.js';
 import { MIGRATIONS } from '../db/migration-list.js';
 import { createFakeScenarioSheets } from '../testing/fake-scenario-sheets.js';
 import { openTestSql } from '../testing/sql.js';
-import { ROW_UNDO_MS, scenarioActions, undoAction } from './actions.js';
+import { ROW_UNDO_MS, scenarioActions, undoAction, undoable } from './actions.js';
 import type { ScenarioSpec } from './format.js';
 import { ScenarioRunner } from './runner.js';
 import { ScenarioStore } from './store.js';
@@ -337,4 +337,49 @@ test('готовый ответ: кнопки не приняты — ссылк
   await env.runner.sweep();
   assert.equal((await env.action(run.id, 'hello')).status, 'done');
   assert.equal(env.state.composed, before + 1, 'модель второй раз не спрашивали');
+});
+
+test('длинная заявка: строка и уведомление доходят целиком, журнал хранит сокращённое', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  const long = 'ж'.repeat(1_000);
+  const wide: ScenarioSpec = {
+    ...spec,
+    steps: [
+      {
+        key: 'row',
+        do: 'sheet.append_row',
+        values: Array.from({ length: 6 }, (_, at) => ({
+          column: `Поле ${at}`,
+          value: '{event.question}',
+        })),
+        approval: 'auto',
+      },
+    ],
+  };
+  const made = await env.store.create({
+    userId: 'u-a',
+    agentId: 'sol-a',
+    spec: wide,
+    source: 'described',
+    createdBy: 'ai',
+  });
+  const run = (await env.store.startRun({
+    userId: 'u-a',
+    scenarioId: made.id,
+    scenarioVersion: 1,
+    mode: 'trial',
+    eventKey: 'form:long',
+    data: { 'event.question': long },
+  }))!;
+  await env.runner.kick(run.id);
+  const action = await env.action(run.id, 'row');
+  assert.equal(action?.status, 'done');
+  const cells = env.google.tabs.get(scenarioTabId(made.id))!.rows[1]!;
+  assert.equal(cells[0], long);
+  const kept = action.details.cells as string[];
+  assert.equal(kept.length, 6);
+  assert.ok(kept[0]!.startsWith('жжж') && kept[0]!.endsWith('…'));
+  // Сверить строку с сокращённой записью нельзя: «вы её меняли» было бы неправдой.
+  assert.equal(undoable(action, env.time.now), false);
 });
