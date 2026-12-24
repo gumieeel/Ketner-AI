@@ -1821,6 +1821,39 @@ test('запись агента ждёт владельца: кнопки в Tel
   assert.equal(edited.body.reply_markup, undefined);
 });
 
+test('действие сценария ждёт владельца: кнопки ac:, решает привязанный аккаунт', async (t) => {
+  const h = await harness();
+  t.after(() => h.server.close());
+  const { buyer } = await h.linkedBuyer(7981);
+  const id = 'ac' + 'a'.repeat(24);
+  await h.bot.notifyScenarioDecision(buyer.user.id, 'Добавить строку?', id);
+  const keyboard = (
+    h.bot.last('sendMessage')!.body.reply_markup as {
+      inline_keyboard: { callback_data?: string }[][];
+    }
+  ).inline_keyboard;
+  assert.deepEqual(
+    keyboard[0]!.map((button) => button.callback_data),
+    [`ac:y:${id}`, `ac:n:${id}`],
+  );
+
+  const decisions: Array<[string, string, boolean]> = [];
+  h.bot.attachBookingDecisions({ decide: async () => assert.fail('это не запись') });
+  h.bot.attachScenarioDecisions({
+    decide: async (...args) => {
+      decisions.push(args);
+      return { ok: true, message: 'Готово' };
+    },
+  });
+  await h.callback(1234567, `ac:y:${id}`);
+  assert.deepEqual(decisions, [], 'чат не привязан');
+  await h.callback(7981, `ac:x:${id}`);
+  assert.deepEqual(decisions, [], 'незнакомое решение');
+  await h.callback(7981, `ac:y:${id}`);
+  assert.deepEqual(decisions, [[buyer.user.id, id, true]]);
+  assert.match(String(h.bot.last('editMessageText')!.body.text), /Готово/);
+});
+
 test('«Черновик»: кнопки в боте Ketner, «Исправить» — ответом на вопрос бота, решает только владелец', async (t) => {
   const h = await harness();
   t.after(() => h.server.close());

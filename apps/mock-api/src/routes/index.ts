@@ -1259,10 +1259,13 @@ export function createApiRouter(deps: ApiDeps): Router {
     enabled: () => scenariosMode() !== 'off',
     sheets: sheetsDelivery,
     notice: scenarioNotice,
+    askInTelegram: (userId, html, actionId) =>
+      (deps.botService ?? telegramBotService).notifyScenarioDecision(userId, html, actionId),
     siteUrl,
     ...(deps.googleFetch ? { fetchImpl: deps.googleFetch } : {}),
   });
   startScenarioSweep(scenarios);
+  (deps.botService ?? telegramBotService).attachScenarioDecisions(scenarios);
   const forms: FormRoutesDeps = {
     hooks: () => platformStores()?.formHooks ?? null,
     enabledFor: (userId) => scenariosEnabledFor(userId),
