@@ -140,6 +140,15 @@ export const scenariosApi = {
   enable: (id: string, input: { version: number; number: number }) =>
     call<{ scenario: ScenarioSummary }>(`/${enc(id)}/enable`, send('POST', input)),
   pause: (id: string) => call<{ scenario: ScenarioSummary }>(`/${enc(id)}/pause`, send('POST')),
+  /** Журнал, новые первыми. `next` — что передать в `before` за следующей страницей. */
+  journal: (query: { scenario?: string; waiting?: boolean; before?: string }) => {
+    const params = new URLSearchParams({
+      ...(query.scenario ? { scenario: query.scenario } : {}),
+      ...(query.waiting ? { waiting: '1' } : {}),
+      ...(query.before ? { before: query.before } : {}),
+    });
+    return call<{ actions: ScenarioAction[]; next: string | null }>(`/actions?${params}`);
+  },
   decide: (actionId: string, approve: boolean) =>
     call<{ action: ScenarioAction }>(
       `/actions/${enc(actionId)}/decision`,

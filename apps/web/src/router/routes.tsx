@@ -103,6 +103,10 @@ const appRoutes: RouteObject[] = [
         lazy: lazyPage(() => import('@/pages/scenarios/new-scenario-page'), 'NewScenarioPage'),
       },
       {
+        path: 'scenarios/journal',
+        lazy: lazyPage(() => import('@/pages/scenarios/journal-page'), 'JournalPage'),
+      },
+      {
         path: 'scenarios/:scenarioId',
         lazy: lazyPage(() => import('@/pages/scenarios/scenario-page'), 'ScenarioPage'),
       },

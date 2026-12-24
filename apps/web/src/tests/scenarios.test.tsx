@@ -87,6 +87,8 @@ function stubServer(
     sample: null as Record<string, string> | null,
     draft: { scenario: view('Собранный'), cannot: [], question: null } as unknown,
     replies: {} as Record<string, Reply>,
+    /** Журнал; страницы по две строки, как у сервера по `next`. */
+    journal: [] as ScenarioAction[],
   };
   const agent = (id: string) => ({ id, type: 'customer_bot', name: `Агент ${id}` });
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -121,6 +123,21 @@ function stubServer(
         return reply({ body: state.draft });
       case 'POST /scenarios':
         return reply({ status: 201, body: state.detail });
+      case 'GET /scenarios/actions': {
+        const { searchParams } = url;
+        const found = state.journal.filter(
+          (item) =>
+            (searchParams.get('waiting') !== '1' || item.status === 'waiting_owner') &&
+            (!searchParams.get('scenario') || item.scenarioId === searchParams.get('scenario')),
+        );
+        const from = Number(searchParams.get('before') ?? 0);
+        return reply({
+          body: {
+            actions: found.slice(from, from + 5),
+            next: found.length > from + 5 ? String(from + 5) : null,
+          },
+        });
+      }
       case 'GET /scenarios/sc1':
         return reply({ body: state.detail });
       case 'GET /scenarios/forms':
@@ -340,5 +357,60 @@ describe('Сценарии', () => {
     expect(await screen.findByText('пока не умеем')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Попробовать' })).toBeNull();
     expect(await button('Включить')).toBeDisabled();
+  });
+
+  it('журнал: страницы, «Ждут вас», решение с крайним сроком', async () => {
+    const { state, bodyOf } = stubServer({
+      items: [summary(), summary({ id: 'sc2', name: 'Итог дня' })],
+    });
+    const wait = row({
+      id: 'ac6',
+      scenarioId: 'sc2',
+      trial: false,
+      status: 'waiting_owner',
+      decisionUntil: '2026-12-25T10:00:00.000Z',
+      undo: null,
+    });
+    state.journal = [...[1, 2, 3, 4, 5].map((n) => row({ id: `ac${n}` })), wait];
+    renderRoute('/scenarios/journal');
+    expect(await screen.findAllByText('Строка в Google Таблице')).toHaveLength(5);
+    expect(document.querySelector('article img')).toBeNull();
+    fireEvent.click(await button('Показать ещё'));
+    await waitFor(() => expect(screen.getAllByText('Строка в Google Таблице')).toHaveLength(6));
+    expect(screen.queryByRole('button', { name: 'Показать ещё' })).toBeNull();
+
+    fireEvent.click(await button('Ждут вас'));
+    await waitFor(() => expect(screen.getAllByText('Строка в Google Таблице')).toHaveLength(1));
+    const card = screen.getByText('Строка в Google Таблице').closest('article')!;
+    expect(card).toHaveTextContent('Итог дня');
+    expect(card).toHaveTextContent(/Решите до/);
+    state.replies['POST /scenarios/actions/ac6/decision'] = {
+      body: { action: { ...wait, status: 'declined' } },
+    };
+    fireEvent.click(within(card).getByRole('button', { name: 'Отклонить' }));
+    expect(await within(card).findByText('вы отклонили')).toBeInTheDocument();
+    expect(bodyOf('POST /scenarios/actions/ac6/decision')).toEqual({ approve: false });
+  });
+
+  it('«Ждут вас» — на первом экране; журнал не ответил — список всё равно виден', async () => {
+    const { state } = stubServer({ items: [summary({ status: 'active' })] });
+    state.journal = [1, 2, 3, 4].map((n) =>
+      row({ id: `ac${n}`, status: 'waiting_owner', undo: null }),
+    );
+    const page = renderRoute('/scenarios');
+    const waits = await screen.findByRole('region', { name: 'Ждут вас' });
+    expect(within(waits).getAllByRole('button', { name: 'Подтвердить' })).toHaveLength(3);
+    expect(within(waits).getByRole('link', { name: 'Показать все' })).toHaveAttribute(
+      'href',
+      '/scenarios/journal?waiting=1',
+    );
+    page.unmount();
+    state.replies['GET /scenarios/actions'] = {
+      status: 500,
+      body: { error: { code: 'internal', message: 'Сбой' } },
+    };
+    renderRoute('/scenarios');
+    expect(await screen.findByText('работает')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Ждут вас' })).toBeNull();
   });
 });

@@ -4167,6 +4167,20 @@ export const ru = {
   'scenarios.trial.last': 'Взять последнюю заявку с сайта',
   'scenarios.trial.noLast':
     'За последние полчаса заявок с формы не было. Отправьте одну и нажмите ещё раз.',
+  'scenarios.journal.title': 'Журнал',
+  'scenarios.journal.lead': 'Что ИИ сделал сам и что ждёт вашего решения.',
+  'scenarios.journal.all': 'Всё',
+  'scenarios.journal.waiting': 'Ждут вас',
+  'scenarios.journal.did': 'Что сделал сценарий',
+  'scenarios.journal.scenario': 'Сценарий',
+  'scenarios.journal.everyScenario': 'Все сценарии',
+  'scenarios.journal.empty': 'Пока пусто. Здесь появится каждое действие ИИ.',
+  'scenarios.journal.nothingWaits': 'Ничего не ждёт вашего решения.',
+  'scenarios.journal.deletedScenario': 'Сценарий удалён',
+  'scenarios.journal.more': 'Показать ещё',
+  'scenarios.journal.showAll': 'Показать все',
+  'scenarios.journal.kept': 'Подробности действий храним 180 дней.',
+  'scenarios.action.until': 'Решите до {date}, иначе действие не выполнится.',
 } as const;
 
 export type TranslationKey = keyof typeof ru;
