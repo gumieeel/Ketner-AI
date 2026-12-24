@@ -15,7 +15,8 @@ export type OpsSignalKind =
   | 'openrouter'
   | 'model_spend'
   | 'canary'
-  | 'payments';
+  | 'payments'
+  | 'mailboxes';
 
 export interface OpsSignal {
   kind: OpsSignalKind;

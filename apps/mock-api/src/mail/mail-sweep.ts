@@ -14,14 +14,12 @@
 
 import type { CounterStore } from '../billing/cost-counters.js';
 import { AUTH_CODE, MailboxError, type Mailbox } from './mailbox.js';
-import type { MailAccount, MailStore } from './mail-store.js';
+import { DAILY_LIMIT_CODE, type MailAccount, type MailStore } from './mail-store.js';
 import { parseLetter } from './mime.js';
 
 export const MAIL_SWEEP_MS = 2 * 60_000;
 /** Писем ящика в сутки на разбор моделью. */
 export const LETTERS_PER_DAY = 200;
-/** Код состояния ящика: сегодня письма больше не читаются. */
-export const DAILY_LIMIT_CODE = 'daily_limit';
 const ACCOUNTS_PER_SWEEP = 200;
 const PARALLEL = 4;
 

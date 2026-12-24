@@ -14,6 +14,8 @@ export const opsMonitor = new OpsMonitor();
 export const OPS_SWEEP_MS = 5 * 60_000;
 /** Остаток OpenRouter — раз в 30 минут (каждая шестая проверка). */
 const BALANCE_EVERY = 6;
+/** Ящик не читается столько — пора вмешаться. */
+const MAILBOX_SILENT_MS = 24 * 60 * 60_000;
 const FETCH_TIMEOUT_MS = 10_000;
 
 /**
@@ -103,6 +105,8 @@ export interface OpsSweepDeps {
    * `free` — пул аккаунтов без тарифа, если он включён.
    */
   modelSpend?: () => ModelSpend | null;
+  /** Коды сбоев ящиков, которые не читаются с этого времени (`null` — почта выключена). */
+  unreadMailboxes?: (since: string) => Promise<Array<string | null> | null>;
   now?: () => number;
   log?: (message: string, error?: unknown) => void;
 }
@@ -126,6 +130,10 @@ export async function runOpsSweep(deps: OpsSweepDeps, tick: number): Promise<voi
       sql ? await deliveryFailuresSince(sql, new Date(now - 60 * 60_000)) : null,
     );
   });
+  if (deps.unreadMailboxes) {
+    const since = new Date(now - MAILBOX_SILENT_MS).toISOString();
+    await step('почта', async () => monitor.mailboxes(await deps.unreadMailboxes!(since)));
+  }
   if (deps.modelSpend) {
     await step('расход на модели', async () => monitor.modelSpend(deps.modelSpend!()));
   }

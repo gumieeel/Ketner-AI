@@ -169,6 +169,12 @@ async function startOpsAlerts(): Promise<void> {
               : {}),
           }
         : null,
+    unreadMailboxes: async (since) => {
+      const mail = getDiscoveryStores()?.mail;
+      if (!mail || !mailInboxEnabled()) return null;
+      const stuck = await mail.unread(since);
+      return stuck.filter(({ userId }) => mailInboxEnabledFor(userId)).map(({ code }) => code);
+    },
     sql: getDiscoverySql,
     n8nHealthy: async () => (await n8nAdapter()?.healthy()) ?? null,
     serviceKeyRemaining: () =>
