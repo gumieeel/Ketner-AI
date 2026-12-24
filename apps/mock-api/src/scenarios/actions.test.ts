@@ -229,3 +229,51 @@ test('отмена: изменённую строку не трогаем, ср�
   env.time.now += ROW_UNDO_MS + 1;
   assert.deepEqual(await undo(second.id), { result: 'not_available' });
 });
+
+test('две отмены сразу: удаляется ровно своя строка, соседние целы', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  await env.enable();
+  const ids: string[] = [];
+  for (let count = 0; count < 3; count += 1) {
+    ids.push((await env.action((await env.go()).id, 'row')).id);
+  }
+  const undo = (id: string) => undoAction({ ...env.deps, store: env.store }, 'u-a', id);
+  const left = () =>
+    env
+      .rows()
+      .slice(1)
+      .map((row) => row.at(-1));
+  assert.deepEqual(left(), ids);
+  const extra = (await env.action((await env.go()).id, 'row')).id;
+  env.google.state.writeDelayMs = 100;
+
+  // Двойное нажатие на одну строку.
+  assert.deepEqual(await Promise.all([undo(ids[0]!), undo(ids[0]!)]), [
+    { result: 'undone' },
+    { result: 'undone' },
+  ]);
+  assert.deepEqual(left(), [...ids.slice(1), extra]);
+
+  // Соседние строки одновременно: удаление первой сдвигает вторую.
+  await Promise.all([undo(ids[1]!), undo(ids[2]!)]);
+  assert.deepEqual(left(), [extra]);
+});
+
+test('отмена не удалась — занятое место освобождается, сервер упал — освободится само', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  await env.enable();
+  const { id } = await env.action((await env.go()).id, 'row');
+  const undo = () => undoAction({ ...env.deps, store: env.store }, 'u-a', id);
+  env.world.broken = 'unavailable';
+  assert.equal((await undo()).result, 'failed');
+  env.world.broken = null;
+
+  assert.equal(await env.store.claimUndo('u-b', id), 'not_available', 'чужое');
+  assert.equal(await env.store.claimUndo('u-a', id), 'claimed');
+  assert.equal(await env.store.claimUndo('u-a', id), 'busy');
+  env.time.now += 4 * 60_000;
+  assert.deepEqual(await undo(), { result: 'undone' });
+  assert.equal(env.rows().length, 1);
+});
