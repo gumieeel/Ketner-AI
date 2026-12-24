@@ -4,6 +4,7 @@
  * сколько записей сделали, сколько заявок получили и сколько времени это примерно сэкономило
  * (`savedMinutes`: нормы `MINUTES_PER_*`, видны в письме). С 4b — и напоминания замолчавшим клиентам:
  * сколько отправил бот и сколько клиентов вернулось. Только из событий в базе, без модели.
+ * С 4c — и почта владельца: сколько писем разобрано и на сколько он ответил по готовым черновикам.
  * В ней же — «Вопросы без ответа»: вопросы клиентов, на которые агент не нашёл ответа в данных
  * владельца (ответ с признаком `noAnswer`, builder/bot-prompt.ts), чтобы владелец добавил ответы.
  *
@@ -13,7 +14,7 @@
  *   Позже письма за эту неделю нет: старая сводка не приходит, например, в среду после выкладки.
  * - Первая сводка — за неделю 07–13.12.2026, 14.12.2026 (`WEEKLY_LEADS_FIRST_WEEK`); более ранних недель нет.
  * - Только владельцам, у которых за неделю агенты отвечали клиентам, записывали, получали заявки
- *   возвращали замолчавших или не нашли ответа; иначе письма нет.
+ *   возвращали замолчавших или не нашли ответа, либо Ketner разбирал почту; иначе письма нет.
  * - Отключается в настройках («Письма» → «Сводка заявок за неделю», `NotificationPrefs.weeklyLeads`).
  * - Одно письмо на владельца за неделю, и при нескольких процессах: отметка
  *   `weekly-leads:<userId>:<неделя>` ставится до отправки (`CounterStore.claim`, `ketner_docs`), не
@@ -31,6 +32,7 @@
 
 import type { CounterStore } from '../billing/cost-counters.js';
 import type { Mailer } from '../services/mailer.js';
+import type { MailStore, MailWeekCount } from '../mail/mail-store.js';
 import type { UserStore } from '../store/user-store.js';
 import type { FollowupCount, FollowupStore } from '../telegram/followup-store.js';
 import { escapeHtml } from './lead-notify.js';
@@ -64,6 +66,10 @@ export const MINUTES_PER_ANSWER = 2;
 export const MINUTES_PER_BOOKING = 5;
 /** Норма отчёта о пользе: минут владельца на одно напоминание, которое отправил бот. */
 export const MINUTES_PER_REMINDER = 1;
+/** Норма отчёта о пользе: минут владельца на одно разобранное письмо. */
+export const MINUTES_PER_LETTER = 1;
+/** Норма отчёта о пользе: минут владельца на ответ письмом по готовому черновику. */
+export const MINUTES_PER_MAIL_DRAFT = 3;
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -192,10 +198,26 @@ export function groupQuestions(
     .map(({ question, times }) => ({ question, times }));
 }
 
+/** Почта владельца за неделю (`MailStore.weekCounts`); `null` — не подключена или писем не было. */
+export type WeeklyMail = Pick<MailWeekCount, 'triaged' | 'answered'> | null;
+
+/** «Почта: писем разобрано — 40, …» — строка письма и сообщения в боте. */
+const mailLine = ({ triaged, answered }: NonNullable<WeeklyMail>) =>
+  `Почта: разобрано писем — ${triaged}, ваших ответов по готовым черновикам — ${answered}`;
+
 /** Оценка сэкономленного времени, минуты: по нормам выше. */
-export function savedMinutes(answers: number, bookings: number, reminders = 0): number {
+export function savedMinutes(
+  answers: number,
+  bookings: number,
+  reminders = 0,
+  mail: WeeklyMail = null,
+): number {
   return (
-    answers * MINUTES_PER_ANSWER + bookings * MINUTES_PER_BOOKING + reminders * MINUTES_PER_REMINDER
+    answers * MINUTES_PER_ANSWER +
+    bookings * MINUTES_PER_BOOKING +
+    reminders * MINUTES_PER_REMINDER +
+    (mail?.triaged ?? 0) * MINUTES_PER_LETTER +
+    (mail?.answered ?? 0) * MINUTES_PER_MAIL_DRAFT
   );
 }
 
@@ -207,13 +229,20 @@ export function savedHoursLabel(minutes: number): string | null {
 }
 
 /** «Это примерно 1,5 ч вашего времени (оценка: …)» — с нормами того, что было; мало — строки нет. */
-function savedLine(answers: number, bookings: number, reminders: number): string | null {
-  const hours = savedHoursLabel(savedMinutes(answers, bookings, reminders));
+function savedLine(
+  answers: number,
+  bookings: number,
+  reminders: number,
+  mail: WeeklyMail,
+): string | null {
+  const hours = savedHoursLabel(savedMinutes(answers, bookings, reminders, mail));
   if (!hours) return null;
   const norms = [
-    `${MINUTES_PER_ANSWER} мин на ответ`,
+    ...(answers > 0 || !mail ? [`${MINUTES_PER_ANSWER} мин на ответ`] : []),
     ...(bookings > 0 ? [`${MINUTES_PER_BOOKING} мин на запись`] : []),
     ...(reminders > 0 ? [`${MINUTES_PER_REMINDER} мин на напоминание`] : []),
+    ...(mail?.triaged ? [`${MINUTES_PER_LETTER} мин на письмо`] : []),
+    ...(mail?.answered ? [`${MINUTES_PER_MAIL_DRAFT} мин на ответ письмом`] : []),
   ];
   return `Это примерно ${hours} вашего времени (оценка: ${norms.join(', ')}).`;
 }
@@ -238,7 +267,9 @@ type CountField = Exclude<keyof WeeklyAgentCounts, 'name'>;
 export function weeklyValueTelegram(input: {
   week: Pick<WeeklyWindow, 'from' | 'to'>;
   agents: WeeklyAgentCounts[];
+  mail?: WeeklyMail;
 }): string {
+  const mail = input.mail ?? null;
   const sum = (field: CountField) => input.agents.reduce((total, agent) => total + agent[field], 0);
   const answers = sum('answers');
   const bookings = sum('bookings');
@@ -248,14 +279,15 @@ export function weeklyValueTelegram(input: {
   const unanswered = sum('unanswered');
   const lines = [
     `📊 <b>Итоги недели</b> — ${periodLabel(input.week)}`,
-    `Агенты ответили клиентам: ${answers}`,
+    ...(input.agents.length > 0 ? [`Агенты ответили клиентам: ${answers}`] : []),
     ...(bookings > 0 ? [`Записали клиентов: ${bookings}`] : []),
     ...(reminders > 0 ? [`Напомнили замолчавшим клиентам: ${reminders}`] : []),
     ...(returned > 0 ? [`Вернули замолчавших клиентов: ${returned}`] : []),
-    `Заявок: ${total}`,
+    ...(input.agents.length > 0 ? [`Заявок: ${total}`] : []),
     ...(unanswered > 0 ? [`Не нашли ответа в ваших данных: ${unanswered}`] : []),
+    ...(mail ? [mailLine(mail)] : []),
   ];
-  const saved = savedLine(answers, bookings, reminders);
+  const saved = savedLine(answers, bookings, reminders, mail);
   if (saved) lines.push(saved);
   if (input.agents.length > 1) {
     lines.push('');
@@ -289,8 +321,10 @@ export function weeklyLeadsLetter(input: {
   userName?: string;
   week: Pick<WeeklyWindow, 'from' | 'to'>;
   agents: WeeklyAgent[];
+  mail?: WeeklyMail;
   site: string;
 }): WeeklyLetter {
+  const mail = input.mail ?? null;
   const site = input.site.replace(/\/+$/, '');
   const sum = (field: CountField) => input.agents.reduce((total, agent) => total + agent[field], 0);
   const answers = sum('answers');
@@ -305,15 +339,17 @@ export function weeklyLeadsLetter(input: {
   // Абзацы: строки абзаца — через перевод строки в тексте и <br> в HTML.
   // Ответы и заявки — всегда (ноль — тоже ответ); записи и вопросы без ответа — если были.
   const done = [
-    `За неделю ${period} ваши агенты:`,
-    `— ответили клиентам: ${answers}`,
+    ...(input.agents.length > 0
+      ? [`За неделю ${period} ваши агенты:`, `— ответили клиентам: ${answers}`]
+      : [`Итоги недели ${period}.`]),
     ...(bookings > 0 ? [`— записали клиентов: ${bookings}`] : []),
     ...(reminders > 0 ? [`— напомнили замолчавшим клиентам: ${reminders}`] : []),
     ...(returned > 0 ? [`— вернули замолчавших клиентов: ${returned}`] : []),
-    `— получили заявок: ${total}`,
+    ...(input.agents.length > 0 ? [`— получили заявок: ${total}`] : []),
     ...(unanswered > 0 ? [`— не нашли ответа в ваших данных: ${unanswered}`] : []),
+    ...(mail ? [`${mailLine(mail)}.`] : []),
   ];
-  const saved = savedLine(answers, bookings, reminders);
+  const saved = savedLine(answers, bookings, reminders, mail);
   if (saved) done.push(saved);
   const paragraphs: string[][] = [
     [`Здравствуйте${name ? `, ${name}` : ''}!`],
@@ -353,18 +389,24 @@ export function weeklyLeadsLetter(input: {
     if (lines.length > 1) paragraphs.push(lines);
   }
   paragraphs.push([
-    'Отчёт приходит по понедельникам, если за неделю агенты отвечали клиентам, записывали, напоминали или получали заявки.',
+    `Отчёт приходит по понедельникам, если за неделю агенты отвечали клиентам, записывали, напоминали или получали заявки${mail ? ', либо Ketner разбирал вашу почту' : ''}.`,
     `Отключить: ${site}/settings`,
   ]);
+  // Только почта, без агентов: абзаца «по агентам» нет.
+  const filled = paragraphs.filter((lines) => lines.length > 0);
   const subjectParts = [`ответов ${answers}`];
   if (bookings > 0) subjectParts.push(`записей ${bookings}`);
   if (returned > 0) subjectParts.push(`вернулись ${returned}`);
   subjectParts.push(`заявок ${total}`);
   if (unanswered > 0) subjectParts.push(`без ответа ${unanswered}`);
+  if (mail) subjectParts.push(`писем разобрано ${mail.triaged}`);
   return {
-    subject: `Агенты за неделю: ${subjectParts.join(', ')}`,
-    text: paragraphs.map((lines) => lines.join('\n')).join('\n\n'),
-    html: paragraphs.map((lines) => `<p>${lines.map(escapeHtml).join('<br>')}</p>`).join(''),
+    subject:
+      input.agents.length > 0 || !mail
+        ? `Агенты за неделю: ${subjectParts.join(', ')}`
+        : `Почта за неделю: разобрано писем ${mail.triaged}, ответов ${mail.answered}`,
+    text: filled.map((lines) => lines.join('\n')).join('\n\n'),
+    html: filled.map((lines) => `<p>${lines.map(escapeHtml).join('<br>')}</p>`).join(''),
   };
 }
 
@@ -382,6 +424,8 @@ export interface WeeklyLeadsDeps {
   bookings?: () => Pick<BookingStore, 'bookingCountsBetween'> | null;
   /** Напоминания замолчавшим (`conversation_followups`); нет — их строк в отчёте нет. */
   followups?: () => Pick<FollowupStore, 'followupCountsBetween'> | null;
+  /** Почта владельцев (`email_messages`); закрыта или нет — строки «Почта» в отчёте нет. */
+  mail?: () => Pick<MailStore, 'weekCounts'> | null;
   /** Отметки «уже отправлено» (`CounterStore` из хранилищ платформы). */
   claims: () => Pick<CounterStore, 'claim' | 'release'> | null;
   users: Pick<UserStore, 'findById'>;
@@ -501,10 +545,23 @@ export async function sendWeeklyLeadSummaries(
     leads: kept(await store.leadCountsBetween(week.from, week.to)),
     unanswered: kept(await store.unansweredCountsBetween(week.from, week.to)),
   });
+  const mails = new Map<string, NonNullable<WeeklyMail>>();
   const errorCode = (error: unknown) => {
     const code = (error as { code?: unknown } | null)?.code;
     return typeof code === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(code) ? code : 'error';
   };
+  // Почта — дополнение: её сбой не оставляет владельца без отчёта об агентах.
+  const counted = await deps
+    .mail?.()
+    ?.weekCounts(week.from, week.to)
+    .catch((error: unknown) => {
+      log(`[leads] почта за неделю ${week.key} не посчитана: ${errorCode(error)}`);
+      return [];
+    });
+  for (const { userId, ...counts } of counted ?? []) {
+    mails.set(userId, counts);
+    if (!owners.has(userId)) owners.set(userId, []);
+  }
   // Сначала короткий отчёт в боте: ему не нужны заявки поимённо, только числа.
   for (const [ownerId, counts] of owners) {
     if (!deps.telegram?.canNotify(ownerId) || deps.optedOut(ownerId)) continue;
@@ -522,7 +579,10 @@ export async function sendWeeklyLeadSummaries(
           count: count.leads,
           unanswered: count.unanswered,
         }));
-      await deps.telegram.notifyOwner(ownerId, weeklyValueTelegram({ week, agents }));
+      await deps.telegram.notifyOwner(
+        ownerId,
+        weeklyValueTelegram({ week, agents, mail: mails.get(ownerId) ?? null }),
+      );
       result.telegramSent += 1;
     } catch (error) {
       await claims.release(key).catch(() => undefined);
@@ -585,6 +645,7 @@ export async function sendWeeklyLeadSummaries(
         ...(user.name ? { userName: user.name } : {}),
         week,
         agents,
+        mail: mails.get(ownerId) ?? null,
         site: deps.siteUrl(),
       });
       await deps.mailer.send({ to: user.email, ...letter });

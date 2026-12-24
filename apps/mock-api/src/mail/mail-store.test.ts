@@ -322,6 +322,38 @@ test('удаление аккаунта: ящики и письма владел
   assert.equal((await broken.erase('u-a')).complete, false);
 });
 
+test('недельный отчёт: разобранные моделью и ответы по черновикам — в своей неделе', async (t) => {
+  await eachStore(t, async (store) => {
+    const mine = await store.connect(box('u-a'));
+    const other = await store.connect(box('u-b', 'b@example.com'));
+    const silent = await store.connect(box('u-c', 'c@example.com'));
+    for (const id of ['1', '2', '3', '4']) await store.add(mine.id, incoming(`<${id}@x>`));
+    await store.add(mine.id, incoming('<5@x>', {}, { triage: triage({ category: 'newsletter' }) }));
+    await store.add(other.id, incoming('<1@x>'));
+    await store.add(silent.id, incoming('<1@x>'));
+    const queued = await store.queued(10, 10);
+    const of = (userId: string) => queued.filter((item) => item.userId === userId);
+    const [first, second, third] = of('u-a');
+    await store.finish(first!.id, triage(), 'Черновик');
+    await store.finish(second!.id, triage(), 'Черновик');
+    await store.finish(third!.id, triage(), null);
+    await store.finish(of('u-b')[0]!.id, triage(), 'Черновик');
+    await store.close('u-a', first!.id, true); // ответил по черновику
+    await store.close('u-a', second!.id, false); // отвечать не будет
+    await store.close('u-a', third!.id, true); // ответил, но черновика не было
+    const [from, to] = [ago(1), ago(-1)];
+    const counts = await store.weekCounts(from, to);
+    assert.deepEqual(
+      counts.sort((a, b) => a.userId.localeCompare(b.userId)),
+      [
+        { userId: 'u-a', triaged: 3, answered: 1 },
+        { userId: 'u-b', triaged: 1, answered: 0 },
+      ],
+    );
+    assert.deepEqual(await store.weekCounts(ago(8), from), []);
+  });
+});
+
 test('обращения тарифа: только разобранные моделью, за период и по владельцам', async (t) => {
   await eachStore(t, async (store) => {
     const mine = await store.connect(box('u-a'));
