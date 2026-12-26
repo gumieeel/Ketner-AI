@@ -4142,6 +4142,7 @@ export const ru = {
   'scenarios.trial.run': 'Попробовать',
   'scenarios.trial.passed': 'Проба прошла. Посмотрите, что получилось, и включайте.',
   'scenarios.trial.failed': 'Проба не прошла. Исправьте то, что ниже, и попробуйте ещё раз.',
+  'scenarios.trial.noModel': 'ИИ не ответил и не смог прочитать пример. Попробуйте ещё раз.',
   'scenarios.trial.running':
     'Проба ещё идёт: сервис отвечает медленно. Обновите страницу через минуту.',
   'scenarios.trial.empty':

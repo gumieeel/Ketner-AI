@@ -4177,6 +4177,7 @@ export const en: Record<TranslationKey, string> = {
   'scenarios.trial.run': 'Try it',
   'scenarios.trial.passed': 'The test went well. Look at the result and turn it on.',
   'scenarios.trial.failed': 'The test did not pass. Fix what is listed below and try again.',
+  'scenarios.trial.noModel': 'The AI did not answer and could not read the example. Try again.',
   'scenarios.trial.running':
     'The test is still running: a service is slow to answer. Refresh the page in a minute.',
   'scenarios.trial.empty':

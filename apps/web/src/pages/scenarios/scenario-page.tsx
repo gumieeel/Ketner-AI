@@ -208,9 +208,11 @@ function ScenarioView({ id }: { id: string }) {
                 ? 'scenarios.trial.passed'
                 : trial.status !== 'done' && trial.status !== 'failed'
                   ? 'scenarios.trial.running'
-                  : trial.actions.length === 0
-                    ? 'scenarios.trial.empty'
-                    : 'scenarios.trial.failed',
+                  : trial.errorCode === 'model_unavailable'
+                    ? 'scenarios.trial.noModel'
+                    : trial.actions.length === 0
+                      ? 'scenarios.trial.empty'
+                      : 'scenarios.trial.failed',
             )}
           </p>
           {trial.actions.map((action) => (

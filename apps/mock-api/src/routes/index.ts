@@ -118,6 +118,7 @@ import { ScenarioConversations } from '../scenarios/conversations.js';
 import { readWorkerSettings } from '../builder/worker/settings.js';
 import { BusinessEvents } from '../scenarios/business-events.js';
 import { bookingTimeZone, dayCounts, ownerTimeZone } from '../scenarios/day-counts.js';
+import { stepReader } from '../scenarios/decide.js';
 import { enableScenario } from '../scenarios/enable.js';
 import { ScenarioSchedule } from '../scenarios/schedule.js';
 import { replyComposer } from '../scenarios/first-reply.js';
@@ -1331,6 +1332,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       sendWithLinks: (userId, html, buttons) =>
         (deps.botService ?? telegramBotService).notifyWithLinks(userId, html, buttons),
     },
+    read: stepReader({ gateway: builderRuntime.gateway, callerOf: builderRuntime.caller }),
     askInTelegram: (userId, html, actionId) =>
       (deps.botService ?? telegramBotService).notifyScenarioDecision(userId, html, actionId),
     siteUrl,

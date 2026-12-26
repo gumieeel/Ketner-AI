@@ -218,7 +218,8 @@ npm run eval:discovery -- --configs new --limit-usd 2 --out <папка>
 - факты владельца в ответе агента: разговоры `fact-newer-price`, `fact-only-there`, `fact-rule-saturday`,
   `fact-other-data-kept`, `fact-unknown-stays-unknown` (поле `facts`);
 - узнать у клиента: `npm run eval:ask -- --limit-usd 0.03`; оценивает код, судьи нет; прогонять при
-  правке `scenarios/ask.ts`;
+  правке `scenarios/ask.ts`. Шаг «решить» — тот же скрипт с `--set decide`, при правке
+  `scenarios/decide.ts`;
 - ИИ учится на правках: `npm run eval:learn -- --limit-usd 0.03`; оценивает код, судьи нет; прогонять при
   правке `knowledge/learn.ts`. Половина набора — то, что запоминать нельзя;
 - поручения владельца: `npm run eval:commands -- --limit-usd 0.05`; оценивает код, судьи нет; прогонять

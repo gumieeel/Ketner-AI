@@ -17,7 +17,8 @@ import type { Language } from '../types.js';
 import { askDeadline, openFields, withDeadline, type AskStep } from './ask.js';
 import { phonesIn } from './chat-links.js';
 import { isReadyReply, stepApproval, type ScenarioSpec, type ScenarioStep } from './format.js';
-import { nextStep, type PlannedStep } from './plan.js';
+import type { StepReader } from './decide.js';
+import { collectFields, nextStep, type PlannedStep } from './plan.js';
 import {
   isPermitted,
   type ActionOutcome,
@@ -41,6 +42,8 @@ export const DECISION_MS = DAY;
 export const RETRY_FOR_MS = DAY;
 /** Сколько событие ждёт, пока сценарий на паузе не по воле владельца (9.4). */
 export const PAUSE_WAIT_MS = 7 * DAY;
+/** Сколько пробовать прочитать текст, если модель не отвечает. */
+const READ_RETRY_MS = HOUR;
 const RUNS_PER_SWEEP = 20;
 
 export interface ActionContext {
@@ -82,7 +85,12 @@ export interface ActionHandler<K extends ActionKind = ActionKind> {
  * Действие, для которого нет обработчика, включить нельзя (`unsupportedSteps`). `ask` — не
  * действие: спрашивает агент в разговоре (conversations.ts), исполнитель только ждёт.
  */
-export type ActionHandlers = { [K in ActionKind]?: ActionHandler<K> } & { ask?: true };
+export type ActionHandlers = { [K in ActionKind]?: ActionHandler<K> } & {
+  ask?: true;
+  /** Разбор текста моделью (decide.ts): не действие, в журнал не попадает. */
+  extract?: StepReader;
+  decide?: StepReader;
+};
 
 export interface RunnerDeps {
   store: ScenarioStore;
@@ -219,6 +227,18 @@ export class ScenarioRunner {
         run = moved;
         continue;
       }
+      if (planned.do === 'extract' || planned.do === 'decide') {
+        const read = this.deps.handlers[planned.do];
+        if (!read) return this.finish(run, 'failed', 'unsupported_step');
+        const { userId, id: taskId } = run;
+        const found = await read(planned, { userId, taskId, language }).catch(() => null);
+        if (!found) return this.readLater(planned.key, run);
+        const data = { ...run.data, ...collectFields(spec, planned.key, found) };
+        const moved = await store.stepDone(run, planned.key, data, RUN_LEASE_MS);
+        if (!moved) return;
+        run = moved;
+        continue;
+      }
       if (!this.supported(planned)) return this.finish(run, 'failed', 'unsupported_step');
       const step = spec.steps.find((item) => item.key === planned.key)!;
       const asks = stepApproval(step, { standing: true, event: spec.event.type }) !== 'none';
@@ -262,6 +282,21 @@ export class ScenarioRunner {
     const data = withDeadline(step, run.data, until);
     await this.deps.store.wait(run, 'waiting_customer', this.iso(until), data);
     return true;
+  }
+
+  /**
+   * Модель не ответила. Повторить чтение безопасно, поэтому пробуем ещё час, а потом говорим
+   * владельцу: решить за него «наверное, нет» нельзя. В пробе человек смотрит на экран — не ждём.
+   */
+  private async readLater(stepKey: string, run: LeasedRun): Promise<void> {
+    const key = `_unread.${stepKey}`;
+    const since = Number(run.data[key] ?? this.now());
+    const age = this.now() - since;
+    if (run.mode === 'trial' || age >= READ_RETRY_MS) {
+      return this.finish(run, 'failed', 'model_unavailable');
+    }
+    const until = this.iso(this.now() + retryPause(age));
+    await this.deps.store.wait(run, 'waiting_time', until, { ...run.data, [key]: since });
   }
 
   private iso(at: number): string {

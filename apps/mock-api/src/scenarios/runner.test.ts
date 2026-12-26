@@ -132,6 +132,7 @@ async function setup(t: test.TestContext) {
     asked,
     failed,
     sheet,
+    handlers,
     runner: newRunner(),
     newRunner,
     create,
@@ -272,6 +273,67 @@ test('обрыв после согласия, но до вызова: дейст
   env.time.now += RUN_LEASE_MS + MINUTE;
   await env.runner.sweep();
   assert.deepEqual(env.calls, ['row', 'tell'], 'проверять нечего: вызова не было');
+});
+
+test('решить: от ответа зависят следующие шаги; модель молчит — ждём час, потом говорим владельцу', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  const sorted = spec();
+  sorted.steps.unshift({
+    key: 'order',
+    do: 'decide',
+    question: 'Это заказ?',
+    options: ['да', 'нет'],
+  });
+  sorted.steps[1]!.when = { field: 'order.choice', is: 'equals', value: 'да' };
+  assert.deepEqual(unsupportedSteps(sorted, env.handlers), ['order']);
+  let answer: Record<string, unknown> | null = { choice: 'ДА', other: 'x' };
+  const facts: unknown[] = [];
+  env.handlers.decide = async (step) => {
+    if (step.do === 'decide') facts.push(step.facts);
+    return answer;
+  };
+  assert.deepEqual(unsupportedSteps(sorted, env.handlers), []);
+  const scenario = await env.create(sorted);
+  const run = async (key: string) => {
+    env.calls.length = 0;
+    const started = await env.start(scenario.id, 'live', key);
+    await env.runner.kick(started.id);
+    return started.id;
+  };
+
+  const yes = await run('form:1');
+  assert.deepEqual(env.calls, ['row', 'tell']);
+  assert.deepEqual(facts[0], [{ label: 'имя', value: 'Айгерим' }]);
+  assert.deepEqual(await env.statuses(yes), { row: 'done', tell: 'done' }, 'решение — не действие');
+  answer = { choice: 'нет' };
+  await run('form:2');
+  assert.deepEqual(env.calls, ['tell']);
+  answer = {};
+  await run('form:3');
+  assert.deepEqual(env.calls, ['tell'], 'не понятно — строку не добавляем');
+
+  answer = null;
+  const late = await run('form:4');
+  assert.deepEqual(env.calls, [], 'дальше без ответа не идём');
+  assert.equal((await env.state(late)).status, 'waiting_time');
+  answer = { choice: 'да' };
+  env.time.now += 2 * MINUTE;
+  await env.runner.sweep();
+  assert.deepEqual(env.calls, ['row', 'tell']);
+
+  answer = null;
+  const never = await run('form:5');
+  for (let spent = 0; spent < 2 * HOUR; spent += 11 * MINUTE) {
+    env.time.now += 11 * MINUTE;
+    await env.runner.sweep();
+  }
+  assert.deepEqual(env.calls, []);
+  assert.equal((await env.state(never)).error_code, 'model_unavailable');
+  assert.deepEqual(env.failed, ['model_unavailable']);
+  const trial = await env.start(scenario.id, 'trial', 'trial:1');
+  await env.runner.kick(trial.id);
+  assert.equal((await env.state(trial.id)).status, 'failed', 'в пробе не ждём');
 });
 
 test('сервис временно не принимает: повтор с паузой, через сутки — «не удалось»', async (t) => {

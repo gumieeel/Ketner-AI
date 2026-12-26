@@ -13,6 +13,7 @@ import {
   type ScenarioActionDeps,
   type UndoResult,
 } from './actions.js';
+import type { StepReader } from './decide.js';
 import { ScenarioRunner, type ActionHandlers } from './runner.js';
 import type { BusinessEvents } from './business-events.js';
 import type { ScenarioSchedule } from './schedule.js';
@@ -31,6 +32,8 @@ export interface ScenarioRuntimeDeps extends ScenarioActionDeps {
   leadChat?: (userId: string, agentId: string) => boolean;
   /** Готовый ответ на заявку; нет — шаг не поддерживается. */
   reply?: ReplyDeps;
+  /** Чтение текста для шагов «разобрать» и «решить». */
+  read?: StepReader;
   /** Сколько ждать итога, прежде чем ответить на нажатие. */
   decisionWaitMs?: number;
   /** Сценарии по времени (scenarios/schedule.ts). */
@@ -46,6 +49,7 @@ export interface ScenarioRuntimeDeps extends ScenarioActionDeps {
 /** Почему заявка не обработана — словами для владельца. */
 const STOPPED: Readonly<Record<string, string>> = {
   paused_too_long: 'сценарий слишком долго стоял на паузе',
+  model_unavailable: 'модель ИИ не отвечала, и прочитать текст не получилось',
   unsupported_step: 'в нём есть шаг, который Ketner пока не умеет выполнять',
 };
 
