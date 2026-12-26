@@ -162,6 +162,21 @@ test('новая запись: только подтверждённая и не
   assert.ok(!('event.contact' in run!.data));
 });
 
+test('не пришёл: сценарий запускает отметка владельца, один раз', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  await env.activate({ type: 'booking.missed' }, 'event.name');
+  await env.visit('a', NOW - 2 * HOUR);
+  const missed = await env.bookings.markVisit('u-a', null, id('bk', 'a'), 'no_show', NOW);
+  assert.ok(missed);
+  await env.events.missed(missed);
+  await env.events.missed(missed);
+  const [run, ...rest] = await env.runs();
+  assert.equal(rest.length, 0);
+  assert.equal(run!.event_key, `missed:${id('bk', 'a')}`);
+  assert.equal(run!.data['event.name'], 'Дана');
+});
+
 test('скоро визит: за столько часов, сколько в сценарии, и один раз', async (t) => {
   const env = await setup(t);
   if (!env) return;

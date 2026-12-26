@@ -37,6 +37,8 @@ export interface ScenarioRuntimeDeps extends ScenarioActionDeps {
   schedule?: () => Pick<ScenarioSchedule, 'tick'>;
   /** Сценарии «скоро визит» (scenarios/business-events.ts). */
   visits?: () => Pick<BusinessEvents, 'tick'>;
+  /** Вечерний вопрос «кто не пришёл» (owner-commands/visits.ts). */
+  marks?: () => { tick(): Promise<number> };
   /** Вопрос с кнопками «Подтвердить» и «Отклонить» в боте Ketner. */
   askInTelegram?: (userId: string, html: string, actionId: string) => Promise<unknown>;
 }
@@ -205,6 +207,7 @@ export function createScenarioRuntime(deps: ScenarioRuntimeDeps): ScenarioRuntim
       if (deps.enabled()) {
         await deps.schedule?.().tick();
         await deps.visits?.().tick();
+        await deps.marks?.().tick();
         await runner()!.sweep();
       }
       if (now() - purgedAt < PURGE_EVERY_MS) return;

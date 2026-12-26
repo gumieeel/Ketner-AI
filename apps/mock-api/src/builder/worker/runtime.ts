@@ -48,7 +48,7 @@ import {
   type WorkerSettings,
 } from './settings.js';
 import { freeSlots, type Busy } from './slots.js';
-import type { Booking, BookingChannel, BookingStore, Decided } from './store.js';
+import type { Booking, BookingChannel, BookingStore, Decided, VisitOutcome } from './store.js';
 import { BookingSync, type BookingNotice, type CalendarState, type ResyncResult } from './sync.js';
 import { businessDayStart, formatDay, wallTime } from './time.js';
 import { workerInstructions, workerTools } from './tools.js';
@@ -129,6 +129,8 @@ export interface WorkerRuntimeDeps {
   notifyDecision?: (userId: string, request: DecisionRequest) => Promise<void>;
   /** Запись изменилась: сценарии «клиент записался» (scenarios/business-events.ts). Не бросает. */
   onBooked?: (booking: Booking) => Promise<void>;
+  /** Владелец отметил, что клиент не пришёл: сценарии «не пришёл». Не бросает. */
+  onMissed?: (booking: Booking) => Promise<void>;
   /** Сообщение клиенту в Telegram или WhatsApp; нет — только строка в разговоре. */
   customers?: CustomerSender;
   /** Личный чат: готовый текст клиенту — владельцу в бот Ketner. Не ушло — исключение. */
@@ -231,6 +233,7 @@ export function ownerBooking(booking: Booking, calendar: CalendarState | null = 
     decisionUntil: booking.decisionUntil,
     reminder: booking.reminderStatus,
     remindAt: booking.remindAt,
+    visitOutcome: booking.visitOutcome,
     calendarSynced: booking.calendarSynced,
     conversationDeleted: booking.conversationId === null,
     calendar,
@@ -1295,6 +1298,20 @@ export class WorkerRuntime {
       delivery,
       message: decisionMessage(decided, approve, delivery, language),
     };
+  }
+
+  /** Отметка «был / не был» (docs/CORE_V3.md, 5.2). `null` — такой прошедшей записи у владельца нет. */
+  async markVisit(
+    userId: string,
+    solutionId: string | null,
+    bookingId: string,
+    outcome: VisitOutcome | null,
+  ): Promise<Booking | null> {
+    const bookings = this.deps.bookings();
+    if (!bookings || !BOOKING_ID_PATTERN.test(bookingId)) return null;
+    const marked = await bookings.markVisit(userId, solutionId, bookingId, outcome, this.now());
+    if (marked && outcome === 'no_show') void this.deps.onMissed?.(marked);
+    return marked;
   }
 
   /** Отмена владельцем: событие в Google — `cancelled`, клиенту — сообщение (6.1, пункт 5). */

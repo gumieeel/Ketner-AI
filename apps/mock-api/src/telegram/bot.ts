@@ -870,6 +870,13 @@ export class TelegramBotService implements TelegramPaymentsPort {
     this.ownerCommands = port;
   }
 
+  /** Вопрос владельцу с кнопками поручений. Сбой — исключение: вызывающий повторит позже. */
+  async sendOwnerQuestion(userId: string, reply: CommandReply): Promise<void> {
+    const chatId = this.deps.userStore.findById(userId)?.telegramChatId;
+    if (!chatId) throw new Error('telegram is not linked');
+    await this.sendCommandReply(chatId, reply);
+  }
+
   attachScenarioDecisions(port: DecisionPort): void {
     this.scenarioDecisions = port;
   }

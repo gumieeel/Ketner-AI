@@ -246,6 +246,35 @@ describe('«Запись клиентов» в кабинете бота', () =>
     expect(screen.queryByRole('button', { name: 'Отменить' })).toBeNull();
   });
 
+  it('«Записи»: прошедший визит — отметка «пришёл / не пришёл», её можно снять', async () => {
+    const past = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    let current = [
+      booking({ startsAt: past(3), endsAt: past(2) }),
+      booking({ id: 'bk' + 'c'.repeat(24), customerName: 'Борис' }),
+    ];
+    const marks: unknown[] = [];
+    stubFetch((call) => {
+      if (call.path === '/b1/worker')
+        return json(200, { worker: view({ settings: settings({ enabled: true }) }) });
+      if (call.path === '/b1/bookings') return json(200, { bookings: current });
+      if (call.path.endsWith('/visit')) {
+        const outcome = (call.body as { outcome: 'came' | 'no_show' | null }).outcome;
+        marks.push(outcome);
+        current = [{ ...current[0]!, visitOutcome: outcome }, current[1]!];
+        return json(200, { outcome });
+      }
+      return json(404, {});
+    });
+    render(<BookingSection id="b1" onConversations={() => {}} />);
+    const row = async (name: RegExp) => (await screen.findByText(name)).closest('li')!;
+    const later = await row(/Борис/);
+    expect(within(later).queryByRole('button', { name: 'Не пришёл' })).toBeNull();
+    fireEvent.click(within(await row(/Анна/)).getByRole('button', { name: 'Не пришёл' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Снять отметку' }));
+    expect(await screen.findByRole('button', { name: 'Клиент пришёл' })).toBeVisible();
+    expect(marks).toEqual(['no_show', null]);
+  });
+
   it('«Записи»: удаление — итог сервера; копия не удалась — «Записать в календарь»', async () => {
     let current = [
       booking({

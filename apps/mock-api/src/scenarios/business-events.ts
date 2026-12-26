@@ -79,6 +79,15 @@ export class BusinessEvents {
     });
   }
 
+  /** Владелец отметил, что клиент не пришёл. Никогда не бросает. */
+  async missed(booking: BookingEvent) {
+    await this.start(booking.userId, booking.solutionId, 'booking.missed', {
+      eventKey: `missed:${booking.id}`,
+      conversationId: booking.conversationId,
+      event: () => this.bookingFields(booking),
+    });
+  }
+
   /** Обход: до визита осталось столько часов, сколько в сценарии. Сколько запусков начато. */
   async tick(): Promise<number> {
     const store = this.deps.store();
@@ -123,7 +132,7 @@ export class BusinessEvents {
   private async start(
     userId: string,
     agentId: string | null,
-    type: 'letter.received' | 'booking.created',
+    type: 'letter.received' | 'booking.created' | 'booking.missed',
     source: {
       eventKey: string;
       conversationId: string | null;
