@@ -3270,6 +3270,35 @@ export const ru = {
   'builder.bot.booking.remindersHint':
     'Ketner отправит клиенту одно напоминание накануне в канал, где он записался: в Telegram — всегда, в WhatsApp — если клиент писал за последние сутки. В личном Telegram агент отправит его в режиме «Сам», если клиент писал за последние сутки; иначе готовый текст придёт вам в бот Ketner. На сайте напоминаний нет. Действует для записей, подтверждённых после включения.',
   'builder.bot.booking.reminderHour': 'Во сколько напоминать',
+  'builder.bot.booking.system.title': 'Запись в Altegio',
+  'builder.bot.booking.system.connected': 'подключено',
+  'builder.bot.booking.system.attention': 'нужно ваше внимание',
+  'builder.bot.booking.system.lead':
+    'Ведёте записи в Altegio? Подключите форму онлайн-записи, чтобы агент брал услуги и свободное время оттуда.',
+  'builder.bot.booking.system.step1':
+    'В Altegio откройте «Онлайн-запись» и создайте для агента отдельную форму: так его записи будут видны отдельно.',
+  'builder.bot.booking.system.step2':
+    'В настройках этой формы откройте вкладку «API key», создайте ключ и скопируйте его.',
+  'builder.bot.booking.system.step3':
+    'Скопируйте ссылку на ту же форму и вставьте сюда ключ и ссылку.',
+  'builder.bot.booking.system.key': 'Ключ формы',
+  'builder.bot.booking.system.form': 'Ссылка на форму',
+  'builder.bot.booking.system.connect': 'Подключить Altegio',
+  'builder.bot.booking.system.replace': 'Заменить ключ или форму',
+  'builder.bot.booking.system.disconnect': 'Отключить Altegio',
+  'builder.bot.booking.system.cancel': 'Отмена',
+  'builder.bot.booking.system.formAt': 'Форма {form}',
+  'builder.bot.booking.system.found': 'Услуг: {services}, сотрудников: {staff}.',
+  'builder.bot.booking.system.later':
+    'Ключ проверен. Агент пока записывает по расписанию ниже и в Google Календарь: запись в Altegio ещё готовится.',
+  'builder.bot.booking.system.broken':
+    'Altegio больше не принимает ключ: его перевыпустили или удалили. Вставьте новый.',
+  'builder.bot.booking.system.closed':
+    'Подключение Altegio сейчас недоступно вашему аккаунту. Отключить его можно.',
+  'builder.bot.booking.system.phoneConfirmation':
+    'В этой форме телефон подтверждают кодом из SMS. Агент такой код не отправит: клиенту он даст ссылку на форму. Чтобы записывал сам агент, уберите подтверждение в его форме.',
+  'builder.bot.booking.system.confirm':
+    'Ketner сотрёт ключ. Записи в Altegio останутся, но агент не сможет их переносить и отменять.',
   'builder.bot.booking.catalog.title': 'Цены и наличие',
   'builder.bot.booking.catalog.lead':
     'Агент будет называть цены и остатки из вашей Google Таблицы — только то, что в ней написано, с пометкой времени. Скидки и торг он передаёт вам. Ketner получает доступ только к выбранному файлу и только читает его; таблица перечитывается раз в 5 минут.',
