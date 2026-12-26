@@ -31,7 +31,7 @@ export interface ChatLink {
 export function chatLinks(contact: string | null, text: string): ChatLink[] {
   const phone = contact === null ? null : phoneDigits(contact);
   if (!phone) return [];
-  const query = `?text=${encodeURIComponent(text)}`;
+  const query = text ? `?text=${encodeURIComponent(text)}` : '';
   return [
     { app: 'whatsapp', url: `https://wa.me/${phone}${query}` },
     { app: 'telegram', url: `https://t.me/+${phone}${query}` },

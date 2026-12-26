@@ -21,6 +21,7 @@ import { RateLimiter } from '../middleware/rate-limit.js';
 import type { EnableResult } from '../scenarios/enable.js';
 import type { Scenario, ScenarioStore } from '../scenarios/store.js';
 import { PERIODS, parseCommand, type OwnerCommand, type Period } from './parse.js';
+import type { NoShowMessages } from './no-shows.js';
 import type { VisitMarks } from './visits.js';
 import { planChange, type SettingsChange } from './settings.js';
 
@@ -67,6 +68,8 @@ export interface OwnerCommandsDeps {
   timeZoneOf: (userId: string) => string | null;
   /** Отметки «был / не был» (visits.ts). */
   visits?: () => Pick<VisitMarks, 'button'>;
+  /** «Напиши всем, кто не пришёл» (no-shows.ts). */
+  noShows?: () => Pick<NoShowMessages, 'propose' | 'send'>;
   siteUrl: () => string;
   now?: () => number;
 }
@@ -153,6 +156,7 @@ export class OwnerCommands {
     if (action === 'b' && period) return this.bookings(userId, period);
     if (action === 'w') return this.waiting(userId);
     if (action === 's') return this.apply(userId, value);
+    if (action === 'm') return (await this.deps.noShows?.().send(userId, value)) ?? null;
     if (action === 'n' || action === 'c' || action === 'a') {
       return (await this.deps.visits?.().button(userId, action, value)) ?? null;
     }
@@ -186,6 +190,12 @@ export class OwnerCommands {
       case 'service':
       case 'closed':
         return this.change(userId, command, agents);
+      case 'no_shows': {
+        const zone = this.zone(userId, agents);
+        const range = periodRange(command.period, this.now(), zone, false);
+        const reply = await this.deps.noShows?.().propose(userId, range, command.text);
+        return reply ?? this.menu('Такого я пока не умею. Вот что могу:');
+      }
       case 'unknown':
         return this.menu('Такого я пока не умею. Вот что могу:');
     }
@@ -206,7 +216,7 @@ export class OwnerCommands {
     return {
       html: [
         escapeHtml(lead),
-        '• «Сколько заявок сегодня?»\n• «Кто записан на завтра?»\n• «Что ждёт меня?»\n• «Выключи заявки с сайта»\n• «Запомни: парковка бесплатная»',
+        '• «Сколько заявок сегодня?»\n• «Кто записан на завтра?»\n• «Что ждёт меня?»\n• «Выключи заявки с сайта»\n• «Напиши всем, кто не пришёл»\n• «Запомни: парковка бесплатная»',
       ].join('\n\n'),
       buttons: [
         [

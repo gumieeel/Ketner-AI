@@ -95,7 +95,8 @@ export type CustomerSender = (
   solutionId: string,
   visitorId: string,
   text: string,
-  options?: { automatic?: boolean },
+  /** `check` — только узнать, можно ли (`can_send`): ничего не отправляется. */
+  options?: { automatic?: boolean; check?: boolean },
 ) => Promise<CustomerDelivery>;
 
 export interface WorkerRuntimeDeps {
@@ -605,7 +606,11 @@ export class WorkerRuntime {
    * Напоминание (раздел 8): только в мессенджер, без строки заранее — строка в разговоре появляется,
    * когда сообщение ушло (в WhatsApp вне окна его не будет вовсе). Сайт — `web`: каналов нет.
    */
-  private async remindCustomer(booking: Booking, text: string): Promise<CustomerDelivery> {
+  private async remindCustomer(
+    booking: Booking,
+    text: string,
+    { automatic = true } = {},
+  ): Promise<CustomerDelivery> {
     const store = this.deps.solutions();
     if (!booking.conversationId || !store) return 'no_conversation';
     if (booking.channel === 'web') return 'web';
@@ -614,7 +619,7 @@ export class WorkerRuntime {
     if (booking.channel === 'telegram_business') {
       // «Не пишите» — напоминания нет ни от агента, ни через владельца.
       if (conversation.followupsOptOutAt) return 'stopped';
-      return this.personal(booking, conversation, text, true);
+      return this.personal(booking, conversation, text, automatic);
     }
     if (!this.deps.customers) return 'no_channel';
     const delivery = await this.deps.customers(
@@ -625,6 +630,30 @@ export class WorkerRuntime {
     );
     if (delivery === 'sent') await this.saveLine(booking, conversation.id, text);
     return delivery;
+  }
+
+  /** Сообщение клиенту по команде владельца (owner-commands/no-shows.ts): решил он, а не агент. */
+  writeCustomer(booking: Booking, text: string): Promise<CustomerDelivery> {
+    return this.remindCustomer(booking, text, { automatic: false });
+  }
+
+  /** Дойдёт ли сообщение: `can_send` или почему нет. Ничего не отправляет. */
+  async canWrite(booking: Booking): Promise<CustomerDelivery> {
+    const store = this.deps.solutions();
+    if (!booking.conversationId || !store) return 'no_conversation';
+    if (booking.channel === 'web') return 'web';
+    const conversation = await store.getConversation(booking.solutionId, booking.conversationId);
+    if (!conversation) return 'no_conversation';
+    if (conversation.followupsOptOutAt) return 'stopped';
+    if (!this.deps.customers) return 'no_channel';
+    const { visitorId } = conversation;
+    return this.deps.customers(booking.channel, booking.solutionId, visitorId, '', { check: true });
+  }
+
+  /** Язык, на котором агент пишет клиентам. */
+  async customerLanguage(userId: string, solutionId: string): Promise<Language> {
+    const solution = await this.deps.solutions()?.getSolution(userId, solutionId);
+    return solution ? this.languageOf(solution) : 'ru';
   }
 
   /** Ближайшее свободное время той же услуги (сообщение клиенту после отказа в записи). */

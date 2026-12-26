@@ -469,6 +469,19 @@ describe('Сценарии', () => {
     expect(within(card).getByRole('button', { name: 'Закрыть сделку' })).toBeInTheDocument();
   });
 
+  it('сообщение клиенту в журнале: кому и что, чужой текст — текстом', async () => {
+    const { state } = stubServer({ items: [summary()] });
+    state.journal = [
+      row({ action: 'message.send', details: { booking: 'bk1', to: 'Анна', text: HOSTILE } }),
+    ];
+    renderRoute('/scenarios/journal');
+    const card = (await screen.findByText('Сообщение клиенту')).closest('article')!;
+    expect(card).toHaveTextContent('Анна');
+    expect(card).toHaveTextContent(HOSTILE);
+    expect(card).not.toHaveTextContent('bk1');
+    expect(card.querySelector('img')).toBeNull();
+  });
+
   it('за неделю: числа с сервера; работает, но не срабатывал — сказано прямо', async () => {
     const worked = { ...summary({ status: 'active' }), week: { runs: 14, done: 22, failed: 1 } };
     stubServer({

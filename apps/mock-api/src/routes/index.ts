@@ -121,6 +121,7 @@ import { bookingTimeZone, dayCounts, ownerTimeZone } from '../scenarios/day-coun
 import { enableScenario } from '../scenarios/enable.js';
 import { ScenarioSchedule } from '../scenarios/schedule.js';
 import { replyComposer } from '../scenarios/first-reply.js';
+import { NoShowMessages } from '../owner-commands/no-shows.js';
 import { VisitMarks } from '../owner-commands/visits.js';
 import { OwnerCommands } from '../owner-commands/run.js';
 import { buildInbox } from '../builder/inbox.js';
@@ -1095,7 +1096,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     solutionId: string,
     visitorId: string,
     text: string,
-    options?: { offerContact?: boolean; agent?: boolean; automatic?: boolean },
+    options?: { offerContact?: boolean; agent?: boolean; automatic?: boolean; check?: boolean },
   ): Promise<string> => {
     // Личный чат владельца (Telegram Business, `tgb:`) — от имени владельца, без диалога заявки.
     if (channel === 'telegram_business' || visitorId.startsWith('tgb:')) {
@@ -1104,6 +1105,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         ? business.notifyCustomer(solutionId, visitorId, text, {
             agent: options?.agent === true,
             automatic: options?.automatic === true,
+            check: options?.check === true,
           })
         : 'no_channel';
     }
@@ -1376,6 +1378,22 @@ export function createApiRouter(deps: ApiDeps): Router {
       bookingTimeZone(await platformStores()?.builder.getSolution(userId, agentId)),
   });
   events = visits;
+  const noShows = new NoShowMessages({
+    bookings: () => platformStores()?.bookings ?? null,
+    conversation: async (agentId, id) =>
+      (await platformStores()?.builder.getConversation(agentId, id)) ?? null,
+    journal: scenarios.store,
+    reach: async (booking) => (await builderRuntime.worker()?.canWrite(booking)) ?? 'no_channel',
+    write: async (booking, text) =>
+      (await builderRuntime.worker()?.writeCustomer(booking, text)) ?? 'no_channel',
+    languageOf: async (userId, agentId) =>
+      (await builderRuntime.worker()?.customerLanguage(userId, agentId)) ?? 'ru',
+    timeZoneOf: async (userId, agentId) =>
+      bookingTimeZone(await platformStores()?.builder.getSolution(userId, agentId)),
+    allowed: scenarioAllowed,
+    tell: (userId, message) =>
+      (deps.botService ?? telegramBotService).sendOwnerQuestion(userId, message),
+  });
   const marks = new VisitMarks({
     enabledFor: scenariosEnabledFor,
     bookings: () => platformStores()?.bookings ?? null,
@@ -1488,6 +1506,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         }),
       inbox: inboxOf,
       visits: () => marks,
+      noShows: () => noShows,
       saveBooking: async (userId, agentId, body) =>
         (await builderRuntime.worker()?.save(userId, agentId, body, 'ru')) ?? {
           ok: false,

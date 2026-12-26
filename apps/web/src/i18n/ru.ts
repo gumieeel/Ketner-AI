@@ -4168,6 +4168,7 @@ export const ru = {
   'scenarios.action.sheet': 'Строка в Google Таблице',
   'scenarios.action.notice': 'Сообщение вам',
   'scenarios.action.reply': 'Готовый ответ клиенту',
+  'scenarios.action.message': 'Сообщение клиенту',
   'scenarios.action.other': 'Действие',
   'scenarios.action.trial': 'проба',
   'scenarios.action.status.waiting_owner': 'ждёт вас',

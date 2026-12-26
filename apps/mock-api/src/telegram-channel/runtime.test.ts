@@ -715,6 +715,9 @@ test('суточная проверка: сеть недоступна — ка�
 
 test('сообщение клиенту по записи агента (итог решения владельца): в чат разговора; блок и отключение — без отправки', async () => {
   const t = await setup();
+  const check = { check: true };
+  assert.equal(await t.runtime.notifyCustomer('bot-1', 'tg:555', '', check), 'can_send');
+  assert.equal(t.api.sent.length, 0, 'проверка ничего не отправляет');
   assert.equal(await t.runtime.notifyCustomer('bot-1', 'tg:555', 'Запись подтверждена'), 'sent');
   assert.deepEqual(
     t.api.sent.map((item) => [item.chatId, item.text]),

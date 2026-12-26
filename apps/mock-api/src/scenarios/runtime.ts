@@ -205,9 +205,18 @@ export function createScenarioRuntime(deps: ScenarioRuntimeDeps): ScenarioRuntim
       const store = deps.store();
       if (!store) return;
       if (deps.enabled()) {
-        await deps.schedule?.().tick();
-        await deps.visits?.().tick();
-        await deps.marks?.().tick();
+        const jobs = [
+          () => deps.schedule?.().tick(),
+          () => deps.visits?.().tick(),
+          () => deps.marks?.().tick(),
+          () => store.closeInterruptedMessages(),
+        ];
+        // Сбой одного не останавливает остальные и начатые запуски.
+        for (const job of jobs) {
+          await Promise.resolve(job()).catch((error: unknown) => {
+            console.error(`[scenarios] обход: ${error instanceof Error ? error.name : 'unknown'}`);
+          });
+        }
         await runner()!.sweep();
       }
       if (now() - purgedAt < PURGE_EVERY_MS) return;

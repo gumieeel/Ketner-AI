@@ -28,6 +28,8 @@ export type Period = (typeof PERIODS)[number];
 export type OwnerCommand =
   | { do: 'leads' | 'bookings'; period: Period }
   | { do: 'waiting' }
+  /** `text` — что добавить к сообщению своими словами владельца. */
+  | { do: 'no_shows'; period: 'yesterday' | 'today' | 'week'; text: string | null }
   /** Номер в списке владельца; `null` — такого сценария нет или их несколько. */
   | { do: 'pause' | 'enable'; scenario: number | null }
   | { do: 'remember'; kind: 'fact' | 'rule'; text: string; agent: number | null }
@@ -49,12 +51,13 @@ COMMANDS ("do"):
 - "leads" — how many requests or leads there were, or show them. "period".
 - "bookings" — who is booked, the schedule. "period".
 - "waiting" — what needs the owner's decision or answer now.
-- "pause" — turn off or pause one automation from <automations>. "scenario" is its number there.
+- "no_shows" — write to the customers who did not come to their visit ("напиши всем, кто не пришёл"). "period" is "today" or "yesterday" if the owner said so, otherwise "week". "text" is only what the owner asked to tell them, as one polite sentence to the customer in the owner's language with the same numbers; null if the owner gave no words.
+- "pause" — turn off or pause one automation. "scenario" is its number in <automations>, null if it is not in the list.
 - "enable" — turn on or resume one automation from <automations>. "scenario" is its number there.
 - "remember" — the owner states something that the assistant must know when it answers customers: a price, a term, a rule ("запомни: …", "стрижка теперь 5000", "говори всем, что парковка бесплатная"). "text" is one short sentence in the owner's language with the same numbers, without "remember" and without greetings. "kind" is "rule" if it says how to act with customers, otherwise "fact". "agent" is the number in <agents> if the owner named one, otherwise null.
 - "service" — add a service that customers can book, or change its price or duration, when the owner asks to add or change it ("добавь услугу …", "добавь чистку лица на два часа за 9000", "поменяй цену укладки на …"). "name" is the service, "price" is the price as written with its currency if any, "minutes" is the duration. Null if the owner did not say.
 - "closed" — some days of the week become days off every week ("по субботам не работаем"). "days" from "mon","tue","wed","thu","fri","sat","sun"; "text" is the same as one short sentence.
-- "unknown" — everything else: questions about something else, small talk, writing to customers, removing a service, working hours, a single date off, making or cancelling a booking, several different requests at once, or you are not sure.
+- "unknown" — everything else: questions about something else, small talk, writing to any other customers, removing a service, working hours, a single date off, making or cancelling a booking, several different requests at once, or you are not sure.
 
 "period" is "yesterday", "today", "tomorrow" or "week"; if the owner did not say, "today". For any other period "do" is "unknown".
 "scenario" is null when no automation in the list fits, or when several fit equally.
@@ -85,6 +88,7 @@ const rawSchema = z.object({
     'leads',
     'bookings',
     'waiting',
+    'no_shows',
     'pause',
     'enable',
     'remember',
@@ -124,6 +128,15 @@ function toCommand(
     case 'pause':
     case 'enable':
       return { do: raw.do, scenario: known(raw.scenario, scenarios) };
+    case 'no_shows': {
+      const text = raw.text ? factText(raw.text) : '';
+      if (text.length > FACT_MAX) fail('"text" must be up to 300 characters');
+      const language = /\p{Script=Cyrillic}/u.test(message) ? 'ru' : 'en';
+      const said = { owner: message, question: null };
+      for (const problem of text ? proposalProblems(text, said, language) : []) fail(problem);
+      const period = raw.period === 'today' || raw.period === 'yesterday' ? raw.period : 'week';
+      return { do: 'no_shows', period, text: text || null };
+    }
     case 'service': {
       const name = clip((raw.name ?? '').replace(/\s+/g, ' ').trim(), WORKER_LIMITS.serviceName);
       if (!name) fail('"name" is required');

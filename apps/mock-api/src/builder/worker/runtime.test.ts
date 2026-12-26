@@ -2037,6 +2037,20 @@ test('личный чат: исключён или «не пишите» — т�
   assert.equal(lost.bookings.rows.get(third.id)?.reminderStatus, 'failed');
 });
 
+test('сообщение по команде владельца: уходит как его решение и остаётся в разговоре; проверка — без отправки', async () => {
+  const h = await harness({ settings: REMINDING });
+  const { id } = await bookPersonal(h, '2026-12-15T10:00');
+  const booking = h.bookings.rows.get(id)!;
+  h.automatic.length = 0;
+  h.sent.length = 0;
+  assert.equal(await h.runtime.writeCustomer(booking, 'Вы были записаны'), 'sent');
+  assert.deepEqual(h.automatic, [false]);
+  assert.ok((await h.said('conv-tgb:777')).includes('Вы были записаны'));
+  assert.equal(await h.runtime.canWrite({ ...booking, channel: 'web' }), 'web');
+  assert.equal(await h.runtime.canWrite({ ...booking, conversationId: null }), 'no_conversation');
+  assert.equal(h.sent.length, 1);
+});
+
 test('личный чат: решение владельца уходит само; окно закрыто — «напишите сами»; срок вышел — текст владельцу', async () => {
   const settings = workerSettings({
     confirm: { create: 'owner', change: 'owner', changeBeforeHours: 24, autoPerDay: 20 },
