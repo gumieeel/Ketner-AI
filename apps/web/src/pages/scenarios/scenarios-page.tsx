@@ -7,6 +7,7 @@ import { useTranslation } from '@/i18n';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
 import { ScenarioBadge } from './parts';
+import { RecentActions } from './recent-actions';
 
 /** «Мои сценарии» (docs/CORE_V3.md, раздел 8): что ИИ делает сам и что стоит. */
 export function ScenariosPage() {
@@ -49,6 +50,13 @@ function ScenarioList() {
         <p className="mt-8 text-[15px] leading-6 text-muted">{t('scenarios.empty')}</p>
       ) : null}
       {items && items.length > 0 ? (
+        <RecentActions
+          title="scenarios.journal.waiting"
+          waiting
+          names={new Map(items.map((item) => [item.id, item.name]))}
+        />
+      ) : null}
+      {items && items.length > 0 ? (
         <ul className="mt-8 flex flex-col gap-3">
           {items.map((item) => (
             <li key={item.id}>
@@ -71,12 +79,19 @@ function ScenarioList() {
         </ul>
       ) : null}
       {items ? (
-        <Link
-          to="/scenarios/new"
-          className={`${buttonClasses({ variant: 'primary', size: 'md' })} mt-6 self-start`}
-        >
-          {t('scenarios.new')}
-        </Link>
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <Link to="/scenarios/new" className={buttonClasses({ variant: 'primary', size: 'md' })}>
+            {t('scenarios.new')}
+          </Link>
+          {items.length > 0 ? (
+            <Link
+              to="/scenarios/journal"
+              className={buttonClasses({ variant: 'outline', size: 'md' })}
+            >
+              {t('scenarios.journal.title')}
+            </Link>
+          ) : null}
+        </div>
       ) : null}
     </Page>
   );

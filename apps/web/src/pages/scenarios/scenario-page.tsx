@@ -16,6 +16,7 @@ import {
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
+import { RecentActions } from './recent-actions';
 import { SiteFormCard } from './site-form-card';
 import { ActionCard, DraftView, ScenarioBadge, ScenarioSteps } from './parts';
 import { cardClass, textareaClass } from './styles';
@@ -233,6 +234,8 @@ function ScenarioView({ id }: { id: string }) {
       {works && newVersion ? (
         <p className="mt-3 text-[14px] leading-6 text-muted">{t('scenarios.oldWorks')}</p>
       ) : null}
+
+      <RecentActions title="scenarios.journal.did" scenario={id} />
 
       <EditInWords
         id={id}

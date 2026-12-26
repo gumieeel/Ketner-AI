@@ -169,7 +169,13 @@ function reasonKey({ status, errorCode, action }: ScenarioAction): TranslationKe
 }
 
 /** Одно действие ИИ: что сделано, чем кончилось, решение и отмена. */
-export function ActionCard({ initial }: { initial: ScenarioAction }) {
+export function ActionCard({
+  initial,
+  scenarioName,
+}: {
+  initial: ScenarioAction;
+  scenarioName?: string | undefined;
+}) {
   const { t, language } = useTranslation();
   const [action, setAction] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
@@ -201,12 +207,18 @@ export function ActionCard({ initial }: { initial: ScenarioAction }) {
           {formatDateTime(action.createdAt, language)}
         </span>
       </div>
+      {scenarioName ? <p className="text-[13px] break-words text-muted">{scenarioName}</p> : null}
       {actionLines(action).map((line, at) => (
         <p key={at} className="text-[14px] leading-6 break-words whitespace-pre-wrap text-text">
           {line}
         </p>
       ))}
       {why ? <p className="text-[14px] leading-6 text-muted">{t(why)}</p> : null}
+      {action.status === 'waiting_owner' && action.decisionUntil ? (
+        <p className="text-[14px] text-muted">
+          {t('scenarios.action.until', { date: formatDateTime(action.decisionUntil, language) })}
+        </p>
+      ) : null}
       {error ? <ErrorNotice error={error} redirect="/scenarios" /> : null}
       <div className="flex flex-wrap items-center gap-3 empty:hidden">
         {action.status === 'waiting_owner' ? (
