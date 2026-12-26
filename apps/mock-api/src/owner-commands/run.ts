@@ -21,6 +21,7 @@ import { RateLimiter } from '../middleware/rate-limit.js';
 import type { EnableResult } from '../scenarios/enable.js';
 import type { Scenario, ScenarioStore } from '../scenarios/store.js';
 import { PERIODS, parseCommand, type OwnerCommand, type Period } from './parse.js';
+import type { VisitMarks } from './visits.js';
 import { planChange, type SettingsChange } from './settings.js';
 
 export const COMMAND_PREFIX = 'cm:';
@@ -64,6 +65,8 @@ export interface OwnerCommandsDeps {
   facts: () => Pick<FactStore, 'propose' | 'list' | 'add'> | null;
   inbox: (userId: string) => Promise<Pick<InboxView, 'counts'> | null>;
   timeZoneOf: (userId: string) => string | null;
+  /** Отметки «был / не был» (visits.ts). */
+  visits?: () => Pick<VisitMarks, 'button'>;
   siteUrl: () => string;
   now?: () => number;
 }
@@ -150,6 +153,9 @@ export class OwnerCommands {
     if (action === 'b' && period) return this.bookings(userId, period);
     if (action === 'w') return this.waiting(userId);
     if (action === 's') return this.apply(userId, value);
+    if (action === 'n' || action === 'c' || action === 'a') {
+      return (await this.deps.visits?.().button(userId, action, value)) ?? null;
+    }
     if (action !== 'p' && action !== 'e') return null;
     const scenario = await scenarios.get(userId, value);
     if (!scenario) return this.menu('Такого сценария уже нет.');

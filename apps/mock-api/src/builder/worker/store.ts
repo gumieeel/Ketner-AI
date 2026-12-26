@@ -49,6 +49,8 @@ export type PendingChange = 'create' | 'reschedule' | 'cancel';
 export type BookingStatus =
   'awaiting_owner' | 'confirmed' | 'declined' | 'expired' | 'cancelled' | 'rescheduled';
 
+export type VisitOutcome = 'came' | 'no_show';
+
 export interface Booking {
   id: string;
   userId: string;
@@ -69,6 +71,8 @@ export interface Booking {
   calendarSynced: boolean;
   reminderStatus: ReminderStatus;
   remindAt: string | null;
+  /** Отметка владельца, чем кончился визит; `null` — не отмечен. */
+  visitOutcome: VisitOutcome | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -220,6 +224,19 @@ export interface BookingStore {
   /** Записи агента для владельца: сначала будущие (ближайшие первыми), затем прошедшие. */
   listForOwner(userId: string, solutionId: string, now: number, limit: number): Promise<Booking[]>;
   deleteByOwner(userId: string, solutionId: string, id: string, now: number): Promise<DeleteResult>;
+  /**
+   * Отметка о визите; `null` вместо отметки её снимает. Только у подтверждённой записи, которая уже
+   * началась; иначе — `null`. `solutionId` — null: из Telegram, где известен только владелец.
+   */
+  markVisit(
+    userId: string,
+    solutionId: string | null,
+    id: string,
+    outcome: VisitOutcome | null,
+    now: number,
+  ): Promise<Booking | null>;
+  /** Визиты без отметки, которые закончились в (from, to]; без `userId` — всех владельцев. */
+  finishedVisits(from: number, to: number, limit: number, userId?: string): Promise<Booking[]>;
   /** Событие Google совпадает со строкой, если её статус всё ещё `status`. */
   markSynced(id: string, status: BookingStatus): Promise<boolean>;
   /**
@@ -381,6 +398,7 @@ export class MemoryBookingStore implements BookingStore {
         ...reminderFields(
           owner ? null : reminderPlan(input.startsAt, rules.reminders ?? null, rules.now),
         ),
+        visitOutcome: null,
         createdAt: at,
         updatedAt: at,
       };
@@ -650,6 +668,43 @@ export class MemoryBookingStore implements BookingStore {
     return [...future, ...past].slice(0, limit).map((row) => ({ ...row }));
   }
 
+  async markVisit(
+    userId: string,
+    solutionId: string | null,
+    id: string,
+    outcome: VisitOutcome | null,
+    now: number,
+  ) {
+    return this.locked(() => {
+      const row = this.rows.get(id);
+      const mine = row?.userId === userId && (solutionId === null || row.solutionId === solutionId);
+      if (!row || !mine || row.status !== 'confirmed' || Date.parse(row.startsAt) > now)
+        return null;
+      const next = {
+        ...row,
+        visitOutcome: outcome,
+        updatedAt: new Date(this.clock()).toISOString(),
+      };
+      this.rows.set(id, next);
+      return { ...next };
+    });
+  }
+
+  async finishedVisits(from: number, to: number, limit: number, userId?: string) {
+    return [...this.rows.values()]
+      .filter(
+        (row) =>
+          row.status === 'confirmed' &&
+          row.visitOutcome === null &&
+          (userId === undefined || row.userId === userId) &&
+          Date.parse(row.endsAt) > from &&
+          Date.parse(row.endsAt) <= to,
+      )
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id))
+      .slice(0, limit)
+      .map((row) => ({ ...row }));
+  }
+
   async deleteByOwner(
     userId: string,
     solutionId: string,
@@ -882,6 +937,7 @@ interface BookingRow {
   calendar_synced: boolean;
   reminder_status: ReminderStatus;
   remind_at: Date | string | null;
+  visit_outcome: VisitOutcome | null;
   created_at: Date | string;
   updated_at: Date | string;
 }
@@ -910,6 +966,7 @@ function toBooking(row: BookingRow): Booking {
     calendarSynced: row.calendar_synced,
     reminderStatus: row.reminder_status,
     remindAt: isoOrNull(row.remind_at),
+    visitOutcome: row.visit_outcome,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
@@ -1343,6 +1400,37 @@ export class PostgresBookingStore implements BookingStore {
     return rows.map(toBooking);
   }
 
+  async markVisit(
+    userId: string,
+    solutionId: string | null,
+    id: string,
+    outcome: VisitOutcome | null,
+    now: number,
+  ) {
+    const rows = await this.sql.query<BookingRow>(
+      `UPDATE agent_bookings
+          SET visit_outcome = $4::text, updated_at = now(),
+              visit_outcome_at = CASE WHEN $4::text IS NULL THEN NULL ELSE $5::timestamptz END
+        WHERE id = $1 AND user_id = $2 AND ($3::text IS NULL OR solution_id = $3::text)
+          AND status = 'confirmed' AND starts_at <= $5::timestamptz
+        RETURNING *`,
+      [id, userId, solutionId, outcome, new Date(now).toISOString()],
+    );
+    return rows[0] ? toBooking(rows[0]) : null;
+  }
+
+  async finishedVisits(from: number, to: number, limit: number, userId?: string) {
+    const rows = await this.sql.query<BookingRow>(
+      `SELECT * FROM agent_bookings
+        WHERE status = 'confirmed' AND visit_outcome IS NULL
+          AND ends_at > $1::timestamptz AND ends_at <= $2::timestamptz
+          AND ($4::text IS NULL OR user_id = $4::text)
+        ORDER BY starts_at, id LIMIT $3::int`,
+      [new Date(from).toISOString(), new Date(to).toISOString(), limit, userId ?? null],
+    );
+    return rows.map(toBooking);
+  }
+
   async deleteByOwner(
     userId: string,
     solutionId: string,
@@ -1378,7 +1466,7 @@ export class PostgresBookingStore implements BookingStore {
         // Ожидающего переноса здесь нет (decide_first), а новый не появится: перенос берёт ту же
         // блокировку решения. Прямой DELETE при нём отверг бы agent_bookings_pending_reschedule.
         await tx.query(
-          `WITH ${forgetEvents(`VALUES ('booking:' || $2::text), ('visit:' || $2::text)`)}`,
+          `WITH ${forgetEvents(`VALUES ('booking:' || $2::text), ('visit:' || $2::text), ('missed:' || $2::text)`)}`,
           [userId, id],
         );
         await tx.query(`DELETE FROM agent_bookings WHERE id = $1 AND user_id = $2`, [id, userId]);

@@ -121,6 +121,7 @@ import { bookingTimeZone, dayCounts, ownerTimeZone } from '../scenarios/day-coun
 import { enableScenario } from '../scenarios/enable.js';
 import { ScenarioSchedule } from '../scenarios/schedule.js';
 import { replyComposer } from '../scenarios/first-reply.js';
+import { VisitMarks } from '../owner-commands/visits.js';
 import { OwnerCommands } from '../owner-commands/run.js';
 import { buildInbox } from '../builder/inbox.js';
 import type { SavedScenariosDeps } from './scenarios-saved.js';
@@ -1158,6 +1159,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         );
       },
       onBooked: async (booking) => events?.booked(booking),
+      onMissed: async (booking) => events?.missed(booking),
       // Таблица цен (5.4): токен подключения Google Таблицы (`drive.file`, только выбранные файлы).
       catalogToken: (userId) => sheetsDelivery.pickerToken(userId),
       // Тексты о записи пишет Ketner, а не владелец: первый в личном чате — с подписью ИИ.
@@ -1333,6 +1335,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     leadChat: (userId, agentId) => leadChatUrl(userId, agentId) !== null,
     schedule: () => schedule,
     visits: () => visits,
+    marks: () => marks,
     ...(deps.googleFetch ? { fetchImpl: deps.googleFetch } : {}),
   });
   const actionLimitOf = (userId: string) =>
@@ -1373,6 +1376,18 @@ export function createApiRouter(deps: ApiDeps): Router {
       bookingTimeZone(await platformStores()?.builder.getSolution(userId, agentId)),
   });
   events = visits;
+  const marks = new VisitMarks({
+    enabledFor: scenariosEnabledFor,
+    bookings: () => platformStores()?.bookings ?? null,
+    mark: async (userId, id, outcome) =>
+      (await builderRuntime.worker()?.markVisit(userId, null, id, outcome)) ?? null,
+    timeZoneOf: async (userId, agentId) =>
+      bookingTimeZone(await platformStores()?.builder.getSolution(userId, agentId)),
+    claims: () => platformStores()?.counters ?? null,
+    canNotify: (userId) => (deps.botService ?? telegramBotService).canNotifyUser(userId),
+    send: (userId, message) =>
+      (deps.botService ?? telegramBotService).sendOwnerQuestion(userId, message),
+  });
   startScenarioSweep(scenarios);
   conversations = new ScenarioConversations({
     store: scenarios.store,
@@ -1472,6 +1487,7 @@ export function createApiRouter(deps: ApiDeps): Router {
           number: activeVersion ?? currentVersion,
         }),
       inbox: inboxOf,
+      visits: () => marks,
       saveBooking: async (userId, agentId, body) =>
         (await builderRuntime.worker()?.save(userId, agentId, body, 'ru')) ?? {
           ok: false,

@@ -3237,6 +3237,9 @@ export const ru = {
   'builder.bot.booking.deleteYes': 'Удалить',
   'builder.bot.booking.keep': 'Не надо',
   'builder.bot.booking.sync': 'Записать в календарь',
+  'builder.bot.booking.visit.came': 'Клиент пришёл',
+  'builder.bot.booking.visit.no_show': 'Не пришёл',
+  'builder.bot.booking.visit.undo': 'Снять отметку',
   'builder.bot.booking.cancel': 'Отменить',
   'builder.bot.booking.delete': 'Удалить',
   'builder.bot.booking.clientNotNotified':

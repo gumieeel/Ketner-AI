@@ -11,10 +11,12 @@ import {
   deleteBooking,
   fetchWorker,
   listBookings,
+  markVisit,
   saveWorker,
   syncBooking,
   type BookingStatus,
   type BookingView,
+  type VisitOutcome,
   type WorkerProblem,
   type WorkerSettings,
   type WorkerView,
@@ -221,12 +223,14 @@ function BookingList({
 
   const act = async (
     booking: BookingView,
-    action: 'cancel' | 'delete' | 'sync' | 'confirm' | 'decline',
+    action: 'cancel' | 'delete' | 'sync' | 'confirm' | 'decline' | { visit: VisitOutcome | null },
   ) => {
     setBusy(booking.id);
     setNotice(null);
     try {
-      if (action === 'confirm' || action === 'decline') {
+      if (typeof action === 'object') {
+        await markVisit(id, booking.id, action.visit);
+      } else if (action === 'confirm' || action === 'decline') {
         const result = await decideBooking(id, booking.id, action);
         // Строка решения может уйти из списка (отклонён перенос) — итог показывается над списком.
         setNotice({ bookingId: '', text: result.message, error: false });
@@ -291,6 +295,9 @@ function BookingList({
             const upcoming = Date.parse(booking.endsAt) > Date.now();
             const canCancel =
               booking.status === 'confirmed' && booking.pendingChange === null && upcoming;
+            const visited =
+              booking.status === 'confirmed' && Date.parse(booking.startsAt) <= Date.now();
+            const outcome = booking.visitOutcome ?? null;
             // Решение ещё можно принять; срок прошёл — строку закроет обход в течение минуты.
             const deciding =
               booking.pendingChange !== null &&
@@ -307,6 +314,11 @@ function BookingList({
                   <Badge tone={STATUS_TONE[booking.status]}>
                     {t(`builder.bot.booking.status.${booking.status}` as TranslationKey)}
                   </Badge>
+                  {outcome ? (
+                    <Badge tone={outcome === 'came' ? 'success' : 'warning'}>
+                      {t(`builder.bot.booking.visit.${outcome}`)}
+                    </Badge>
+                  ) : null}
                   {booking.calendar === 'failed' ? (
                     <Badge tone="danger">{t('builder.bot.booking.calendar.failed')}</Badge>
                   ) : booking.calendar === 'pending' ? (
@@ -416,6 +428,21 @@ function BookingList({
                         {t('builder.bot.booking.sync')}
                       </Button>
                     ) : null}
+                    {visited
+                      ? (outcome ? ([null] as const) : (['came', 'no_show'] as const)).map(
+                          (next) => (
+                            <Button
+                              key={next ?? 'undo'}
+                              size="sm"
+                              variant={next ? 'outline' : 'ghost'}
+                              disabled={busy !== null}
+                              onClick={() => void act(booking, { visit: next })}
+                            >
+                              {t(`builder.bot.booking.visit.${next ?? 'undo'}`)}
+                            </Button>
+                          ),
+                        )
+                      : null}
                     {canCancel ? (
                       <Button
                         size="sm"

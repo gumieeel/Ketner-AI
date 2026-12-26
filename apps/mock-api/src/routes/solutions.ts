@@ -161,6 +161,8 @@ import { mailInboxEnabled, mailInboxEnabledFor } from '../mail/switch.js';
 const ASSISTANT_CHAT_CAP_USD = 0.05;
 
 /** Решение владельца по записи агента-работника. */
+/** Отметка о визите; `null` — снять. */
+const visitSchema = z.strictObject({ outcome: z.enum(['came', 'no_show']).nullable() });
 const bookingDecisionSchema = z.object({ decision: z.enum(['confirm', 'decline']) }).strict();
 
 export interface SolutionsRouterDeps {
@@ -2130,6 +2132,33 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
         clientNotified: result.delivery === 'sent' || result.delivery === 'in_chat',
         delivery: result.delivery,
       });
+    }),
+  );
+
+  // Отметка «клиент пришёл / не пришёл» (docs/CORE_V3.md, 5.2). Клиенту ничего не отправляется.
+  router.post(
+    '/:id/bookings/:bookingId/visit',
+    handle(async (_builder, caller, request, response) => {
+      const worker = workerReady(response);
+      if (!worker) return;
+      if (limited(editLimiter, response, caller.userId)) return;
+      const parsed = visitSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendError(response, 400, 'validation_failed', 'Укажите, пришёл ли клиент.');
+        return;
+      }
+      const booking = await worker.markVisit(
+        caller.userId,
+        String(request.params.id),
+        String(request.params.bookingId),
+        parsed.data.outcome,
+      );
+      if (!booking) {
+        const message = 'Отметить можно подтверждённую запись, которая уже началась.';
+        sendError(response, 409, 'not_markable', message);
+        return;
+      }
+      response.json({ outcome: booking.visitOutcome });
     }),
   );
 

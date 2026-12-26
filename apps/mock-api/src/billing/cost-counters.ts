@@ -187,6 +187,7 @@ export class PostgresCounterStore implements CounterStore {
              OR id LIKE 'weekly-leads:%' OR id LIKE 'value-report:%' OR id LIKE 'ops-alert:%'
              OR id LIKE 'activation:%' OR id LIKE 'mail-day:%' OR id LIKE 'mail-purge:%'
              OR id LIKE 'mail-digest:%' OR id LIKE 'form-notice:%' OR id LIKE 'scenario-free:%'
+             OR id LIKE 'visits:%'
              OR id LIKE 'pilot-reminder:%' OR id LIKE 'pilot-ended:%' OR id LIKE 'pay-mail:%')
              AND updated_at < now() - make_interval(days => $2))
            OR ((id LIKE 'acct:%' OR id LIKE 'tier-alert:%')

@@ -3256,6 +3256,9 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.booking.deleteYes': 'Delete',
   'builder.bot.booking.keep': 'Keep',
   'builder.bot.booking.sync': 'Write to calendar',
+  'builder.bot.booking.visit.came': 'Customer came',
+  'builder.bot.booking.visit.no_show': 'No-show',
+  'builder.bot.booking.visit.undo': 'Clear mark',
   'builder.bot.booking.cancel': 'Cancel',
   'builder.bot.booking.delete': 'Delete',
   'builder.bot.booking.clientNotNotified':

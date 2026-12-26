@@ -985,6 +985,8 @@ export interface WorkerView {
 export type BookingStatus =
   'confirmed' | 'awaiting_owner' | 'declined' | 'expired' | 'cancelled' | 'rescheduled';
 
+export type VisitOutcome = 'came' | 'no_show';
+
 export interface BookingView {
   id: string;
   conversationId: string | null;
@@ -1012,6 +1014,8 @@ export interface BookingView {
     | 'skipped_window'
     | 'failed';
   remindAt: string | null;
+  /** Отметка владельца о прошедшем визите. */
+  visitOutcome?: VisitOutcome | null;
   calendarSynced: boolean;
   conversationDeleted: boolean;
   /** Копия в Google: записана, идёт, не удалась; null — действия в Google нет. */
@@ -1094,6 +1098,18 @@ export async function decideBooking(
     message: string;
   }>(`/${enc(id)}/bookings/${enc(bookingId)}/decision`, { method: 'POST', ...json({ decision }) });
   return { booking, outcome, message };
+}
+
+/** `null` — снять отметку. */
+export async function markVisit(
+  id: string,
+  bookingId: string,
+  outcome: VisitOutcome | null,
+): Promise<void> {
+  await call(`/${enc(id)}/bookings/${enc(bookingId)}/visit`, {
+    method: 'POST',
+    body: JSON.stringify({ outcome }),
+  });
 }
 
 export async function syncBooking(id: string, bookingId: string): Promise<BookingView> {
