@@ -604,6 +604,20 @@ export class TelegramBotService implements TelegramPaymentsPort {
     await this.askOwner(userId, text, 'bk', bookingId);
   }
 
+  /** Готовый ответ клиенту: кнопки открывают чат с ним. `html` уже экранирован. */
+  async notifyWithLinks(
+    userId: string,
+    html: string,
+    buttons: ReadonlyArray<{ text: string; url: string }>,
+  ): Promise<void> {
+    const chatId = this.deps.userStore.findById(userId)?.telegramChatId;
+    if (!chatId) throw new Error('Telegram не привязан');
+    const sent = await this.sendMessage(chatId, html, {
+      ...(buttons.length > 0 ? { reply_markup: { inline_keyboard: [buttons] } } : {}),
+    });
+    if (sent === null) throw new Error('Telegram не принял сообщение');
+  }
+
   /** Действие сценария ждёт согласия (docs/CORE_V3.md, 2.5): `ac:y:<id>`. `html` уже экранирован. */
   async notifyScenarioDecision(userId: string, html: string, actionId: string): Promise<void> {
     await this.askOwner(userId, html, 'ac', actionId);

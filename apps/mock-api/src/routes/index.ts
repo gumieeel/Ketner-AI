@@ -108,6 +108,7 @@ import { channelWebhookUrl, createTelegramChannelRouter } from './telegram-chann
 import { createMailAccountsRouter } from './mail-accounts.js';
 import { createFormIntakeRouter, type FormRoutesDeps } from './scenario-forms.js';
 import { createScenariosRouter } from './scenarios.js';
+import { replyComposer } from '../scenarios/first-reply.js';
 import { FormIntake } from '../scenarios/form-intake.js';
 import { activeScenarioLimit } from '../scenarios/limits.js';
 import { createScenarioRuntime, startScenarioSweep } from '../scenarios/runtime.js';
@@ -1259,6 +1260,15 @@ export function createApiRouter(deps: ApiDeps): Router {
     enabled: () => scenariosMode() !== 'off',
     sheets: sheetsDelivery,
     notice: scenarioNotice,
+    reply: {
+      composeReply: replyComposer({
+        gateway: builderRuntime.gateway,
+        callerOf: builderRuntime.caller,
+        solutions: () => platformStores()?.builder ?? null,
+      }),
+      sendWithLinks: (userId, html, buttons) =>
+        (deps.botService ?? telegramBotService).notifyWithLinks(userId, html, buttons),
+    },
     askInTelegram: (userId, html, actionId) =>
       (deps.botService ?? telegramBotService).notifyScenarioDecision(userId, html, actionId),
     siteUrl,

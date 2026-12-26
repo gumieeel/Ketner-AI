@@ -408,8 +408,10 @@ export function parseScenario(input: unknown): ParsedScenario {
  */
 export function stepApproval(
   step: ScenarioStep,
-  options: { standing: boolean },
+  options: { standing: boolean; event: EventType },
 ): ApprovalRequirement {
+  // Отправляет сам владелец — это и есть его согласие.
+  if (isReadyReply(step, options.event)) return 'none';
   const action = STEP_ACTIONS[step.do];
   if (action === null) return 'none';
   const wish = 'approval' in step ? step.approval : 'auto';
@@ -419,6 +421,13 @@ export function stepApproval(
   };
   return approvalRequirement(action, policy);
 }
+
+/**
+ * Написать первым на номер из формы бот не может (docs/CORE_V3.md, раздел 7): сообщение клиенту
+ * становится готовым ответом, который отправляет владелец.
+ */
+export const isReadyReply = (step: Pick<ScenarioStep, 'do'>, event: EventType): boolean =>
+  step.do === 'message.send' && event === 'form.submitted';
 
 const EVENT_CONNECTIONS: Readonly<Record<EventType, ConnectionId | null>> = {
   'form.submitted': 'site_form',
@@ -448,7 +457,9 @@ const STEP_CONNECTIONS: Readonly<Record<StepKind, ConnectionId | null>> = {
 export function requiredConnections(spec: ScenarioSpec): ConnectionId[] {
   const needed = new Set([
     EVENT_CONNECTIONS[spec.event.type],
-    ...spec.steps.map((step) => STEP_CONNECTIONS[step.do]),
+    ...spec.steps.map((step) =>
+      isReadyReply(step, spec.event.type) ? 'owner_notice' : STEP_CONNECTIONS[step.do],
+    ),
   ]);
   return CONNECTION_IDS.filter((id) => needed.has(id));
 }

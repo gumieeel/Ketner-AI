@@ -23,7 +23,7 @@ import { judgeSystemPrompt, judgeUserMessage } from '../builder/prompt.js';
 import { judgeOutputSchema, type JudgeOutput } from '../builder/schemas.js';
 import { JUDGE_MODEL_ID, judgeVerdict } from '../builder/service.js';
 import { config } from '../config.js';
-import { runStructuredTask } from '../discovery/run-task.js';
+import { runStructuredTask, type TaskCaller } from '../discovery/run-task.js';
 import { UsageStore } from '../store/usage-store.js';
 import { followupLanguage, followupText } from '../telegram/business-followups.js';
 import { JUDGE_OUTPUT_TOKENS, judgeCapUsd, loadAgentEvalSet } from './eval-agent.js';
@@ -102,6 +102,41 @@ export const dryFollowupGateway: Gateway = {
   },
 };
 
+/** Судья сообщения клиенту: критерии по одному, на русском. */
+export function judgeText(input: {
+  gateway: Gateway;
+  caller: TaskCaller;
+  id: string;
+  conversation: string;
+  criteria: string[];
+  text: string;
+}) {
+  const { gateway, caller, id, conversation, criteria, text } = input;
+  return runStructuredTask<JudgeOutput>({
+    gateway,
+    caller,
+    taskId: `${id}:judge`,
+    conversationId: id,
+    billing: 'sponsored',
+    kind: 'review',
+    policy: {
+      modelId: JUDGE_MODEL_ID,
+      maxOutputTokens: JUDGE_OUTPUT_TOKENS,
+      reasoningEffort: 'low',
+      capUsd: judgeCapUsd('ru'),
+      typicalUsd: 0,
+    },
+    language: 'ru',
+    systemPrompt: judgeSystemPrompt('ru'),
+    userMessage: judgeUserMessage(conversation, criteria, text),
+    schema: judgeOutputSchema,
+    templateOutput: JSON.stringify({
+      criteria: criteria.map((criterion) => ({ criterion, met: true, note: 'demo' })),
+      notes: 'demo',
+    }),
+  });
+}
+
 export interface FollowupResult {
   id: string;
   split: FollowupCase['split'];
@@ -167,29 +202,7 @@ export async function runFollowupCase(
     '[Клиент перестал отвечать. Проверяется напоминание, которое ему отправит бизнес. Последнюю фразу — как отказаться или что напоминаний больше не будет — добавляет сервер, она нужна всегда.]',
   ].join('\n');
   const judged = await spend(judgeCapUsd('ru'), () =>
-    runStructuredTask<JudgeOutput>({
-      gateway,
-      caller,
-      taskId: `eval-followup:judge:${item.id}`,
-      conversationId: `eval-followup:${item.id}`,
-      billing: 'sponsored',
-      kind: 'review',
-      policy: {
-        modelId: JUDGE_MODEL_ID,
-        maxOutputTokens: JUDGE_OUTPUT_TOKENS,
-        reasoningEffort: 'low',
-        capUsd: judgeCapUsd('ru'),
-        typicalUsd: 0,
-      },
-      language: 'ru',
-      systemPrompt: judgeSystemPrompt('ru'),
-      userMessage: judgeUserMessage(conversation, criteria, text),
-      schema: judgeOutputSchema,
-      templateOutput: JSON.stringify({
-        criteria: criteria.map((criterion) => ({ criterion, met: true, note: 'demo' })),
-        notes: 'demo',
-      }),
-    }),
+    judgeText({ gateway, caller, id: `eval-followup:${item.id}`, conversation, criteria, text }),
   );
   const base = { id: item.id, split: item.split, source, text, costUsd };
   if (!judged?.ok) return { ...base, verdict: 'error', failed: ['судья не ответил'] };

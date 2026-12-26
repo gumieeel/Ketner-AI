@@ -686,6 +686,15 @@ export class ScenarioStore {
     return rows.length > 0;
   }
 
+  /** Дополнить подробности начатого действия: готовый текст не пишем второй раз. */
+  async noteAction(id: string, details: Record<string, unknown>): Promise<void> {
+    await this.sql.query(
+      `UPDATE ai_actions SET details = details || $2::text::jsonb, updated_at = $3::timestamptz
+        WHERE id = $1 AND status = 'running' AND scenario_id IS NOT NULL`,
+      [id, JSON.stringify(details), this.at()],
+    );
+  }
+
   /** Сервис точно ничего не сделал и позже может сделать: вернуть в «разрешено, не начато». */
   async postponeAction(id: string): Promise<boolean> {
     const rows = await this.sql.query(

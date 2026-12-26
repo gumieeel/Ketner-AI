@@ -22,6 +22,7 @@
     "eval:agent": "tsx src/scripts/eval-agent.ts",
     "eval:personal": "tsx src/scripts/eval-personal.ts",
     "eval:followup": "tsx src/scripts/eval-followup.ts",
+    "eval:first-reply": "tsx src/scripts/eval-first-reply.ts",
     "eval:mail": "tsx src/scripts/eval-mail.ts",
     "eval:scenario": "tsx src/scripts/eval-scenario.ts",
     "erase-account": "tsx src/scripts/erase-account.ts",

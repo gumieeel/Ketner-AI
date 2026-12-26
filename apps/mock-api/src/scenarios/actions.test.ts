@@ -230,6 +230,118 @@ test('отмена: изменённую строку не трогаем, ср�
   assert.deepEqual(await undo(second.id), { result: 'not_available' });
 });
 
+const replySpec: ScenarioSpec = {
+  ...spec,
+  steps: [
+    { key: 'hello', do: 'message.send', write: 'Ответь на вопрос', approval: 'owner' },
+    { key: 'tell', do: 'owner.notify', include: ['event.name'] },
+  ],
+};
+
+async function replies(t: test.TestContext) {
+  const env = await setup(t);
+  if (!env) return null;
+  const state = { buttons: true, composed: 0, ai: true };
+  const shown: Array<{ html: string; buttons: ReadonlyArray<{ text: string; url: string }> }> = [];
+  const runner = new ScenarioRunner({
+    store: env.store,
+    handlers: scenarioActions(
+      {
+        ...env.deps,
+        reply: {
+          composeReply: async () => {
+            state.composed += 1;
+            return { text: 'Здравствуйте! 2 200 ₽ & удобно?', ai: state.ai };
+          },
+          sendWithLinks: async (_userId, html, buttons) => {
+            if (!state.buttons) throw new Error('BUTTON_URL_INVALID');
+            shown.push({ html, buttons });
+          },
+        },
+      },
+      () => env.store,
+    ),
+    languageOf: () => 'ru',
+    askOwner: async () => assert.fail('готовый ответ согласия не ждёт'),
+    onFailed: async () => undefined,
+    now: () => env.time.now,
+  });
+  const made = await env.store.create({
+    userId: 'u-a',
+    agentId: 'sol-a',
+    spec: replySpec,
+    source: 'starter',
+    createdBy: 'starter',
+  });
+  let count = 0;
+  const lead = async (contact: string | null, mode: 'live' | 'trial' = 'live') => {
+    count += 1;
+    const run = (await env.store.startRun({
+      userId: 'u-a',
+      scenarioId: made.id,
+      scenarioVersion: 1,
+      mode,
+      eventKey: `lead:${count}`,
+      data: {
+        'event.name': 'Айгерим <a href="x">',
+        ...(contact ? { 'event.contact': contact } : {}),
+      },
+    }))!;
+    await runner.kick(run.id);
+    return { run, action: await env.action(run.id, 'hello') };
+  };
+  await lead(null, 'trial');
+  await env.store.enable('u-a', made.id, made.version, 1);
+  return { ...env, state, shown, runner, lead };
+}
+
+test('готовый ответ: кнопки открывают чат с клиентом, в журнале — черновик, а не отправленное', async (t) => {
+  const env = await replies(t);
+  if (!env) return;
+  assert.match(env.shown[0]!.html, /^<b>Проба: /);
+  assert.deepEqual(env.shown[0]!.buttons, [], 'номера нет — и кнопок нет');
+  const { action } = await env.lead('8 (700) 000-00-00, a@example.com');
+  const { html, buttons } = env.shown.at(-1)!;
+  assert.ok(html.includes('Имя: Айгерим &#60;a href=') && !html.includes('<a href="x"'));
+  assert.match(html, /<code>Здравствуйте! 2 200 ₽ &#38; удобно\?<\/code>/);
+  const text = encodeURIComponent('Здравствуйте! 2 200 ₽ & удобно?');
+  assert.deepEqual(buttons, [
+    { text: 'WhatsApp', url: `https://wa.me/77000000000?text=${text}` },
+    { text: 'Telegram', url: `https://t.me/+77000000000?text=${text}` },
+  ]);
+  assert.equal(action.action, 'reply.draft');
+  assert.equal(action.status, 'done');
+  const counted = async (id: string) =>
+    (await env.sql.runner.query(`SELECT counted FROM ai_actions WHERE id = $1`, [id]))[0];
+  assert.deepEqual(await counted(action.id), { counted: true });
+  env.state.ai = false;
+  const plain = await env.lead('+77000000001');
+  assert.deepEqual(await counted(plain.action.id), { counted: false }, 'шаблон не считаем');
+});
+
+test('готовый ответ: кнопки не приняты — ссылки в тексте; связи нет — письмо; потом тот же текст', async (t) => {
+  const env = await replies(t);
+  if (!env) return;
+  env.state.buttons = false;
+  await env.lead('+7 700 000 00 00');
+  const [, html] = env.sent.find(([, body]) => body.includes('Готовый ответ'))!;
+  assert.match(html, /<a href="https:&#47;&#47;wa\.me|<a href="https:\/\/wa\.me\/77000000000">/);
+  env.world.telegram = 'down';
+  env.sent.length = 0;
+  await env.lead('+7 700 000 00 01');
+  assert.match(env.sent[0]![1], /WhatsApp: https:\/\/wa\.me\/77000000001\?text=/);
+
+  env.world.mail = false;
+  const before = env.state.composed;
+  const { run } = await env.lead('+7 700 000 00 02');
+  assert.equal((await env.action(run.id, 'hello')).status, 'waiting_owner', 'повторим позже');
+  env.world.telegram = 'ok';
+  env.time.now += 2 * 60_000;
+  await env.runner.sweep();
+  assert.equal((await env.action(run.id, 'hello')).status, 'done');
+  assert.equal(env.state.composed, before + 1, 'модель второй раз не спрашивали');
+});
+
 test('две отмены сразу: удаляется ровно своя строка, соседние целы', async (t) => {
   const env = await setup(t);
   if (!env) return;

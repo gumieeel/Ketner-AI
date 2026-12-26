@@ -14,7 +14,7 @@
  */
 
 import type { Language } from '../types.js';
-import { stepApproval, type ScenarioSpec, type ScenarioStep } from './format.js';
+import { isReadyReply, stepApproval, type ScenarioSpec, type ScenarioStep } from './format.js';
 import { nextStep, type PlannedStep } from './plan.js';
 import {
   isPermitted,
@@ -58,7 +58,7 @@ export type HandlerResult =
 
 type ActionStep = Extract<
   PlannedStep,
-  { do: 'sheet.append_row' | 'record.create_external' | 'owner.notify' }
+  { do: 'sheet.append_row' | 'record.create_external' | 'owner.notify' | 'lead.reply' }
 >;
 export type ActionKind = ActionStep['do'];
 
@@ -92,7 +92,9 @@ export interface RunnerDeps {
 
 /** Шаги, которые исполнитель пока не умеет: с ними сценарий не включается. */
 export function unsupportedSteps(spec: ScenarioSpec, handlers: ActionHandlers): string[] {
-  return spec.steps.filter((step) => !Object.hasOwn(handlers, step.do)).map((step) => step.key);
+  const kind = (step: ScenarioStep) =>
+    isReadyReply(step, spec.event.type) ? 'lead.reply' : step.do;
+  return spec.steps.filter((step) => !Object.hasOwn(handlers, kind(step))).map((step) => step.key);
 }
 
 const errorName = (error: unknown) => (error instanceof Error ? error.name : 'unknown');
@@ -204,7 +206,8 @@ export class ScenarioRunner {
       const planned = next.step;
       if (!this.supported(planned)) return this.finish(run, 'failed', 'unsupported_step');
       const step = spec.steps.find((item) => item.key === planned.key)!;
-      const end = await this.act(planned, step, run, scenario, language);
+      const asks = stepApproval(step, { standing: true, event: spec.event.type }) !== 'none';
+      const end = await this.act(planned, asks, run, scenario, language);
       if (end !== 'next') {
         if (!(await store.wait(run, end.wait, this.iso(end.until)))) return;
         // Владелец мог ответить между вопросом и ожиданием: тогда будить было ещё некого.
@@ -232,7 +235,7 @@ export class ScenarioRunner {
 
   private async act(
     planned: ActionStep,
-    step: ScenarioStep,
+    needsOwner: boolean,
     run: LeasedRun,
     scenario: Scenario,
     language: Language,
@@ -241,12 +244,13 @@ export class ScenarioRunner {
     const handler = this.deps.handlers[planned.do] as ActionHandler;
     const trial = run.mode === 'trial';
     // Проба не спрашивает: клиенту она не пишет, а владелец сам её запустил.
-    const asks = !trial && stepApproval(step, { standing: true }) !== 'none';
+    const asks = !trial && needsOwner;
     const { action, created } = await store.beginAction({
       run,
       agentId: scenario.agentId,
       stepKey: planned.key,
-      action: planned.do,
+      // Готовый ответ в журнале — черновик: клиенту мы ничего не отправили.
+      action: planned.do === 'lead.reply' ? 'reply.draft' : planned.do,
       details: handler.details(planned),
       ...(asks ? { decisionUntil: this.iso(this.now() + DECISION_MS) } : {}),
     });
