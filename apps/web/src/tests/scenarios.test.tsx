@@ -322,6 +322,11 @@ describe('Сценарии', () => {
     fireEvent.click(await button('Попробовать'));
     expect(await screen.findByText(/Проба ещё идёт/)).toBeInTheDocument();
     state.replies['POST /scenarios/sc1/trial'] = {
+      body: { passed: false, status: 'failed', errorCode: 'model_unavailable', actions: [] },
+    };
+    fireEvent.click(await button('Попробовать'));
+    expect(await screen.findByText(/ИИ не ответил/)).toBeInTheDocument();
+    state.replies['POST /scenarios/sc1/trial'] = {
       body: { passed: true, status: 'done', errorCode: null, actions: [row()] },
     };
     state.detail = {

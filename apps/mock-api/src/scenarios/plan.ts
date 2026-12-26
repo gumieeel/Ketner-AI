@@ -168,9 +168,11 @@ export type PlannedStep =
   /** Готовый ответ на заявку: отправляет владелец (`isReadyReply`). */
   | { do: 'lead.reply'; key: string; write: string; lead: LeadFields }
   | { do: 'extract'; key: string; step: ScenarioStep & { do: 'extract' }; text: string | null }
+  /** `facts` — всё, что уже известно. */
+  | { do: 'decide'; key: string; step: ScenarioStep & { do: 'decide' }; facts: NoticeLine[] }
   | { do: 'ask'; key: string; step: ScenarioStep & { do: 'ask' } }
   | {
-      do: 'message.send' | 'decide' | 'booking.create' | 'booking.reminder' | 'reply.draft';
+      do: 'message.send' | 'booking.create' | 'booking.reminder' | 'reply.draft';
       key: string;
       step: ScenarioStep;
     };
@@ -246,6 +248,16 @@ function plan(
       const source = valueOf(fields, step.from);
       return { do: step.do, key, step, text: source === undefined ? null : String(source) };
     }
+    case 'decide':
+      return {
+        do: step.do,
+        key,
+        step,
+        facts: [...known].flatMap(([ref, { label }]) => {
+          const value = valueOf(fields, ref);
+          return value === undefined ? [] : [{ label, value: show(value) }];
+        }),
+      };
     case 'ask':
       return { do: step.do, key, step };
     default:

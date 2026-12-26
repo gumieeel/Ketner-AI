@@ -1,11 +1,12 @@
 /**
- * Внутренние проверки шага «узнать у клиента» (docs/INTERNAL_EVALS.md; V3-5, scenarios/ask.ts):
+ * Внутренние проверки шагов «узнать у клиента» (docs/INTERNAL_EVALS.md; V3-5, scenarios/ask.ts) и
+ * «решить» (`--set decide`, scenarios/decide.ts; вопрос владельца — поле `choice`):
  * вымышленный разговор → тот же вызов модели и те же проверки кодом, что в сервисе → сравнение
  * полей с ожидаемыми. Судьи нет.
  *
  *   OPENROUTER_API_KEY=... npm run eval:ask -- --limit-usd 0.05
  *   npm run eval:ask -- --dry          # без моделей: набор и скрипт
- *   флаги: --split dev|holdout|all  --cases id1,id2
+ *   флаги: --set ask|decide  --split dev|holdout|all  --cases id1,id2
  */
 
 import { mkdtempSync, readFileSync } from 'node:fs';
@@ -17,6 +18,7 @@ import { AIGateway } from '../ai/gateway.js';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import { config } from '../config.js';
 import { ASK_CAP_USD, readAnswers, type AskAnswers, type AskField } from '../scenarios/ask.js';
+import { DECIDE_CAP_USD, readChoice } from '../scenarios/decide.js';
 import { scenarioFieldSchema } from '../scenarios/format.js';
 import { UsageStore } from '../store/usage-store.js';
 import { warnLowEvalBalance } from './eval-balance.js';
@@ -28,7 +30,11 @@ export const ASK_FIXTURES = join(
   '../scenarios/fixtures/eval-ask',
 );
 
+export const DECIDE_FIXTURES = join(dirname(ASK_FIXTURES), 'eval-decide');
+
 const caseSchema = z.object({
+  /** Шаг «решить»: одно поле с вариантами, реплики — известные факты. */
+  decide: z.literal(true).optional(),
   id: z.string().regex(/^[a-z0-9-]{3,64}$/),
   fields: z.array(scenarioFieldSchema).min(1),
   turns: z.array(z.object({ role: z.enum(['customer', 'business']), text: z.string() })).min(1),
@@ -98,27 +104,48 @@ export async function runAskCase(
 ): Promise<AskEvalResult> {
   const id = `eval-ask-${item.id}`;
   const base = { id: item.id, split: item.split };
-  if (!guard.reserve(ASK_CAP_USD)) return { ...base, misses: ['лимит расходов'] };
+  const cap = item.decide ? DECIDE_CAP_USD : ASK_CAP_USD;
+  if (!guard.reserve(cap)) return { ...base, misses: ['лимит расходов'] };
   let spent = 0;
   try {
-    const { answers, code, costUsd } = await readAnswers({
+    const input = {
       gateway,
-      caller: { userId: id, plan: 'free', isVip: false, anonymous: false },
+      caller: { userId: id, plan: 'free', isVip: false, anonymous: false } as const,
       taskId: id,
-      language: 'ru',
+      language: 'ru' as const,
+    };
+    if (item.decide) {
+      const [field] = item.fields;
+      const read = await readChoice({
+        ...input,
+        step: { question: field!.label, options: field!.options ?? [] },
+        facts: item.turns.map(({ text }) => {
+          const [label, ...value] = text.split(': ');
+          return { label: label!, value: value.join(': ') };
+        }),
+      });
+      spent = read.costUsd;
+      const values: AskAnswers['values'] = read.choice === null ? {} : { choice: read.choice };
+      return {
+        ...base,
+        misses: read.code ? [`сбой: ${read.code}`] : askMisses(item, { values, refused: [] }),
+      };
+    }
+    const { answers, code, costUsd } = await readAnswers({
+      ...input,
       fields: item.fields as AskField[],
       turns: item.turns,
     });
     spent = costUsd;
     return { ...base, misses: answers ? askMisses(item, answers) : [`сбой: ${code}`] };
   } finally {
-    guard.settle(ASK_CAP_USD, spent, 'ask');
+    guard.settle(cap, spent, 'ask');
   }
 }
 
 /** По рабочей части — промахи; по отложенной — только счёт. */
 export function askReport(results: AskEvalResult[], guard: SpendGuard): string {
-  const lines = ['# Узнать у клиента', ''];
+  const lines = ['# Чтение текста для сценария', ''];
   for (const split of ['dev', 'holdout'] as const) {
     const part = results.filter((item) => item.split === split);
     if (part.length === 0) continue;
@@ -149,13 +176,16 @@ async function main() {
     process.exitCode = 2;
     return;
   }
-  if (!askHoldoutLocked()) {
+  const set = value('set') ?? 'ask';
+  if (set !== 'ask' && set !== 'decide') throw new Error(`Неизвестный набор: ${set}`);
+  const dir = set === 'ask' ? ASK_FIXTURES : DECIDE_FIXTURES;
+  if (!askHoldoutLocked(dir)) {
     console.error('Отложенная часть изменена, а holdout.lock — нет: смена набора — отдельным PR.');
     process.exitCode = 2;
     return;
   }
   if (!dry) await warnLowEvalBalance(config.openRouterBaseUrl, config.openRouterApiKey);
-  const items = loadAskEvalSet().filter(
+  const items = loadAskEvalSet(dir).filter(
     (item) => (split === 'all' || item.split === split) && (!only || only.includes(item.id)),
   );
   const gateway: Gateway = dry

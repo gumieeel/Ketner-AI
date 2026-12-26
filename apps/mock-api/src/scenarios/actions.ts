@@ -18,6 +18,7 @@ import { clip } from '../mail/letter-text.js';
 import type { Language } from '../types.js';
 import { createDealHandler, undoDeal, type DealDeps } from './crm-deal.js';
 import { chatLinks, type ChatLink } from './chat-links.js';
+import type { StepReader } from './decide.js';
 import { noticeHtml, type LeadFields, type NoticeLine } from './plan.js';
 import type { ActionHandler, ActionHandlers, HandlerResult } from './runner.js';
 import type { ActionOutcome, AiAction, ScenarioStore } from './store.js';
@@ -282,13 +283,14 @@ function ownerNotice(deps: ScenarioActionDeps): ActionHandler<'owner.notify'> {
 }
 
 export function scenarioActions(
-  deps: ScenarioActionDeps & { reply?: ReplyDeps },
+  deps: ScenarioActionDeps & { reply?: ReplyDeps; read?: StepReader },
   store: () => Pick<ScenarioStore, 'noteAction' | 'repliesToday'> | null = () => null,
 ): ActionHandlers {
   return {
     'sheet.append_row': sheetRow(deps),
     'owner.notify': ownerNotice(deps),
     ask: true,
+    ...(deps.read ? { extract: deps.read, decide: deps.read } : {}),
     ...(deps.crm ? { 'record.create_external': createDealHandler(deps.crm) } : {}),
     ...(deps.reply ? { 'lead.reply': leadReply({ ...deps, ...deps.reply }, store) } : {}),
   };

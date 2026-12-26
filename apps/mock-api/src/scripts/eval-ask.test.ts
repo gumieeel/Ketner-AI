@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  DECIDE_FIXTURES,
   askHoldoutLocked,
   askMisses,
   askReport,
@@ -26,5 +27,11 @@ test('набор заперт; сверка строгая; отложенная
   const report = askReport([await run('only-question'), await run('hold-a')], guard);
   assert.match(report, /dev: прошло 1\/1\n- holdout: прошло 0\/1/);
   assert.doesNotMatch(report, /hold-a/);
+  // Шаг «решить» — тем же скриптом, свой набор.
+  assert.ok(askHoldoutLocked(DECIDE_FIXTURES));
+  const decide = loadAskEvalSet(DECIDE_FIXTURES);
+  const dry = { gateway: dryAskGateway, guard };
+  for (const one of decide.slice(0, 1)) assert.equal((await runAskCase(one, dry)).misses.length, 1);
+  assert.ok(decide.every((one) => one.decide && one.fields[0]!.key === 'choice'));
   assert.deepEqual((await run('slang', new SpendGuard(0.00001))).misses, ['лимит расходов']);
 });
