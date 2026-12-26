@@ -1,6 +1,6 @@
 /**
- * Сценарии владельца (docs/CORE_V3.md, раздел 3). Пока — сборка без сохранения: таблиц 0029 ещё нет,
- * поэтому включить собранное нельзя, и ответ ничего не обещает.
+ * Сценарии владельца (docs/CORE_V3.md, раздел 3): сборка по описанию. Ничего не сохраняет —
+ * сохранение, проба, включение и журнал в routes/scenarios-saved.ts.
  *
  *   GET  /api/scenarios/starters — готовые сценарии словами
  *   POST /api/scenarios/draft    — собрать по описанию (`request`) или изменить (`current`)
@@ -19,10 +19,14 @@ import { requireAuth } from '../middleware/auth.js';
 import { sendError } from '../middleware/errors.js';
 import { RateLimiter } from '../middleware/rate-limit.js';
 import { REQUEST_CHARS, buildScenario } from '../scenarios/build.js';
-import { describeScenario } from '../scenarios/describe.js';
-import { parseScenario, requiredConnections, type ScenarioSpec } from '../scenarios/format.js';
+import { parseScenario, type ScenarioSpec } from '../scenarios/format.js';
 import { STARTER_IDS, starterScenario } from '../scenarios/starters.js';
 import type { Language } from '../types.js';
+import {
+  addSavedScenarioRoutes,
+  scenarioView,
+  type SavedScenariosDeps,
+} from './scenarios-saved.js';
 
 export const DRAFTS_PER_MINUTE = 6;
 export const DRAFTS_PER_DAY = 60;
@@ -33,6 +37,8 @@ export interface ScenariosRouterDeps {
   solutions: () => Pick<BuilderStore, 'getSolution' | 'getVersion'> | null;
   /** Тариф и почта вызывающего: их проверяет шлюз моделей. */
   callerOf: (userId: string) => TaskCaller | null;
+  /** Сохранённые сценарии и журнал. */
+  saved?: SavedScenariosDeps;
   now?: () => number;
 }
 
@@ -43,14 +49,6 @@ const draftSchema = z.strictObject({
   agentId: z.string().max(100).optional(),
   current: z.unknown().optional(),
 });
-
-export function scenarioView(spec: ScenarioSpec, language: Language) {
-  return {
-    spec,
-    described: describeScenario(spec, language),
-    connections: requiredConnections(spec),
-  };
-}
 
 export function createScenariosRouter(deps: ScenariosRouterDeps): Router {
   const router = Router();
@@ -172,5 +170,6 @@ export function createScenariosRouter(deps: ScenariosRouterDeps): Router {
     }
   });
 
+  if (deps.saved) addSavedScenarioRoutes(router, deps.saved);
   return router;
 }
