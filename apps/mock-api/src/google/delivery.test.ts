@@ -17,7 +17,7 @@ import {
   TRASH_BEFORE_WRITE_MS,
 } from './delivery.js';
 import { brokenConnectionText } from './delivery-runtime.js';
-import { LEAD_SHEET_COLUMNS } from './sheets.js';
+import { GoogleSheetsError, LEAD_SHEET_COLUMNS } from './sheets.js';
 
 setProductSwitchForTests('googleSheets', true);
 
@@ -539,5 +539,31 @@ test('после продления обход дописывает только
   assert.deepEqual(await h.delivery.states(OWNER, ['lead-1', 'lead-2']), {
     'lead-1': 'failed',
     'lead-2': 'written',
+  });
+});
+
+test('withSheet: токен и таблица — вызывающему; поломка отмечается как при записи заявки', async () => {
+  const h = await harness();
+  const seen = await h.delivery.withSheet(OWNER, async (sheet) => sheet);
+  assert.deepEqual(seen, {
+    ok: true,
+    value: { accessToken: 'ya29.refreshed-1', spreadsheetId: SHEET },
+  });
+  const fails = (code: string) =>
+    h.delivery.withSheet(OWNER, async () => Promise.reject(new GoogleSheetsError(code)));
+  assert.deepEqual(await fails('http_4xx'), { ok: false, code: 'http_4xx', retry: false });
+  assert.deepEqual(await fails('quota'), { ok: false, code: 'quota', retry: true });
+  assert.deepEqual(h.notified, []);
+  assert.deepEqual(await fails('not_found'), { ok: false, code: 'not_found', retry: true });
+  assert.deepEqual(h.notified, [[OWNER, 'sheet_missing']]);
+  assert.deepEqual(await h.delivery.withSheet(OWNER, async () => 1), {
+    ok: false,
+    code: 'sheet_missing',
+    retry: true,
+  });
+  assert.deepEqual(await h.delivery.withSheet('stranger', async () => 1), {
+    ok: false,
+    code: 'disconnected',
+    retry: true,
   });
 });
