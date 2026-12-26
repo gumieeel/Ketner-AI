@@ -301,6 +301,11 @@ describe('Сценарии', () => {
     fireEvent.click(await button('Попробовать'));
     expect(await screen.findByText(/условия не сошлись/)).toBeInTheDocument();
     state.replies['POST /scenarios/sc1/trial'] = {
+      body: { passed: false, status: 'running', errorCode: null, actions: [] },
+    };
+    fireEvent.click(await button('Попробовать'));
+    expect(await screen.findByText(/Проба ещё идёт/)).toBeInTheDocument();
+    state.replies['POST /scenarios/sc1/trial'] = {
       body: { passed: true, status: 'done', errorCode: null, actions: [row()] },
     };
     state.detail = {

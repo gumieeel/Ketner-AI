@@ -51,6 +51,24 @@ test('шаблон — без фактов и помещается в ссылк
   assert.match(plainFirstReply({ ...lead, name: null }, { name: '' }, 'en'), /^Hello! We received/);
 });
 
+test('дневной предел: модель не вызываем, приветствие от имени бизнеса', async () => {
+  const reply = await replyComposer({
+    gateway: { stream: async () => assert.fail('модель не нужна') },
+    callerOf: () => ({ userId: 'u', plan: 'free', isVip: false, anonymous: false }),
+    solutions: () => null,
+  })({
+    userId: 'u',
+    agentId: 'a',
+    taskId: 't',
+    write: 'x',
+    lead,
+    language: 'ru',
+    allowModel: false,
+  });
+  assert.equal(reply.ai, false);
+  assert.match(reply.text, /Получили вашу заявку/);
+});
+
 test('текст есть всегда: модель упала, владельца или базы нет — шаблон', async () => {
   const caller = { userId: 'u', plan: 'free' as const, isVip: false, anonymous: false };
   const compose = (over: Partial<Parameters<typeof replyComposer>[0]>) =>
@@ -59,7 +77,15 @@ test('текст есть всегда: модель упала, владель�
       callerOf: () => caller,
       solutions: () => null,
       ...over,
-    })({ userId: 'u', agentId: 'a', taskId: 't', write: 'x', lead, language: 'ru' });
+    })({
+      userId: 'u',
+      agentId: 'a',
+      taskId: 't',
+      write: 'x',
+      lead,
+      language: 'ru',
+      allowModel: true,
+    });
   for (const over of [
     {},
     { callerOf: () => null },

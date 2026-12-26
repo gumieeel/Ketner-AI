@@ -4134,6 +4134,8 @@ export const en: Record<TranslationKey, string> = {
   'scenarios.trial.run': 'Try it',
   'scenarios.trial.passed': 'The test went well. Look at the result and turn it on.',
   'scenarios.trial.failed': 'The test did not pass. Fix what is listed below and try again.',
+  'scenarios.trial.running':
+    'The test is still running: a service is slow to answer. Refresh the page in a minute.',
   'scenarios.trial.empty':
     'Nothing happened with this example: the conditions were not met. Change the example so that the steps run, and try again.',
   'scenarios.trial.needed': 'You can turn it on after a successful test.',

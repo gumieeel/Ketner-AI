@@ -660,15 +660,24 @@ export class ScenarioStore {
     return rows.length > 0;
   }
 
-  /** Клиент ответил: сохранить поля; узнали всё — продолжить. `false` — уже не ждём. */
-  async answered(runId: string, data: RunData, complete: boolean): Promise<boolean> {
+  /**
+   * Клиент ответил: сохранить поля; узнали всё — продолжить. `false` — уже не ждём или поля тем
+   * временем изменились (`before` — какими их прочитали): чужой ответ не затираем.
+   */
+  async answered(
+    runId: string,
+    before: RunData,
+    data: RunData,
+    complete: boolean,
+  ): Promise<boolean> {
     const rows = await this.sql.query(
       `UPDATE scenario_runs
           SET data = $2::text::jsonb, status = CASE WHEN $3::boolean THEN 'queued' ELSE status END,
               wake_at = CASE WHEN $3::boolean THEN NULL ELSE wake_at END,
               updated_at = $4::timestamptz
-        WHERE id = $1 AND status = 'waiting_customer' RETURNING id`,
-      [runId, JSON.stringify(data), complete, this.at()],
+        WHERE id = $1 AND status = 'waiting_customer' AND data = $5::text::jsonb
+        RETURNING id`,
+      [runId, JSON.stringify(data), complete, this.at(), JSON.stringify(before)],
     );
     return rows.length > 0;
   }
@@ -716,6 +725,16 @@ export class ScenarioStore {
       [scenarioId, eventKey],
     );
     return rows.length > 0;
+  }
+
+  /** Готовых ответов аккаунта за сутки, вместе с пробами. */
+  async repliesToday(userId: string): Promise<number> {
+    const [row] = await this.sql.query<Row>(
+      `SELECT count(*) AS count FROM ai_actions
+        WHERE user_id = $1 AND action = 'reply.draft' AND created_at > $2::timestamptz`,
+      [userId, this.at(-24 * 60 * 60_000)],
+    );
+    return Number(row?.count ?? 0);
   }
 
   /** Проб аккаунта за сутки. */

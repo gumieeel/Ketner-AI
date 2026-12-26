@@ -47,7 +47,13 @@ async function setup(t: test.TestContext) {
     `INSERT INTO bot_conversations (id, solution_id, user_id, visitor_id)
      VALUES ('conv-1', 'sol-a', 'u-a', 'v1'), ('conv-2', 'sol-a', 'u-a', 'v2')`,
   );
-  const state = { now: Date.parse('2026-12-24T10:00:00Z'), enabled: true, slow: false, chat: true };
+  const state = {
+    now: Date.parse('2026-12-24T10:00:00Z'),
+    enabled: true,
+    slow: false,
+    chat: true,
+    meanwhile: async () => {},
+  };
   const store = new ScenarioStore(sql.runner, () => state.now);
   const told: Array<Record<string, string | null>> = [];
   const runner = new ScenarioRunner({
@@ -76,6 +82,7 @@ async function setup(t: test.TestContext) {
       const reply = replies.shift();
       if (reply === undefined) assert.fail('лишний вызов модели');
       if (reply === null) throw new Error('нет связи');
+      await state.meanwhile();
       callbacks.onDelta(JSON.stringify(reply));
       callbacks.onDone({
         inputTokens: 1,
@@ -212,6 +219,25 @@ test('два сценария спрашивают по очереди, отве
   assert.equal(env.told.length, 1);
   assert.equal(env.told[0]!['Что нужно'], 'кухня');
   assert.deepEqual(await env.write('…'), ['city']);
+});
+
+test('два сервера читают разом: второй дополняет ответы первого, а не затирает', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  await env.activate();
+  await env.write('Делаете кухни?', true);
+  const asking = () => env.store.asking('u-a', 'sol-a', 'conv-1');
+  env.replies.push({ values: { budget: 300_000 } });
+  env.state.meanwhile = async () => {
+    const run = (await asking())!;
+    const data = { ...run.data, 'ask.need': 'кухня' };
+    assert.equal(await env.store.answered(run.id, run.data, data, false), true);
+    assert.equal(await env.store.answered(run.id, run.data, run.data, false), false, 'устарело');
+  };
+  await env.read('Тысяч 300');
+  assert.equal(await asking(), null, 'узнали всё');
+  assert.equal(env.told[0]!['Что нужно'], 'кухня');
+  assert.equal(env.told[0]!['Бюджет'], '300 000');
 });
 
 test('проба вопросов не ждёт', async (t) => {

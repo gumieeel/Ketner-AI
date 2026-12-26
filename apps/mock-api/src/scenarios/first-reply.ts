@@ -215,7 +215,7 @@ export function replyComposer(deps: {
   callerOf: (userId: string) => TaskCaller | null;
   solutions: () => Pick<BuilderStore, 'getSolution' | 'getVersion'> | null;
 }): ReplyDeps['composeReply'] {
-  return async ({ userId, agentId, taskId, write, lead, language }) => {
+  return async ({ userId, agentId, taskId, write, lead, language, allowModel }) => {
     let business: DraftBusiness = { name: '', purpose: '', knowledge: '' };
     let speaks = language;
     try {
@@ -226,7 +226,8 @@ export function replyComposer(deps: {
         business = found;
         speaks = found.language ?? language;
       }
-      if (caller) {
+      if (!allowModel) console.warn(`[scenarios] ${taskId}: ответ по шаблону (дневной предел)`);
+      else if (caller) {
         const { gateway } = deps;
         const input = { gateway, caller, taskId, language: speaks, business, write, lead };
         const { message, code } = await writeFirstReply(input);

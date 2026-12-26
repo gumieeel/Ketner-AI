@@ -99,6 +99,7 @@ async function setup(t: test.TestContext) {
         connected,
         openTo: (_userId, connection) => connection !== 'crm' || state.crmOpen,
         limitOf: () => state.limit,
+        trialWaitMs: 1_000,
       },
     }),
   );
@@ -245,6 +246,27 @@ test('включение: причины отказа названы, лимит
   await trial(scenario.id, 2);
   const again = await call('POST', `/${scenario.id}/enable`, { version: 3, number: 2 });
   assert.equal(again.body.scenario?.activeVersion, 2, JSON.stringify(again.body));
+});
+
+test('пробы: одновременно одна; сервис медлит — ответ не ждёт, проба доделается сама', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  const { call, save, trial, google, store } = env;
+  const { scenario } = await save();
+  google.state.writeDelayMs = 1_500;
+  const both = await Promise.all([trial(scenario.id), trial(scenario.id)]);
+  assert.deepEqual(both.map((answer) => answer.status).sort(), [200, 409]);
+  const shown = both.find((answer) => answer.status === 200)!.body;
+  assert.equal(shown.status, 'running');
+  assert.equal(shown.passed, false);
+  for (let tries = 0; tries < 100; tries += 1) {
+    if ((await store.versionOf('u-a', scenario.id, 1))?.trialPassedAt) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  google.state.writeDelayMs = 0;
+  assert.equal((await call('GET', '/actions')).body.actions.length, 2);
+  assert.equal(await store.trialsToday('u-a'), 1);
+  assert.equal((await trial(scenario.id)).status, 200);
 });
 
 test('проб в сутки — не больше предела; журнал листается', async (t) => {

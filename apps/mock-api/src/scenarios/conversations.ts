@@ -170,10 +170,17 @@ export class ScenarioConversations {
       console.warn(`[scenarios] ${run.id}: ответ клиента не разобран (${code})`);
       return;
     }
-    const data = withAnswers(run.step, run.data, answers);
-    const complete = openFields(run.step, data).length === 0;
-    const found = Object.keys(answers.values).length + answers.refused.length;
-    if (found === 0 || !(await store.answered(run.id, data, complete))) return;
-    if (complete) await this.deps.runner()?.kick(run.id);
+    if (Object.keys(answers.values).length + answers.refused.length === 0) return;
+    // Пока модель читала, другой экземпляр сервера мог сохранить свой ответ: дополняем его.
+    let now: AskingRun | null = run;
+    for (let tries = 0; now?.id === run.id && now.step.key === run.step.key && tries < 3; tries++) {
+      const data = withAnswers(run.step, now.data, answers);
+      const complete = openFields(run.step, data).length === 0;
+      if (await store.answered(run.id, now.data, data, complete)) {
+        if (complete) await this.deps.runner()?.kick(run.id);
+        return;
+      }
+      now = await store.asking(input.userId, input.agentId, input.conversationId);
+    }
   }
 }
