@@ -24,7 +24,10 @@ export function proposalHtml({ agentName, fact, replaced, hint }: ProposalNotice
 }
 
 /** Кнопки сообщения; `remember` нет, когда менять надо настройки. */
-export function proposalLinks(siteUrl: string, { agentId, hint }: ProposalNotice) {
+export function proposalLinks(
+  siteUrl: string,
+  { agentId, hint }: Pick<ProposalNotice, 'agentId' | 'hint'>,
+) {
   const agent = `${siteUrl}/solutions/${encodeURIComponent(agentId)}`;
   return hint
     ? { remember: false, link: { text: '⚙️ Настройки записи', url: `${agent}#bookings` } }

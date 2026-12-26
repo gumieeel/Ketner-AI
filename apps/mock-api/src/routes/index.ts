@@ -115,7 +115,11 @@ import { createFormIntakeRouter, type FormRoutesDeps } from './scenario-forms.js
 import { createAgentFactsRouter } from './agent-facts.js';
 import { createScenariosRouter } from './scenarios.js';
 import { ScenarioConversations } from '../scenarios/conversations.js';
+import { enableScenario } from '../scenarios/enable.js';
 import { replyComposer } from '../scenarios/first-reply.js';
+import { OwnerCommands } from '../owner-commands/run.js';
+import { buildInbox } from '../builder/inbox.js';
+import type { SavedScenariosDeps } from './scenarios-saved.js';
 import { FormIntake } from '../scenarios/form-intake.js';
 import { factReader } from '../knowledge/facts.js';
 import { learnFromEdits, type OwnerEdit } from '../knowledge/learn.js';
@@ -1215,6 +1219,10 @@ export function createApiRouter(deps: ApiDeps): Router {
         (deps.botService ?? telegramBotService).notifyTakeover(userId, html, link),
     },
   });
+  const followupDecisions = () =>
+    telegramBusinessEnabled() && telegramBusinessFollowupsEnabled()
+      ? (customerChannels.followups ?? null)
+      : null;
   router.use(
     '/solutions',
     createSolutionsRouter({
@@ -1231,10 +1239,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       ...(deps.discoveryEnabled !== undefined ? { enabled: deps.discoveryEnabled } : {}),
       ...(deps.discovery?.stores ? { stores: deps.discovery.stores } : {}),
       runtime: builderRuntime,
-      followupDecisions: () =>
-        telegramBusinessEnabled() && telegramBusinessFollowupsEnabled()
-          ? (customerChannels.followups ?? null)
-          : null,
+      followupDecisions,
     }),
   );
   const mailDigestHour = (userId: string) => {
@@ -1361,6 +1366,61 @@ export function createApiRouter(deps: ApiDeps): Router {
       allowed: scenarioAllowed,
     }),
   };
+  const saved: SavedScenariosDeps = {
+    runtime: scenarios,
+    agentExists: forms.agentExists,
+    connected: {
+      customer_chat: async (userId, agentId) => {
+        const agent = await platformStores()?.builder.getSolution(userId, agentId);
+        return agent?.type === 'customer_bot' && agent.status === 'active';
+      },
+      site_form: async (userId, agentId) =>
+        ((await forms.hooks()?.list(userId)) ?? []).some(
+          (hook) => hook.agentId === agentId && hook.status === 'connected',
+        ),
+      google_sheet: (userId) =>
+        sheetsDelivery.available(userId) && activeGoogleStore.get(userId)?.status === 'connected',
+      crm: (userId) => n8nDeps.store.activeOf(userId, 'amocrm')?.status === 'connected',
+      owner_notice: (userId) =>
+        scenarioNotice.telegram!.canNotify(userId) ||
+        (scenarioNotice.mailer?.kind !== 'none' && scenarioNotice.ownerEmail(userId) !== null),
+    },
+    // amoCRM для всех ждёт публичной интеграции (docs/N8N_AMOCRM.md, 1).
+    openTo: (userId, connection) => connection !== 'crm' || amocrmTemplateEnabledFor(userId),
+    actionLimitOf,
+    limitOf: (userId) =>
+      activeScenarioLimit(activeAccountTiers.tierOf(userId), { enforced: tierEnforced() }),
+  };
+  // Поручения владельца в боте Ketner (docs/CORE_V3.md, раздел 5).
+  (deps.botService ?? telegramBotService).attachOwnerCommands(
+    new OwnerCommands({
+      enabledFor: (userId) => scenariosEnabledFor(userId),
+      gateway: builderRuntime.gateway,
+      callerOf: builderRuntime.caller,
+      solutions: () => platformStores()?.builder ?? null,
+      bookings: () => platformStores()?.bookings ?? null,
+      scenarios: () => scenarios.store(),
+      facts: () => platformStores()?.facts ?? null,
+      enable: (userId, { id, version, activeVersion, currentVersion }) =>
+        enableScenario(saved, scenarios.store()!, userId, id, {
+          expected: version,
+          number: activeVersion ?? currentVersion,
+        }),
+      inbox: async (userId) => {
+        const stores = platformStores();
+        if (!stores) return null;
+        return buildInbox(userId, {
+          store: stores.builder,
+          bookings: stores.bookings ?? null,
+          followups: followupDecisions() ? (stores.followups ?? null) : null,
+          mail: mailInboxEnabledFor(userId) ? (stores.mail ?? null) : null,
+          now: new Date(),
+        });
+      },
+      timeZoneOf: (userId) => activeGooglePrefs.timeZoneOf(userId),
+      siteUrl,
+    }),
+  );
   router.use(createFormIntakeRouter(forms));
   router.use(
     createAgentFactsRouter({
@@ -1378,32 +1438,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       analyses: () => platformStores()?.store ?? null,
       crmOpen: amocrmTemplateEnabledFor,
       forms,
-      saved: {
-        runtime: scenarios,
-        agentExists: forms.agentExists,
-        connected: {
-          customer_chat: async (userId, agentId) => {
-            const agent = await platformStores()?.builder.getSolution(userId, agentId);
-            return agent?.type === 'customer_bot' && agent.status === 'active';
-          },
-          site_form: async (userId, agentId) =>
-            ((await forms.hooks()?.list(userId)) ?? []).some(
-              (hook) => hook.agentId === agentId && hook.status === 'connected',
-            ),
-          google_sheet: (userId) =>
-            sheetsDelivery.available(userId) &&
-            activeGoogleStore.get(userId)?.status === 'connected',
-          crm: (userId) => n8nDeps.store.activeOf(userId, 'amocrm')?.status === 'connected',
-          owner_notice: (userId) =>
-            scenarioNotice.telegram!.canNotify(userId) ||
-            (scenarioNotice.mailer?.kind !== 'none' && scenarioNotice.ownerEmail(userId) !== null),
-        },
-        // amoCRM для всех ждёт публичной интеграции (docs/N8N_AMOCRM.md, 1).
-        openTo: (userId, connection) => connection !== 'crm' || amocrmTemplateEnabledFor(userId),
-        actionLimitOf,
-        limitOf: (userId) =>
-          activeScenarioLimit(activeAccountTiers.tierOf(userId), { enforced: tierEnforced() }),
-      },
+      saved,
     }),
   );
   // Утренняя сводка по почте в боте Ketner (2b). В памяти отметки не переживают перезапуск.

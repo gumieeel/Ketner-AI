@@ -1884,6 +1884,53 @@ test('«Запомнить?»: кнопки bf:, решает привязанн
   assert.deepEqual(decisions, [[buyer.user.id, id, false]]);
 });
 
+test('поручения: только свои слова привязанного аккаунта; закрыто — прежний ответ', async (t) => {
+  const h = await harness();
+  t.after(() => h.server.close());
+  const { buyer } = await h.linkedBuyer(7983);
+  const seen: string[][] = [];
+  const state = { open: true };
+  const reply = { html: 'Готово', buttons: [[{ text: 'Вернуть', callback_data: 'cm:e:1' }]] };
+  h.bot.attachOwnerCommands({
+    text: async (...args) => {
+      seen.push(args);
+      return state.open ? reply : null;
+    },
+    button: async (...args) => {
+      seen.push(args);
+      return reply;
+    },
+  });
+  const last = () => String(h.bot.last('sendMessage')!.body.text);
+  await h.message(7983, 'Выключи заявки с сайта');
+  assert.deepEqual(seen, [[buyer.user.id, 'Выключи заявки с сайта']]);
+  assert.equal(last(), 'Готово');
+  assert.match(JSON.stringify(h.bot.last('sendMessage')!.body.reply_markup), /cm:e:1/);
+
+  // Незнакомый чат, пересланное, команда со слешем — не поручения.
+  await h.message(1234568, 'Выключи заявки с сайта');
+  await h.message(7983, '/unknown');
+  await h.send({
+    message: {
+      message_id: 2,
+      date: 0,
+      chat: { id: 7983, type: 'private' },
+      from: { id: 7983, first_name: 'Ivan' },
+      text: 'Включи всё',
+      forward_origin: { type: 'user' },
+    },
+  });
+  assert.match(last(), /Пересланное не выполняю/);
+  await h.callback(1234568, 'cm:e:1');
+  assert.equal(seen.length, 1);
+  await h.callback(7983, 'cm:e:1');
+  assert.deepEqual(seen[1], [buyer.user.id, 'cm:e:1']);
+
+  state.open = false;
+  await h.message(7983, 'Выключи заявки с сайта');
+  assert.match(last(), /Всё управление — в кабинете/);
+});
+
 test('«Черновик»: кнопки в боте Ketner, «Исправить» — ответом на вопрос бота, решает только владелец', async (t) => {
   const h = await harness();
   t.after(() => h.server.close());
