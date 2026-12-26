@@ -108,6 +108,7 @@ import { channelWebhookUrl, createTelegramChannelRouter } from './telegram-chann
 import { createMailAccountsRouter } from './mail-accounts.js';
 import { createFormIntakeRouter, type FormRoutesDeps } from './scenario-forms.js';
 import { createScenariosRouter } from './scenarios.js';
+import { ScenarioConversations } from '../scenarios/conversations.js';
 import { replyComposer } from '../scenarios/first-reply.js';
 import { FormIntake } from '../scenarios/form-intake.js';
 import { activeScenarioLimit } from '../scenarios/limits.js';
@@ -1102,6 +1103,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       notifyOwner: telegram,
     },
   });
+  let conversations: ScenarioConversations | null = null;
   // Builder (этап 6): помощники и боты для клиентов — после входа, за тем же флагом. Один runtime
   // на оба роутера: кабинет владельца (/solutions) и публичная страница бота (/b).
   const builderRuntime = createBuilderRuntime({
@@ -1161,6 +1163,11 @@ export function createApiRouter(deps: ApiDeps): Router {
     ...(deps.discovery?.stores ? { stores: deps.discovery.stores } : {}),
     ...(deps.builder ? { service: deps.builder } : {}),
     mailer: ownerMailer(deps),
+    // Сценарии подключаются ниже: им нужен шлюз этого же набора сервисов.
+    scenarios: {
+      before: async (input) => conversations?.before(input) ?? [],
+      after: async (input) => conversations?.after(input),
+    },
     // Заявка: Google Таблица и шаблоны n8n — независимо, в фоне; каждый сам пишет сбои в лог.
     onLeadCreated: async (lead) => {
       await Promise.allSettled([
@@ -1275,6 +1282,13 @@ export function createApiRouter(deps: ApiDeps): Router {
     ...(deps.googleFetch ? { fetchImpl: deps.googleFetch } : {}),
   });
   startScenarioSweep(scenarios);
+  conversations = new ScenarioConversations({
+    store: scenarios.store,
+    runner: scenarios.runner,
+    enabledFor: scenariosEnabledFor,
+    gateway: builderRuntime.gateway,
+    callerOf: builderRuntime.caller,
+  });
   (deps.botService ?? telegramBotService).attachScenarioDecisions(scenarios);
   const forms: FormRoutesDeps = {
     hooks: () => platformStores()?.formHooks ?? null,
@@ -1302,6 +1316,10 @@ export function createApiRouter(deps: ApiDeps): Router {
         runtime: scenarios,
         agentExists: forms.agentExists,
         connected: {
+          customer_chat: async (userId, agentId) => {
+            const agent = await platformStores()?.builder.getSolution(userId, agentId);
+            return agent?.type === 'customer_bot' && agent.status === 'active';
+          },
           site_form: async (userId, agentId) =>
             ((await forms.hooks()?.list(userId)) ?? []).some(
               (hook) => hook.agentId === agentId && hook.status === 'connected',

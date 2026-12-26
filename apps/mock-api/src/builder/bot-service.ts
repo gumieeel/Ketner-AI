@@ -15,6 +15,7 @@ import { opsMonitor } from '../ops/runtime.js';
 import type { FollowupTurn } from './followup-writer.js';
 import type { PersonalVerdict } from './personal-check.js';
 import { randomUUID } from 'node:crypto';
+import type { ScenarioConversations } from '../scenarios/conversations.js';
 import { withNoTraining } from '../ai/no-training.js';
 import { leadNotifyOf } from './lead-notify.js';
 import { modelsChanged } from './auto-check.js';
@@ -30,6 +31,7 @@ import { toCredits } from '../services/entitlement.js';
 import type { Language, PlanId } from '../types.js';
 import {
   buildBotInstructions,
+  type BotQuestion,
   parseBotReply,
   SLUG_PATTERN,
   withoutReasoning,
@@ -174,6 +176,8 @@ export interface BotServiceDeps {
    * ответ посетителю её не ждёт, сбой записи заявку не теряет.
    */
   onLeadCreated?: (lead: BotLead) => Promise<void>;
+  /** Сценарии в разговоре; оба вызова не бросают. */
+  scenarios?: Pick<ScenarioConversations, 'before' | 'after'>;
   /**
    * Шаг «заявка → менеджер» (builder/lead-notify.ts): письмо и Telegram владельцу о новой заявке
    * по настройке бота. Сбой канала заявку не теряет.
@@ -348,6 +352,14 @@ function dayStart(now: Date): string {
 function noteReplyOutcome(reply: { errorCode: string | null; modelCalled: boolean }): void {
   if (reply.errorCode) void opsMonitor.replyOutcome(false, reply.errorCode);
   else if (reply.modelCalled) void opsMonitor.replyOutcome(true);
+}
+
+/** Откуда пишет клиент — поле «канал» сценария. */
+function channelName(conversation: BotConversation, language: Language): string {
+  if (isBusinessChat(conversation)) return text(language, 'личный Telegram', 'personal Telegram');
+  if (conversation.visitorId.startsWith('tg:')) return 'Telegram';
+  if (conversation.visitorId.startsWith('wa:')) return 'WhatsApp';
+  return text(language, 'страница на сайте', 'web page');
 }
 
 export class BotService {
@@ -885,6 +897,21 @@ export class BotService {
     )
       .filter((item) => item.id !== userMessage.id)
       .slice(-BOT_HISTORY);
+    // Сценарии владельца (docs/CORE_V3.md): первое сообщение их запускает, вопросы задаёт агент.
+    // До проверки объёма: строке в таблице и уведомлению модель не нужна.
+    const scenario = {
+      userId: owner.userId,
+      agentId: solution.id,
+      conversationId: conversation.id,
+    };
+    const questions =
+      (await this.deps.scenarios?.before({
+        ...scenario,
+        // Личный чат: до первого ответа агента могли быть сообщения, на которые он не отвечал.
+        first: !history.some((item) => item.role === 'assistant'),
+        text: userMessage.content,
+        channel: channelName(conversation, language),
+      })) ?? [];
     // Была ли уже форма заявки и оставлена ли заявка: показывать форму решает сервер
     // (builder/contact-policy.ts), модель только говорит, что нужен человек.
     const contactState = await this.deps.store.contactState(solution.id, conversation.id);
@@ -1005,7 +1032,19 @@ export class BotService {
       strictTopic,
       worker,
       personal,
+      questions,
     );
+    // Что клиент сказал, сценарий разбирает в фоне: ответ этого не ждёт.
+    if (questions.length > 0) {
+      void this.deps.scenarios?.after({
+        ...scenario,
+        language,
+        turns: dialog.map((turn) => ({
+          role: turn.role === 'user' ? 'customer' : 'business',
+          text: turn.content,
+        })),
+      });
+    }
     // На тарифе баланс не списывается; суточный потолок бота считается по стоимости ответа.
     const replyCostUsd = tierFunded ? answer.costUsd : answer.creditsUsd;
     // Пока модель отвечала, владелец взял разговор: ответ агента не сохраняется и не уходит.
@@ -1176,6 +1215,7 @@ export class BotService {
     strictTopic = false,
     worker: WorkerTurn | null = null,
     personal = false,
+    questions: readonly BotQuestion[] = [],
   ): Promise<BotAnswer> {
     const platform = this.deps.platform;
     if (platform && solution.bot && platform.enabled(solution.id)) {
@@ -1196,6 +1236,7 @@ export class BotService {
           ...(runningExecutionId ? { runningExecutionId } : {}),
           ...(strictTopic ? { strictTopic } : {}),
           ...(personal ? { personal } : {}),
+          ...(questions.length > 0 ? { questions } : {}),
           ...(worker ? { worker } : {}),
         });
         // Путь платформы сам закрывает исполнение (в том числе принятое каналом).
@@ -1217,7 +1258,11 @@ export class BotService {
         caller,
         null,
         gatewayConversationId,
-        buildBotInstructions(config, solution.bot!, contactState, { strictTopic, personal }),
+        buildBotInstructions(config, solution.bot!, contactState, {
+          strictTopic,
+          personal,
+          questions,
+        }),
         messages,
         {
           solutionId: solution.id,

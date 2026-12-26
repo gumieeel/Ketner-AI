@@ -262,6 +262,7 @@ export function scenarioActions(
   return {
     'sheet.append_row': sheetRow(deps),
     'owner.notify': ownerNotice(deps),
+    ask: true,
     ...(deps.reply ? { 'lead.reply': leadReply({ ...deps, ...deps.reply }, store) } : {}),
   };
 }

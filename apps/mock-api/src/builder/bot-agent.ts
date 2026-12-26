@@ -32,7 +32,7 @@ import type { ExecutionJournal, JournalBatch, TriggerKind } from '../platform/jo
 import { ACTIONS, approvalRequirement, isActionId, type ApprovalPolicy } from '../platform/risk.js';
 import type { Language } from '../types.js';
 import { PlatformUnavailableError } from './bot-platform-error.js';
-import { buildBotInstructions } from './bot-prompt.js';
+import { buildBotInstructions, type BotQuestion } from './bot-prompt.js';
 import type { ContactState } from './contact-policy.js';
 import type { BuilderCaller } from './service.js';
 import type { AssistantConfig, BotSettings } from './types.js';
@@ -79,6 +79,8 @@ export interface BotAgentInput {
   strictTopic?: boolean;
   /** Личный чат владельца (Telegram Business): ведём к записи, формы контакта нет. */
   personal?: boolean;
+  /** Вопросы сценария этому клиенту (scenarios/conversations.ts). */
+  questions?: readonly BotQuestion[];
   /** Агент-работник: инструменты записи этого разговора (builder/worker/runtime.ts). */
   worker?: WorkerTurn | null;
 }
@@ -384,6 +386,7 @@ export class BotAgentRuntime {
           buildBotInstructions(config, bot, input.contactState, {
             strictTopic: input.strictTopic === true,
             personal: input.personal === true,
+            ...(input.questions ? { questions: input.questions } : {}),
           }) +
           toolInstructions(language, input.personal === true) +
           (worker ? `\n${worker.instructions}` : ''),

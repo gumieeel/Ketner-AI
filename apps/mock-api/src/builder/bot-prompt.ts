@@ -56,6 +56,28 @@ function personalChatRules(en: boolean): string {
 - Клиент отказывается или просит не писать: подтверди одной короткой фразой и попрощайся, без вопросов и предложений.`;
 }
 
+/** Что узнать у клиента по сценарию владельца (scenarios/conversations.ts). */
+export interface BotQuestion {
+  label: string;
+  options?: readonly string[] | undefined;
+}
+
+function questionRules(questions: readonly BotQuestion[], en: boolean): string {
+  const list = questions.map(({ label, options }) => {
+    const choice = options?.length ? ` (${options.join(' / ')})` : '';
+    return `- ${neutralize(`${label}${choice}`).replace(/\s+/g, ' ')}`;
+  });
+  return [
+    en
+      ? 'The business also needs to find out from this customer:'
+      : 'Ещё бизнесу нужно узнать у этого клиента:',
+    ...list,
+    en
+      ? `First answer what the customer asked. Then ask exactly ONE question from this list, in plain words, as the end of the same reply — in place of any other question. Skip what the customer has already told you in this conversation. The customer ignored a question or does not want to answer — do not insist and do not repeat it. Do not ask when the customer complains, says goodbye or needs a person. These questions are not a reason to put ${CONTACT_MARKER}.`
+      : `Сначала ответь на то, что спросил клиент. Потом в конце того же ответа задай ровно ОДИН вопрос из списка, простыми словами, — вместо любого другого вопроса. Что клиент уже сказал в этом разговоре — не спрашивай. Клиент пропустил вопрос или не хочет отвечать — не настаивай и не повторяй его. Не спрашивай, когда клиент жалуется, прощается или ему нужен человек. Эти вопросы — не повод ставить ${CONTACT_MARKER}.`,
+  ].join('\n');
+}
+
 export function buildBotInstructions(
   config: AssistantConfig,
   bot: BotSettings,
@@ -69,6 +91,8 @@ export function buildBotInstructions(
     strictTopic?: boolean;
     /** Личный чат владельца (Telegram Business): ведём к записи, форм и кнопок нет. */
     personal?: boolean;
+    /** Вопросы сценария этому клиенту. */
+    questions?: readonly BotQuestion[];
   } = {},
 ): string {
   const en = config.language === 'en';
@@ -162,6 +186,7 @@ export function buildBotInstructions(
     ? contactStateInstructions(contactState, config.language, CONTACT_MARKER).trim()
     : '';
   if (state) lines.push(state);
+  if (options.questions?.length) lines.push(questionRules(options.questions, en));
   return lines.join('\n');
 }
 
