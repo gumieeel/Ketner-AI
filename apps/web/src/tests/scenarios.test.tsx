@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuth } from '@/features/auth/auth-store';
 import type {
@@ -65,7 +65,12 @@ type Reply = { status?: number; body: unknown };
 
 /** Сервер в памяти: сценарий, форма, проба. */
 function stubServer(
-  options: { closed?: boolean; agents?: number; items?: ScenarioSummary[] } = {},
+  options: {
+    closed?: boolean;
+    agents?: number;
+    items?: ScenarioSummary[];
+    month?: { used: number; limit: number };
+  } = {},
 ) {
   const calls: Call[] = [];
   const state = {
@@ -122,6 +127,7 @@ function stubServer(
               ...item,
             })),
             active: { count: 0, limit: 1 },
+            month: options.month ?? null,
           },
         });
       case 'GET /scenarios/starters':
@@ -204,6 +210,16 @@ describe('Сценарии', () => {
     expect(screen.getByText('На паузе: отключён нужный сервис.')).toBeInTheDocument();
     expect(screen.getByText(HOSTILE)).toBeInTheDocument();
     expect(document.querySelector('main img[src="x"]')).toBeNull();
+  });
+
+  it('без тарифа: сколько действий осталось; кончились — что будет дальше', async () => {
+    stubServer({ items: [summary()], month: { used: 12, limit: 100 } });
+    renderRoute('/scenarios');
+    expect(await screen.findByText('Без тарифа: 12 из 100 действий в этом месяце.')).toBeVisible();
+    cleanup();
+    stubServer({ items: [summary()], month: { used: 100, limit: 100 } });
+    renderRoute('/scenarios');
+    expect(await screen.findByText(/закончились \(100\)/)).toBeVisible();
   });
 
   it('аккаунту не открыты: честная строка, ссылки на «Моих автоматизациях» нет', async () => {

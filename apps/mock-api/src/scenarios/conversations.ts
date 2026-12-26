@@ -28,6 +28,8 @@ export interface ScenarioConversationsDeps {
   store: () => ScenarioStore | null;
   runner: () => Pick<ScenarioRunner, 'kick'> | null;
   enabledFor: (userId: string) => boolean;
+  /** Можно ли начать запуск (scenarios/limits.ts); нет функции — можно. */
+  allowed?: (userId: string) => Promise<boolean>;
   gateway: Pick<AIGateway, 'stream'>;
   callerOf: (userId: string) => TaskCaller | null;
   startWaitMs?: number;
@@ -96,11 +98,9 @@ export class ScenarioConversations {
     input: ConversationInput & { text: string; channel: string },
   ) {
     const started: string[] = [];
-    for (const { scenario, spec } of await store.matching(
-      input.userId,
-      input.agentId,
-      'chat.started',
-    )) {
+    const matching = await store.matching(input.userId, input.agentId, 'chat.started');
+    if (matching.length === 0 || (await this.deps.allowed?.(input.userId)) === false) return;
+    for (const { scenario, spec } of matching) {
       const run = await store.startRun({
         userId: input.userId,
         scenarioId: scenario.id,

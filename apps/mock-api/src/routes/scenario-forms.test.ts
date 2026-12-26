@@ -60,6 +60,7 @@ async function setup(t: test.TestContext) {
     now: Date.parse('2026-12-24T10:00:00Z'),
     told: true,
     enabled: true,
+    allowed: true,
     tellOwner: null as TellOwner | null,
   };
   const messages: string[] = [];
@@ -81,6 +82,7 @@ async function setup(t: test.TestContext) {
         if (state.told) messages.push(`${subject}\n${text}`);
         return state.told;
       },
+      allowed: async () => state.allowed,
       now: () => state.now,
     }),
   };
@@ -194,6 +196,22 @@ test('сценария нет: заявка целиком у владельца
   assert.equal(await env.submit(address, lead('1:1', { Услуга: 'Маникюр' })), 200);
   assert.equal(env.messages.length, 1);
   assert.match(env.messages[0]!, /Айгерим[\s\S]*\+77000000000[\s\S]*Услуга: Маникюр/);
+});
+
+test('бесплатные действия кончились: сценарий не запускаем, заявка приходит целиком один раз', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  await env.active();
+  const { address } = await env.create();
+  assert.equal(await env.submit(address, lead('1:1')), 200);
+  env.state.allowed = false;
+  assert.equal(await env.submit(address, lead('1:1')), 200);
+  assert.deepEqual(env.messages, [], 'повтор заявки, которую сценарий уже взял');
+  assert.equal(await env.submit(address, lead('1:2')), 200);
+  assert.equal(await env.submit(address, lead('1:2')), 200);
+  assert.equal((await env.runs()).length, 1);
+  assert.equal(env.messages.length, 1);
+  assert.match(env.messages[0]!, /Айгерим[\s\S]*\+77000000000/);
 });
 
 test('сценария нет, номера заявки нет: повтор на границе окна не сообщает второй раз', async (t) => {

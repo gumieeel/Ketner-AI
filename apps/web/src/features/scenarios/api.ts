@@ -118,7 +118,13 @@ const send = (method: string, body?: unknown): RequestInit => ({
 const call = <T>(path: string, init?: RequestInit) => callApi<T>(`/scenarios${path}`, init);
 
 export const scenariosApi = {
-  list: () => call<{ scenarios: ScenarioListItem[]; active: { count: number; limit: number } }>(''),
+  list: () =>
+    call<{
+      scenarios: ScenarioListItem[];
+      active: { count: number; limit: number };
+      /** Действия за месяц; `null` — предела нет. */
+      month: { used: number; limit: number } | null;
+    }>(''),
   starters: (language: Language) =>
     call<{ starters: Array<ScenarioView & { id: string }> }>(`/starters?language=${language}`),
   /** Что поручить по анализу: последнему готовому или указанному. */

@@ -123,6 +123,11 @@ export interface ReadyReply {
 
 const APP_NAMES = { whatsapp: 'WhatsApp', telegram: 'Telegram' } as const;
 
+const limitedNote = (language: Language) =>
+  language === 'en'
+    ? `AI has already written ${AI_REPLIES_PER_DAY} replies today, so this one is a template.`
+    : `За сутки ИИ написал уже ${AI_REPLIES_PER_DAY} ответов, поэтому здесь шаблон.`;
+
 /** Заявка и готовый текст для Telegram; текст копируется нажатием. Чужое экранировано. */
 export function readyReplyHtml(
   name: string,
@@ -131,6 +136,7 @@ export function readyReplyHtml(
   links: readonly ChatLink[],
   language: Language,
   buttons: boolean,
+  limited = false,
 ): string {
   const ru = language === 'ru';
   // Кнопки не прошли: ссылки в тексте — только номер, без вставленного ответа.
@@ -161,6 +167,7 @@ export function readyReplyHtml(
     `<code>${escapeHtml(reply.text)}</code>`,
     '',
     hint,
+    ...(limited ? ['', limitedNote(language)] : []),
   ].join('\n');
 }
 
@@ -173,6 +180,11 @@ function leadReply(
     async perform(step, { run, scenario, action, trial, language }) {
       // Текст уже был готов, а отправить не вышло: второй раз модель не спрашиваем.
       const saved = action.details.text;
+      // Своё действие уже в журнале: одновременные заявки предел не обходят.
+      const limited =
+        typeof saved === 'string'
+          ? action.details.limited === true
+          : ((await store()?.repliesToday(run.userId)) ?? 0) > AI_REPLIES_PER_DAY;
       const reply: ReadyReply =
         typeof saved === 'string'
           ? { text: saved, ai: action.details.ai === true }
@@ -183,10 +195,14 @@ function leadReply(
               write: step.write,
               lead: step.lead,
               language,
-              // Своё действие уже в журнале: одновременные заявки предел не обходят.
-              allowModel: ((await store()?.repliesToday(run.userId)) ?? 0) <= AI_REPLIES_PER_DAY,
+              allowModel: !limited,
             });
-      const details = { write: step.write, text: reply.text, ai: reply.ai };
+      const details = {
+        write: step.write,
+        text: reply.text,
+        ai: reply.ai,
+        ...(limited ? { limited } : {}),
+      };
       if (typeof saved !== 'string') await store()?.noteAction(action.id, details);
 
       const links = chatLinks(step.lead.contact, reply.text);
@@ -197,7 +213,7 @@ function leadReply(
       const linked = telegram?.canNotify(run.userId) === true;
       if (linked) {
         const html = (withButtons: boolean) =>
-          readyReplyHtml(name, step.lead, reply, links, language, withButtons);
+          readyReplyHtml(name, step.lead, reply, links, language, withButtons, limited);
         const buttons = links.map(({ app, url }) => ({ text: APP_NAMES[app], url }));
         try {
           await deps.sendWithLinks(run.userId, html(true), buttons);
@@ -221,6 +237,7 @@ function leadReply(
           reply.text,
           '',
           ...links.map(({ app, url }) => `${APP_NAMES[app]}: ${url}`),
+          ...(limited ? ['', limitedNote(language)] : []),
         ].join('\n'),
       });
       if (email === 'sent') return done;

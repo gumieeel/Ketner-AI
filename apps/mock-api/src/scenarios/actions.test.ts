@@ -324,6 +324,9 @@ test('готовый ответ: кнопки открывают чат с кл�
   env.state.ai = false;
   const plain = await env.lead('+77000000001');
   assert.deepEqual(await counted(plain.action.id), { counted: false }, 'шаблон не считаем');
+  assert.equal(await env.store.actionsThisMonth('u-a'), 1);
+  env.time.now += 31 * 24 * 60 * 60_000;
+  assert.equal(await env.store.actionsThisMonth('u-a'), 0, 'новый месяц — с нуля');
 });
 
 test('готовый ответ: кнопки не приняты — ссылки в тексте; связи нет — письмо; потом тот же текст', async (t) => {
@@ -412,7 +415,8 @@ test('готовый ответ: сверх дневного предела — 
   const { action } = await env.lead('+77000000001');
   assert.equal(env.state.composed, before + 1);
   assert.equal(action.details.text, 'Шаблон');
-  assert.match(env.shown.at(-1)!.html, /77000000001/);
+  assert.match(env.shown.at(-1)!.html, /77000000001[\s\S]*уже 100 ответов/);
+  assert.doesNotMatch(env.shown.at(-2)!.html, /уже 100 ответов/);
   env.time.now += 25 * 60 * 60_000;
   await env.lead('+77000000002');
   assert.equal(env.state.composed, before + 2, 'на следующий день — снова моделью');
