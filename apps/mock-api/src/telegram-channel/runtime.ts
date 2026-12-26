@@ -16,6 +16,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import type { ScenarioConversations } from '../scenarios/conversations.js';
 import type { BotService, ChannelReply } from '../builder/bot-service.js';
 import { RateLimiter } from '../middleware/rate-limit.js';
 import { BOT_LIMITS } from '../builder/bot-service.js';
@@ -60,6 +61,11 @@ export interface TelegramChannelRuntimeDeps {
   autoProcess?: boolean;
   /** Канал открыт аккаунту (пилот или для всех); обход не трогает чужие исполнения. По умолчанию — да. */
   enabledFor?: (userId: string) => boolean;
+  /** Заявки с сайта в сценариях владельца (scenarios/conversations.ts); закрыто — обычный «/start». */
+  siteLeads?: {
+    openTo: (userId: string) => boolean;
+    link: ScenarioConversations['link'];
+  };
   /** Письмо и Telegram владельцу: канал сломался (telegram-channel/notices.ts). */
   notifyBroken?: (channel: TelegramChannel, code: BrokenChannelCode) => Promise<void>;
   /** Наш адрес вебхука канала (суточная проверка `getWebhookInfo`). */
@@ -268,11 +274,14 @@ export class TelegramChannelRuntime {
       await this.deps.chats.upsert(channel.id, chatId, conversation.id);
       await this.deps.chats.setLead(channel.id, chatId, null);
       remember();
-      if (content.split(/\s+/)[1] === SITE_LEAD_START) {
+      if (
+        content.split(/\s+/)[1] === SITE_LEAD_START &&
+        this.deps.siteLeads?.openTo(channel.userId)
+      ) {
         const hello = text(
           language,
-          'Здравствуйте! Вы оставили заявку на сайте — продолжим здесь. Напишите телефон или почту из заявки, чтобы я её нашёл. Или просто задайте вопрос.',
-          'Hello! You left a request on the website — let us continue here. Type the phone or email from the request so that I can find it. Or just ask a question.',
+          `Здравствуйте! Вы оставили заявку на сайте — продолжим здесь. Нажмите «${SHARE_PHONE.ru}», чтобы я нашёл вашу заявку. Или просто задайте вопрос.`,
+          `Hello! You left a request on the website — let us continue here. Tap "${SHARE_PHONE.en}" so that I can find it. Or just ask a question.`,
         );
         const share = { text: SHARE_PHONE[language], requestContact: true as const };
         this.background(this.sendPlain(channel, chatId, hello, [share, ...mainKeyboard]));
@@ -341,6 +350,17 @@ export class TelegramChannelRuntime {
     if (!conversation) conversation = await bots.newConversation(solution, `tg:${chatId}`);
     // Клиент написал — значит, бот не заблокирован: отметка снимается (раздел 8).
     await this.deps.chats.upsert(channel.id, chatId, conversation.id);
+
+    // Номер подтвердил Telegram: по нему находим заявку с сайта. До ответа агента — он сразу спросит.
+    const shared = ownPhone(message);
+    if (shared && this.deps.siteLeads?.openTo(channel.userId)) {
+      await this.deps.siteLeads.link({
+        userId: channel.userId,
+        agentId: solution.id,
+        conversationId: conversation.id,
+        phone: shared,
+      });
+    }
 
     const executionId = `exec_${randomUUID()}`;
     const messageId = randomUUID();

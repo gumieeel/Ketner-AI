@@ -282,7 +282,10 @@ async function replies(t: test.TestContext) {
       scenarioVersion: 1,
       mode,
       eventKey: `lead:${count}`,
-      data: { 'event.name': 'Айгерим <b>', ...(contact ? { 'event.contact': contact } : {}) },
+      data: {
+        'event.name': 'Айгерим <a href="x">',
+        ...(contact ? { 'event.contact': contact } : {}),
+      },
     }))!;
     await runner.kick(run.id);
     return { run, action: await env.action(run.id, 'hello') };
@@ -299,7 +302,7 @@ test('готовый ответ: кнопки открывают чат с кл�
   assert.deepEqual(env.shown[0]!.buttons, [], 'номера нет — и кнопок нет');
   const { action } = await env.lead('8 (700) 000-00-00, a@example.com');
   const { html, buttons } = env.shown.at(-1)!;
-  assert.match(html, /Имя: Айгерим &#60;b&#62;/);
+  assert.ok(html.includes('Имя: Айгерим &#60;a href=') && !html.includes('<a href="x"'));
   assert.match(html, /<code>Здравствуйте! 2 200 ₽ &#38; удобно\?<\/code>/);
   const text = encodeURIComponent('Здравствуйте! 2 200 ₽ & удобно?');
   assert.deepEqual(buttons, [
@@ -337,4 +340,52 @@ test('готовый ответ: кнопки не приняты — ссылк
   await env.runner.sweep();
   assert.equal((await env.action(run.id, 'hello')).status, 'done');
   assert.equal(env.state.composed, before + 1, 'модель второй раз не спрашивали');
+});
+
+test('две отмены сразу: удаляется ровно своя строка, соседние целы', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  await env.enable();
+  const ids: string[] = [];
+  for (let count = 0; count < 3; count += 1) {
+    ids.push((await env.action((await env.go()).id, 'row')).id);
+  }
+  const undo = (id: string) => undoAction({ ...env.deps, store: env.store }, 'u-a', id);
+  const left = () =>
+    env
+      .rows()
+      .slice(1)
+      .map((row) => row.at(-1));
+  assert.deepEqual(left(), ids);
+  const extra = (await env.action((await env.go()).id, 'row')).id;
+  env.google.state.writeDelayMs = 100;
+
+  // Двойное нажатие на одну строку.
+  assert.deepEqual(await Promise.all([undo(ids[0]!), undo(ids[0]!)]), [
+    { result: 'undone' },
+    { result: 'undone' },
+  ]);
+  assert.deepEqual(left(), [...ids.slice(1), extra]);
+
+  // Соседние строки одновременно: удаление первой сдвигает вторую.
+  await Promise.all([undo(ids[1]!), undo(ids[2]!)]);
+  assert.deepEqual(left(), [extra]);
+});
+
+test('отмена не удалась — занятое место освобождается, сервер упал — освободится само', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  await env.enable();
+  const { id } = await env.action((await env.go()).id, 'row');
+  const undo = () => undoAction({ ...env.deps, store: env.store }, 'u-a', id);
+  env.world.broken = 'unavailable';
+  assert.equal((await undo()).result, 'failed');
+  env.world.broken = null;
+
+  assert.equal(await env.store.claimUndo('u-b', id), 'not_available', 'чужое');
+  assert.equal(await env.store.claimUndo('u-a', id), 'claimed');
+  assert.equal(await env.store.claimUndo('u-a', id), 'busy');
+  env.time.now += 4 * 60_000;
+  assert.deepEqual(await undo(), { result: 'undone' });
+  assert.equal(env.rows().length, 1);
 });
