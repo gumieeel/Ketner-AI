@@ -13,10 +13,17 @@
  * равно уйдёт.
  */
 
+import type { ActionId } from '../platform/risk.js';
 import type { Language } from '../types.js';
 import { askDeadline, openFields, withDeadline, type AskStep } from './ask.js';
 import { phonesIn } from './chat-links.js';
-import { isReadyReply, stepApproval, type ScenarioSpec, type ScenarioStep } from './format.js';
+import {
+  isReadyReply,
+  isVisitMessage,
+  stepApproval,
+  type ScenarioSpec,
+  type ScenarioStep,
+} from './format.js';
 import type { StepReader } from './decide.js';
 import { collectFields, nextStep, type PlannedStep } from './plan.js';
 import {
@@ -63,13 +70,28 @@ export type HandlerResult =
 
 type ActionStep = Extract<
   PlannedStep,
-  { do: 'sheet.append_row' | 'record.create_external' | 'owner.notify' | 'lead.reply' }
+  {
+    do:
+      | 'sheet.append_row'
+      | 'record.create_external'
+      | 'owner.notify'
+      | 'lead.reply'
+      | 'visit.message';
+  }
 >;
 export type ActionKind = ActionStep['do'];
 
 export interface ActionHandler<K extends ActionKind = ActionKind> {
   /** Данные фразы журнала: только то, что увидит владелец. */
   details(step: Extract<ActionStep, { do: K }>): Record<string, unknown>;
+  /**
+   * До строки журнала и вопроса владельцу: подробности с готовым текстом. `owner_sends` — написать
+   * самим нельзя, владелец получит готовый ответ (`lead.reply`).
+   */
+  prepare?(
+    step: Extract<ActionStep, { do: K }>,
+    context: Omit<ActionContext, 'action'>,
+  ): Promise<Record<string, unknown> | 'owner_sends'>;
   perform(step: Extract<ActionStep, { do: K }>, context: ActionContext): Promise<HandlerResult>;
   /**
    * Обработка оборвалась во время вызова: `ActionOutcome` — сделано, `not_done` — точно нет (тогда
@@ -107,8 +129,10 @@ export interface RunnerDeps {
 
 /** Шаги, которые исполнитель пока не умеет: с ними сценарий не включается. */
 export function unsupportedSteps(spec: ScenarioSpec, handlers: ActionHandlers): string[] {
-  const kind = (step: ScenarioStep) =>
-    isReadyReply(step, spec.event.type) ? 'lead.reply' : step.do;
+  const kind = (step: ScenarioStep) => {
+    if (isReadyReply(step, spec.event.type)) return 'lead.reply';
+    return isVisitMessage(step, spec.event.type) ? 'visit.message' : step.do;
+  };
   return spec.steps.filter((step) => !Object.hasOwn(handlers, kind(step))).map((step) => step.key);
 }
 
@@ -119,6 +143,15 @@ function retryPause(ageMs: number): number {
   if (ageMs < 5 * MINUTE) return MINUTE;
   return ageMs < HOUR ? 10 * MINUTE : HOUR;
 }
+
+/** Готовый ответ в журнале — черновик: клиенту мы ничего не отправили. */
+const JOURNAL = {
+  'sheet.append_row': 'sheet.append_row',
+  'record.create_external': 'record.create_external',
+  'owner.notify': 'owner.notify',
+  'lead.reply': 'reply.draft',
+  'visit.message': 'message.send',
+} as const satisfies Record<ActionKind, ActionId>;
 
 /** Чем кончился шаг: идти дальше, ждать или бросить (аренда уже у другого). */
 type StepEnd = 'next' | { wait: 'waiting_owner' | 'waiting_time'; until: number; action: string };
@@ -241,8 +274,13 @@ export class ScenarioRunner {
       }
       if (!this.supported(planned)) return this.finish(run, 'failed', 'unsupported_step');
       const step = spec.steps.find((item) => item.key === planned.key)!;
-      const asks = stepApproval(step, { standing: true, event: spec.event.type }) !== 'none';
-      const end = await this.act(planned, asks, run, scenario, language);
+      const { chosen, details } = await this.prepared(planned, run, scenario, language);
+      // Готовый ответ отправляет сам владелец, а отправлять нечего — и спрашивать не о чем.
+      const asks =
+        chosen.do !== 'lead.reply' &&
+        details?.blocked === undefined &&
+        stepApproval(step, { standing: true, event: spec.event.type }) !== 'none';
+      const end = await this.act(chosen, asks, run, scenario, language, details);
       if (end !== 'next') {
         if (!(await store.wait(run, end.wait, this.iso(end.until)))) return;
         // Владелец мог ответить между вопросом и ожиданием: тогда будить было ещё некого.
@@ -307,12 +345,38 @@ export class ScenarioRunner {
     return Object.hasOwn(this.deps.handlers, step.do);
   }
 
+  /**
+   * Кто отправит сообщение о визите: Ketner или владелец. Решается один раз: продолжение идёт по
+   * строке журнала, иначе после «Да» шаг мог бы выполниться по-другому.
+   */
+  private async prepared(
+    planned: ActionStep,
+    run: LeasedRun,
+    scenario: Scenario,
+    language: Language,
+  ): Promise<{ chosen: ActionStep; details?: Record<string, unknown> }> {
+    if (planned.do !== 'visit.message') return { chosen: planned };
+    const ready: ActionStep = { ...planned, do: 'lead.reply' };
+    const actions = await this.deps.store.actionsOf(run.id);
+    const before = actions.find((action) => action.stepKey === planned.key);
+    if (before) return { chosen: before.action === 'reply.draft' ? ready : planned };
+    const trial = run.mode === 'trial';
+    const details = await this.deps.handlers['visit.message']!.prepare!(planned, {
+      run,
+      scenario,
+      language,
+      trial,
+    });
+    return details === 'owner_sends' ? { chosen: ready } : { chosen: planned, details };
+  }
+
   private async act(
     planned: ActionStep,
     needsOwner: boolean,
     run: LeasedRun,
     scenario: Scenario,
     language: Language,
+    details?: Record<string, unknown>,
   ): Promise<StepEnd> {
     const { store } = this.deps;
     const handler = this.deps.handlers[planned.do] as ActionHandler;
@@ -323,9 +387,8 @@ export class ScenarioRunner {
       run,
       agentId: scenario.agentId,
       stepKey: planned.key,
-      // Готовый ответ в журнале — черновик: клиенту мы ничего не отправили.
-      action: planned.do === 'lead.reply' ? 'reply.draft' : planned.do,
-      details: handler.details(planned),
+      action: JOURNAL[planned.do],
+      details: details ?? handler.details(planned),
       ...(asks ? { decisionUntil: this.iso(this.now() + DECISION_MS) } : {}),
     });
     const context: ActionContext = { run, scenario, action, language, trial };

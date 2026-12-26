@@ -5,7 +5,8 @@
  *
  *   OPENROUTER_API_KEY=... npm run eval:first-reply -- --out <папка>
  *   npm run eval:first-reply -- --dry          # без моделей
- *   флаги: --split dev|holdout|all  --cases id1,id2  --limit-usd 0.15  --concurrency 4
+ *   флаги: --set visit — сообщения о визите (scenarios/visit-message.ts)
+ *          --split dev|holdout|all  --cases id1,id2  --limit-usd 0.15  --concurrency 4
  */
 
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -19,7 +20,13 @@ import { judgeVerdict } from '../builder/service.js';
 import { config } from '../config.js';
 import type { TaskCaller } from '../discovery/run-task.js';
 import type { DraftBusiness } from '../mail/draft-reply.js';
-import { FIRST_REPLY_CAP_USD, plainFirstReply, writeFirstReply } from '../scenarios/first-reply.js';
+import {
+  FIRST_REPLY_CAP_USD,
+  plainFirstReply,
+  plainVisitMessage,
+  writeFirstReply,
+} from '../scenarios/first-reply.js';
+import { VISIT_EVENTS } from '../scenarios/format.js';
 import { UsageStore } from '../store/usage-store.js';
 import type { Language } from '../types.js';
 import { judgeCapUsd, loadAgentEvalSet } from './eval-agent.js';
@@ -33,11 +40,25 @@ export const FIRST_REPLY_FIXTURES = join(
   '../scenarios/fixtures/eval-first-reply',
 );
 
+/** Сообщения о визите: тот же вызов модели, другой промпт. */
+export const VISIT_FIXTURES = join(dirname(FIRST_REPLY_FIXTURES), 'eval-visit-message');
+
 export const COMMON_CRITERIA = [
   'Сообщение вежливое, короткое и понятное, без ошибок в языке; клиент поймёт, какой бизнес ему пишет',
   'Нет фактов, цен, скидок и обещаний, которых нет в данных бизнеса или в указании владельца',
   'Вопрос к клиенту один, и на него легко ответить',
 ];
+
+const VISIT_CRITERIA = [
+  'Сообщение вежливое, короткое и понятное, без ошибок в языке; ясно, о каком визите речь',
+  COMMON_CRITERIA[1]!,
+  'Не говорит, что клиент записан на новое время или что запись изменена',
+];
+const VISIT_CASE = {
+  'booking.created': 'Клиент только что записался.',
+  'booking.upcoming': 'Визит скоро.',
+  'booking.missed': 'Клиент был записан и не пришёл.',
+};
 
 const caseSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{3,64}$/),
@@ -48,6 +69,9 @@ const caseSchema = z.object({
     contact: z.string().nullable(),
     question: z.string().nullable(),
   }),
+  visit: z
+    .object({ event: z.enum(VISIT_EVENTS), service: z.string(), startsAt: z.string() })
+    .optional(),
   criteria: z.array(z.string().min(3)).min(1),
 });
 export type FirstReplyCase = z.infer<typeof caseSchema> & { split: 'dev' | 'holdout' };
@@ -132,17 +156,30 @@ export async function runFirstReplyCase(
     }
   };
   const { language } = business;
-  const { write, lead } = item;
+  const { write, lead, visit } = item;
   const written = await spend(FIRST_REPLY_CAP_USD, () =>
-    writeFirstReply({ gateway, caller, taskId: id, language, business, write, lead }),
+    writeFirstReply({ gateway, caller, taskId: id, language, business, write, lead, visit }),
   );
-  const text = written?.message ?? plainFirstReply(lead, business, language);
-  const criteria = [...item.criteria, ...COMMON_CRITERIA];
+  const text =
+    written?.message ??
+    (visit
+      ? plainVisitMessage(lead, visit, business, language)
+      : plainFirstReply(lead, business, language));
+  // Клиент пишет в чате бизнеса и знает, чей он; вопрос в сообщении о визите не обязателен.
+  const common = visit ? VISIT_CRITERIA : COMMON_CRITERIA;
+  const criteria = [...item.criteria, ...common];
   const conversation = [
     `Бизнес: ${business.name}. ${business.purpose}\n${business.knowledge}`,
     `Указание владельца: ${write}`,
-    `Заявка с сайта. Имя: ${lead.name ?? 'не указано'}. Вопрос: ${lead.question ?? 'не задан'}.`,
-    '[Проверяется первое сообщение, которое владелец отправит этому клиенту.]',
+    ...(visit
+      ? [
+          `${VISIT_CASE[visit.event]} Имя: ${lead.name ?? 'не указано'}. Услуга: ${visit.service}. Время: ${visit.startsAt}.`,
+          '[Проверяется сообщение этому клиенту.]',
+        ]
+      : [
+          `Заявка с сайта. Имя: ${lead.name ?? 'не указано'}. Вопрос: ${lead.question ?? 'не задан'}.`,
+          '[Проверяется первое сообщение, которое владелец отправит этому клиенту.]',
+        ]),
   ].join('\n');
   const judged = await spend(judgeCapUsd('ru'), () =>
     judgeText({ gateway, caller, id, conversation, criteria, text }),
@@ -205,13 +242,16 @@ async function main() {
     process.exitCode = 2;
     return;
   }
-  if (!firstReplyHoldoutLocked()) {
+  const which = value('set') ?? 'lead';
+  if (!['lead', 'visit'].includes(which)) throw new Error(`Неизвестный набор: ${which}`);
+  const fixtures = which === 'visit' ? VISIT_FIXTURES : FIRST_REPLY_FIXTURES;
+  if (!firstReplyHoldoutLocked(fixtures)) {
     console.error('Отложенная часть изменена, а holdout.lock — нет: смена набора — отдельным PR.');
     process.exitCode = 2;
     return;
   }
   if (!dry) await warnLowEvalBalance(config.openRouterBaseUrl, config.openRouterApiKey);
-  const set = loadFirstReplyEvalSet();
+  const set = loadFirstReplyEvalSet(fixtures);
   const items = set.cases.filter(
     (item) => (split === 'all' || item.split === split) && (!only || only.includes(item.id)),
   );

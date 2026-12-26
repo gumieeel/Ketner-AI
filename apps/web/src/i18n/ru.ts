@@ -4188,6 +4188,11 @@ export const ru = {
   'scenarios.action.why.no_channel':
     'Некуда писать: подключите Telegram в настройках или укажите почту.',
   'scenarios.action.why.sheet': 'Проверьте подключение Google Таблицы и попробуйте ещё раз.',
+  'scenarios.action.why.outdated': 'Визит уже изменился: писать об этом клиенту незачем.',
+  'scenarios.action.why.stopped': 'Клиент просил не писать.',
+  'scenarios.action.why.recent':
+    'Этому клиенту о пропущенном визите уже писали за последние 7 дней.',
+  'scenarios.action.why.message': 'Мессенджер не дал отправить. Напишите клиенту сами.',
   'scenarios.action.why.check': 'Проверьте сами: связь оборвалась во время записи.',
   'scenarios.link.title': 'Сценарии',
   'scenarios.link.text': 'Поручите ИИ целое дело: от заявки до записи в таблице.',

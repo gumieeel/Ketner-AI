@@ -19,9 +19,10 @@ import type { Language } from '../types.js';
 import { createDealHandler, undoDeal, type DealDeps } from './crm-deal.js';
 import { chatLinks, type ChatLink } from './chat-links.js';
 import type { StepReader } from './decide.js';
-import { noticeHtml, type LeadFields, type NoticeLine } from './plan.js';
+import { noticeHtml, type LeadFields, type NoticeLine, type VisitFacts } from './plan.js';
 import type { ActionHandler, ActionHandlers, HandlerResult } from './runner.js';
 import type { ActionOutcome, AiAction, ScenarioStore } from './store.js';
+import { visitMessage, type VisitMessageDeps } from './visit-message.js';
 
 /** Сколько можно убрать строку (раздел 6). */
 export const ROW_UNDO_MS = 30 * 24 * 60 * 60_000;
@@ -37,6 +38,8 @@ export interface ReplyDeps {
     taskId: string;
     write: string;
     lead: LeadFields;
+    /** Сообщение о визите, а не ответ на заявку с сайта. */
+    visit?: VisitFacts | undefined;
     language: Language;
     allowModel: boolean;
   }) => Promise<ReadyReply>;
@@ -129,6 +132,9 @@ const limitedNote = (language: Language) =>
     ? `AI has already written ${AI_REPLIES_PER_DAY} replies today, so this one is a template.`
     : `За сутки ИИ написал уже ${AI_REPLIES_PER_DAY} ответов, поэтому здесь шаблон.`;
 
+const visitLine = (visit: VisitFacts | undefined) =>
+  [visit?.service, visit?.startsAt].filter(Boolean).join(', ') || null;
+
 /** Заявка и готовый текст для Telegram; текст копируется нажатием. Чужое экранировано. */
 export function readyReplyHtml(
   name: string,
@@ -138,6 +144,7 @@ export function readyReplyHtml(
   language: Language,
   buttons: boolean,
   limited = false,
+  visit?: VisitFacts,
 ): string {
   const ru = language === 'ru';
   // Кнопки не прошли: ссылки в тексте — только номер, без вставленного ответа.
@@ -145,8 +152,8 @@ export function readyReplyHtml(
     .map(({ app, url }) => `<a href="${escapeHtml(url.split('?')[0]!)}">${APP_NAMES[app]}</a>`)
     .join(' · ');
   let hint = ru
-    ? 'Номера в заявке нет: скопируйте текст нажатием.'
-    : 'There is no phone number in the request: tap the text to copy it.';
+    ? 'Номера телефона нет: скопируйте текст нажатием.'
+    : 'There is no phone number: tap the text to copy it.';
   if (links.length > 0) {
     hint = buttons
       ? ru
@@ -162,6 +169,7 @@ export function readyReplyHtml(
     `<b>${escapeHtml(name)}</b>`,
     ...line(ru ? 'Имя' : 'Name', lead.name),
     ...line(ru ? 'Контакт' : 'Contact', lead.contact),
+    ...line(ru ? 'Визит' : 'Visit', visitLine(visit)),
     ...line(ru ? 'Вопрос' : 'Question', lead.question),
     '',
     ru ? 'Готовый ответ:' : 'Ready reply:',
@@ -195,6 +203,7 @@ function leadReply(
               taskId: action.id,
               write: step.write,
               lead: step.lead,
+              visit: step.visit,
               language,
               allowModel: !limited,
             });
@@ -214,7 +223,7 @@ function leadReply(
       const linked = telegram?.canNotify(run.userId) === true;
       if (linked) {
         const html = (withButtons: boolean) =>
-          readyReplyHtml(name, step.lead, reply, links, language, withButtons, limited);
+          readyReplyHtml(name, step.lead, reply, links, language, withButtons, limited, step.visit);
         const buttons = links.map(({ app, url }) => ({ text: APP_NAMES[app], url }));
         try {
           await deps.sendWithLinks(run.userId, html(true), buttons);
@@ -232,7 +241,7 @@ function leadReply(
       const { email } = await sendOwnerNotice(mail, run.userId, `[scenarios] ${run.id}`, {
         subject: name,
         text: [
-          ...[who, contact, question].filter((value) => value !== null),
+          ...[who, contact, visitLine(step.visit), question].filter((value) => value !== null),
           '',
           language === 'en' ? 'Ready reply:' : 'Готовый ответ:',
           reply.text,
@@ -283,8 +292,13 @@ function ownerNotice(deps: ScenarioActionDeps): ActionHandler<'owner.notify'> {
 }
 
 export function scenarioActions(
-  deps: ScenarioActionDeps & { reply?: ReplyDeps; read?: StepReader },
-  store: () => Pick<ScenarioStore, 'noteAction' | 'repliesToday'> | null = () => null,
+  deps: ScenarioActionDeps & {
+    reply?: ReplyDeps;
+    read?: StepReader;
+    visitMessages?: VisitMessageDeps;
+  },
+  store: () => Pick<ScenarioStore, 'noteAction' | 'repliesToday' | 'writtenRecently'> | null = () =>
+    null,
 ): ActionHandlers {
   return {
     'sheet.append_row': sheetRow(deps),
@@ -293,6 +307,10 @@ export function scenarioActions(
     ...(deps.read ? { extract: deps.read, decide: deps.read } : {}),
     ...(deps.crm ? { 'record.create_external': createDealHandler(deps.crm) } : {}),
     ...(deps.reply ? { 'lead.reply': leadReply({ ...deps, ...deps.reply }, store) } : {}),
+    // Без готового ответа сообщение некуда деть, когда написать самим нельзя.
+    ...(deps.reply && deps.visitMessages
+      ? { 'visit.message': visitMessage({ ...deps.reply, ...deps.visitMessages }, store, deps.now) }
+      : {}),
   };
 }
 

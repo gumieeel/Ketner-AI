@@ -478,13 +478,22 @@ describe('Сценарии', () => {
     const { state } = stubServer({ items: [summary()] });
     state.journal = [
       row({ action: 'message.send', details: { booking: 'bk1', to: 'Анна', text: HOSTILE } }),
+      row({
+        id: 'ac-stop',
+        action: 'message.send',
+        status: 'failed',
+        errorCode: 'stopped',
+        details: { to: 'Дана', blocked: 'stopped' },
+      }),
     ];
     renderRoute('/scenarios/journal');
-    const card = (await screen.findByText('Сообщение клиенту')).closest('article')!;
-    expect(card).toHaveTextContent('Анна');
+    const card = (await screen.findByText('Анна')).closest('article')!;
+    expect(card).toHaveTextContent('Сообщение клиенту');
     expect(card).toHaveTextContent(HOSTILE);
     expect(card).not.toHaveTextContent('bk1');
     expect(card.querySelector('img')).toBeNull();
+    const stopped = screen.getByText('Клиент просил не писать.').closest('article')!;
+    expect(stopped).toHaveTextContent('Дана');
   });
 
   it('за неделю: числа с сервера; работает, но не срабатывал — сказано прямо', async () => {

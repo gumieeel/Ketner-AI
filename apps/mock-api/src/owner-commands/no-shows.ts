@@ -18,6 +18,7 @@ import type { Booking, BookingStore } from '../builder/worker/store.js';
 import { clip } from '../mail/letter-text.js';
 import { chatLinks } from '../scenarios/chat-links.js';
 import type { ScenarioStore } from '../scenarios/store.js';
+import { NOT_SENT, SILENT } from '../scenarios/visit-message.js';
 import type { Language } from '../types.js';
 import type { CommandReply } from './run.js';
 
@@ -25,20 +26,6 @@ export const PEOPLE_MAX = 30;
 const VISITS_MAX = 100;
 const LINES = 10;
 const PENDING_MS = 60 * 60_000;
-/** Клиент просил не писать: о нём не напоминаем и владельцу. */
-const SILENT = new Set(['stopped', 'ignored', 'blocked']);
-/** Точно не отправлено; остальные коды — исход неизвестен. */
-const NOT_SENT = new Set([
-  ...SILENT,
-  'outside_window',
-  'owner_sends',
-  'no_channel',
-  'no_conversation',
-  'no_rights',
-  'no_token',
-  'web',
-  'too_many_requests',
-]);
 
 export interface NoShowDeps {
   bookings: () => Pick<BookingStore, 'missedVisits' | 'activeForVisitor' | 'get'> | null;

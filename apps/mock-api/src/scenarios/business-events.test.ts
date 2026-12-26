@@ -49,6 +49,7 @@ async function setup(t: test.TestContext) {
     enabledFor: () => state.enabled,
     allowed: async () => state.allowed,
     timeZoneOf: async () => 'Asia/Almaty',
+    languageOf: async () => 'ru',
   });
   const activate = async (event: ScenarioEvent, field: string, agentId = 'sol-a', user = 'u-a') => {
     const made = await store.create({

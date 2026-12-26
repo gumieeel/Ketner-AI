@@ -232,7 +232,8 @@ const UNDO_LEASE_MS = 3 * 60_000;
 const WRITE_EVERY_MS = 7 * 24 * 60 * 60_000;
 /** $1 — владелец, $2 — агент, $3 — клиент (id посетителя), $4 — с какого момента. */
 const WRITTEN_RECENTLY = `FROM ai_actions a JOIN bot_conversations c ON c.id = a.conversation_id
-  WHERE a.user_id = $1 AND a.origin = 'command' AND a.action = 'message.send'
+  WHERE a.user_id = $1 AND a.action = 'message.send' AND a.id <> $5
+    AND (a.origin = 'command' OR a.details->>'event' = 'booking.missed')
     AND a.status IN ('running', 'done', 'unknown') AND a.created_at > $4::timestamptz
     AND c.solution_id = $2 AND c.visitor_id = $3`;
 
@@ -855,11 +856,11 @@ export class ScenarioStore {
     return Number(row?.count ?? 0);
   }
 
-  /** Готовых ответов аккаунта за сутки, вместе с пробами. */
+  /** Готовых ответов и сообщений аккаунта за сутки, вместе с пробами. */
   async repliesToday(userId: string): Promise<number> {
     const [row] = await this.sql.query<Row>(
       `SELECT count(*) AS count FROM ai_actions
-        WHERE user_id = $1 AND action = 'reply.draft' AND created_at > $2::timestamptz`,
+        WHERE user_id = $1 AND action IN ('reply.draft', 'message.send') AND created_at > $2::timestamptz`,
       [userId, this.at(-24 * 60 * 60_000)],
     );
     return Number(row?.count ?? 0);
@@ -938,12 +939,18 @@ export class ScenarioStore {
   }
 
   /** Писали ли человеку по команде владельца за последние 7 дней (docs/CORE_V3.md, 5.2). */
-  async writtenRecently(userId: string, agentId: string, visitorId: string): Promise<boolean> {
+  async writtenRecently(
+    userId: string,
+    agentId: string,
+    visitorId: string,
+    except: string | null = null,
+  ): Promise<boolean> {
     const rows = await this.sql.query(`SELECT 1 ${WRITTEN_RECENTLY} LIMIT 1`, [
       userId,
       agentId,
       visitorId,
       this.at(-WRITE_EVERY_MS),
+      except ?? '',
     ]);
     return rows.length > 0;
   }

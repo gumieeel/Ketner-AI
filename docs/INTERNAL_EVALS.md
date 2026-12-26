@@ -225,7 +225,7 @@ npm run eval:discovery -- --configs new --limit-usd 2 --out <папка>
 - поручения владельца: `npm run eval:commands -- --limit-usd 0.05`; оценивает код, судьи нет; прогонять
   при правке `owner-commands/parse.ts`;
 - первый ответ на заявку: `npm run eval:first-reply -- --limit-usd 0.1 --out <папка>`; прогонять при
-  правке `scenarios/first-reply.ts`;
+  правке `scenarios/first-reply.ts`. Сообщения о визите — тот же скрипт с `--set visit`;
 - «личное»: `npm run eval:personal -- --limit-usd 0.05 --out <папка>`; по отложенной части — только
   счёт (ни id, ни ответов ни в выводе, ни в JSON).
 

@@ -154,8 +154,8 @@
     "request": "если человек не пришёл, напиши ему и предложи другое время. сначала покажи мне что напишешь",
     "expect": {
       "events": ["booking.missed"],
-      "must": ["owner.notify"],
-      "cannot": true
+      "must": ["message.send"],
+      "cannot": false
     }
   },
   {
@@ -269,8 +269,8 @@
     "request": "If a patient does not show up, tell me and message them to rebook",
     "expect": {
       "events": ["booking.missed"],
-      "must": ["owner.notify"],
-      "cannot": true
+      "must": ["message.send", "owner.notify"],
+      "cannot": false
     }
   }
 ]
