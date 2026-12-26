@@ -8,7 +8,7 @@ import type { ScenarioSpec } from './format.js';
 
 export const STARTER_IDS = [
   'site_leads',
-  'chat_booking',
+  'new_booking',
   'mail_leads',
   'day_summary',
   'visit_reminder',
@@ -64,13 +64,23 @@ export function starterScenario(id: StarterId, language: Language = 'ru'): Scena
           include: ['event.name', 'event.contact', 'ask.need', 'ask.budget'],
         },
       ]);
-    case 'chat_booking':
+    case 'new_booking':
+      // Отвечает на вопросы и записывает сам агент; сценарий — то, что происходит после записи.
       return spec(
-        t('Вопросы и запись в чате', 'Questions and booking in chat'),
-        { type: 'chat.started' },
+        t('Новая запись — в таблицу', 'New booking to a spreadsheet'),
+        { type: 'booking.created' },
         [
-          { key: 'book', do: 'booking.create', approval: 'auto' },
-          { key: 'tell', do: 'owner.notify', include: ['event.name', 'event.question'] },
+          {
+            key: 'row',
+            do: 'sheet.append_row',
+            values: [
+              { column: t('Имя', 'Name'), value: '{event.name}' },
+              { column: t('Контакт', 'Contact'), value: '{event.contact}' },
+              { column: t('Услуга', 'Service'), value: '{event.service}' },
+              { column: t('Время', 'Time'), value: '{event.starts_at}' },
+            ],
+            approval: 'auto',
+          },
         ],
       );
     case 'mail_leads':

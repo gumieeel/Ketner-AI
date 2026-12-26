@@ -61,13 +61,29 @@
     }
   },
   {
-    "id": "h-en-missed",
+    "id": "h-job-seekers",
+    "business": "dental",
+    "language": "ru",
+    "request": "Заявки с сайта: кто ищет работу — тех не надо, а клиентов заноси в таблицу",
+    "expect": {
+      "events": ["form.submitted"],
+      "must": ["sheet.append_row"],
+      "need_any": [["decide"]],
+      "allow": ["extract"],
+      "condition": {
+        "is": "equals"
+      },
+      "cannot": false
+    }
+  },
+  {
+    "id": "h-en-booked",
     "business": "dental",
     "language": "en",
-    "request": "If a patient does not show up, tell me and message them to rebook",
+    "request": "When someone books a visit, add their name, service and time to a spreadsheet",
     "expect": {
-      "events": ["booking.missed"],
-      "must": ["message.send", "owner.notify"],
+      "events": ["booking.created"],
+      "must": ["sheet.append_row"],
       "cannot": false
     }
   }
