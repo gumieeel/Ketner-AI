@@ -193,9 +193,13 @@ function reasonKey({ status, errorCode, action, details }: ScenarioAction): Tran
   }
   if (errorCode === 'no_channel') return 'scenarios.action.why.no_channel';
   if (action === 'record.create_external') {
-    return errorCode === 'payment_required'
-      ? 'scenarios.action.why.crmUnpaid'
-      : 'scenarios.action.why.crm';
+    if (errorCode === 'payment_required') return 'scenarios.action.why.crmUnpaid';
+    if (details.crm === 'bitrix24') {
+      if (errorCode === 'rejected') return 'scenarios.action.why.crmRejected';
+      if (errorCode === 'forbidden') return 'scenarios.action.why.crmForbidden';
+      if (errorCode === 'no_plan') return 'scenarios.crm.problem.plan';
+    }
+    return 'scenarios.action.why.crm';
   }
   return action === 'sheet.append_row' ? 'scenarios.action.why.sheet' : null;
 }
@@ -228,12 +232,13 @@ export function ActionCard({
   };
   const why = reasonKey(action);
   const deal = action.action === 'record.create_external';
+  const crm = action.details.crm === 'bitrix24' ? 'Bitrix24' : 'amoCRM';
   const url = safeHref(action.targetUrl);
   return (
     <article className={`${cardClass} flex flex-col gap-2`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[15px] font-medium text-text">
-          {t(ACTION_NAME[action.action] ?? 'scenarios.action.other')}
+          {t(ACTION_NAME[action.action] ?? 'scenarios.action.other', { crm })}
         </span>
         <Badge tone={ACTION_TONE[action.status]}>
           {t(`scenarios.action.status.${action.status}`)}
@@ -249,7 +254,7 @@ export function ActionCard({
           {line}
         </p>
       ))}
-      {why ? <p className="text-[14px] leading-6 text-muted">{t(why)}</p> : null}
+      {why ? <p className="text-[14px] leading-6 text-muted">{t(why, { crm })}</p> : null}
       {action.status === 'waiting_owner' && action.decisionUntil ? (
         <p className="text-[14px] text-muted">
           {t('scenarios.action.until', { date: formatDateTime(action.decisionUntil, language) })}

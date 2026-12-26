@@ -6,6 +6,7 @@ import { isClosed, scenariosApi, type ScenarioListItem } from '@/features/scenar
 import { useTranslation } from '@/i18n';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
+import { CrmCard } from './crm-card';
 import { ScenarioBadge } from './parts';
 import { RecentActions } from './recent-actions';
 
@@ -34,6 +35,7 @@ function ScenarioList() {
     return (
       <Page title={t('scenarios.title')}>
         <p className="t-lead mt-4">{t('scenarios.closed')}</p>
+        <CrmCard />
       </Page>
     );
   }
@@ -103,6 +105,7 @@ function ScenarioList() {
           ) : null}
         </div>
       ) : null}
+      <CrmCard />
     </Page>
   );
 }

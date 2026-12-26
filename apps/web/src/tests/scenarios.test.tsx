@@ -474,6 +474,21 @@ describe('Сценарии', () => {
     expect(within(card).getByRole('button', { name: 'Закрыть сделку' })).toBeInTheDocument();
   });
 
+  it('сделка в Bitrix24 в журнале: названа верно, причина отказа — словами', async () => {
+    const { state } = stubServer({ items: [summary()] });
+    state.journal = [
+      row({
+        action: 'record.create_external',
+        status: 'failed',
+        errorCode: 'forbidden',
+        details: { crm: 'bitrix24', title: 'Кухня' },
+      }),
+    ];
+    renderRoute('/scenarios/journal');
+    const card = (await screen.findByText('Сделка в Bitrix24')).closest('article')!;
+    expect(card).toHaveTextContent('У сотрудника, который создал ссылку Bitrix24, нет прав');
+  });
+
   it('сообщение клиенту в журнале: кому и что, чужой текст — текстом', async () => {
     const { state } = stubServer({ items: [summary()] });
     state.journal = [
