@@ -60,5 +60,32 @@
     "expect": {
       "do": "unknown"
     }
+  },
+  {
+    "id": "h-service",
+    "message": "новая услуга: массаж спины 40 минут за 6000",
+    "expect": {
+      "do": "service",
+      "name": "массаж спины",
+      "price": "6 ?000",
+      "minutes": 40,
+      "agent": null
+    }
+  },
+  {
+    "id": "h-closed",
+    "message": "среда у нас теперь выходной",
+    "expect": {
+      "do": "closed",
+      "days": ["wed"],
+      "agent": null
+    }
+  },
+  {
+    "id": "h-book",
+    "message": "запиши Айгерим на завтра в 15",
+    "expect": {
+      "do": "unknown"
+    }
   }
 ]

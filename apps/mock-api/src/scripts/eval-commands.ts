@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { AIGateway } from '../ai/gateway.js';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import { config } from '../config.js';
+import { WEEKDAYS } from '../builder/worker/settings.js';
 import {
   COMMAND_CAP_USD,
   COMMAND_CHARS,
@@ -50,6 +51,10 @@ const caseSchema = z.strictObject({
     scenario: z.number().int().nullable().optional(),
     agent: z.number().int().nullable().optional(),
     kind: z.string().optional(),
+    name: z.string().optional(),
+    price: z.string().optional(),
+    minutes: z.number().int().nullable().optional(),
+    days: z.array(z.enum(WEEKDAYS)).optional(),
     text: z.array(z.string()).default([]),
   }),
 });
@@ -72,16 +77,24 @@ export function loadCommandEvalSet(dir = COMMAND_FIXTURES): CommandCase[] {
 /** Чем команда отличается от ожидаемой; пусто — всё верно. */
 export function commandMisses({ expect }: CommandCase, command: OwnerCommand): string[] {
   const found: Partial<Record<string, unknown>> = { ...command };
-  const whole = (pattern: string, value: unknown) => new RegExp(`^${pattern}$`).test(String(value));
+  const whole = (pattern: string, value: unknown) =>
+    new RegExp(`^${pattern}$`, 'iu').test(String(value));
   if (!whole(expect.do, command.do)) return [`${command.do} вместо ${expect.do}`];
   const text = String(found.text ?? '');
   return [
-    ...(['period', 'scenario', 'agent'] as const).flatMap((key) =>
+    ...(['period', 'scenario', 'agent', 'minutes'] as const).flatMap((key) =>
       key in expect && key in found && found[key] !== expect[key]
         ? [`${key}: ${String(found[key])} вместо ${String(expect[key])}`]
         : [],
     ),
-    ...(expect.kind && !whole(expect.kind, found.kind) ? [`вид: ${String(found.kind)}`] : []),
+    ...(['kind', 'name', 'price'] as const).flatMap((key) => {
+      const pattern = expect[key];
+      return pattern && !whole(pattern, found[key]) ? [`${key}: ${String(found[key])}`] : [];
+    }),
+    ...(expect.days &&
+    [...expect.days].sort().join() !== [...((found.days as string[]) ?? [])].sort().join()
+      ? [`дни: ${String(found.days)}`]
+      : []),
     ...expect.text
       .filter((one) => !new RegExp(one, 'iu').test(text))
       .map((one) => `нет «${one}»: ${text}`),

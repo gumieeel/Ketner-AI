@@ -10,6 +10,7 @@ import { escapeHtml } from '../builder/lead-notify.js';
 import type { InboxView } from '../builder/inbox.js';
 import type { BuilderStore } from '../builder/store.js';
 import type { Solution } from '../builder/types.js';
+import { readWorkerSettings, type WorkerSettingsBody } from '../builder/worker/settings.js';
 import type { Booking, BookingStore } from '../builder/worker/store.js';
 import { addDays, businessDayStart, fromWallTime, wallTime } from '../builder/worker/time.js';
 import type { TaskCaller } from '../discovery/run-task.js';
@@ -20,6 +21,7 @@ import { RateLimiter } from '../middleware/rate-limit.js';
 import type { EnableResult } from '../scenarios/enable.js';
 import type { Scenario, ScenarioStore } from '../scenarios/store.js';
 import { PERIODS, parseCommand, type OwnerCommand, type Period } from './parse.js';
+import { planChange, type SettingsChange } from './settings.js';
 
 export const COMMAND_PREFIX = 'cm:';
 export const COMMANDS_PER_DAY = 100;
@@ -28,6 +30,15 @@ export const COMMAND_TIME_ZONE = 'Europe/Moscow';
 const LINES = 10;
 const CHOICES = 6;
 const ROWS = 200;
+const PENDING_MS = 60 * 60_000;
+const PENDING_MAX = 1_000;
+
+interface PendingChange {
+  userId: string;
+  agentId: string;
+  command: SettingsChange;
+  until: number;
+}
 
 export type CommandButton = { text: string } & ({ callback_data: string } | { url: string });
 /** `html` уже экранирован. */
@@ -44,6 +55,12 @@ export interface OwnerCommandsDeps {
   bookings: () => Pick<BookingStore, 'listForOwner'> | null;
   scenarios: () => Pick<ScenarioStore, 'list' | 'get' | 'pause' | 'formLeads' | 'journal'> | null;
   enable: (userId: string, scenario: Scenario) => Promise<EnableResult>;
+  /** Настройки записи: те же проверки и календарь, что в кабинете. `null` — запись недоступна. */
+  saveBooking: (
+    userId: string,
+    agentId: string,
+    body: WorkerSettingsBody,
+  ) => Promise<{ ok: true } | { ok: false; message: string }>;
   facts: () => Pick<FactStore, 'propose' | 'list' | 'add'> | null;
   inbox: (userId: string) => Promise<Pick<InboxView, 'counts'> | null>;
   timeZoneOf: (userId: string) => string | null;
@@ -89,6 +106,9 @@ export class OwnerCommands {
   private readonly now: () => number;
   private readonly calls: RateLimiter;
 
+  /** Изменения настроек ждут кнопки. Сервер один; после перезапуска владелец напишет ещё раз. */
+  private readonly pending = new Map<string, PendingChange>();
+
   constructor(private readonly deps: OwnerCommandsDeps) {
     this.now = deps.now ?? Date.now;
     this.calls = new RateLimiter(24 * 60 * 60_000, COMMANDS_PER_DAY, this.now);
@@ -129,6 +149,7 @@ export class OwnerCommands {
     if (action === 'l' && period) return this.leads(userId, period);
     if (action === 'b' && period) return this.bookings(userId, period);
     if (action === 'w') return this.waiting(userId);
+    if (action === 's') return this.apply(userId, value);
     if (action !== 'p' && action !== 'e') return null;
     const scenario = await scenarios.get(userId, value);
     if (!scenario) return this.menu('Такого сценария уже нет.');
@@ -156,6 +177,9 @@ export class OwnerCommands {
       }
       case 'remember':
         return this.remember(userId, command, agents);
+      case 'service':
+      case 'closed':
+        return this.change(userId, command, agents);
       case 'unknown':
         return this.menu('Такого я пока не умею. Вот что могу:');
     }
@@ -345,6 +369,90 @@ export class OwnerCommands {
     return {
       html: `▶️ «${name}» работает.`,
       buttons: [[{ text: '⏸ На паузу', callback_data: `cm:p:${scenario.id}` }]],
+    };
+  }
+
+  /** «Добавь услугу», «по субботам не работаем»: показываем, что изменится, и ждём кнопки. */
+  private async change(
+    userId: string,
+    command: Extract<OwnerCommand, { do: 'service' | 'closed' }>,
+    agents: readonly Solution[],
+  ): Promise<CommandReply> {
+    const { agent: number } = command;
+    const named = number === null ? agents : agents.slice(number - 1, number);
+    const working = named.flatMap((agent) => {
+      const worker = readWorkerSettings(agent.bot?.worker);
+      return worker?.enabled ? [{ agent, worker }] : [];
+    });
+    if (working.length === 0) {
+      if (command.do === 'closed') {
+        return this.remember(userId, { ...command, do: 'remember', kind: 'fact' }, agents);
+      }
+      const agent = named.length === 1 ? named[0]! : null;
+      const path = agent ? `/solutions/${encodeURIComponent(agent.id)}#bookings` : '/solutions';
+      return {
+        html: 'Услуги нужны для записи, а она выключена. Включите запись и напишите ещё раз.',
+        buttons: [this.url(path)].filter((row) => row[0]),
+      };
+    }
+    const plans = working
+      .slice(0, CHOICES)
+      .map(({ agent, worker }) => ({ agent, plan: planChange(worker, command) }));
+    const ready = plans.flatMap(({ agent, plan }) => (plan.ok ? [{ agent, plan }] : []));
+    const [first] = ready;
+    if (!first) {
+      const [{ plan }] = plans as [(typeof plans)[number]];
+      return { html: escapeHtml(plan.ok ? '' : plan.message), buttons: [] };
+    }
+    const one = ready.length === 1;
+    const text = ready
+      .map(({ agent, plan }) =>
+        [`<b>${safe(agent.name, 60)}</b>`, ...plan.lines.map((line) => safe(line, 300))].join('\n'),
+      )
+      .join('\n\n');
+    return {
+      html: one ? text : `${text}\n\nДля какого агента?`,
+      buttons: ready.map(({ agent, plan }) => [
+        {
+          text: one ? plan.button : cut(agent.name, 50),
+          callback_data: `cm:s:${this.keep({ userId, agentId: agent.id, command })}`,
+        },
+      ]),
+    };
+  }
+
+  private keep(change: Omit<PendingChange, 'until'>): string {
+    const now = this.now();
+    for (const [token, { until }] of this.pending) if (until <= now) this.pending.delete(token);
+    // Больше — только при наплыве: самые старые уходят первыми.
+    for (const token of this.pending.keys()) {
+      if (this.pending.size < PENDING_MAX) break;
+      this.pending.delete(token);
+    }
+    const token = randomUUID();
+    this.pending.set(token, { ...change, until: now + PENDING_MS });
+    return token;
+  }
+
+  private async apply(userId: string, token: string): Promise<CommandReply> {
+    const change = this.pending.get(token);
+    if (!change || change.userId !== userId || change.until <= this.now()) {
+      return { html: 'Кнопка устарела. Напишите ещё раз.', buttons: [] };
+    }
+    this.pending.delete(token);
+    // Настройки могли измениться, пока владелец думал: считаем от нынешних.
+    const agent = (await this.agents(userId)).find(({ id }) => id === change.agentId);
+    const worker = readWorkerSettings(agent?.bot?.worker);
+    if (!agent || !worker?.enabled) return { html: 'Запись уже выключена.', buttons: [] };
+    const plan = planChange(worker, change.command);
+    if (!plan.ok) return { html: escapeHtml(plan.message), buttons: [] };
+    const saved = await this.deps.saveBooking(userId, agent.id, plan.body);
+    const link = [this.url(`/solutions/${encodeURIComponent(agent.id)}#bookings`)];
+    return {
+      html: saved.ok
+        ? `✅ Готово. ${safe(plan.lines[0]!, 300)}`
+        : `Не сохранено. ${escapeHtml(saved.message)}`,
+      buttons: link.filter((row) => row[0]),
     };
   }
 
