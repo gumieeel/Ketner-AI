@@ -314,6 +314,16 @@ test('данные бизнеса — выбранного для ящика а�
     assert.equal(await of(id), '', id);
 });
 
+test('факты владельца — в данных для черновика, и только своего агента', async () => {
+  const asked: string[] = [];
+  const business = await businessOf(solutionsOf([agent('one')]), 'u-a', 'one', async (...who) => {
+    asked.push(who.join(' '));
+    return [{ kind: 'fact', text: 'Стрижка — 5000' }];
+  });
+  assert.match(business.knowledge, /^Подтверждено владельцем[^\n]*\n- Стрижка — 5000\n/);
+  assert.deepEqual(asked, ['u-a one']);
+});
+
 test('агент не выбран — только единственный включённый агент для клиентов', async () => {
   const of = (...list: Solution[]) => businessOf(solutionsOf(list), 'u-a', null);
   assert.equal((await of(agent('one'))).name, 'Салон one');

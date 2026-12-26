@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { defaultConfig } from '../builder/service.js';
+import type { Solution, SolutionVersion } from '../builder/types.js';
 import { chatLinks, phoneDigits } from './chat-links.js';
 import {
   FIRST_REPLY_MAX,
@@ -100,6 +102,46 @@ test('текст есть всегда: модель упала, владель�
     assert.equal(reply.ai, false);
     assert.match(reply.text, /Получили вашу заявку/);
   }
+});
+
+test('факт владельца — в данных для ответа на заявку, цену из него назвать можно', async () => {
+  const text = 'Здравствуйте, Айгерим! Это «Лаванда». Маникюр — 2 700 ₽. Когда вам удобно?';
+  let prompt = '';
+  const reply = await replyComposer({
+    gateway: {
+      stream: async (request, callbacks) => {
+        prompt = JSON.stringify(request.messages);
+        callbacks.onDelta(JSON.stringify({ message: text }));
+        callbacks.onDone({
+          inputTokens: 1,
+          outputTokens: 1,
+          source: 'provider',
+          finishReason: 'stop',
+          canContinue: false,
+          selectedModel: { id: 'ketner-pro', name: 'auto' },
+          costUsd: 0,
+          creditsUsd: 0,
+        });
+      },
+    },
+    callerOf: () => ({ userId: 'u', plan: 'free', isVip: false, anonymous: false }),
+    solutions: () => ({
+      getSolution: async () => ({ name: 'Лаванда', activeVersion: 1 }) as Solution,
+      getVersion: async () =>
+        ({ config: { ...defaultConfig('Лаванда', 'ru'), ...business } }) as SolutionVersion,
+    }),
+    facts: async () => [{ kind: 'fact', text: 'Маникюр — 2 700 ₽' }],
+  })({
+    userId: 'u',
+    agentId: 'a',
+    taskId: 't',
+    write: 'Ответь на вопрос',
+    lead,
+    language: 'ru',
+    allowModel: true,
+  });
+  assert.match(prompt, /Маникюр — 2 700/);
+  assert.deepEqual(reply, { text, ai: true });
 });
 
 test('номер из заявки: Казахстан, Россия и международный; непонятный — без ссылки', () => {

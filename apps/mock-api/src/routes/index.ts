@@ -112,10 +112,12 @@ import { createGoogleIntegrationRouter } from './google-integration.js';
 import { channelWebhookUrl, createTelegramChannelRouter } from './telegram-channel.js';
 import { createMailAccountsRouter } from './mail-accounts.js';
 import { createFormIntakeRouter, type FormRoutesDeps } from './scenario-forms.js';
+import { createAgentFactsRouter } from './agent-facts.js';
 import { createScenariosRouter } from './scenarios.js';
 import { ScenarioConversations } from '../scenarios/conversations.js';
 import { replyComposer } from '../scenarios/first-reply.js';
 import { FormIntake } from '../scenarios/form-intake.js';
+import { factReader } from '../knowledge/facts.js';
 import { actionAllowance, activeScenarioLimit, monthlyActionLimit } from '../scenarios/limits.js';
 import { createScenarioRuntime, startScenarioSweep } from '../scenarios/runtime.js';
 import { scenariosEnabledFor, scenariosMode } from '../scenarios/switch.js';
@@ -1292,6 +1294,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         gateway: builderRuntime.gateway,
         callerOf: builderRuntime.caller,
         solutions: () => platformStores()?.builder ?? null,
+        facts: factReader(() => platformStores()?.facts ?? null),
       }),
       sendWithLinks: (userId, html, buttons) =>
         (deps.botService ?? telegramBotService).notifyWithLinks(userId, html, buttons),
@@ -1337,6 +1340,13 @@ export function createApiRouter(deps: ApiDeps): Router {
     }),
   };
   router.use(createFormIntakeRouter(forms));
+  router.use(
+    createAgentFactsRouter({
+      facts: () => platformStores()?.facts ?? null,
+      solutions: () => platformStores()?.builder ?? null,
+      enabledFor: (userId) => scenariosEnabledFor(userId),
+    }),
+  );
   router.use(
     createScenariosRouter({
       enabledFor: (userId) => scenariosEnabledFor(userId),
