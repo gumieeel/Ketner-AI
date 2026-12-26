@@ -15,6 +15,7 @@ import { opsMonitor } from '../ops/runtime.js';
 import type { FollowupTurn } from './followup-writer.js';
 import type { PersonalVerdict } from './personal-check.js';
 import { randomUUID } from 'node:crypto';
+import { withFacts, type FactSourceOf } from '../knowledge/facts.js';
 import type { ScenarioConversations } from '../scenarios/conversations.js';
 import { withNoTraining } from '../ai/no-training.js';
 import { leadNotifyOf } from './lead-notify.js';
@@ -176,6 +177,8 @@ export interface BotServiceDeps {
    * ответ посетителю её не ждёт, сбой записи заявку не теряет.
    */
   onLeadCreated?: (lead: BotLead) => Promise<void>;
+  /** Факты, подтверждённые владельцем (knowledge/facts.ts); не бросает. */
+  facts?: FactSourceOf;
   /** Сценарии в разговоре; оба вызова не бросают. */
   scenarios?: Pick<ScenarioConversations, 'before' | 'after'>;
   /**
@@ -1220,6 +1223,7 @@ export class BotService {
     personal = false,
     questions: readonly BotQuestion[] = [],
   ): Promise<BotAnswer> {
+    const facts = (await this.deps.facts?.(solution.ownerId, solution.id)) ?? [];
     const platform = this.deps.platform;
     if (platform && solution.bot && platform.enabled(solution.id)) {
       try {
@@ -1229,6 +1233,7 @@ export class BotService {
           version,
           config,
           bot: solution.bot,
+          ...(facts.length > 0 ? { facts } : {}),
           gatewayConversationId,
           ...trigger,
           messages,
@@ -1261,7 +1266,7 @@ export class BotService {
         caller,
         null,
         gatewayConversationId,
-        buildBotInstructions(config, solution.bot!, contactState, {
+        buildBotInstructions(withFacts(config, facts), solution.bot!, contactState, {
           strictTopic,
           personal,
           questions,

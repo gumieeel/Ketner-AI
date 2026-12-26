@@ -14,6 +14,7 @@ import { isToolConfig } from '../builder/types.js';
 import type { BuilderStore } from '../builder/store.js';
 import { callCost } from '../discovery/model-policy.js';
 import { runStructuredTask, type TaskCaller } from '../discovery/run-task.js';
+import { knowledgeWithFacts, type FactSourceOf } from '../knowledge/facts.js';
 import { draftProblems, DRAFT_KNOWLEDGE_CHARS, type DraftBusiness } from '../mail/draft-reply.js';
 import { clip, scriptOf } from '../mail/letter-text.js';
 import type { Letter } from '../mail/triage.js';
@@ -198,6 +199,7 @@ async function agentBusiness(
   solutions: Pick<BuilderStore, 'getSolution' | 'getVersion'>,
   userId: string,
   agentId: string,
+  factsOf?: FactSourceOf,
 ): Promise<DraftBusiness & { language: Language | null }> {
   const none = { name: '', purpose: '', knowledge: '', language: null };
   const agent = await solutions.getSolution(userId, agentId);
@@ -205,7 +207,9 @@ async function agentBusiness(
   const number = agent.activeVersion ?? agent.currentVersion;
   const version = await solutions.getVersion(userId, agentId, number);
   if (!version || isToolConfig(version.config)) return none;
-  const { name, purpose, knowledge, language } = version.config;
+  const { name, purpose, language } = version.config;
+  const facts = (await factsOf?.(userId, agentId)) ?? [];
+  const knowledge = knowledgeWithFacts(version.config.knowledge, facts, language);
   return { name: name || agent.name, purpose, knowledge, language };
 }
 
@@ -214,6 +218,7 @@ export function replyComposer(deps: {
   gateway: Pick<AIGateway, 'stream'>;
   callerOf: (userId: string) => TaskCaller | null;
   solutions: () => Pick<BuilderStore, 'getSolution' | 'getVersion'> | null;
+  facts?: FactSourceOf;
 }): ReplyDeps['composeReply'] {
   return async ({ userId, agentId, taskId, write, lead, language, allowModel }) => {
     let business: DraftBusiness = { name: '', purpose: '', knowledge: '' };
@@ -222,7 +227,7 @@ export function replyComposer(deps: {
       const solutions = deps.solutions();
       const caller = deps.callerOf(userId);
       if (solutions) {
-        const found = await agentBusiness(solutions, userId, agentId);
+        const found = await agentBusiness(solutions, userId, agentId, deps.facts);
         business = found;
         speaks = found.language ?? language;
       }

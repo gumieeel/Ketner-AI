@@ -97,6 +97,11 @@ const conversationSchema = z.object({
     .array(z.object({ label: z.string(), options: z.array(z.string()).optional() }))
     .min(1)
     .optional(),
+  /** Факты и правила, подтверждённые владельцем (knowledge/facts.ts). */
+  facts: z
+    .array(z.object({ kind: z.enum(['fact', 'rule']), text: z.string().max(300) }))
+    .min(1)
+    .optional(),
   criteria: z.array(z.string().min(1).max(300)).min(1).max(5),
   /** Строгие условия к последнему ответу: регулярные выражения без учёта регистра. */
   expect: z
@@ -383,6 +388,7 @@ export async function runConversation(
     balanceUsd: () => 50,
     owner: (id) => (id === owner.userId ? owner : null),
     now,
+    ...(item.facts ? { facts: async () => item.facts! } : {}),
     ...(item.questions
       ? {
           scenarios: {

@@ -86,6 +86,7 @@ import {
   isBusinessChat,
 } from '../builder/owner-takeover.js';
 import { buildInbox } from '../builder/inbox.js';
+import { factReader } from '../knowledge/facts.js';
 import type { BusinessFollowups } from '../telegram/business-followups.js';
 import { followupAnswer } from '../telegram/followup-notice.js';
 import { BuilderService, CHAT_HISTORY, type BuilderCaller } from '../builder/service.js';
@@ -287,6 +288,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       gateway,
       allowance,
       // Запуск ИИ-агента для клиентов — при активном тарифе со свободным местом (BUILDER_V1, 8).
+      facts: factReader(() => stores()?.facts ?? null),
       launchTier: { enforced: tierEnforced, tierOf: (userId) => tiers.tierOf(userId) },
       ...(deps.onSolutionDeleted ? { onSolutionDeleted: deps.onSolutionDeleted } : {}),
       ...(deps.autoCheckDelayMs !== undefined
@@ -332,6 +334,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       ...(journal ? { journal } : {}),
       ...(deps.tierUsage ? { tierUsage: deps.tierUsage } : {}),
       ...(deps.onLeadCreated ? { onLeadCreated: deps.onLeadCreated } : {}),
+      facts: factReader(() => stores()?.facts ?? null),
       ...(deps.scenarios ? { scenarios: deps.scenarios } : {}),
       ...(deps.onConversationDeleted ? { onConversationDeleted: deps.onConversationDeleted } : {}),
       ...(ready.counters && (deps.mailer || deps.ownerTelegram)
@@ -455,6 +458,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       enabled: () => mailInboxEnabled(),
       allowed: mailInboxEnabledFor,
       styleOf: (userId) => mailStyleStore.of(userId),
+      facts: factReader(() => stores()?.facts ?? null),
       tierAlert: (userId, decision) => tierAlerts.check(userId, decision),
       costAlert: (block) => costAlerts.notify(block),
     });

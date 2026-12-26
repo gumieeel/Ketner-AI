@@ -33,6 +33,7 @@ import { ACTIONS, approvalRequirement, isActionId, type ApprovalPolicy } from '.
 import type { Language } from '../types.js';
 import { PlatformUnavailableError } from './bot-platform-error.js';
 import { buildBotInstructions, type BotQuestion } from './bot-prompt.js';
+import { withFacts, type KnownFact } from '../knowledge/facts.js';
 import type { ContactState } from './contact-policy.js';
 import type { BuilderCaller } from './service.js';
 import type { AssistantConfig, BotSettings } from './types.js';
@@ -57,6 +58,8 @@ export interface BotAgentInput {
   version: number;
   config: AssistantConfig;
   bot: BotSettings;
+  /** Факты, подтверждённые владельцем (knowledge/facts.ts); в снимок спецификации не входят. */
+  facts?: readonly KnownFact[];
   /** Диалог в учёте шлюза — тот же, что у прежнего пути (`bot:<id>` или `bot:preview:<id>`). */
   gatewayConversationId: string;
   triggerKind: TriggerKind;
@@ -315,7 +318,7 @@ export class BotAgentRuntime {
   }
 
   async answer(input: BotAgentInput): Promise<BotAgentAnswer> {
-    const { caller, config, bot } = input;
+    const { caller, config, bot, facts = [] } = input;
     const language = config.language;
     const legacySpec = agentSpecFromLegacy({ template: 'customer_bot', config, bot });
     // Агент-работник: его действия — в списке разрешённых этого прогона (снимок спецификации
@@ -383,7 +386,7 @@ export class BotAgentRuntime {
       assistant: {
         id: input.solutionId,
         instructions:
-          buildBotInstructions(config, bot, input.contactState, {
+          buildBotInstructions(withFacts(config, facts), bot, input.contactState, {
             strictTopic: input.strictTopic === true,
             personal: input.personal === true,
             ...(input.questions ? { questions: input.questions } : {}),
@@ -400,7 +403,8 @@ export class BotAgentRuntime {
     const lastQuestion =
       [...input.messages].reverse().find((message) => message.role === 'user')?.content ?? '';
     const tools = [
-      ...botTools(config, bot, lastQuestion, input.personal === true),
+      // Поиск видит все факты, и те, что в промпт не поместились.
+      ...botTools(withFacts(config, facts, Infinity), bot, lastQuestion, input.personal === true),
       ...(worker?.tools ?? []),
     ].filter((tool) => authorize(tool.action).allowed);
     const limits: LoopLimits = {
