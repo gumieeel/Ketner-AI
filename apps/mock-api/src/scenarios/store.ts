@@ -13,6 +13,7 @@
  *   `waiting_owner` с `decided_at` (`isPermitted`): после обрыва видно, могло ли оно выполниться.
  */
 
+import { clip } from '../mail/letter-text.js';
 import { newDraftId } from '../builder/draft-mode.js';
 import type { SqlRunner } from '../code/postgres-driver.js';
 import type { ActionId } from '../platform/risk.js';
@@ -119,6 +120,26 @@ export interface AiAction {
 /** Разрешено, но ещё не начато: владелец согласился или действие отложено до повтора. */
 export const isPermitted = (action: Pick<AiAction, 'status' | 'decidedAt'>): boolean =>
   action.status === 'waiting_owner' && action.decidedAt !== null;
+
+/** Больше `ai_actions` не примет (8192 байта текстом jsonb, а он с пробелами). */
+const DETAILS_BYTES = 7_500;
+
+/**
+ * Подробности для журнала. Длинная заявка кириллицей в предел не помещается — длинные тексты
+ * сокращаются, пока не поместится всё; `clipped` — запись не дословная.
+ */
+export function detailsJson(details: Record<string, unknown>): string {
+  const whole = JSON.stringify(details);
+  if (Buffer.byteLength(whole) <= DETAILS_BYTES) return whole;
+  let short = whole;
+  for (const max of [600, 300, 150, 70, 30]) {
+    short = JSON.stringify({ ...details, clipped: true }, (_key, value: unknown) =>
+      typeof value === 'string' ? clip(value, max) : value,
+    );
+    if (Buffer.byteLength(short) <= DETAILS_BYTES) break;
+  }
+  return short;
+}
 
 /** Чем закончилось действие. */
 export interface ActionOutcome {
@@ -707,7 +728,7 @@ export class ScenarioStore {
         input.action,
         run.mode === 'trial',
         input.decisionUntil ? 'waiting_owner' : 'running',
-        JSON.stringify(input.details),
+        detailsJson(input.details),
         input.decisionUntil ?? null,
         this.at(),
       ],
@@ -740,7 +761,7 @@ export class ScenarioStore {
       [
         id,
         outcome.status,
-        outcome.details ? JSON.stringify(outcome.details) : null,
+        outcome.details ? detailsJson(outcome.details) : null,
         outcome.targetUrl ?? null,
         outcome.targetRef ?? null,
         outcome.undo?.kind ?? 'none',
@@ -783,7 +804,7 @@ export class ScenarioStore {
     await this.sql.query(
       `UPDATE ai_actions SET details = details || $2::text::jsonb, updated_at = $3::timestamptz
         WHERE id = $1 AND status = 'running' AND scenario_id IS NOT NULL`,
-      [id, JSON.stringify(details), this.at()],
+      [id, detailsJson(details), this.at()],
     );
   }
 

@@ -366,7 +366,9 @@ async function removeRow(deps: UndoDeps, userId: string, action: AiAction): Prom
 /** Можно ли сейчас отменить — для кнопки в журнале. */
 export function undoable(action: AiAction, now: number): boolean {
   return (
-    (action.action === 'sheet.append_row' || action.action === 'record.create_external') &&
+    // Сокращённую запись со строкой таблицы не сверить: не знаем, меняли ли её.
+    ((action.action === 'sheet.append_row' && action.details.clipped !== true) ||
+      action.action === 'record.create_external') &&
     action.status === 'done' &&
     action.undo !== 'none' &&
     action.undoUntil !== null &&
