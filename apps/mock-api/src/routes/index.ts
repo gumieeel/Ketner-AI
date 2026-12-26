@@ -55,10 +55,14 @@ import {
   googleTemplateConnections as defaultGoogleTemplateConnections,
   amocrmStateStore as defaultAmocrmStateStore,
   amocrmConnections as defaultAmocrmConnections,
+  bitrix24Store as defaultBitrix24Store,
 } from '../store/index.js';
 import type { AmocrmConnections } from '../n8n/amocrm-connections.js';
 import type { AmocrmOAuthSettings } from '../n8n/amocrm-oauth.js';
 import { createAmocrmIntegrationRouter } from './amocrm-integration.js';
+import type { Bitrix24Store } from '../bitrix24/store.js';
+import { bitrix24EnabledFor } from '../bitrix24/switch.js';
+import { createBitrix24Router } from './bitrix24.js';
 import { startAmocrmRefreshSweep } from '../n8n/amocrm-runtime.js';
 import { amocrmTemplateEnabledFor } from '../n8n/amocrm-switch.js';
 import type { GoogleTemplatesStateStore } from '../n8n/google-state-store.js';
@@ -293,6 +297,12 @@ export interface ApiDeps {
     n8nConfigured?: () => boolean;
     fetchImpl?: typeof fetch;
     now?: () => number;
+  };
+  /** Подключение Bitrix24 для сценариев (docs/BITRIX24.md); в тестах — своё. */
+  bitrix24?: {
+    store: Bitrix24Store;
+    enabledFor: (userId: string) => boolean;
+    fetchImpl?: typeof fetch;
   };
   /** Запросы к Bot API Telegram для ботов владельцев; в тестах подменяется. */
   telegramChannelFetch?: typeof fetch;
@@ -899,10 +909,16 @@ export function createApiRouter(deps: ApiDeps): Router {
   }
   // Внешние сервисы аккаунта для места в тарифе: один аккаунт Google — одно место, Таблица и шаблоны
   // на нём — тоже одно (docs/N8N_GOOGLE_TEMPLATES.md, 1.3); Notion — своё место.
-  // amoCRM — своё место (docs/N8N_AMOCRM.md, 0); считается вместе с Notion во всех разделах.
+  // amoCRM или Bitrix24 — своё место (docs/N8N_AMOCRM.md, 0; docs/BITRIX24.md, 2); считается вместе с
+  // Notion во всех разделах.
+  const bitrix24 = deps.bitrix24 ?? {
+    store: defaultBitrix24Store,
+    enabledFor: (userId: string) => bitrix24EnabledFor(userId) && scenariosEnabledFor(userId),
+  };
+  const crmServicesOf = (userId: string) =>
+    (n8nDeps.store.activeOf(userId, 'amocrm') ? 1 : 0) + (bitrix24.store.activeOf(userId) ? 1 : 0);
   const notionServicesOf = (userId: string) =>
-    (n8nDeps.store.activeOf(userId, 'notion') ? 1 : 0) +
-    (n8nDeps.store.activeOf(userId, 'amocrm') ? 1 : 0);
+    (n8nDeps.store.activeOf(userId, 'notion') ? 1 : 0) + crmServicesOf(userId);
   const sheetsSubOf = (userId: string) => {
     const connection = activeGoogleStore.get(userId);
     return connection && connection.status !== 'disconnected' ? connection.googleSub : null;
@@ -968,7 +984,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         tierOf: (userId) => activeAccountTiers.tierOf(userId),
         otherServices: (userId) =>
           googleAccountsOf(userId).length +
-          (n8nDeps.store.activeOf(userId, 'amocrm') ? 1 : 0) +
+          crmServicesOf(userId) +
           (deps.otherExternalServices?.(userId) ?? 0),
       },
     }),
@@ -983,6 +999,22 @@ export function createApiRouter(deps: ApiDeps): Router {
         connections: defaultAmocrmConnections,
       }),
       ...(n8nDeps.templates ? { templates: n8nDeps.templates } : {}),
+      otherCrm: (userId) => bitrix24.store.activeOf(userId) !== undefined,
+      tiers: {
+        enforced: tierEnforced,
+        tierOf: (userId) => activeAccountTiers.tierOf(userId),
+        servicesUsed: (userId) =>
+          notionServicesOf(userId) +
+          googleAccountsOf(userId).length +
+          (deps.otherExternalServices?.(userId) ?? 0),
+      },
+    }),
+  );
+  // Подключение Bitrix24 для сценариев: выключатель `BITRIX24` (bitrix24/switch.ts); иначе 503.
+  router.use(
+    createBitrix24Router({
+      ...bitrix24,
+      otherCrm: (userId) => n8nDeps.store.activeOf(userId, 'amocrm') !== undefined,
       tiers: {
         enforced: tierEnforced,
         tierOf: (userId) => activeAccountTiers.tierOf(userId),

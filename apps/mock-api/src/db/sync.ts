@@ -26,6 +26,7 @@ import {
   telegramChatStore,
   whatsappChannelStore,
   whatsappChatStore,
+  bitrix24Store,
   integrationConnectionStore,
   automationDeploymentStore,
   notionStateStore,
@@ -35,6 +36,7 @@ import {
 import { attachGoogleStores } from '../google/db.js';
 import { attachTelegramChannelStore } from '../telegram-channel/db.js';
 import { attachWhatsAppChannelStore } from '../whatsapp-channel/db.js';
+import { attachBitrix24Store } from '../bitrix24/store.js';
 import { attachIntegrationConnectionStore, sqlPurgeQueue } from '../n8n/db.js';
 import { setN8nPurgeQueue, startN8nPurgeSweep } from '../n8n/runtime.js';
 import { n8nSchemaInMigrations } from '../n8n/switch.js';
@@ -1200,6 +1202,12 @@ export async function initDatabaseSync(): Promise<boolean> {
         whatsappChatStore.attachSql(codeRunner);
       } catch (error) {
         console.error('❌ [db] Каналы WhatsApp не загружены из PostgreSQL:', error);
+      }
+      // Подключения Bitrix24 — таблица из миграции 0031.
+      try {
+        await attachBitrix24Store(codeRunner, bitrix24Store);
+      } catch (error) {
+        console.error('❌ [db] Подключения Bitrix24 не загружены из PostgreSQL:', error);
       }
       // Подключения шаблонов n8n — таблицы из миграции 0018; до её одобрения раздел закрыт.
       if (n8nSchemaInMigrations()) {

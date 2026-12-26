@@ -172,6 +172,7 @@ export async function runEraseAccount(
     payments: { sql: () => deps.sql },
     mail: { sql: () => deps.sql, styles: mailStyles },
     scenarios: { sql: () => deps.sql },
+    bitrix24: { sql: () => deps.sql, store: null },
   });
 
   const report = args.confirm

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTierEnforcedForTests } from '../billing/tier-usage.js';
+import { createBitrix24Store } from '../bitrix24/store.js';
 import { createIntegrationConnectionStore } from '../n8n/connection-store.js';
 import { createAmocrmConnections } from '../n8n/amocrm-connections.js';
 import { createNotionConnections } from '../n8n/notion-connections.js';
@@ -62,6 +63,7 @@ async function setup(t: test.TestContext, options: { settings?: boolean } = {}) 
     fetchImpl: notion.fetchImpl,
     log: () => {},
   });
+  const bitrix24 = createBitrix24Store({ secret: 'route-test-secret-0123456789abcdef' });
   const originalWarn = console.warn;
   console.warn = () => {};
   const server = await startTestServer(
@@ -76,6 +78,7 @@ async function setup(t: test.TestContext, options: { settings?: boolean } = {}) 
         fetchImpl: notion.fetchImpl,
       },
       amocrm: { states, connections, settings, n8nConfigured: () => true, fetchImpl },
+      bitrix24: { store: bitrix24, enabledFor: () => true },
     },
   );
   t.after(async () => {
@@ -83,7 +86,7 @@ async function setup(t: test.TestContext, options: { settings?: boolean } = {}) 
     setAmocrmPilotForTests(null);
     await server.close();
   });
-  return { server, amocrm, requests, store, n8n };
+  return { server, amocrm, requests, store, n8n, bitrix24 };
 }
 
 async function signup(server: TestServer, pilot = true): Promise<AuthSession> {
@@ -241,4 +244,18 @@ test('хук отключения: всегда 200, без подробност
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true });
   assert.equal(store.allActive('amocrm').length, 0);
+});
+
+test('одна CRM: с подключённым Bitrix24 amoCRM не подключается', async (t) => {
+  const { server, bitrix24 } = await setup(t);
+  const session = await signup(server);
+  await bitrix24.connect(session.user.id, {
+    host: 'firma.bitrix24.kz',
+    userId: '7',
+    code: 'abc123def456ghi7',
+  });
+  const refused = await call(server, session, 'POST', '/start', {});
+  assert.equal(refused.status, 409);
+  await bitrix24.disconnect(session.user.id);
+  assert.equal((await call(server, session, 'POST', '/start', {})).status, 200);
 });

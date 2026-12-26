@@ -132,6 +132,8 @@ export interface AppDeps {
   googleTemplates?: ApiDeps['googleTemplates'];
   /** Подключение amoCRM для шаблона «Заявка → amoCRM» (docs/N8N_AMOCRM.md); в тестах — своё. */
   amocrm?: ApiDeps['amocrm'];
+  /** Подключение Bitrix24 для сценариев (docs/BITRIX24.md); в тестах — своё. */
+  bitrix24?: ApiDeps['bitrix24'];
   /** Запросы к Bot API Telegram для ботов владельцев; в тестах подменяется. */
   telegramChannelFetch?: typeof fetch;
   /** Чаты клиентов в каналах Telegram; в тестах — в памяти. */
