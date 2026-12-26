@@ -82,7 +82,7 @@ import {
 import { startDraftSweep } from '../builder/draft-mode.js';
 import { startWorkerSweep } from '../builder/worker/runtime.js';
 import { PostgresBookingStore, type Booking } from '../builder/worker/store.js';
-import { agentWorkerEnabledForAnyone } from '../builder/worker/worker-switch.js';
+import { agentWorkerAccess, agentWorkerEnabledForAnyone } from '../builder/worker/worker-switch.js';
 import { providerOf, type N8nDelivery } from '../n8n/delivery.js';
 import type { AutomationDeploymentStore } from '../n8n/deployment-store.js';
 import type { Deployments } from '../n8n/deployments.js';
@@ -117,6 +117,10 @@ import { channelWebhookUrl, createTelegramChannelRouter } from './telegram-chann
 import { createMailAccountsRouter } from './mail-accounts.js';
 import { createFormIntakeRouter, type FormRoutesDeps } from './scenario-forms.js';
 import { createAgentFactsRouter } from './agent-facts.js';
+import { createAltegioClient } from '../booking-systems/altegio.js';
+import { createRequestQueue } from '../booking-systems/queue.js';
+import { bookingSystemsEnabledFor } from '../booking-systems/switch.js';
+import { createBookingSystemsRouter } from './booking-systems.js';
 import { createScenariosRouter } from './scenarios.js';
 import { ScenarioConversations } from '../scenarios/conversations.js';
 import { readWorkerSettings } from '../builder/worker/settings.js';
@@ -1573,6 +1577,18 @@ export function createApiRouter(deps: ApiDeps): Router {
       facts: () => platformStores()?.facts ?? null,
       solutions: () => platformStores()?.builder ?? null,
       enabledFor: (userId) => scenariosEnabledFor(userId),
+    }),
+  );
+  // Запись в систему бизнеса: выключатель `BOOKING_SYSTEMS` и тот же тариф, что у записи клиентов.
+  router.use(
+    createBookingSystemsRouter({
+      store: () => platformStores()?.bookingConnections ?? null,
+      solutions: () => platformStores()?.builder ?? null,
+      client: createAltegioClient({ queue: createRequestQueue() }),
+      access: (userId) =>
+        bookingSystemsEnabledFor(userId)
+          ? agentWorkerAccess(userId, (id) => activeAccountTiers.tierOf(id))
+          : 'off',
     }),
   );
   router.use(

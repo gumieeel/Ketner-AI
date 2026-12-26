@@ -23,6 +23,7 @@ import {
   type FollowupStore,
 } from '../telegram/followup-store.js';
 import { config } from '../config.js';
+import { BookingConnectionStore } from '../booking-systems/store.js';
 import { FactStore } from '../knowledge/facts.js';
 import { FormHookStore } from '../scenarios/form-hooks.js';
 import { ScenarioStore } from '../scenarios/store.js';
@@ -123,6 +124,8 @@ export interface DiscoveryStores {
   formHooks?: FormHookStore;
   /** «Что знает агент» — таблица 0030. Только в Postgres. */
   facts?: FactStore;
+  /** Подключения к системам записи бизнеса — таблица 0032. Только в Postgres. */
+  bookingConnections?: BookingConnectionStore;
 }
 
 let databaseExpected = false;
@@ -159,6 +162,11 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
     ...(transaction
       ? {
           bookings: new PostgresBookingStore(runner, transaction),
+          bookingConnections: new BookingConnectionStore(
+            runner,
+            transaction,
+            config.betterAuthSecret,
+          ),
           bookingJournal: new PostgresDeliveryJournal(runner, BOOKING_SYNC),
           reminderJournal: new PostgresDeliveryJournal(runner, BOOKING_REMIND),
         }
