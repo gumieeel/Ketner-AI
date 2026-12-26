@@ -355,3 +355,15 @@ test('«Разбор сайта»: правила по фактам, у кажд
   );
   assert.deepEqual(siteReview([], [], 'medical', 'ru'), []);
 });
+
+test('Виджет записи: адреса форм YCLIENTS и Altegio узнаются в скрипте, iframe и ссылке', () => {
+  const widgets = (html: string) =>
+    extractFacts(html, '/')
+      .filter((fact) => fact.kind === 'booking_widget')
+      .map((fact) => fact.value);
+  assert.deepEqual(widgets('<script src="https://w123.alteg.io/widgetJS"></script>'), ['Altegio']);
+  assert.deepEqual(widgets('<iframe src="https://n123.alteg.io/"></iframe>'), ['Altegio']);
+  assert.deepEqual(widgets('<a href="https://n123.alteg.io/">Запись</a>'), ['Altegio']);
+  assert.deepEqual(widgets('<a href="https://n123.yclients.ru/">Запись</a>'), ['YCLIENTS']);
+  assert.deepEqual(widgets('<a href="https://salteg.io/">Другой сайт</a>'), []);
+});
