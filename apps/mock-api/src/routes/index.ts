@@ -115,7 +115,9 @@ import { createFormIntakeRouter, type FormRoutesDeps } from './scenario-forms.js
 import { createAgentFactsRouter } from './agent-facts.js';
 import { createScenariosRouter } from './scenarios.js';
 import { ScenarioConversations } from '../scenarios/conversations.js';
-import { dayCounts, ownerTimeZone } from '../scenarios/day-counts.js';
+import { readWorkerSettings } from '../builder/worker/settings.js';
+import { BusinessEvents } from '../scenarios/business-events.js';
+import { bookingTimeZone, dayCounts, ownerTimeZone } from '../scenarios/day-counts.js';
 import { enableScenario } from '../scenarios/enable.js';
 import { ScenarioSchedule } from '../scenarios/schedule.js';
 import { replyComposer } from '../scenarios/first-reply.js';
@@ -1119,6 +1121,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     },
   });
   let conversations: ScenarioConversations | null = null;
+  let events: BusinessEvents | null = null;
   let learn: ((edit: OwnerEdit) => Promise<void>) | null = null;
   // Builder (этап 6): помощники и боты для клиентов — после входа, за тем же флагом. Один runtime
   // на оба роутера: кабинет владельца (/solutions) и публичная страница бота (/b).
@@ -1154,6 +1157,7 @@ export function createApiRouter(deps: ApiDeps): Router {
           decisionRequestText(request, `${siteUrl()}/solutions/${request.solutionId}#bookings`),
         );
       },
+      onBooked: async (booking) => events?.booked(booking),
       // Таблица цен (5.4): токен подключения Google Таблицы (`drive.file`, только выбранные файлы).
       catalogToken: (userId) => sheetsDelivery.pickerToken(userId),
       // Тексты о записи пишет Ketner, а не владелец: первый в личном чате — с подписью ИИ.
@@ -1186,6 +1190,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       lead: async (lead) => conversations?.lead(lead),
     },
     learn: async (edit) => learn?.(edit),
+    onLetter: async (letter, triage) => events?.letter(letter, triage),
     // Заявка: Google Таблица и шаблоны n8n — независимо, в фоне; каждый сам пишет сбои в лог.
     onLeadCreated: async (lead) => {
       await Promise.allSettled([
@@ -1327,6 +1332,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     siteUrl,
     leadChat: (userId, agentId) => leadChatUrl(userId, agentId) !== null,
     schedule: () => schedule,
+    visits: () => visits,
     ...(deps.googleFetch ? { fetchImpl: deps.googleFetch } : {}),
   });
   const actionLimitOf = (userId: string) =>
@@ -1358,6 +1364,15 @@ export function createApiRouter(deps: ApiDeps): Router {
       inbox: inboxOf,
     }),
   });
+  const visits = new BusinessEvents({
+    store: scenarios.store,
+    runner: scenarios.runner,
+    enabledFor: scenariosEnabledFor,
+    allowed: scenarioAllowed,
+    timeZoneOf: async (userId, agentId) =>
+      bookingTimeZone(await platformStores()?.builder.getSolution(userId, agentId)),
+  });
+  events = visits;
   startScenarioSweep(scenarios);
   conversations = new ScenarioConversations({
     store: scenarios.store,
@@ -1416,13 +1431,27 @@ export function createApiRouter(deps: ApiDeps): Router {
         ),
       google_sheet: (userId) =>
         sheetsDelivery.available(userId) && activeGoogleStore.get(userId)?.status === 'connected',
+      mailbox: async (userId, agentId) =>
+        ((await platformStores()?.mail?.accountsOf(userId)) ?? []).some(
+          ({ status, solutionId }) =>
+            status === 'connected' && (solutionId === null || solutionId === agentId),
+        ),
+      booking: async (userId, agentId) => {
+        const agent = await platformStores()?.builder.getSolution(userId, agentId);
+        return (
+          agent?.status === 'active' && readWorkerSettings(agent.bot?.worker)?.enabled === true
+        );
+      },
       crm: (userId) => n8nDeps.store.activeOf(userId, 'amocrm')?.status === 'connected',
       owner_notice: (userId) =>
         scenarioNotice.telegram!.canNotify(userId) ||
         (scenarioNotice.mailer?.kind !== 'none' && scenarioNotice.ownerEmail(userId) !== null),
     },
     // amoCRM для всех ждёт публичной интеграции (docs/N8N_AMOCRM.md, 1).
-    openTo: (userId, connection) => connection !== 'crm' || amocrmTemplateEnabledFor(userId),
+    openTo: (userId, connection) =>
+      connection === 'crm'
+        ? amocrmTemplateEnabledFor(userId)
+        : connection !== 'mailbox' || mailInboxEnabledFor(userId),
     actionLimitOf,
     limitOf: (userId) =>
       activeScenarioLimit(activeAccountTiers.tierOf(userId), { enforced: tierEnforced() }),

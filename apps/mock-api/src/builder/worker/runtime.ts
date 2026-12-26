@@ -127,6 +127,8 @@ export interface WorkerRuntimeDeps {
   notify?: (userId: string, notice: WorkerNotice) => Promise<void>;
   /** Решение владельца (6.1): письмо со ссылкой на «Записи» и Telegram с кнопками. */
   notifyDecision?: (userId: string, request: DecisionRequest) => Promise<void>;
+  /** Запись изменилась: сценарии «клиент записался» (scenarios/business-events.ts). Не бросает. */
+  onBooked?: (booking: Booking) => Promise<void>;
   /** Сообщение клиенту в Telegram или WhatsApp; нет — только строка в разговоре. */
   customers?: CustomerSender;
   /** Личный чат: готовый текст клиенту — владельцу в бот Ketner. Не ушло — исключение. */
@@ -354,6 +356,7 @@ export class WorkerRuntime {
       limits: { ip: this.ipLimiter, conversation: this.conversationLimiter },
       changed: (booking) => {
         this.sync.kick(booking);
+        void this.deps.onBooked?.(booking);
         if (channel === 'telegram_business') this.noteBooked(booking);
       },
       dailyCapReached: () => this.dailyCap(input.userId, input.solutionId, settings),
@@ -676,6 +679,7 @@ export class WorkerRuntime {
     if (outcome === 'confirmed') {
       const approval = `owner_approval:${booking.id}`;
       this.sync.kick(booking, approval);
+      if (change === 'create') void this.deps.onBooked?.(booking);
       if (change === 'reschedule' && previous) this.sync.kick(previous, approval);
     }
     const solution = await this.deps.solutions()?.getSolution(booking.userId, booking.solutionId);

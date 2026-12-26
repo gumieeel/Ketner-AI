@@ -17,6 +17,20 @@ export interface ScenarioErasureDeps {
 /** Сценарии первыми: идущий запуск уже не допишет действие со ссылкой на удалённый сценарий. */
 const DELETED = ['scenarios', 'inbound_hooks', 'ai_actions'] as const;
 
+/**
+ * Письмо или запись стирают — запуск по этому событию удаляется, а подробности его действий в журнале
+ * стираются (как при удалении разговора, builder/store.ts). `keys` — подзапрос с ключами событий.
+ */
+export const forgetEvents = (keys: string) => `
+  forgotten AS (SELECT id FROM scenario_runs WHERE user_id = $1 AND event_key IN (${keys})),
+  actions AS (
+    UPDATE ai_actions
+       SET details = '{}'::jsonb, target_url = NULL, target_ref = NULL, updated_at = now(),
+           status = CASE WHEN status = 'waiting_owner' THEN 'expired' ELSE status END
+     WHERE user_id = $1 AND run_id IN (SELECT id FROM forgotten)
+  )
+  DELETE FROM scenario_runs WHERE id IN (SELECT id FROM forgotten)`;
+
 export function registerScenarioErasure(registry: AccountErasure, deps: ScenarioErasureDeps): void {
   const count = async (userId: string) => {
     const sql = deps.sql();

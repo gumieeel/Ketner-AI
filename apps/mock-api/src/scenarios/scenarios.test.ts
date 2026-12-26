@@ -105,8 +105,16 @@ test('условия: числа сравниваются с числами, в�
   assert.deepEqual(when({ field: 'ask.budget', is: 'greater' }), ['schema']);
   assert.deepEqual(when({ field: 'ask.budget', is: 'present', value: 1 }), ['schema']);
 
-  const mail = loose(starterScenario('mail_leads'));
-  mail.steps[1]!.when = { field: 'kind.choice', is: 'equals', value: 'может быть' };
+  const steps = [
+    { key: 'kind', do: 'decide', question: 'Срочно?', options: ['да', 'нет'] },
+    {
+      key: 'tell',
+      do: 'owner.notify',
+      include: ['event.name'],
+      when: { field: 'kind.choice', is: 'equals', value: 'может быть' },
+    },
+  ];
+  const mail = { schemaVersion: 1, name: 'Почта', event: { type: 'letter.received' }, steps };
   assert.deepEqual(codes(mail), ['bad_condition']);
 });
 
@@ -188,7 +196,11 @@ test('подключения: только нужные шагам, без по�
     'owner_notice',
   ]);
   assert.deepEqual(requiredConnections(starterScenario('day_summary')), ['owner_notice']);
-  assert.deepEqual(requiredConnections(starterScenario('mail_leads')), ['mailbox', 'google_sheet']);
+  assert.deepEqual(requiredConnections(starterScenario('mail_leads')), [
+    'mailbox',
+    'google_sheet',
+    'owner_notice',
+  ]);
 });
 
 test('фразы для владельца', () => {
@@ -231,7 +243,7 @@ test('фразы для владельца', () => {
     'Если «Бюджет» больше 100000: срочно сообщает вам: имя, контакт, Что нужно, Бюджет',
   );
   assert.equal(describeScenario(starterScenario('day_summary')).event, 'Каждый день в 19:00');
-  assert.equal(describeScenario(starterScenario('visit_reminder')).event, 'За 24 часа до визита');
+  assert.equal(describeScenario(starterScenario('visit_reminder')).event, 'За 2 часа до визита');
 });
 
 test('фразы есть у каждого события и шага на обоих языках, без технических слов', () => {

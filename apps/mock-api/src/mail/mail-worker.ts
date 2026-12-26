@@ -23,7 +23,7 @@ import type { Language } from '../types.js';
 import { draftReply, type DraftBusiness } from './draft-reply.js';
 import type { MailMessage, MailStore } from './mail-store.js';
 import type { MailStyle } from './style.js';
-import { triageLetter, type Letter } from './triage.js';
+import { triageLetter, type Letter, type MailTriage } from './triage.js';
 
 export const MAIL_WORKER_MS = 60_000;
 const LETTERS_PER_SWEEP = 500;
@@ -56,6 +56,8 @@ export interface MailWorkerDeps {
   /** Предупреждения владельцу об объёме тарифа и о пределе расходов: раз за период. */
   tierAlert?: (userId: string, decision: TierDecision) => Promise<unknown>;
   costAlert?: (block: CostBlock) => Promise<unknown>;
+  /** Письмо разобрано: сценарии «пришло письмо от клиента» (scenarios/business-events.ts). */
+  onTriaged?: (message: MailMessage, triage: MailTriage) => Promise<void>;
   now?: () => number;
 }
 
@@ -201,6 +203,7 @@ export class MailWorker {
     }));
     if (!(await store.finish(message.id, result.triage, draft))) return null;
     this.deps.tierUsage.noteCounted(message.userId);
+    await this.deps.onTriaged?.(message, result.triage);
     if (tierEnforced() && decision.tier) {
       this.tierAlert(message.userId, decide(decision.tier, decision.used + 1, decision.periodEnd));
     }

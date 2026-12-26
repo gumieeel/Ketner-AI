@@ -10,6 +10,7 @@
  * Имя и контакт клиента есть только в строке записи: ни в ошибки, ни в логи они не попадают.
  */
 
+import { forgetEvents } from '../../scenarios/erasure.js';
 import { randomBytes } from 'node:crypto';
 import type { SqlRunner } from '../../code/postgres-driver.js';
 import type { SqlTransaction } from '../../google/delivery-journal.js';
@@ -1376,6 +1377,10 @@ export class PostgresBookingStore implements BookingStore {
         if (refusal) return { ok: false, code: refusal } as const;
         // Ожидающего переноса здесь нет (decide_first), а новый не появится: перенос берёт ту же
         // блокировку решения. Прямой DELETE при нём отверг бы agent_bookings_pending_reschedule.
+        await tx.query(
+          `WITH ${forgetEvents(`VALUES ('booking:' || $2::text), ('visit:' || $2::text)`)}`,
+          [userId, id],
+        );
         await tx.query(`DELETE FROM agent_bookings WHERE id = $1 AND user_id = $2`, [id, userId]);
         return { ok: true } as const;
       });

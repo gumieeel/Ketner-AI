@@ -138,6 +138,7 @@ async function harness(options: Options = {}) {
   let delivery: Delivery | ((visitorId: string) => Delivery) = options.delivery ?? 'sent';
   const notices: WorkerNotice[] = [];
   const logs: string[] = [];
+  const booked: string[] = [];
   const runtime = new WorkerRuntime({
     bookings: () => bookings,
     journal: () => journal,
@@ -157,6 +158,9 @@ async function harness(options: Options = {}) {
     },
     notifyDecision: async (_user, request) => {
       requests.push(request);
+    },
+    onBooked: async (booking) => {
+      booked.push(`${booking.id}: ${booking.status}`);
     },
     ownerSends: async (_user, request) => {
       if (owner.fails) throw new Error('blocked');
@@ -181,6 +185,7 @@ async function harness(options: Options = {}) {
   const conversations = new Set<string>();
   return {
     runtime,
+    booked,
     bookings,
     journal,
     remindJournal,
@@ -1155,6 +1160,7 @@ test('create=owner: запрос держит время, владелец по�
   await h.runtime.drain();
   assert.equal(h.events().find((event) => event.id === id)?.status, 'confirmed');
   assert.deepEqual(authorizations(h, id), [`create=owner_approval:${id}`]);
+  assert.deepEqual(h.booked, [`${id}: confirmed`], 'сценарии узнают после решения, а не до');
   assert.deepEqual(
     h.sent.map((item) => [item.channel, item.visitorId]),
     [['telegram', 'tg:1']],

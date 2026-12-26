@@ -14,6 +14,7 @@
 import { createHash } from 'node:crypto';
 import { newDraftId } from '../builder/draft-mode.js';
 import type { SqlRunner } from '../code/postgres-driver.js';
+import { forgetEvents } from '../scenarios/erasure.js';
 import type { RequestCount } from '../platform/request-count.js';
 import { openToken, sealToken } from '../platform/token-crypto.js';
 import { cleanLetterText, clip } from './letter-text.js';
@@ -756,6 +757,9 @@ export class PostgresMailStore implements MailStore {
   }
 
   async eraseLeftover(userId: string) {
+    // Что из этих писем взяли сценарии. До писем: после стирания их уже не найти.
+    const letters = `SELECT 'letter:' || m.id FROM email_messages m, email_accounts a WHERE ${LEFTOVER}`;
+    await this.sql.query(`WITH ${forgetEvents(letters)}`, [userId]);
     const deleted = await this.sql.query(
       `DELETE FROM email_messages m USING email_accounts a
         WHERE ${LEFTOVER} AND m.triage_status <> 'done' RETURNING m.id`,
