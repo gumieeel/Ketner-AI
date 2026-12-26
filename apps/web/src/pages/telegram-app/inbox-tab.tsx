@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import { setBuilderAuthToken } from '@/features/builder/api';
 import { useTranslation } from '@/i18n';
 import { InboxFeed, InboxOpenProvider } from '@/pages/inbox/inbox-page';
+import { RecentActions } from '@/pages/scenarios/recent-actions';
 import { useMiniApp } from './shared';
 
 /**
  * «Входящие» в Mini App (docs/PRODUCT_V2.md, 3.3, шаг 3a-3): та же лента и те же кнопки, что на
  * сайте (`/inbox`). Запросы идут с токеном Mini App — тем же, что выдаёт вход на сайте; «Открыть
- * разговор» открывает кабинет агента на сайте во внешнем браузере.
+ * разговор» открывает кабинет агента на сайте во внешнем браузере. Сверху — решения, которых ждут
+ * сценарии (docs/CORE_V3.md, раздел 6); сценарии аккаунту не открыты — раздела нет.
  */
 export function InboxTab() {
   const { t } = useTranslation();
@@ -25,9 +27,16 @@ export function InboxTab() {
     <div>
       <p className="text-[14px] leading-5 text-muted">{t('tg.inboxLead')}</p>
       {ready ? (
-        <InboxOpenProvider open={(path) => void openSite(path)}>
-          <InboxFeed />
-        </InboxOpenProvider>
+        <>
+          <RecentActions
+            title="scenarios.journal.waiting"
+            waiting
+            open={(path) => void openSite(path)}
+          />
+          <InboxOpenProvider open={(path) => void openSite(path)}>
+            <InboxFeed />
+          </InboxOpenProvider>
+        </>
       ) : null}
     </div>
   );

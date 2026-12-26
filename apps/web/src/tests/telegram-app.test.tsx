@@ -679,6 +679,43 @@ describe('«Входящие» в Mini App (шаг 3a-3)', () => {
     expect(app.openLink).toHaveBeenCalledWith('https://ketner.org/solutions');
   });
 
+  it('решения сценариев — над лентой, с тем же токеном; «Показать все» открывает сайт', async () => {
+    setSiteFeatures({ discovery: true });
+    window.history.replaceState(null, '', '/tg?tab=inbox');
+    const app = fakeWebApp();
+    window.Telegram = { WebApp: app };
+    const waits = (id: string) => ({
+      id,
+      scenarioId: 'sc1',
+      action: 'sheet.append_row',
+      trial: false,
+      status: 'waiting_owner',
+      details: { columns: ['Имя'], cells: ['<b>Анна</b>'] },
+      targetUrl: null,
+      decisionUntil: null,
+      undo: null,
+      errorCode: null,
+      createdAt: '2026-12-24T10:00:00.000Z',
+    });
+    const calls = mockApi((url) => {
+      if (url === '/api/telegram/miniapp/session') return linkedSession(makeState());
+      if (url === '/api/solutions/inbox') return Response.json(feed([]));
+      if (url === '/api/scenarios/actions?waiting=1') {
+        return Response.json({ actions: ['ac1', 'ac2', 'ac3', 'ac4'].map(waits), next: null });
+      }
+      return undefined;
+    });
+    renderApp();
+    const section = await screen.findByRole('region', { name: 'Ждут вас' });
+    expect(within(section).getAllByRole('button', { name: 'Подтвердить' })).toHaveLength(3);
+    expect(section.querySelector('b')).toBeNull();
+    expect(calls.find((call) => call.url === '/api/scenarios/actions?waiting=1')?.auth).toBe(
+      'Bearer tok',
+    );
+    fireEvent.click(within(section).getByRole('button', { name: 'Показать все' }));
+    expect(app.openLink).toHaveBeenCalledWith('https://ketner.org/scenarios/journal?waiting=1');
+  });
+
   it('ссылка бота ?tab=inbox открывает вкладку сразу', async () => {
     setSiteFeatures({ discovery: true });
     window.history.replaceState(null, '', '/tg?tab=inbox');

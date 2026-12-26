@@ -4193,6 +4193,9 @@ export const ru = {
   'scenarios.action.why.crmUnpaid': 'amoCRM не оплачена: она не принимает новые сделки.',
   'scenarios.action.why.noteMissing':
     'Примечание к сделке не записалось. Добавьте его в amoCRM сами.',
+  'scenarios.week': 'За неделю: запусков {runs}, действий {done}',
+  'scenarios.week.failed': ', не получилось {failed}',
+  'scenarios.week.none': 'За неделю не срабатывал.',
 } as const;
 
 export type TranslationKey = keyof typeof ru;
