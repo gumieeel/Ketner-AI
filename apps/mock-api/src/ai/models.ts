@@ -85,7 +85,7 @@ export const MODELS: readonly ModelInfo[] = PUBLIC_MODEL_IDS.flatMap((id) => {
 });
 
 /** Бесплатные эндпоинты, которые отвечают на Free вместо Ketner Mini (ai/plan-substitute.ts). */
-export const FREE_TIER_MODEL_IDS: readonly string[] = ['nemotron-ultra', 'north-mini-code'];
+export const FREE_TIER_MODEL_IDS: readonly string[] = ['nemotron-super', 'nemotron-lightning'];
 
 export const FREE_TIER_MODELS: readonly ModelInfo[] = FREE_TIER_MODEL_IDS.flatMap((id) => {
   const entry = modelRegistry.get(id);

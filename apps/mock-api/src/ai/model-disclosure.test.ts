@@ -14,7 +14,6 @@ const KNOWN_DEVELOPERS = new Set([
   'Z.ai',
   'Alibaba (Qwen)',
   'NVIDIA',
-  'Cohere',
   'Moonshot AI',
   'MiniMax',
 ]);
@@ -53,7 +52,7 @@ test('прозрачность: каталог /api/meta отдаёт разра
   assert.equal(auto?.developer, undefined);
   assert.deepEqual(
     FREE_TIER_MODELS.map((model) => model.developer),
-    ['NVIDIA', 'Cohere'],
+    ['NVIDIA', 'NVIDIA'],
   );
 });
 

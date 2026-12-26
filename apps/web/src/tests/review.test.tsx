@@ -110,8 +110,8 @@ describe('проверка ответа другой моделью', () => {
             summary: 'Ответ верный.',
             issues: [],
             reviewer: {
-              modelId: 'nemotron-ultra',
-              modelName: 'Nemotron 3 Ultra',
+              modelId: 'nemotron-super',
+              modelName: 'Nemotron 3.5 Super VL',
               developer: 'NVIDIA',
             },
             createdAt: new Date().toISOString(),

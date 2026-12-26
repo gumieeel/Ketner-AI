@@ -94,7 +94,7 @@ test('вендоры: кто кэширует сам, кому нужны точ
   assert.equal(promptCachePolicy('anthropic/claude-opus-5.5').mode, 'explicit');
   assert.equal(promptCachePolicy('google/gemini-3.7-flash').mode, 'explicit-last');
   assert.equal(promptCachePolicy('openai/gpt-6.1-sol').mode, 'automatic');
-  assert.equal(promptCachePolicy('nvidia/nemotron-3-ultra-550b-a55b:free').mode, 'none');
+  assert.equal(promptCachePolicy('nvidia/nemotron-3.5-super-vl:free').mode, 'none');
 });
 
 test('окно истории сдвигается шагами: начало истории совпадает несколько ходов подряд', () => {
