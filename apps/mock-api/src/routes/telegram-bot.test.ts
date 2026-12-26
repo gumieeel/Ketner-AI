@@ -1854,6 +1854,36 @@ test('действие сценария ждёт владельца: кнопк�
   assert.match(String(h.bot.last('editMessageText')!.body.text), /Готово/);
 });
 
+test('«Запомнить?»: кнопки bf:, решает привязанный аккаунт; цена из настроек — без «Запомнить»', async (t) => {
+  const h = await harness();
+  t.after(() => h.server.close());
+  const { buyer } = await h.linkedBuyer(7982);
+  const id = 'bf' + 'a'.repeat(24);
+  const link = { text: 'Изменить', url: 'https://ketner.org/solutions/s1/knowledge' };
+  const buttons = async (remember: boolean) => {
+    await h.bot.notifyFactProposal(buyer.user.id, 'Запомнить?', id, { remember, link });
+    const markup = h.bot.last('sendMessage')!.body.reply_markup as {
+      inline_keyboard: Array<Array<{ callback_data?: string; url?: string }>>;
+    };
+    return markup.inline_keyboard.flat().map((button) => button.callback_data ?? button.url);
+  };
+  assert.deepEqual(await buttons(true), [`bf:y:${id}`, `bf:n:${id}`, link.url]);
+  assert.deepEqual(await buttons(false), [link.url, `bf:n:${id}`]);
+
+  const decisions: Array<[string, string, boolean]> = [];
+  h.bot.attachBookingDecisions({ decide: async () => assert.fail('это не запись') });
+  h.bot.attachFactDecisions({
+    decide: async (...args) => {
+      decisions.push(args);
+      return { ok: true, message: '✅ Запомнил' };
+    },
+  });
+  await h.callback(1234567, `bf:y:${id}`);
+  assert.deepEqual(decisions, [], 'чат не привязан');
+  await h.callback(7982, `bf:n:${id}`);
+  assert.deepEqual(decisions, [[buyer.user.id, id, false]]);
+});
+
 test('«Черновик»: кнопки в боте Ketner, «Исправить» — ответом на вопрос бота, решает только владелец', async (t) => {
   const h = await harness();
   t.after(() => h.server.close());

@@ -112,6 +112,70 @@ export class FactStore {
     return row ? toFact(row) : 'exists';
   }
 
+  /**
+   * ИИ заметил новое в словах владельца. То же самое уже ждёт, действует или отклонено — `null`.
+   * Прежнее предложение на замену того же факта устарело: остаётся последнее.
+   */
+  async propose(input: {
+    userId: string;
+    agentId: string;
+    kind: FactKind;
+    text: string;
+    source: FactSource;
+    ref: string;
+    replaces: string | null;
+  }): Promise<BusinessFact | null> {
+    const { userId, agentId, replaces } = input;
+    const [row] = await this.sql.query<Row>(
+      `INSERT INTO business_facts (id, user_id, agent_id, kind, text, status, source, source_ref, replaces)
+       VALUES ($1, $2, $3, $4, $5, 'proposed', $6, $7,
+               (SELECT id FROM business_facts
+                 WHERE id = $8 AND user_id = $2 AND agent_id = $3 AND status = 'active'))
+       ON CONFLICT (agent_id, lower(text)) WHERE status IN ('proposed', 'active', 'dismissed')
+       DO NOTHING RETURNING ${COLUMNS}`,
+      [
+        `bf${newDraftId().slice(2)}`,
+        userId,
+        agentId,
+        input.kind,
+        factText(input.text),
+        input.source,
+        input.ref.slice(0, 100),
+        replaces,
+      ],
+    );
+    if (!row) return null;
+    const fact = toFact(row);
+    if (fact.replaces) {
+      await this.sql.query(
+        `UPDATE business_facts SET status = 'replaced', decided_at = now(), updated_at = now()
+          WHERE replaces = $1 AND user_id = $2 AND agent_id = $3 AND status = 'proposed' AND id <> $4`,
+        [fact.replaces, userId, agentId, fact.id],
+      );
+    }
+    return fact;
+  }
+
+  /** Сколько предложений ИИ сделал владельцу с этого времени (и уже решённых). */
+  async proposedSince(userId: string, since: string): Promise<number> {
+    const [row] = await this.sql.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM business_facts
+        WHERE user_id = $1 AND created_at >= $2::timestamptz
+          AND source IN ('draft_edit', 'owner_reply', 'letter_edit')`,
+      [userId, since],
+    );
+    return row?.count ?? 0;
+  }
+
+  /** Чьё это предложение: кнопка в Telegram знает только его id. */
+  async agentOf(userId: string, id: string): Promise<string | null> {
+    const [row] = await this.sql.query<{ agent_id: string }>(
+      'SELECT agent_id FROM business_facts WHERE id = $1 AND user_id = $2',
+      [id, userId],
+    );
+    return row?.agent_id ?? null;
+  }
+
   /** «Изменить» у действующего факта. */
   async edit(userId: string, agentId: string, id: string, text: string): Promise<FactChange> {
     await this.dropUndecided(userId, agentId, id, text);

@@ -16,6 +16,7 @@ import type { FollowupTurn } from './followup-writer.js';
 import type { PersonalVerdict } from './personal-check.js';
 import { randomUUID } from 'node:crypto';
 import { withFacts, type FactSourceOf } from '../knowledge/facts.js';
+import type { OwnerEdit } from '../knowledge/learn.js';
 import type { ScenarioConversations } from '../scenarios/conversations.js';
 import { withNoTraining } from '../ai/no-training.js';
 import { leadNotifyOf } from './lead-notify.js';
@@ -179,6 +180,8 @@ export interface BotServiceDeps {
   onLeadCreated?: (lead: BotLead) => Promise<void>;
   /** Факты, подтверждённые владельцем (knowledge/facts.ts); не бросает. */
   facts?: FactSourceOf;
+  /** Владелец исправил черновик или ответил сам: что запомнить (knowledge/learn.ts); не бросает. */
+  learn?: (edit: OwnerEdit) => Promise<void>;
   /** Сценарии в разговоре; оба вызова не бросают. */
   scenarios?: Pick<ScenarioConversations, 'before' | 'after'>;
   /**
@@ -1658,6 +1661,7 @@ export class BotService {
     // Владелец ответил: следующее сообщение клиента — снова уведомление (с телефона владелец иначе
     // не узнал бы об ответе клиента в ближайшие 5 минут).
     this.alerted.delete(conversationId);
+    void this.learn(solution, message, { source: 'owner_reply', ref: messageId, draft: null });
     return {
       ok: true,
       message: { ...message, delivery },
@@ -2018,11 +2022,43 @@ export class BotService {
     if (delivery === 'sent' && isBusinessChat(conversation))
       await this.noteSalesReply(solution, conversation.id, content, offerContact);
     await this.closeOwnerMessage(solution, result.draft);
+    if (edited) {
+      void this.learn(solution, message, {
+        source: 'draft_edit',
+        ref: draftId,
+        draft: found.content,
+        questionId: found.questionMessageId,
+      });
+    }
     return {
       ok: true,
       message: delivery === 'in_chat' ? message : { ...message, delivery },
       draft: result.draft,
     };
+  }
+
+  /** В фоне: клиент ответ уже получил. Вопрос клиента нужен, чтобы понять, о чём ответ. */
+  private async learn(
+    solution: Solution,
+    said: BotMessage,
+    edit: Pick<OwnerEdit, 'source' | 'ref' | 'draft'> & { questionId?: string },
+  ): Promise<void> {
+    if (!this.deps.learn) return;
+    try {
+      const { questionId, ...from } = edit;
+      const history = await this.deps.store.botHistory(solution.id, said.conversationId, 30);
+      const asked = history.filter(({ role }) => role === 'user');
+      const question = asked.find(({ id }) => id === questionId) ?? asked.at(-1);
+      await this.deps.learn({
+        ...from,
+        userId: solution.ownerId,
+        agentId: solution.id,
+        question: question?.content ?? null,
+        owner: said.content,
+      });
+    } catch (error) {
+      console.error(`[learn] ${edit.ref}: ${error instanceof Error ? error.name : 'unknown'}`);
+    }
   }
 
   /** «Исправить» в Telegram: можно ли ещё (ждёт, срок не вышел). */

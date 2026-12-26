@@ -107,6 +107,18 @@ describe('Что знает агент', () => {
     ]);
   });
 
+  it('цена из настроек записи: вместо «Запомнить» — ссылка туда', async () => {
+    stubServer([fact('p1', 'Стрижка — 5 000', { status: 'proposed', settings: 'price' })]);
+    renderRoute('/solutions/b1/knowledge');
+    const offers = await section('Запомнить?');
+    expect(within(offers).getByRole('link', { name: 'Открыть настройки записи' })).toHaveAttribute(
+      'href',
+      '/solutions/b1#bookings',
+    );
+    expect(within(offers).queryByRole('button', { name: 'Запомнить' })).toBeNull();
+    expect(within(offers).getByRole('button', { name: 'Нет' })).toBeVisible();
+  });
+
   it('добавить правило, изменить и удалить; отказ сервера виден, текст не теряется', async () => {
     const { calls } = stubServer([fact('f1', 'Парковка во дворе')]);
     renderRoute('/solutions/b1/knowledge');

@@ -229,6 +229,17 @@ function FactRow({
           {t('knowledge.now', { text: replaced })}
         </p>
       ) : null}
+      {fact.settings ? (
+        <p className="mt-1 text-[14px] leading-6 text-muted">
+          {t(`knowledge.settings.${fact.settings}`)}{' '}
+          <Link
+            to={`/solutions/${encodeURIComponent(agentId)}#bookings`}
+            className="text-text underline underline-offset-4"
+          >
+            {t('knowledge.settings.booking')}
+          </Link>
+        </p>
+      ) : null}
       <p className="mt-1 text-[13px] text-muted">
         {t(`knowledge.source.${fact.source}`)} · {formatDateTime(fact.updatedAt, language)}
       </p>
@@ -238,7 +249,7 @@ function FactRow({
         </div>
       ) : null}
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        {proposed || draft !== null ? (
+        {(proposed && !fact.settings) || draft !== null ? (
           <Button
             size="sm"
             loading={busy}

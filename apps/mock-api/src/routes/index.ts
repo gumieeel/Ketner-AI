@@ -118,6 +118,8 @@ import { ScenarioConversations } from '../scenarios/conversations.js';
 import { replyComposer } from '../scenarios/first-reply.js';
 import { FormIntake } from '../scenarios/form-intake.js';
 import { factReader } from '../knowledge/facts.js';
+import { learnFromEdits, type OwnerEdit } from '../knowledge/learn.js';
+import { decideProposal, proposalHtml, proposalLinks } from '../knowledge/proposal-notice.js';
 import { actionAllowance, activeScenarioLimit, monthlyActionLimit } from '../scenarios/limits.js';
 import { createScenarioRuntime, startScenarioSweep } from '../scenarios/runtime.js';
 import { scenariosEnabledFor, scenariosMode } from '../scenarios/switch.js';
@@ -1111,6 +1113,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     },
   });
   let conversations: ScenarioConversations | null = null;
+  let learn: ((edit: OwnerEdit) => Promise<void>) | null = null;
   // Builder (этап 6): помощники и боты для клиентов — после входа, за тем же флагом. Один runtime
   // на оба роутера: кабинет владельца (/solutions) и публичная страница бота (/b).
   const builderRuntime = createBuilderRuntime({
@@ -1175,6 +1178,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       before: async (input) => conversations?.before(input) ?? [],
       after: async (input) => conversations?.after(input),
     },
+    learn: async (edit) => learn?.(edit),
     // Заявка: Google Таблица и шаблоны n8n — независимо, в фоне; каждый сам пишет сбои в лог.
     onLeadCreated: async (lead) => {
       await Promise.allSettled([
@@ -1323,6 +1327,24 @@ export function createApiRouter(deps: ApiDeps): Router {
     callerOf: builderRuntime.caller,
   });
   (deps.botService ?? telegramBotService).attachScenarioDecisions(scenarios);
+  // Правки владельца → «Запомнить?» (docs/CORE_V3.md, раздел 4).
+  learn = learnFromEdits({
+    store: () => platformStores()?.facts ?? null,
+    solutions: () => platformStores()?.builder ?? null,
+    enabledFor: (userId) => scenariosEnabledFor(userId),
+    gateway: builderRuntime.gateway,
+    callerOf: builderRuntime.caller,
+    notify: async (userId, notice) => {
+      const bot = deps.botService ?? telegramBotService;
+      if (!bot.canNotifyUser(userId)) return;
+      const links = proposalLinks(siteUrl(), notice);
+      await bot.notifyFactProposal(userId, proposalHtml(notice), notice.fact.id, links);
+    },
+  });
+  (deps.botService ?? telegramBotService).attachFactDecisions({
+    decide: (userId, factId, remember) =>
+      decideProposal(platformStores()?.facts ?? null, userId, factId, remember),
+  });
   const forms: FormRoutesDeps = {
     hooks: () => platformStores()?.formHooks ?? null,
     enabledFor: (userId) => scenariosEnabledFor(userId),

@@ -23,6 +23,7 @@
     "eval:personal": "tsx src/scripts/eval-personal.ts",
     "eval:followup": "tsx src/scripts/eval-followup.ts",
     "eval:ask": "tsx src/scripts/eval-ask.ts",
+    "eval:learn": "tsx src/scripts/eval-learn.ts",
     "eval:first-reply": "tsx src/scripts/eval-first-reply.ts",
     "eval:mail": "tsx src/scripts/eval-mail.ts",
     "eval:scenario": "tsx src/scripts/eval-scenario.ts",

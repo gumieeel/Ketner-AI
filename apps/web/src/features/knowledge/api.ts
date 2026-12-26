@@ -14,6 +14,8 @@ export interface AgentFact {
   source: 'draft_edit' | 'owner_reply' | 'letter_edit' | 'command' | 'manual';
   /** Факт, который это предложение заменит. */
   replaces: string | null;
+  /** За этим следят настройки записи: одного факта мало. */
+  settings?: 'price' | 'schedule' | null;
   createdAt: string;
   updatedAt: string;
 }
