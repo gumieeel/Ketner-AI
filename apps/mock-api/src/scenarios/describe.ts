@@ -19,6 +19,8 @@ import {
 
 export interface DescribedStep {
   key: string;
+  /** Вид шага из словаря (`ask`, `sheet.append_row`…). */
+  kind: ScenarioStep['do'];
   text: string;
   /** Спросит ли сценарий владельца перед этим шагом после включения. */
   asksOwner: boolean;
@@ -188,7 +190,7 @@ export function describeScenario(spec: ScenarioSpec, language: Language = 'ru'):
         ? `${describeCondition(step.when, name, language)}: ${/^(ИИ|AI) /.test(action) ? action : lowerFirst(action)}`
         : action;
       const approval = stepApproval(step, { standing: true, event: spec.event.type });
-      return { key: step.key, text, asksOwner: approval !== 'none' };
+      return { key: step.key, kind: step.do, text, asksOwner: approval !== 'none' };
     }),
   };
 }

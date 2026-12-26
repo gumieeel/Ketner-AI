@@ -19,7 +19,7 @@ import { z } from 'zod';
 import { sendError } from '../middleware/errors.js';
 import { undoable } from '../scenarios/actions.js';
 import { REQUEST_CHARS, withOwnerApproval } from '../scenarios/build.js';
-import type { ConnectionId } from '../scenarios/catalog.js';
+import { EVENTS, type ConnectionId } from '../scenarios/catalog.js';
 import { describeScenario } from '../scenarios/describe.js';
 import { parseScenario, requiredConnections, type ScenarioSpec } from '../scenarios/format.js';
 import { collectFields } from '../scenarios/plan.js';
@@ -55,6 +55,12 @@ export function scenarioView(spec: ScenarioSpec, language: Language) {
     spec,
     described: describeScenario(spec, language),
     connections: requiredConnections(spec),
+    // Что вписать в пример для пробы.
+    eventFields: Object.entries(EVENTS[spec.event.type].fields).map(([key, field]) => ({
+      key,
+      type: field.type,
+      label: field.label[language],
+    })),
   };
 }
 

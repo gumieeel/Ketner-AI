@@ -253,9 +253,14 @@ export async function callSolutions<T>(path: string, init: RequestInit = {}): Pr
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return callApi<T>(`/solutions${path}`, init);
+}
+
+/** Запрос к API от вошедшего пользователя; отказ — `DiscoveryApiError` с кодом. */
+export async function callApi<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}/solutions${path}`, {
+    response = await fetch(`${API_BASE}${path}`, {
       ...init,
       headers: headers(init.headers as Record<string, string> | undefined),
       credentials: 'include',
