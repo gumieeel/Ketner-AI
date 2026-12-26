@@ -414,7 +414,9 @@ export function stepApproval(
   if (isReadyReply(step, options.event)) return 'none';
   const action = STEP_ACTIONS[step.do];
   if (action === null) return 'none';
-  const wish = 'approval' in step ? step.approval : 'auto';
+  // Слова о визите пишет ИИ, а читает клиент: владелец одобряет их всегда, что бы ни стояло в шаге.
+  const always = isVisitMessage(step, options.event);
+  const wish = always ? 'owner' : 'approval' in step ? step.approval : 'auto';
   const policy: ApprovalPolicy = {
     alwaysApprove: wish === 'owner' ? [action] : [],
     standingPermissions: wish === 'auto' && options.standing ? [action] : [],
@@ -428,6 +430,16 @@ export function stepApproval(
  */
 export const isReadyReply = (step: Pick<ScenarioStep, 'do'>, event: EventType): boolean =>
   step.do === 'message.send' && event === 'form.submitted';
+
+export const VISIT_EVENTS = ['booking.created', 'booking.upcoming', 'booking.missed'] as const;
+export type VisitEvent = (typeof VISIT_EVENTS)[number];
+
+export const isVisitEvent = (event: EventType): event is VisitEvent =>
+  (VISIT_EVENTS as readonly EventType[]).includes(event);
+
+/** Сообщение о визите: пишет ИИ, одобряет владелец (scenarios/visit-message.ts). */
+export const isVisitMessage = (step: Pick<ScenarioStep, 'do'>, event: EventType): boolean =>
+  step.do === 'message.send' && isVisitEvent(event);
 
 const EVENT_CONNECTIONS: Readonly<Record<EventType, ConnectionId | null>> = {
   'form.submitted': 'site_form',
@@ -458,7 +470,9 @@ export function requiredConnections(spec: ScenarioSpec): ConnectionId[] {
   const needed = new Set([
     EVENT_CONNECTIONS[spec.event.type],
     ...spec.steps.map((step) =>
-      isReadyReply(step, spec.event.type) ? 'owner_notice' : STEP_CONNECTIONS[step.do],
+      isReadyReply(step, spec.event.type) || isVisitMessage(step, spec.event.type)
+        ? 'owner_notice'
+        : STEP_CONNECTIONS[step.do],
     ),
   ]);
   return CONNECTION_IDS.filter((id) => needed.has(id));

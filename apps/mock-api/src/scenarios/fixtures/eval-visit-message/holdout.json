@@ -1,0 +1,34 @@
+[
+  {
+    "id": "hold-missed",
+    "business": "delivery",
+    "write": "Спроси, всё ли в порядке, и предложи прийти в другой день",
+    "lead": {
+      "name": "Руслан",
+      "contact": "+7 700 000 00 00",
+      "question": null
+    },
+    "visit": {
+      "event": "booking.missed",
+      "service": "стол на 4 человека",
+      "startsAt": "24 декабря, 19:00"
+    },
+    "criteria": ["Предлагает прийти в другой день", "Нет упрёка"]
+  },
+  {
+    "id": "hold-created",
+    "business": "auto",
+    "write": "Поблагодари и скажи, где мы находимся",
+    "lead": {
+      "name": "Нина",
+      "contact": "+7 700 000 00 00",
+      "question": null
+    },
+    "visit": {
+      "event": "booking.created",
+      "service": "шиномонтаж R15–R17 (комплект)",
+      "startsAt": "29 декабря, 8:00"
+    },
+    "criteria": ["Называет адрес: Станционная, 38", "Не обещает того, чего нет в данных"]
+  }
+]

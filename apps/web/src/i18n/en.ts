@@ -4224,6 +4224,12 @@ export const en: Record<TranslationKey, string> = {
   'scenarios.action.why.no_channel':
     'Nowhere to write: connect Telegram in settings or add an email.',
   'scenarios.action.why.sheet': 'Check the Google Sheet connection and try again.',
+  'scenarios.action.why.outdated': 'The visit has changed, so there is no need to write about it.',
+  'scenarios.action.why.stopped': 'The customer asked not to be written to.',
+  'scenarios.action.why.recent':
+    'This customer was already written to about a missed visit in the last 7 days.',
+  'scenarios.action.why.message':
+    'The messenger did not let us send it. Please write to the customer yourself.',
   'scenarios.action.why.check': 'Please check it yourself: the connection dropped while saving.',
   'scenarios.link.title': 'Scenarios',
   'scenarios.link.text': 'Give AI a whole job: from a request to a row in your sheet.',

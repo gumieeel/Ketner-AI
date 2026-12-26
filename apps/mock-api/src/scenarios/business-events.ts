@@ -8,6 +8,7 @@ import { formatSlot } from '../builder/worker/slots.js';
 import type { Booking } from '../builder/worker/store.js';
 import type { MailMessage } from '../mail/mail-store.js';
 import type { MailCategory, MailTriage } from '../mail/triage.js';
+import type { Language } from '../types.js';
 import { collectFields } from './plan.js';
 import type { ScenarioRunner } from './runner.js';
 import type { ScenarioStore } from './store.js';
@@ -24,6 +25,8 @@ export interface BusinessEventsDeps {
   allowed?: (userId: string) => Promise<boolean>;
   /** Пояс записи этого агента. */
   timeZoneOf: (userId: string, agentId: string) => Promise<string>;
+  /** Язык агента: время визита попадёт и в сообщение клиенту. */
+  languageOf: (userId: string, agentId: string) => Promise<Language>;
 }
 
 type LetterEvent = Pick<
@@ -120,12 +123,14 @@ export class BusinessEvents {
   private async bookingFields(
     booking: Omit<BookingEvent, 'id' | 'conversationId' | 'status' | 'rescheduledFrom'>,
   ) {
-    const zone = await this.deps.timeZoneOf(booking.userId, booking.solutionId);
+    const { userId, solutionId } = booking;
+    const zone = await this.deps.timeZoneOf(userId, solutionId);
+    const language = await this.deps.languageOf(userId, solutionId);
     return {
       name: booking.customerName,
       contact: booking.customerContact ?? '',
       service: booking.serviceName,
-      starts_at: formatSlot(Date.parse(booking.startsAt), zone, 'ru'),
+      starts_at: formatSlot(Date.parse(booking.startsAt), zone, language),
     };
   }
 

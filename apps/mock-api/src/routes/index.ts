@@ -77,7 +77,7 @@ import {
 } from '../builder/worker/notices.js';
 import { startDraftSweep } from '../builder/draft-mode.js';
 import { startWorkerSweep } from '../builder/worker/runtime.js';
-import { PostgresBookingStore } from '../builder/worker/store.js';
+import { PostgresBookingStore, type Booking } from '../builder/worker/store.js';
 import { agentWorkerEnabledForAnyone } from '../builder/worker/worker-switch.js';
 import { providerOf, type N8nDelivery } from '../n8n/delivery.js';
 import type { AutomationDeploymentStore } from '../n8n/deployment-store.js';
@@ -1310,6 +1310,16 @@ export function createApiRouter(deps: ApiDeps): Router {
       now: new Date(),
     });
   };
+  const customerLanguage = async (userId: string, agentId: string) =>
+    (await builderRuntime.worker()?.customerLanguage(userId, agentId)) ?? 'ru';
+  const customerMessages = {
+    conversation: async (agentId: string, id: string) =>
+      (await platformStores()?.builder.getConversation(agentId, id)) ?? null,
+    reach: async (booking: Booking) =>
+      (await builderRuntime.worker()?.canWrite(booking)) ?? 'no_channel',
+    write: async (booking: Booking, text: string) =>
+      (await builderRuntime.worker()?.writeCustomer(booking, text)) ?? 'no_channel',
+  };
   const scenarios = createScenarioRuntime({
     store: () => platformStores()?.scenarios ?? null,
     enabled: () => scenariosMode() !== 'off',
@@ -1331,6 +1341,10 @@ export function createApiRouter(deps: ApiDeps): Router {
       }),
       sendWithLinks: (userId, html, buttons) =>
         (deps.botService ?? telegramBotService).notifyWithLinks(userId, html, buttons),
+    },
+    visitMessages: {
+      booking: async (agentId, id) => (await platformStores()?.bookings?.get(agentId, id)) ?? null,
+      ...customerMessages,
     },
     read: stepReader({ gateway: builderRuntime.gateway, callerOf: builderRuntime.caller }),
     askInTelegram: (userId, html, actionId) =>
@@ -1378,18 +1392,14 @@ export function createApiRouter(deps: ApiDeps): Router {
     allowed: scenarioAllowed,
     timeZoneOf: async (userId, agentId) =>
       bookingTimeZone(await platformStores()?.builder.getSolution(userId, agentId)),
+    languageOf: customerLanguage,
   });
   events = visits;
   const noShows = new NoShowMessages({
     bookings: () => platformStores()?.bookings ?? null,
-    conversation: async (agentId, id) =>
-      (await platformStores()?.builder.getConversation(agentId, id)) ?? null,
+    ...customerMessages,
     journal: scenarios.store,
-    reach: async (booking) => (await builderRuntime.worker()?.canWrite(booking)) ?? 'no_channel',
-    write: async (booking, text) =>
-      (await builderRuntime.worker()?.writeCustomer(booking, text)) ?? 'no_channel',
-    languageOf: async (userId, agentId) =>
-      (await builderRuntime.worker()?.customerLanguage(userId, agentId)) ?? 'ru',
+    languageOf: customerLanguage,
     timeZoneOf: async (userId, agentId) =>
       bookingTimeZone(await platformStores()?.builder.getSolution(userId, agentId)),
     allowed: scenarioAllowed,

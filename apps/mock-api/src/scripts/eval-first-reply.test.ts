@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SpendGuard } from './eval-discovery.js';
 import {
+  VISIT_FIXTURES,
   dryFirstReplyGateway,
   firstReplyHoldoutLocked,
   firstReplyReport,
@@ -30,6 +31,14 @@ test('набор заперт, прогон без моделей проходи
   const report = firstReplyReport(results, guard);
   assert.match(report, /holdout: прошло 1\/1/);
   assert.doesNotMatch(report, /hold-kids/);
+  // Сообщения о визите — тем же скриптом.
+  assert.ok(firstReplyHoldoutLocked(VISIT_FIXTURES));
+  const visits = loadFirstReplyEvalSet(VISIT_FIXTURES);
+  assert.ok(visits.cases.every((item) => item.visit));
+  const created = visits.cases.find((item) => item.id === 'created-prepare')!;
+  const deps = { gateway: dryFirstReplyGateway, guard };
+  const { source } = await runFirstReplyCase(created, visits.businesses.dental!, deps);
+  assert.equal(source, 'model');
   const stopped = await run('price-hygiene', new SpendGuard(0.0001));
   assert.equal(stopped.source, 'template');
   assert.equal(stopped.verdict, 'error');

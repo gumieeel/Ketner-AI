@@ -150,12 +150,12 @@ test('шаг, который нельзя включить, не собирае�
     event: { type: 'chat.started' },
     steps: [{ key: 'book', do: 'booking.create', approval: 'auto' }],
   };
-  const missed: ScenarioSpec = {
+  const lead: ScenarioSpec = {
     ...chat,
-    event: { type: 'booking.missed' },
+    event: { type: 'lead.created' },
     steps: [{ key: 'hi', do: 'message.send', write: 'Предложи время', approval: 'owner' }],
   };
-  for (const spec of [chat, missed]) {
+  for (const spec of [chat, lead]) {
     const { value } = await build([reply(spec), reply(site())]);
     assert.ok(value.ok);
     assert.deepEqual(value.scenario, site());

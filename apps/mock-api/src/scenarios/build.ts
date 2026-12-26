@@ -17,6 +17,7 @@ import {
   SCENARIO_LIMITS,
   checkScenario,
   isReadyReply,
+  isVisitMessage,
   scenarioSpecSchema,
   type ScenarioSpec,
   type StepKind,
@@ -60,7 +61,10 @@ const outputSchema = z.object({
     .superRefine((spec, ctx) => {
       for (const step of spec.steps) {
         const notReady = NOT_READY.has(step.do);
-        const early = step.do === 'message.send' && !isReadyReply(step, spec.event.type);
+        const early =
+          step.do === 'message.send' &&
+          !isReadyReply(step, spec.event.type) &&
+          !isVisitMessage(step, spec.event.type);
         if (notReady || early) {
           ctx.addIssue({
             code: 'custom',
@@ -108,6 +112,25 @@ const SHORT_EXAMPLE: ScenarioSpec = {
   ],
 };
 
+/** Невозможное действие заменяется сообщением владельцу, а не отказом. */
+const CALL_EXAMPLE = {
+  scenario: {
+    schemaVersion: 1,
+    name: 'Новая запись — срочно мне',
+    event: { type: 'booking.created' },
+    steps: [
+      {
+        key: 'tell',
+        do: 'owner.notify',
+        include: ['event.name', 'event.contact', 'event.service', 'event.starts_at'],
+        urgent: true,
+      },
+    ],
+  } satisfies ScenarioSpec,
+  cannot: [{ asked: 'Позвонить вам', instead: 'Срочное сообщение в Telegram' }],
+  question: null,
+};
+
 export function buildSystemPrompt(): string {
   return `You turn a small business owner's plain words into an automation scenario for Ketner. The owner knows nothing about programming. You only translate: you never execute anything.
 
@@ -116,7 +139,7 @@ ${eventsForPrompt()}
 "form.submitted" is a form on the owner's own website. "chat.started" is a customer's first message in Telegram, WhatsApp or the site chat. "lead.created" is a customer leaving contact details inside such a chat. "booking.upcoming" needs "hoursBefore" (2-72). "time.scheduled" needs "at" ("HH:MM") and "days" (1 = Monday … 7 = Sunday).
 
 STEPS (run in order, at most ${SCENARIO_LIMITS.steps}; every step has a unique "key" in lower_snake_case, never "event"):
-- {"key","do":"message.send","write","approval"} — AI writes the first message to the customer; the owner sends it. "write" tells the AI what to say. Only for form.submitted.
+- {"key","do":"message.send","write","approval"} — AI writes one message to the customer; the owner approves or sends it. "write" tells the AI what to say. Only for form.submitted, booking.created, booking.upcoming, booking.missed.
 - {"key","do":"ask","fields":[{"key","label","type"}],"giveUpAfterHours"} — AI finds out up to ${SCENARIO_LIMITS.fields} things in the chat. Types: ${FIELD_TYPES.join(', ')} ("choice" also needs "options"). "giveUpAfterHours" is 1-72, 24 by default. Only for form.submitted, chat.started, lead.created.
 - {"key","do":"extract","from":"event.question","fields":[…]} — AI finds fields in a text that is already known.
 - {"key","do":"decide","question","options":["…","…"]} — AI picks one option from the known text; later steps use "<key>.choice".
@@ -136,7 +159,7 @@ RULES
    - answering questions in the chat and booking visits there — the agent itself, «Запись клиентов» in the agent's settings;
    - reminding a customer about a visit — «Напоминать клиентам накануне» in the same settings (always the day before, not another time);
    - draft replies to letters — «Входящие».
-   A message to a customer who booked, missed a visit or wrote in the chat is not possible yet: build "owner.notify" for that event and list the message in "cannot"; for missed visits "instead" also names the command «Напиши всем, кто не пришёл» in the Ketner bot.
+   Reminding a customer of a visit, at whatever time, is that built-in one and belongs in "cannot"; "message.send" before a visit is only for something else the owner wants to say (what to bring, how to get there).
 7. If nothing useful can be built, or the text is not a task for the business, "scenario" is null: explain in "cannot".
 8. "question" is null unless two readings would give different scenarios; then ask ONE short question with 2-4 answers and still return your best guess in "scenario".
 9. If <current_scenario> is given, the owner is changing it: return the whole scenario with only that change.
@@ -147,6 +170,9 @@ Reply with JSON ONLY: {"scenario": {"schemaVersion":1,"name","event","steps"} | 
 
 EXAMPLE of "scenario" for «Заявки с сайта кидай мне в Telegram»:
 ${JSON.stringify(SHORT_EXAMPLE)}
+
+EXAMPLE of the whole reply when the main action is impossible but the owner can do it by hand, for «Когда клиент запишется, позвони мне»:
+${JSON.stringify(CALL_EXAMPLE)}
 
 EXAMPLE of "scenario" for «Когда приходит заявка с сайта — ответь, узнай, что нужно и бюджет, занеси в таблицу, мне в Telegram»:
 ${JSON.stringify(starterScenario('site_leads'))}`;

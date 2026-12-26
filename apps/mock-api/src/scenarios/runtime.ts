@@ -18,6 +18,7 @@ import { ScenarioRunner, type ActionHandlers } from './runner.js';
 import type { BusinessEvents } from './business-events.js';
 import type { ScenarioSchedule } from './schedule.js';
 import type { AiAction, Scenario, ScenarioRun, ScenarioStore } from './store.js';
+import type { VisitMessageDeps } from './visit-message.js';
 
 export const SCENARIO_SWEEP_MS = 60_000;
 /** Сроки хранения считаются днями: чистить чаще раза в час незачем. */
@@ -32,6 +33,8 @@ export interface ScenarioRuntimeDeps extends ScenarioActionDeps {
   leadChat?: (userId: string, agentId: string) => boolean;
   /** Готовый ответ на заявку; нет — шаг не поддерживается. */
   reply?: ReplyDeps;
+  /** Сообщения о визите (scenarios/visit-message.ts). */
+  visitMessages?: VisitMessageDeps;
   /** Чтение текста для шагов «разобрать» и «решить». */
   read?: StepReader;
   /** Сколько ждать итога, прежде чем ответить на нажатие. */
@@ -75,6 +78,11 @@ export function actionQuestion(action: Pick<AiAction, 'action' | 'details'>): st
       ...(typeof amount === 'number' ? [`Сумма: ${amount}`] : []),
       ...(typeof contact === 'string' ? [`Контакт: ${clip(contact, 150)}`] : []),
     ].join('\n');
+  }
+  if (action.action === 'message.send') {
+    const { to, text } = action.details;
+    const who = typeof to === 'string' ? `: ${clip(to, 100)}` : '';
+    return `Отправить клиенту${who}?\n${clip(String(text ?? ''), 1_000)}`;
   }
   return 'Выполнить действие?';
 }

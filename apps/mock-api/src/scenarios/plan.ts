@@ -15,12 +15,14 @@ import type { Language } from '../types.js';
 import type { FieldType } from './catalog.js';
 import {
   isReadyReply,
+  isVisitEvent,
   scenarioFields,
   splitTemplate,
   type KnownField,
   type ScenarioCondition,
   type ScenarioSpec,
   type ScenarioStep,
+  type VisitEvent,
 } from './format.js';
 
 export const VALUE_CHARS = 1_000;
@@ -153,6 +155,13 @@ export interface LeadFields {
   question: string | null;
 }
 
+/** Визит, о котором пишем клиенту. */
+export interface VisitFacts {
+  event: VisitEvent;
+  service: string | null;
+  startsAt: string | null;
+}
+
 /** Шаг с готовыми значениями: исполнителю остаётся только выполнить. */
 export type PlannedStep =
   | { do: 'sheet.append_row'; key: string; columns: string[]; cells: FieldValue[] }
@@ -166,7 +175,9 @@ export type PlannedStep =
     }
   | { do: 'owner.notify'; key: string; urgent: boolean; lines: NoticeLine[] }
   /** Готовый ответ на заявку: отправляет владелец (`isReadyReply`). */
-  | { do: 'lead.reply'; key: string; write: string; lead: LeadFields }
+  | { do: 'lead.reply'; key: string; write: string; lead: LeadFields; visit?: VisitFacts }
+  /** Сообщение о визите: одобряет владелец, отправляет Ketner (visit-message.ts). */
+  | { do: 'visit.message'; key: string; write: string; lead: LeadFields; visit: VisitFacts }
   | { do: 'extract'; key: string; step: ScenarioStep & { do: 'extract' }; text: string | null }
   /** `facts` — всё, что уже известно. */
   | { do: 'decide'; key: string; step: ScenarioStep & { do: 'decide' }; facts: NoticeLine[] }
@@ -202,6 +213,14 @@ function plan(
   };
   if (step.do === 'message.send' && isReadyReply(step, spec.event.type)) {
     return { do: 'lead.reply', key, write: step.write, lead };
+  }
+  if (step.do === 'message.send' && isVisitEvent(spec.event.type)) {
+    const visit: VisitFacts = {
+      event: spec.event.type,
+      service: text('event.service'),
+      startsAt: text('event.starts_at'),
+    };
+    return { do: 'visit.message', key, write: step.write, lead, visit };
   }
   switch (step.do) {
     case 'sheet.append_row':

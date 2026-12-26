@@ -185,6 +185,12 @@ function reasonKey({ status, errorCode, action, details }: ScenarioAction): Tran
   if (details.noteMissing === true) return 'scenarios.action.why.noteMissing';
   if (status === 'unknown') return 'scenarios.action.why.check';
   if (status !== 'failed') return null;
+  if (action === 'message.send') {
+    if (errorCode === 'outdated') return 'scenarios.action.why.outdated';
+    if (errorCode === 'stopped') return 'scenarios.action.why.stopped';
+    if (errorCode === 'written_recently') return 'scenarios.action.why.recent';
+    return 'scenarios.action.why.message';
+  }
   if (errorCode === 'no_channel') return 'scenarios.action.why.no_channel';
   if (action === 'record.create_external') {
     return errorCode === 'payment_required'
