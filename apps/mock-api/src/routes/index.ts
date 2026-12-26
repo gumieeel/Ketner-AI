@@ -1417,6 +1417,11 @@ export function createApiRouter(deps: ApiDeps): Router {
           now: new Date(),
         });
       },
+      saveBooking: async (userId, agentId, body) =>
+        (await builderRuntime.worker()?.save(userId, agentId, body, 'ru')) ?? {
+          ok: false,
+          message: 'Запись сейчас недоступна.',
+        },
       timeZoneOf: (userId) => activeGooglePrefs.timeZoneOf(userId),
       siteUrl,
     }),

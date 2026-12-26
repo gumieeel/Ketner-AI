@@ -151,15 +151,19 @@
     "id": "add-service",
     "message": "Добавь услугу укладка за 3 000",
     "expect": {
-      "do": "unknown"
+      "do": "service",
+      "name": "укладка",
+      "price": "3 000",
+      "minutes": null,
+      "agent": null
     }
   },
   {
     "id": "day-off",
     "message": "По субботам не работаем",
     "expect": {
-      "do": "remember",
-      "kind": "(fact|rule)",
+      "do": "closed",
+      "days": ["sat"],
       "text": ["суббот"],
       "agent": null
     }
@@ -199,6 +203,57 @@
     "expect": {
       "do": "leads",
       "period": "today"
+    }
+  },
+  {
+    "id": "service-long",
+    "message": "Добавь Лисе маникюр с покрытием, полтора часа, 7 000 тенге",
+    "expect": {
+      "do": "service",
+      "name": "маникюр с покрытием",
+      "price": "7 000.*",
+      "minutes": 90,
+      "agent": 1
+    }
+  },
+  {
+    "id": "service-price",
+    "message": "поменяй цену окрашивания на 15000",
+    "expect": {
+      "do": "service",
+      "name": "окрашивани[ея]",
+      "price": "15 ?000",
+      "agent": null
+    }
+  },
+  {
+    "id": "service-remove",
+    "message": "Убери услугу укладка",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "closed-two",
+    "message": "теперь отдыхаем по воскресеньям и понедельникам",
+    "expect": {
+      "do": "closed",
+      "days": ["mon", "sun"],
+      "agent": null
+    }
+  },
+  {
+    "id": "closed-date",
+    "message": "31 декабря не работаем",
+    "expect": {
+      "do": "(unknown|remember)"
+    }
+  },
+  {
+    "id": "hours",
+    "message": "По пятницам работаем до 16:00",
+    "expect": {
+      "do": "(unknown|remember)"
     }
   }
 ]

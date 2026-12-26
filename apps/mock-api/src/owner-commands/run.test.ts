@@ -3,6 +3,11 @@ import test from 'node:test';
 import type { AIGateway } from '../ai/gateway.js';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import type { BotLead, Solution } from '../builder/types.js';
+import {
+  defaultWorkerSettings,
+  type WorkerSettings,
+  type WorkerSettingsBody,
+} from '../builder/worker/settings.js';
 import type { Booking } from '../builder/worker/store.js';
 import { runMigrations } from '../db/migrate.js';
 import { MIGRATIONS } from '../db/migration-list.js';
@@ -85,6 +90,8 @@ async function setup(t: test.TestContext) {
     limit: 1,
     now: NOW,
     reply: '{}',
+    saved: [] as Array<{ agentId: string; body: WorkerSettingsBody }>,
+    saveFails: false,
     calls: 0,
     agents: [agent] as unknown as Solution[],
     leads: [] as Partial<BotLead>[],
@@ -132,6 +139,10 @@ async function setup(t: test.TestContext) {
         { expected: version, number: activeVersion ?? currentVersion },
       ),
     inbox: async () => ({ counts: state.counts }),
+    saveBooking: async (_userId, agentId, body) => {
+      state.saved.push({ agentId, body });
+      return state.saveFails ? { ok: false, message: 'Нет <доступа>' } : { ok: true };
+    },
     timeZoneOf: () => ZONE,
     siteUrl: () => 'https://example.com',
     now: () => state.now,
@@ -279,6 +290,79 @@ test('«запомни»: ждёт кнопки; чужие числа не пр
   state.agents = [{ ...lisa, bot: { worker } } as unknown as Solution];
   assert.match((await say(fact('Стрижка стоит 5000')))!.html, /из настроек записи/);
   assert.equal((await list()).length, 1);
+});
+
+test('услуга и выходной: сначала показать, менять только по кнопке, от нынешних настроек', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  const { state, say, commands, facts } = env;
+  const base = state.agents[0]!;
+  const cut = { key: 's1', name: 'Стрижка', minutes: 45, price: '4 500' };
+  const agent = (extra: Partial<WorkerSettings> = {}, id = 'sol-a', name = 'Лиса') => {
+    const worker = {
+      ...defaultWorkerSettings(ZONE),
+      enabled: true,
+      services: [cut],
+      calendar: { id: 'cal' },
+      ...extra,
+    };
+    return { ...base, id, name, bot: { worker } } as unknown as Solution;
+  };
+  const service = (extra: object = {}) => ({
+    do: 'service',
+    name: 'укладка',
+    price: '500',
+    ...extra,
+  });
+  const press = async (reply: CommandReply | null, user = 'u-a') =>
+    (await commands.button(user, data(reply)[0]!))!.html;
+
+  // Запись выключена: услуге там не место, а выходной запоминаем фактом после кнопки.
+  assert.match((await say(service()))!.html, /Включите запись/);
+  const closed = { do: 'closed', days: ['sat', 'fri'], text: 'По субботам не работаем' };
+  assert.match(data(await say(closed))[0]!, /^bf:y:/);
+  assert.equal((await facts.active('u-a', 'sol-a')).length, 0);
+
+  state.agents = [agent()];
+  const ask = await say(service());
+  assert.match(ask!.html, /Услуга: укладка, 500, 60 минут/);
+  assert.equal(state.saved.length, 0);
+  assert.match(await press(ask, 'u-b'), /устарела/, 'чужая кнопка');
+  // Пока владелец думал, в кабинете добавили услугу: она не теряется.
+  state.agents = [agent({ services: [cut, { key: 's3', name: 'Маникюр', minutes: 60 }] })];
+  assert.match(await press(ask), /Готово/);
+  assert.match(await press(ask), /устарела/, 'второе нажатие');
+  const [{ body }] = state.saved as [(typeof state.saved)[number]];
+  assert.deepEqual(
+    body.services.map(({ key, name }) => `${key} ${name}`),
+    ['s1 Стрижка', 's3 Маникюр', 's4 укладка'],
+  );
+  assert.ok(!('calendar' in body), 'календарь пишет только сервер');
+
+  const price = await say(service({ name: 'СТРИЖКА', price: '5000' }));
+  assert.match(price!.html, /Стрижка, 5000, 45 минут\nСейчас: 4 500, 45 минут/);
+  assert.match((await say(service({ price: '900' })))!.html, /Не получилось/, 'цены нет в словах');
+  assert.match((await say(service({ minutes: 7 })))!.html, /кратно 5/);
+
+  const day = await say(closed);
+  assert.match(day!.html, /пятница\n|Выходные каждую неделю: пятница/);
+  await press(day);
+  assert.deepEqual(state.saved[1]!.body.hours.fri, []);
+  assert.equal(state.saved[1]!.body.hours.mon.length, 1);
+  assert.match((await say({ ...closed, days: ['sun'] }))!.html, /и так выходные/);
+  const all = ['mon', 'tue', 'wed', 'thu', 'fri'];
+  assert.match((await say({ ...closed, days: all }))!.html, /Рабочих дней не останется/);
+
+  // Два агента: выбирает владелец. Час спустя кнопка уже не действует.
+  state.agents = [agent(), agent({}, 'sol-b', '<b>Мята</b>')];
+  const which = await say(service());
+  assert.match(which!.html, /Для какого агента/);
+  assert.doesNotMatch(which!.html, /<b><b>/);
+  state.saveFails = true;
+  assert.match((await commands.button('u-a', data(which)[1]!))!.html, /Не сохранено\. Нет &#60;/);
+  assert.equal(state.saved.at(-1)!.agentId, 'sol-b');
+  state.now += 61 * 60_000;
+  assert.match(await press(which), /устарела/);
 });
 
 test('модель ответила мусором или не поняла — подсказка с кнопками', async (t) => {
