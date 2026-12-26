@@ -30,13 +30,13 @@ const REVIEWERS_BY_RANK: readonly (readonly string[])[] = [
   // Free: дешёвые модели; бесплатный эндпоинт — запасной.
   ['ketner-mini', 'nemotron-super', 'nemotron-lightning'],
   // Plus: быстрые модели разных компаний.
-  ['claude-haiku-5.5', 'gemini-3.7-flash', 'gpt-5.6-luna-pro', 'deepseek-v4.1-flash', 'ketner-pro'],
+  ['claude-haiku-5.5', 'gemini-3.8-flash', 'gpt-5.6-luna-pro', 'deepseek-v4.1-flash', 'ketner-pro'],
   // Pro и Ultra: сильные модели, затем рабочие на случай, когда кредитов на сильную модель не хватает.
   [
     'claude-sonnet-5.5',
     'gpt-6.1-sol',
     'grok-4.7',
-    'gemini-3.7-flash',
+    'gemini-3.8-flash',
     'claude-haiku-5.5',
     'gpt-5.6-luna-pro',
   ],
@@ -44,7 +44,7 @@ const REVIEWERS_BY_RANK: readonly (readonly string[])[] = [
     'claude-sonnet-5.5',
     'gpt-6.1-sol',
     'grok-4.7',
-    'gemini-3.7-flash',
+    'gemini-3.8-flash',
     'claude-haiku-5.5',
     'gpt-5.6-luna-pro',
   ],

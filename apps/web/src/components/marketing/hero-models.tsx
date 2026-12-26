@@ -10,7 +10,7 @@ import { GOOD_FOR } from '@/pages/landing/model-facts';
 const IDS = [
   'claude-opus-5.5',
   'gpt-6-astra',
-  'gemini-3.7-flash',
+  'gemini-3.8-flash',
   'grok-4.7',
   'deepseek-v4.1-flash',
 ] as const;

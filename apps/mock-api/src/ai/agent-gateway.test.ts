@@ -176,7 +176,7 @@ test('Free (только пробные кредиты) не допускает�
   assert.equal(unknown.code, 'model_not_found');
 
   const legacy = asFail(
-    await gateway.run(request({ model: 'gemini-3.8-flash' }), events().callbacks),
+    await gateway.run(request({ model: 'gemini-3.7-flash' }), events().callbacks),
   );
   assert.equal(legacy.code, 'model_not_found', 'старые id вне публичного каталога не принимаются');
   assert.equal(calls.length, 0);

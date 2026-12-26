@@ -78,8 +78,8 @@ export const DEFAULT_MODELS: ModelInfo[] = [
     contextMessages: 60,
   },
   {
-    id: 'gemini-3.7-flash',
-    name: 'Gemini 3.7 Flash',
+    id: 'gemini-3.8-flash',
+    name: 'Gemini 3.8 Flash',
     contextMessages: 60,
   },
   {
@@ -165,7 +165,6 @@ export const MODEL_NAME_KEYS: Readonly<Record<string, TranslationKey>> = {
   'gpt-6.1-sol': 'chat.modelGptSol',
   'gpt-5.6-luna-pro': 'chat.modelLunaPro',
   'qwen3.8-27b': 'chat.modelQwen27b',
-  'gemini-3.7-flash': 'chat.modelGemini37',
   'glm-5.3': 'chat.modelGlm',
   'glm-5.3-flash': 'chat.modelGlmFlash',
   'minimax-m3.1-flash': 'chat.modelMiniMax',

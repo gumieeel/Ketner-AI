@@ -230,7 +230,6 @@ export const en: Record<TranslationKey, string> = {
   'chat.modelGptSol': 'GPT-6.1 Sol',
   'chat.modelLunaPro': 'GPT-5.6 Luna Pro',
   'chat.modelQwen27b': 'Qwen3.8 27B',
-  'chat.modelGemini37': 'Gemini 3.7 Flash',
   'chat.modelGlm': 'GLM-5.3',
   'chat.modelGlmFlash': 'GLM-5.3 Flash',
   'chat.modelMiniMax': 'MiniMax M3.1 Flash',
@@ -1617,7 +1616,7 @@ export const en: Record<TranslationKey, string> = {
     'Errors use the OpenAI format: `{"error": {"message", "type", "code"}}`. 401 means a wrong or revoked key, 403 means the API is closed: purchased credits are required, 429 means too many requests, retry after `Retry-After` seconds. Every response carries an `X-Request-Id` header — share it with support if something goes wrong.',
   'home.demoTitle': 'One chat, any model',
   'home.demoSummary':
-    'Illustration: three requests in one chat, each answered by the chosen model: Claude Opus 5.5, GPT-6 Astra or Gemini 3.7 Flash.',
+    'Illustration: three requests in one chat, each answered by the chosen model: Claude Opus 5.5, GPT-6 Astra or Gemini 3.8 Flash.',
   'home.demoRequest': 'Request',
   'home.demoModel': 'Model',
   'home.demoAnswer': 'Answer',

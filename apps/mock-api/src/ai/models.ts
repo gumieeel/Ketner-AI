@@ -39,7 +39,7 @@ export const PUBLIC_MODEL_IDS: readonly string[] = [
   'qwen3.8-flash',
   'gpt-5.6-luna-pro',
   'qwen3.8-27b',
-  'gemini-3.7-flash',
+  'gemini-3.8-flash',
   'gpt-6.1-terra',
   'glm-5.3',
   'qwen3.8-max',

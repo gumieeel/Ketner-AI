@@ -378,7 +378,7 @@ test('OpenAI и Gemini напрямую: тело в формате API венд
     });
     const body = gemini.buildBody(
       {
-        model: 'gemini-3.7-flash',
+        model: 'gemini-3.8-flash',
         messages: [{ role: 'user', content: 'Hi' }],
         stream: true,
         reasoning: { effort: 'none' },
@@ -558,7 +558,7 @@ test('реестр: у моделей Anthropic, OpenAI и Google есть пр�
     'gpt-6.1-sol': ['openai', 'gpt-6.1-sol'],
     'gpt-6-astra': ['openai', 'gpt-6-astra'],
     'ketner-mini': ['openai', 'gpt-6-luna'],
-    'gemini-3.7-flash': ['google', 'gemini-3.7-flash'],
+    'gemini-3.8-flash': ['google', 'gemini-3.8-flash'],
   };
   for (const [id, [provider, modelId]] of Object.entries(expectations)) {
     const entry = registry.get(id)!;

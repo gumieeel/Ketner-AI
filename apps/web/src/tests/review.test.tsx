@@ -63,7 +63,7 @@ describe('проверка ответа другой моделью', () => {
 
     const panel = await screen.findByTestId('answer-review');
     expect(within(panel).getByText('Есть серьёзные ошибки')).toBeInTheDocument();
-    expect(within(panel).getByText(/Проверила Gemini 3\.7 Flash · Google/)).toBeInTheDocument();
+    expect(within(panel).getByText(/Проверила Gemini 3\.8 Flash · Google/)).toBeInTheDocument();
     expect(within(panel).getByText('«Сидней»')).toBeInTheDocument();
     expect(
       within(panel).getByText('Столица Австралии — Канберра, а не Сидней.'),
@@ -173,7 +173,7 @@ describe('консилиум в сравнении', () => {
     ).toBeInTheDocument();
     expect(within(panel).getByText('Частично расходятся')).toBeInTheDocument();
     expect(within(panel).getByText('Нужен ли базовый случай')).toBeInTheDocument();
-    expect(within(panel).getByText(/Судья: Gemini 3\.7 Flash · Google/)).toBeInTheDocument();
+    expect(within(panel).getByText(/Судья: Gemini 3\.8 Flash · Google/)).toBeInTheDocument();
 
     await user.click(within(panel).getByRole('button', { name: 'Оставить итог в диалоге' }));
     await waitFor(() => expect(api.judgeBodies[1]).toEqual({ runId: 'run-1' }));
