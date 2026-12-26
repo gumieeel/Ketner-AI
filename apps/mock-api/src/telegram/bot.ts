@@ -245,6 +245,11 @@ const CONTACT_TOPIC_TITLES: Record<string, string> = {
   other: '✉️ <b>Обращение с сайта</b>',
 };
 
+/** Решение владельца кнопкой: `message` — итог словами, дописывается в сообщение. */
+export interface DecisionPort {
+  decide(userId: string, id: string, approve: boolean): Promise<{ ok: boolean; message: string }>;
+}
+
 export class TelegramBotService implements TelegramPaymentsPort {
   private token: string;
   private username: string;
@@ -593,17 +598,31 @@ export class TelegramBotService implements TelegramPaymentsPort {
   /**
    * Решение по записи агента-работника (docs/AGENT_WORKER_V1.md, 6.1): кнопки «Подтвердить» и
    * «Отклонить». В `callback_data` — только id записи (`bk:y:<id>`, 31 байт); кто нажал, проверяет
-   * `handleBookingDecision` (владелец этой записи), срок — сама запись (`decision_until`).
+   * `handleOwnerDecision` (владелец этой записи), срок — сама запись (`decision_until`).
    */
   async notifyOwnerDecision(userId: string, text: string, bookingId: string): Promise<void> {
+    await this.askOwner(userId, text, 'bk', bookingId);
+  }
+
+  /** Действие сценария ждёт согласия (docs/CORE_V3.md, 2.5): `ac:y:<id>`. `html` уже экранирован. */
+  async notifyScenarioDecision(userId: string, html: string, actionId: string): Promise<void> {
+    await this.askOwner(userId, html, 'ac', actionId);
+  }
+
+  private async askOwner(
+    userId: string,
+    text: string,
+    prefix: 'bk' | 'ac',
+    id: string,
+  ): Promise<void> {
     const chatId = this.deps.userStore.findById(userId)?.telegramChatId;
     if (!chatId) throw new Error('Telegram не привязан');
     const sent = await this.sendMessage(chatId, text, {
       reply_markup: {
         inline_keyboard: [
           [
-            { text: '✅ Подтвердить', callback_data: `bk:y:${bookingId}` },
-            { text: '✖️ Отклонить', callback_data: `bk:n:${bookingId}` },
+            { text: '✅ Подтвердить', callback_data: `${prefix}:y:${id}` },
+            { text: '✖️ Отклонить', callback_data: `${prefix}:n:${id}` },
           ],
           [this.openAppButton()],
         ],
@@ -795,15 +814,15 @@ export class TelegramBotService implements TelegramPaymentsPort {
   }
 
   /** Решения по записям агента-работника (кнопки `bk:`): подключает routes/index.ts. */
-  private bookingDecisions: {
-    decide(
-      userId: string,
-      bookingId: string,
-      approve: boolean,
-    ): Promise<{ ok: boolean; message: string }>;
-  } | null = null;
+  private bookingDecisions: DecisionPort | null = null;
+  /** Решения по действиям сценариев (кнопки `ac:`). */
+  private scenarioDecisions: DecisionPort | null = null;
 
-  attachBookingDecisions(port: NonNullable<TelegramBotService['bookingDecisions']>): void {
+  attachScenarioDecisions(port: DecisionPort): void {
+    this.scenarioDecisions = port;
+  }
+
+  attachBookingDecisions(port: DecisionPort): void {
     this.bookingDecisions = port;
   }
 
@@ -1506,7 +1525,9 @@ export class TelegramBotService implements TelegramPaymentsPort {
     if (data.startsWith('auth:')) return this.handleAuthDecision(cb, chatId, data);
     if (data.startsWith('rf:')) return this.handleRefundDecision(cb, chatId, data);
     if (data.startsWith('rp:')) return this.handleResetPlanDecision(cb, chatId, data);
-    if (data.startsWith('bk:')) return this.handleBookingDecision(cb, chatId, data);
+    if (data.startsWith('bk:') || data.startsWith('ac:')) {
+      return this.handleOwnerDecision(cb, chatId, data);
+    }
     if (data.startsWith('dr:')) return this.handleDraftDecision(cb, chatId, data);
     if (data.startsWith(FOLLOWUP_CALLBACK)) return this.handleFollowup(cb, chatId, data);
     if (data.startsWith(BUSINESS_AGENT_CALLBACK)) return this.handleBusinessAgent(cb, chatId, data);
@@ -1535,35 +1556,39 @@ export class TelegramBotService implements TelegramPaymentsPort {
   }
 
   /**
-   * «Подтвердить»/«Отклонить» по записи агента-работника. Решает только владелец записи: аккаунт,
-   * привязанный к этому чату (чужой — «запись не найдена»). Срок проверяет решение: опоздавшее
-   * нажатие — «срок истёк — изменение не применено». Кнопки снимаются, итог дописывается в сообщение.
+   * «Подтвердить»/«Отклонить» по записи агента-работника (`bk:`) и действию сценария (`ac:`). Решает
+   * только владелец: аккаунт, привязанный к этому чату (чужой — «не найдено»). Срок проверяет
+   * решение: опоздавшее нажатие — «срок истёк — изменение не применено». Кнопки снимаются, итог дописывается в сообщение.
    */
-  private async handleBookingDecision(
+  private async handleOwnerDecision(
     cb: NonNullable<TelegramUpdate['callback_query']>,
     chatId: number | string,
     data: string,
   ): Promise<{ handled: boolean; action?: string }> {
-    const [, decision, bookingId] = data.split(':');
+    const [prefix, decision, id] = data.split(':');
+    const [port, name] =
+      prefix === 'ac' ? [this.scenarioDecisions, 'scenario'] : [this.bookingDecisions, 'booking'];
     const user = this.resolveUser(chatId);
     if (!user) {
       await this.answerCallbackQuery(cb.id, 'Этот Telegram не привязан к аккаунту', true);
-      return { handled: true, action: 'booking_unlinked' };
+      return { handled: true, action: `${name}_unlinked` };
     }
-    if (!this.bookingDecisions || !bookingId || (decision !== 'y' && decision !== 'n')) {
+    if (!port || !id || (decision !== 'y' && decision !== 'n')) {
       await this.answerCallbackQuery(
         cb.id,
-        'Сейчас решить нельзя — откройте «Записи» в кабинете',
+        prefix === 'ac'
+          ? 'Сейчас решить нельзя — откройте кабинет'
+          : 'Сейчас решить нельзя — откройте «Записи» в кабинете',
         true,
       );
-      return { handled: true, action: 'booking_unavailable' };
+      return { handled: true, action: `${name}_unavailable` };
     }
     let result: { ok: boolean; message: string };
     try {
-      result = await this.bookingDecisions.decide(user.id, bookingId, decision === 'y');
+      result = await port.decide(user.id, id, decision === 'y');
     } catch {
       await this.answerCallbackQuery(cb.id, 'Не получилось — попробуйте ещё раз', true);
-      return { handled: true, action: 'booking_failed' };
+      return { handled: true, action: `${name}_failed` };
     }
     await this.answerCallbackQuery(cb.id, result.message.slice(0, 190), !result.ok);
     const messageId = cb.message?.message_id;
@@ -1571,7 +1596,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
       const before = cb.message?.text ? `${escapeHtml(cb.message.text)}\n\n` : '';
       await this.editMessage(chatId, messageId, `${before}<b>${escapeHtml(result.message)}</b>`);
     }
-    return { handled: true, action: result.ok ? 'booking_decided' : 'booking_not_pending' };
+    return { handled: true, action: `${name}_${result.ok ? 'decided' : 'not_pending'}` };
   }
 
   /**

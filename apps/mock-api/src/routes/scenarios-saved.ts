@@ -38,11 +38,14 @@ export const SCENARIOS_PER_ACCOUNT = 100;
 export const TRIALS_PER_DAY = 10;
 const JOURNAL_PAGE = 50;
 
+/** Подключение проверяется для аккаунта, а форма сайта — ещё и для агента. */
+export type ConnectionCheck = (userId: string, agentId: string) => boolean | Promise<boolean>;
+
 export interface SavedScenariosDeps {
   runtime: ScenarioRuntime;
   agentExists: (userId: string, agentId: string) => Promise<boolean>;
   /** Подключено ли. Подключения нет в списке — сценарии с ним работать ещё не умеют. */
-  connected: Partial<Record<ConnectionId, (userId: string) => boolean>>;
+  connected: Partial<Record<ConnectionId, ConnectionCheck>>;
   /** Сколько сценариев может работать у аккаунта. */
   limitOf: (userId: string) => number;
 }
@@ -117,22 +120,31 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
   const id = (request: Request) => String(request.params.id);
 
   /** Чего не хватает версии, чтобы работать. */
-  const blockers = (userId: string, spec: ScenarioSpec) => {
+  const blockers = async ({ userId, agentId }: Scenario, spec: ScenarioSpec) => {
     const needed = requiredConnections(spec);
+    const connect: ConnectionId[] = [];
+    for (const item of needed) {
+      const check = deps.connected[item];
+      if (check && !(await check(userId, agentId))) connect.push(item);
+    }
     return {
       unsupportedSteps: unsupportedSteps(spec, deps.runtime.handlers),
       unsupportedConnections: needed.filter((item) => !deps.connected[item]),
-      connect: needed.filter((item) => deps.connected[item]?.(userId) === false),
+      connect,
     };
   };
-  const detail = (scenario: Scenario, version: ScenarioVersion | null, language: Language) => ({
+  const detail = async (
+    scenario: Scenario,
+    version: ScenarioVersion | null,
+    language: Language,
+  ) => ({
     scenario: summary(scenario),
     current: version && {
       number: version.number,
       request: version.request,
       trialPassed: version.trialPassedAt !== null,
       ...scenarioView(version.spec, language),
-      blockers: blockers(scenario.userId, version.spec),
+      blockers: await blockers(scenario, version.spec),
     },
   });
 
@@ -180,7 +192,7 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
         createdBy: source === 'starter' ? 'starter' : 'ai',
       });
       const version = await store.versionOf(userId, scenario.id, 1);
-      response.status(201).json(detail(scenario, version, languageOf(request)));
+      response.status(201).json(await detail(scenario, version, languageOf(request)));
     }),
   );
 
@@ -269,7 +281,7 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
       const scenario = await store.get(userId, id(request));
       if (!scenario) return missing(response);
       const version = await store.versionOf(userId, scenario.id, scenario.currentVersion);
-      response.json(detail(scenario, version, languageOf(request)));
+      response.json(await detail(scenario, version, languageOf(request)));
     }),
   );
 
@@ -291,7 +303,7 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
       });
       if (!changed) return outdated(response);
       const version = await store.versionOf(userId, changed.id, changed.currentVersion);
-      response.json(detail(changed, version, languageOf(request)));
+      response.json(await detail(changed, version, languageOf(request)));
     }),
   );
 
@@ -309,9 +321,10 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
       const userId = request.user!.id;
       const body = trialSchema.safeParse(request.body);
       if (!body.success) return invalid(response);
-      const version = await store.versionOf(userId, id(request), body.data.number);
-      if (!version) return missing(response);
-      const missingParts = blockers(userId, version.spec);
+      const scenario = await store.get(userId, id(request));
+      const version = scenario && (await store.versionOf(userId, scenario.id, body.data.number));
+      if (!scenario || !version) return missing(response);
+      const missingParts = await blockers(scenario, version.spec);
       if (missingParts.unsupportedSteps.length > 0) {
         return sendError(
           response,
@@ -365,7 +378,7 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
         unsupportedSteps: steps,
         unsupportedConnections,
         connect,
-      } = blockers(userId, version.spec);
+      } = await blockers(scenario, version.spec);
       if (steps.length > 0 || unsupportedConnections.length > 0) {
         return sendError(
           response,
