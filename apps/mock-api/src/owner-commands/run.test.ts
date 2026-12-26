@@ -96,6 +96,7 @@ async function setup(t: test.TestContext) {
     agents: [agent] as unknown as Solution[],
     leads: [] as Partial<BotLead>[],
     bookings: [] as Partial<Booking>[],
+    noShows: [] as Array<{ from: number; to: number }>,
     counts: { draft: 0, booking: 0, followup: 0, reply: 0, lead: 0, mail: 0 },
   };
   const gateway = {
@@ -139,6 +140,13 @@ async function setup(t: test.TestContext) {
         { expected: version, number: activeVersion ?? currentVersion },
       ),
     inbox: async () => ({ counts: state.counts }),
+    noShows: () => ({
+      propose: async (_userId, range, note) => {
+        state.noShows.push(range);
+        return { html: `список: ${note}`, buttons: [] };
+      },
+      send: async (_userId, token) => ({ html: `отправка ${token}`, buttons: [] }),
+    }),
     saveBooking: async (_userId, agentId, body) => {
       state.saved.push({ agentId, body });
       return state.saveFails ? { ok: false, message: 'Нет <доступа>' } : { ok: true };
@@ -376,6 +384,26 @@ test('услуга и выходной: сначала показать, мен�
   assert.equal(state.saved.at(-1)!.agentId, 'sol-b');
   state.now += 61 * 60_000;
   assert.match(await press(which), /устарела/);
+});
+
+test('«напиши всем, кто не пришёл»: период и слова владельца — в список, кнопка — в отправку', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  const { say, commands, state } = env;
+  assert.match((await say({ do: 'no_shows', period: 'yesterday' }))!.html, /список: null/);
+  const [asked] = state.noShows;
+  // Вчера по часам владельца.
+  assert.deepEqual(asked, periodRange('yesterday', state.now, ZONE, false));
+  assert.match(
+    (await say({ do: 'no_shows', text: 'Парковка 500.' }))!.html,
+    /список: Парковка 500/,
+  );
+  assert.deepEqual(state.noShows[1], periodRange('week', state.now, ZONE, false));
+  // Числа, которых владелец не называл, клиентам не уходят.
+  assert.match((await say({ do: 'no_shows', text: 'Парковка 700.' }))!.html, /Не получилось/);
+  assert.equal((await commands.button('u-a', 'cm:m:abc'))!.html, 'отправка abc');
+  state.enabled = false;
+  assert.equal(await commands.button('u-a', 'cm:m:abc'), null);
 });
 
 test('модель ответила мусором или не поняла — подсказка с кнопками', async (t) => {

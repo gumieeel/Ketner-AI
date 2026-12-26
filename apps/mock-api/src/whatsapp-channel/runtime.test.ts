@@ -438,6 +438,9 @@ test('сообщение клиенту по записи агента: толь
   assert.equal(await t.runtime.notifyCustomer('bot-1', visitor, 'x'), 'outside_window', 'не писал');
   await t.send(t.textMessage('Есть доставка?'));
   const before = t.api.sent.length;
+  const check = { check: true };
+  assert.equal(await t.runtime.notifyCustomer('bot-1', visitor, '', check), 'can_send');
+  assert.equal(t.api.sent.length, before, 'проверка ничего не отправляет');
   assert.equal(await t.runtime.notifyCustomer('bot-1', visitor, 'Запись подтверждена'), 'sent');
   assert.equal(t.api.sent.length, before + 1);
   assert.equal(t.api.sent.at(-1)!.to, CLIENT);

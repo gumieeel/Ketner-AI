@@ -164,6 +164,8 @@ function actionLines(
         value == null ? [] : [`${t(key)}: ${String(value)}`],
       );
     }
+    case 'message.send':
+      return [details.to, details.text].filter((line) => typeof line === 'string');
     case 'reply.draft':
       return typeof details.text === 'string' ? [details.text] : [];
     default:
@@ -176,6 +178,7 @@ const ACTION_NAME: Record<string, TranslationKey> = {
   'owner.notify': 'scenarios.action.notice',
   'record.create_external': 'scenarios.action.deal',
   'reply.draft': 'scenarios.action.reply',
+  'message.send': 'scenarios.action.message',
 };
 
 function reasonKey({ status, errorCode, action, details }: ScenarioAction): TranslationKey | null {

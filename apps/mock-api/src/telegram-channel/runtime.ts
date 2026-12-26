@@ -162,7 +162,7 @@ export class TelegramChannelRuntime {
     solutionId: string,
     visitorId: string,
     text: string,
-    options: { offerContact?: boolean } = {},
+    options: { offerContact?: boolean; check?: boolean } = {},
   ): Promise<string> {
     const match = /^tg:(-?\d{1,20})$/.exec(visitorId);
     const channel = this.deps.channels.forSolution(solutionId);
@@ -171,6 +171,7 @@ export class TelegramChannelRuntime {
     const chatId = Number(match[1]);
     const chat = await this.deps.chats.get(channel.id, chatId);
     if (chat?.blockedAt) return 'blocked';
+    if (options.check) return 'can_send';
     const outcome = await this.send(channel, chatId, text, null);
     // «Черновик»: ответ с формой или срок вышел — диалог заявки сразу за сообщением.
     if (outcome === 'sent' && options.offerContact) {

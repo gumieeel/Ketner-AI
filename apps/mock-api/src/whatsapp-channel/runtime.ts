@@ -755,7 +755,7 @@ export class WhatsAppChannelRuntime {
     solutionId: string,
     visitorId: string,
     text: string,
-    options: { offerContact?: boolean } = {},
+    options: { offerContact?: boolean; check?: boolean } = {},
   ): Promise<string> {
     const waUser = visitorId.startsWith('wa:') ? visitorId.slice(3) : '';
     const channel = this.deps.channels.forSolution(solutionId);
@@ -765,6 +765,7 @@ export class WhatsAppChannelRuntime {
     if (!chat || this.now() - Date.parse(chat.lastInboundAt) > SERVICE_WINDOW_MS)
       return 'outside_window';
     if (chat.stoppedAt) return 'stopped';
+    if (options.check) return 'can_send';
     const outcome = await this.send(channel, waUser, text.slice(0, 4096));
     // «Черновик»: ответ с формой или срок вышел — диалог заявки сразу за сообщением.
     if (outcome === 'sent' && options.offerContact) {

@@ -235,6 +235,8 @@ export interface BookingStore {
     outcome: VisitOutcome | null,
     now: number,
   ): Promise<Booking | null>;
+  /** Отмеченные «не был» с началом в [from, to), новые первыми. */
+  missedVisits(userId: string, from: number, to: number, limit: number): Promise<Booking[]>;
   /** Визиты без отметки, которые закончились в (from, to]; без `userId` — всех владельцев. */
   finishedVisits(from: number, to: number, limit: number, userId?: string): Promise<Booking[]>;
   /** Событие Google совпадает со строкой, если её статус всё ещё `status`. */
@@ -688,6 +690,21 @@ export class MemoryBookingStore implements BookingStore {
       this.rows.set(id, next);
       return { ...next };
     });
+  }
+
+  async missedVisits(userId: string, from: number, to: number, limit: number) {
+    return [...this.rows.values()]
+      .filter(
+        (row) =>
+          row.userId === userId &&
+          row.status === 'confirmed' &&
+          row.visitOutcome === 'no_show' &&
+          Date.parse(row.startsAt) >= from &&
+          Date.parse(row.startsAt) < to,
+      )
+      .sort((a, b) => b.startsAt.localeCompare(a.startsAt) || a.id.localeCompare(b.id))
+      .slice(0, limit)
+      .map((row) => ({ ...row }));
   }
 
   async finishedVisits(from: number, to: number, limit: number, userId?: string) {
@@ -1419,6 +1436,17 @@ export class PostgresBookingStore implements BookingStore {
     return rows[0] ? toBooking(rows[0]) : null;
   }
 
+  async missedVisits(userId: string, from: number, to: number, limit: number) {
+    const rows = await this.sql.query<BookingRow>(
+      `SELECT * FROM agent_bookings
+        WHERE user_id = $1 AND status = 'confirmed' AND visit_outcome = 'no_show'
+          AND starts_at >= $2::timestamptz AND starts_at < $3::timestamptz
+        ORDER BY starts_at DESC, id LIMIT $4::int`,
+      [userId, new Date(from).toISOString(), new Date(to).toISOString(), limit],
+    );
+    return rows.map(toBooking);
+  }
+
   async finishedVisits(from: number, to: number, limit: number, userId?: string) {
     const rows = await this.sql.query<BookingRow>(
       `SELECT * FROM agent_bookings
@@ -1467,6 +1495,12 @@ export class PostgresBookingStore implements BookingStore {
         // блокировку решения. Прямой DELETE при нём отверг бы agent_bookings_pending_reschedule.
         await tx.query(
           `WITH ${forgetEvents(`VALUES ('booking:' || $2::text), ('visit:' || $2::text), ('missed:' || $2::text)`)}`,
+          [userId, id],
+        );
+        // Сообщение «вы не пришли» по команде владельца: имя и текст тоже о клиенте.
+        await tx.query(
+          `UPDATE ai_actions SET details = '{}'::jsonb, updated_at = now()
+            WHERE user_id = $1 AND origin = 'command' AND details->>'booking' = $2`,
           [userId, id],
         );
         await tx.query(`DELETE FROM agent_bookings WHERE id = $1 AND user_id = $2`, [id, userId]);

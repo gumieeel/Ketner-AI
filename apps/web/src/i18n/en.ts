@@ -4204,6 +4204,7 @@ export const en: Record<TranslationKey, string> = {
   'scenarios.action.sheet': 'Google Sheet row',
   'scenarios.action.notice': 'Message to you',
   'scenarios.action.reply': 'Ready reply to the customer',
+  'scenarios.action.message': 'Message to a customer',
   'scenarios.action.other': 'Action',
   'scenarios.action.trial': 'test',
   'scenarios.action.status.waiting_owner': 'waiting for you',

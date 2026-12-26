@@ -21,7 +21,7 @@ import type { AskStep } from './ask.js';
 import { parseScenario, type ScenarioSpec } from './format.js';
 import { nextStep } from './plan.js';
 
-const newId = (prefix: 'sc' | 'sr' | 'ac') => `${prefix}${newDraftId().slice(2)}`;
+const newId = (prefix: 'sc' | 'sr' | 'ac' | 'ab') => `${prefix}${newDraftId().slice(2)}`;
 
 /** Запуск, который столько раз подряд обрывался на одном месте, останавливается. */
 export const MAX_RUN_ATTEMPTS = 5;
@@ -228,6 +228,13 @@ const toAction = (row: Row): AiAction => ({
 
 /** Дольше самой долгой отмены: пять обращений к Google по 20 секунд. */
 const UNDO_LEASE_MS = 3 * 60_000;
+
+const WRITE_EVERY_MS = 7 * 24 * 60 * 60_000;
+/** $1 — владелец, $2 — агент, $3 — клиент (id посетителя), $4 — с какого момента. */
+const WRITTEN_RECENTLY = `FROM ai_actions a JOIN bot_conversations c ON c.id = a.conversation_id
+  WHERE a.user_id = $1 AND a.origin = 'command' AND a.action = 'message.send'
+    AND a.status IN ('running', 'done', 'unknown') AND a.created_at > $4::timestamptz
+    AND c.solution_id = $2 AND c.visitor_id = $3`;
 
 /** Визит для события «скоро визит». */
 export interface UpcomingVisit {
@@ -923,6 +930,66 @@ export class ScenarioStore {
     );
     if (!before) throw new Error('scenario run is gone');
     return { action: toAction(before), created: false };
+  }
+
+  /** Номер одной команды «напиши всем»: по нему видно, что ушло вместе. */
+  newBatch(): string {
+    return newId('ab');
+  }
+
+  /** Писали ли человеку по команде владельца за последние 7 дней (docs/CORE_V3.md, 5.2). */
+  async writtenRecently(userId: string, agentId: string, visitorId: string): Promise<boolean> {
+    const rows = await this.sql.query(`SELECT 1 ${WRITTEN_RECENTLY} LIMIT 1`, [
+      userId,
+      agentId,
+      visitorId,
+      this.at(-WRITE_EVERY_MS),
+    ]);
+    return rows.length > 0;
+  }
+
+  /**
+   * Строка журнала до отправки сообщения клиенту по команде владельца. `null` — этому человеку за
+   * неделю уже писали: второй раз не отправляем.
+   */
+  async startMessage(input: {
+    userId: string;
+    agentId: string;
+    conversationId: string;
+    visitorId: string;
+    batchId: string;
+    details: Record<string, unknown>;
+  }): Promise<string | null> {
+    const id = newId('ac');
+    const rows = await this.sql.query(
+      `INSERT INTO ai_actions (id, user_id, agent_id, conversation_id, origin, batch_id, action,
+         status, details, created_at, updated_at)
+       SELECT $5, $1, $2, $6, 'command', $7, 'message.send', 'running', $8::text::jsonb,
+              $9::timestamptz, $9::timestamptz
+        WHERE NOT EXISTS (SELECT 1 ${WRITTEN_RECENTLY})
+       RETURNING id`,
+      [
+        input.userId,
+        input.agentId,
+        input.visitorId,
+        this.at(-WRITE_EVERY_MS),
+        id,
+        input.conversationId,
+        input.batchId,
+        detailsJson(input.details),
+        this.at(),
+      ],
+    );
+    return rows.length > 0 ? id : null;
+  }
+
+  /** Сервер остановился во время отправки по команде: дошло ли, неизвестно. */
+  async closeInterruptedMessages(): Promise<void> {
+    await this.sql.query(
+      `UPDATE ai_actions SET status = 'unknown', updated_at = $1::timestamptz
+        WHERE origin = 'command' AND status = 'running' AND updated_at < $2::timestamptz`,
+      [this.at(), this.at(-15 * 60_000)],
+    );
   }
 
   /**

@@ -141,10 +141,11 @@
     }
   },
   {
-    "id": "write-everyone",
+    "id": "no-shows",
     "message": "Напиши всем, кто не пришёл",
     "expect": {
-      "do": "unknown"
+      "do": "no_shows",
+      "period": "week"
     }
   },
   {
@@ -254,6 +255,29 @@
     "message": "По пятницам работаем до 16:00",
     "expect": {
       "do": "(unknown|remember)"
+    }
+  },
+  {
+    "id": "no-shows-text",
+    "message": "напиши тем кто вчера не пришёл, что дарим скидку 10% на следующий визит",
+    "expect": {
+      "do": "no_shows",
+      "period": "yesterday",
+      "text": ["10", "скидк"]
+    }
+  },
+  {
+    "id": "write-all-customers",
+    "message": "Напиши всем клиентам, что мы переехали",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "no-shows-list",
+    "message": "кто не пришёл на этой неделе?",
+    "expect": {
+      "do": "(unknown|no_shows)"
     }
   }
 ]
