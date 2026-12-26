@@ -31,7 +31,10 @@ const spec: ScenarioSpec = {
   ],
 };
 
-async function setup(t: test.TestContext) {
+/** Ждать шаги сценария столько, что загруженная машина успеет; «не успели» проверяет один тест. */
+const PATIENT_MS = 60_000;
+
+async function setup(t: test.TestContext, startWaitMs = PATIENT_MS) {
   const sql = await openTestSql();
   if (!sql) {
     t.skip('нет PGlite и TEST_DATABASE_URL');
@@ -50,7 +53,9 @@ async function setup(t: test.TestContext) {
   const state = {
     now: Date.parse('2026-12-24T10:00:00Z'),
     enabled: true,
-    slow: false,
+    /** Шаги сценария начнутся, только когда это обещание исполнится. */
+    hold: null as Promise<void> | null,
+    kicked: Promise.resolve(),
     allowed: true,
     chat: true,
     meanwhile: async () => {},
@@ -100,16 +105,16 @@ async function setup(t: test.TestContext) {
   const conversations = new ScenarioConversations({
     store: () => store,
     runner: () => ({
-      kick: async (id) => {
-        if (state.slow) await new Promise((resolve) => setTimeout(resolve, 200));
-        await runner.kick(id);
+      kick: (id) => {
+        state.kicked = (state.hold ?? Promise.resolve()).then(() => runner.kick(id));
+        return state.kicked;
       },
     }),
     enabledFor: () => state.enabled,
     allowed: async () => state.allowed,
     gateway,
     callerOf: (userId) => ({ userId, plan: 'free', isVip: false, anonymous: false }),
-    startWaitMs: 50,
+    startWaitMs,
   });
   const activate = async (scenario: ScenarioSpec = spec) => {
     const made = await store.create({
@@ -181,12 +186,14 @@ test('отказ отвечать — тоже ответ; молчание — 
 });
 
 test('сбой модели и паузы: ответ клиенту не страдает, сценарий ждёт', async (t) => {
-  const env = await setup(t);
+  const env = await setup(t, 50);
   if (!env) return;
   const id = await env.activate();
-  env.state.slow = true;
+  let release = () => {};
+  env.state.hold = new Promise((resolve) => (release = resolve));
   assert.deepEqual(await env.write('Привет', true), [], 'шаги не успели — ответ не ждёт');
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  release();
+  await env.state.kicked;
   assert.deepEqual(await env.write('…'), ['need', 'budget']);
   env.replies.push(null, null);
   await env.read('Кухня');
