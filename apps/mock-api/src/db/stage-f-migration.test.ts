@@ -37,6 +37,7 @@ test('0016: текст после заголовка дословно совпа
       '0028_email_triage',
       '0029_scenarios',
       '0030_business_facts',
+      '0031_bitrix24',
     ],
   );
   assert.ok(proposal.includes(MARKER));
