@@ -11,7 +11,7 @@ import {
   withOwnerApproval,
 } from './build.js';
 import { EVENT_TYPES } from './catalog.js';
-import { STEP_ACTIONS } from './format.js';
+import { STEP_ACTIONS, type ScenarioSpec } from './format.js';
 import { starterScenario } from './starters.js';
 
 /** Модель — подделка: отвечает заготовленными текстами по очереди. */
@@ -143,9 +143,30 @@ test('слова владельца — данные: обрезаны, тег �
   assert.match(message, /<current_scenario>/);
 });
 
-test('промпт знает весь словарь', () => {
+test('шаг, который нельзя включить, не собирается: модель переделывает', async () => {
+  const chat: ScenarioSpec = {
+    schemaVersion: 1,
+    name: 'Запись',
+    event: { type: 'chat.started' },
+    steps: [{ key: 'book', do: 'booking.create', approval: 'auto' }],
+  };
+  const missed: ScenarioSpec = {
+    ...chat,
+    event: { type: 'booking.missed' },
+    steps: [{ key: 'hi', do: 'message.send', write: 'Предложи время', approval: 'owner' }],
+  };
+  for (const spec of [chat, missed]) {
+    const { value } = await build([reply(spec), reply(site())]);
+    assert.ok(value.ok);
+    assert.deepEqual(value.scenario, site());
+    assert.match(value.rejected[0]!, /is not available for/);
+  }
+});
+
+test('промпт знает весь словарь, кроме шагов, которых исполнитель не умеет', () => {
   const prompt = buildSystemPrompt();
+  const notReady = ['booking.create', 'booking.reminder', 'reply.draft'];
   for (const name of [...EVENT_TYPES, ...Object.keys(STEP_ACTIONS)]) {
-    assert.ok(prompt.includes(`"${name}"`), name);
+    assert.equal(prompt.includes(`"${name}"`), !notReady.includes(name), name);
   }
 });

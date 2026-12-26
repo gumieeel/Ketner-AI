@@ -17,7 +17,7 @@ import {
   type ActionHandlers,
   type HandlerResult,
 } from './runner.js';
-import { starterScenario } from './starters.js';
+import { STARTER_IDS, starterScenario } from './starters.js';
 import { ScenarioStore, type ActionOutcome, type AiAction } from './store.js';
 
 /** Исполнитель на настоящем Postgres, сервисы — подставные. Главное здесь — «не сделать дважды». */
@@ -273,6 +273,14 @@ test('обрыв после согласия, но до вызова: дейст
   env.time.now += RUN_LEASE_MS + MINUTE;
   await env.runner.sweep();
   assert.deepEqual(env.calls, ['row', 'tell'], 'проверять нечего: вызова не было');
+});
+
+test('готовые сценарии состоят из шагов, которые исполнитель умеет', () => {
+  const done = ['sheet.append_row', 'owner.notify', 'lead.reply', 'ask', 'extract', 'decide'];
+  const handlers = Object.fromEntries(done.map((key) => [key, {}])) as unknown as ActionHandlers;
+  for (const id of STARTER_IDS) {
+    assert.deepEqual(unsupportedSteps(starterScenario(id), handlers), [], id);
+  }
 });
 
 test('решить: от ответа зависят следующие шаги; модель молчит — ждём час, потом говорим владельцу', async (t) => {

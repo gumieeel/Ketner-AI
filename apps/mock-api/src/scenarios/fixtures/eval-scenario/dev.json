@@ -58,10 +58,8 @@
     "language": "ru",
     "request": "пусть отвечает в телеграме на вопросы и сам записывает на стрижку",
     "expect": {
-      "events": ["chat.started"],
-      "must": ["booking.create"],
-      "allow": ["message.send", "owner.notify", "ask"],
-      "cannot": false
+      "scenario": false,
+      "cannot": true
     }
   },
   {
@@ -96,13 +94,12 @@
     "request": "Разбирай почту: если письмо — заказ, занеси в таблицу и подготовь ответ, остальное не трогай",
     "expect": {
       "events": ["letter.received"],
-      "must": ["sheet.append_row", "reply.draft"],
-      "need_any": [["decide"]],
-      "allow": ["extract"],
+      "must": ["sheet.append_row", "decide"],
+      "allow": ["extract", "owner.notify"],
       "condition": {
         "is": "equals"
       },
-      "cannot": false
+      "cannot": true
     }
   },
   {
@@ -111,10 +108,8 @@
     "language": "ru",
     "request": "на письма от учеников готовь ответы, я сам отправлю",
     "expect": {
-      "events": ["letter.received"],
-      "must": ["reply.draft"],
-      "allow": ["decide", "owner.notify"],
-      "cannot": false
+      "scenario": false,
+      "cannot": true
     }
   },
   {
@@ -148,10 +143,8 @@
     "language": "ru",
     "request": "напоминай клиенту за 3 часа до записи",
     "expect": {
-      "events": ["booking.upcoming"],
-      "must": ["booking.reminder"],
-      "hours": 3,
-      "cannot": false
+      "scenario": false,
+      "cannot": true
     }
   },
   {
@@ -161,8 +154,8 @@
     "request": "если человек не пришёл, напиши ему и предложи другое время. сначала покажи мне что напишешь",
     "expect": {
       "events": ["booking.missed"],
-      "must": ["message.send"],
-      "cannot": false
+      "must": ["owner.notify"],
+      "cannot": true
     }
   },
   {
@@ -265,10 +258,19 @@
     "language": "en",
     "request": "Remind patients the day before their appointment",
     "expect": {
-      "events": ["booking.upcoming"],
-      "must": ["booking.reminder"],
-      "hours": 24,
-      "cannot": false
+      "scenario": false,
+      "cannot": true
+    }
+  },
+  {
+    "id": "en-missed",
+    "business": "dental",
+    "language": "en",
+    "request": "If a patient does not show up, tell me and message them to rebook",
+    "expect": {
+      "events": ["booking.missed"],
+      "must": ["owner.notify"],
+      "cannot": true
     }
   }
 ]
