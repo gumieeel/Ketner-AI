@@ -252,6 +252,23 @@ export function createVisits({ client, connections, store, now = Date.now }: Vis
       return booking ? { status: 'ok', booking } : { status: 'unclear', booking: visit.booking };
     },
 
+    /** Запись этого владельца, если она сделана в системе бизнеса. */
+    ofOwner: (userId: string, bookingId: string) => store.ofOwner(userId, bookingId),
+
+    /**
+     * Отменяет владелец. Если записи в системе уже нет, он убрал её сам: остаётся закрыть строку.
+     * `by_hand` — изменить запись там Ketner не может (её номера или подключения нет).
+     */
+    async cancelByOwner(booking: Booking): Promise<VisitResult | { status: 'by_hand' }> {
+      const visit = await store.get(booking.solutionId, booking.id);
+      if (visit?.pendingOp) return refused('not_changeable');
+      if (!visit?.record || !(await linkOf(visit))) return { status: 'by_hand' };
+      const result = await this.cancel(booking.solutionId, booking.id);
+      if (result.status !== 'refused' || result.code !== 'gone') return result;
+      const closed = await store.cancelled(booking.id);
+      return closed ? { status: 'ok', booking: closed } : result;
+    },
+
     /**
      * Обход: то, что оборвалось вместе с процессом. Запись не повторяется — становится «неясно»;
      * перенос и отмена выясняются чтением. Возвращает, о чём сказать владельцу.

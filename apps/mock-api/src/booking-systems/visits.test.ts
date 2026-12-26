@@ -1,129 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MIGRATIONS } from '../db/migration-list.js';
-import { runMigrations } from '../db/migrate.js';
 import { PostgresBookingStore } from '../builder/worker/store.js';
-import { createFakeAltegio, FAKE_ALTEGIO } from '../testing/fake-altegio.js';
-import { openTestSql } from '../testing/sql.js';
-import { createAltegioClient } from './altegio.js';
-import { createRequestQueue } from './queue.js';
-import { BookingConnectionStore } from './store.js';
-import { VisitStore } from './visit-store.js';
-import { createVisits, UNFINISHED_AFTER_MS } from './visits.js';
+import { altegioEnv, ELEVEN, NOW, TWO } from '../testing/altegio-env.js';
+import { FAKE_ALTEGIO } from '../testing/fake-altegio.js';
+import { UNFINISHED_AFTER_MS } from './visits.js';
 
 /**
  * Запись, перенос и отмена в Altegio (docs/ONLINE_BOOKING.md, 3) на Postgres и поддельном Altegio.
  * Главное: клиента не записывают дважды, а «записала» и «отменила» говорят только о сделанном.
  */
 
-const SECRET = 'booking-visits-test-secret-32-chars!';
-const NOW = Date.parse('2027-01-15T09:00:00+05:00');
-const ELEVEN = '2027-01-16T11:00:00+05:00';
-const TWO = '2027-01-16T14:00:00+05:00';
-
-async function setup(t: test.TestContext) {
-  const sql = await openTestSql();
-  if (!sql) {
-    t.skip('нет PGlite и TEST_DATABASE_URL');
-    return null;
-  }
-  t.after(() => sql.close());
-  await runMigrations(sql.db, MIGRATIONS);
-  const query = <T = Record<string, unknown>>(text: string, params: unknown[] = []) =>
-    sql.runner.query<T>(text, params);
-  await query(`INSERT INTO solutions (id, user_id, type, status, name, current_version, template)
-    VALUES ('sol-a', 'u-a', 'customer_bot', 'draft', 'Агент', 1, 'support_bot')`);
-  for (const letter of ['a', 'b', 'c']) {
-    await query(
-      `INSERT INTO bot_conversations (id, solution_id, user_id, visitor_id)
-       VALUES ($1, 'sol-a', 'u-a', $2)`,
-      [`conv-${letter}`, `v_visitor00000${letter}`],
-    );
-  }
-  const transaction: ConstructorParameters<typeof VisitStore>[1] = (run) => sql.db.transaction(run);
-  const connections = new BookingConnectionStore(sql.runner, transaction, SECRET);
-  const { key, locationId, formId } = FAKE_ALTEGIO;
-  const connect = (form: number = formId) =>
-    connections.connect('u-a', 'sol-a', { key, locationId, formId: form });
-  await connect();
-  const fake = createFakeAltegio();
-  const clock = { now: NOW };
-  const store = new VisitStore(sql.runner, transaction, SECRET);
-  const visits = createVisits({
-    client: createAltegioClient({
-      queue: createRequestQueue({ sleep: async () => {}, perSecond: 1_000 }),
-      fetchImpl: fake.fetchImpl,
-    }),
-    connections,
-    store,
-    now: () => clock.now,
-  });
-  const book = (
-    letter = 'a',
-    visit: Partial<Parameters<typeof visits.book>[1]> = {},
-    rules: Partial<Parameters<typeof visits.book>[2]> = {},
-  ) =>
-    visits.book(
-      {
-        userId: 'u-a',
-        solutionId: 'sol-a',
-        conversationId: `conv-${letter}`,
-        visitorId: `v_visitor00000${letter}`,
-        channel: 'web',
-        serviceName: 'Стрижка',
-        customerName: 'Анна',
-      },
-      {
-        serviceId: FAKE_ALTEGIO.haircut,
-        staff: { id: FAKE_ALTEGIO.mia, name: 'Мия' },
-        datetime: ELEVEN,
-        seconds: 3_600,
-        phone: '+77010000000',
-        ...visit,
-      },
-      {
-        now: clock.now,
-        dayStart: 0,
-        perCustomerActive: 2,
-        autoPerDay: 20,
-        reminders: null,
-        ...rules,
-      },
-    );
-  const booked = async (letter = 'a', visit = {}) => {
-    const result = await book(letter, visit);
-    assert.equal(result.status, 'ok');
-    return (result as Extract<typeof result, { status: 'ok' }>).booking;
-  };
-  /** Что в базе: статус записи, состояние пары, начатое действие. */
-  const rows = async () =>
-    (
-      await query<{ row: string }>(
-        `SELECT concat_ws(' ', b.status, x.state, x.pending_op, x.last_error_code) AS row
-           FROM agent_bookings b JOIN booking_external x ON x.booking_id = b.id
-          ORDER BY b.created_at, b.starts_at`,
-      )
-    ).map(({ row }) => row);
-  const posts = () => fake.requests.filter(({ path }) => path.includes('/book_record/')).length;
-  return {
-    ...sql,
-    query,
-    fake,
-    clock,
-    connections,
-    connect,
-    store,
-    visits,
-    book,
-    booked,
-    rows,
-    posts,
-  };
-}
 const code = (result: { status: string; code?: string }) => result.code ?? result.status;
 
 test('записать, перенести, отменить: Altegio и «Записи» совпадают', async (t) => {
-  const env = await setup(t);
+  const env = await altegioEnv(t);
   if (!env) return;
   const { fake, visits, booked, rows, store } = env;
   const booking = await booked();
@@ -161,7 +51,7 @@ test('записать, перенести, отменить: Altegio и «За�
 });
 
 test('ответ о записи потерян: второй записи нет, решает человек', async (t) => {
-  const env = await setup(t);
+  const env = await altegioEnv(t);
   if (!env) return;
   const { fake, book, rows, posts } = env;
   // Обрывается именно запрос на запись, а не проверка времени перед ним.
@@ -178,7 +68,7 @@ test('ответ о записи потерян: второй записи не�
 });
 
 test('отказ Altegio: строк не остаётся, причина названа', async (t) => {
-  const env = await setup(t);
+  const env = await altegioEnv(t);
   if (!env) return;
   const { fake, book, booked, rows, connections } = env;
   await booked('b');
@@ -208,7 +98,7 @@ test('отказ Altegio: строк не остаётся, причина на�
 });
 
 test('пределы: записей у клиента и автозаписей в день', async (t) => {
-  const env = await setup(t);
+  const env = await altegioEnv(t);
   if (!env) return;
   const { book, booked, fake } = env;
   await booked();
@@ -228,7 +118,7 @@ test('пределы: записей у клиента и автозаписей
 });
 
 test('перенос и отмена: обрыв выясняется чтением, чужое изменение не выдаётся за своё', async (t) => {
-  const env = await setup(t);
+  const env = await altegioEnv(t);
   if (!env) return;
   const { fake, visits, booked, rows, clock } = env;
   const first = await booked();
@@ -278,7 +168,7 @@ test('перенос и отмена: обрыв выясняется чтени
 });
 
 test('запись убрал администратор, запрещено менять, другая форма: «отменила» не говорим', async (t) => {
-  const env = await setup(t);
+  const env = await altegioEnv(t);
   if (!env) return;
   const { fake, visits, booked, rows, connect } = env;
   const booking = await booked();
@@ -305,7 +195,7 @@ test('запись убрал администратор, запрещено м�
 });
 
 test('процесс умер посреди запроса: обход находит след и не повторяет запись', async (t) => {
-  const env = await setup(t);
+  const env = await altegioEnv(t);
   if (!env) return;
   const { store, visits, clock, rows, fake, connections } = env;
   const link = await connections.activeOf('u-a', 'sol-a');

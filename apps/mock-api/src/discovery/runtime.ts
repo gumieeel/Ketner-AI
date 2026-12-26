@@ -24,6 +24,7 @@ import {
 } from '../telegram/followup-store.js';
 import { config } from '../config.js';
 import { BookingConnectionStore } from '../booking-systems/store.js';
+import { VisitStore } from '../booking-systems/visit-store.js';
 import { FactStore } from '../knowledge/facts.js';
 import { FormHookStore } from '../scenarios/form-hooks.js';
 import { ScenarioStore } from '../scenarios/store.js';
@@ -126,6 +127,8 @@ export interface DiscoveryStores {
   facts?: FactStore;
   /** Подключения к системам записи бизнеса — таблица 0032. Только в Postgres. */
   bookingConnections?: BookingConnectionStore;
+  /** Записи агента в этих системах — таблица 0032. Только в Postgres. */
+  visits?: VisitStore;
 }
 
 let databaseExpected = false;
@@ -167,6 +170,7 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
             transaction,
             config.betterAuthSecret,
           ),
+          visits: new VisitStore(runner, transaction, config.betterAuthSecret),
           bookingJournal: new PostgresDeliveryJournal(runner, BOOKING_SYNC),
           reminderJournal: new PostgresDeliveryJournal(runner, BOOKING_REMIND),
         }

@@ -204,6 +204,41 @@ describe('«Запись клиентов» в кабинете бота', () =>
     expect(screen.getByRole('button', { name: 'Сохранить настройки записи' })).toBeDisabled();
   });
 
+  it('запись в Altegio: неясную просят проверить в журнале, отмена — и там', async () => {
+    const pending = {
+      status: 'awaiting_owner',
+      pendingChange: 'create',
+      decisionUntil: future,
+    } as const;
+    let answer: Record<string, unknown> = {};
+    stubFetch((call) => {
+      if (call.path === '/b1/worker') return json(200, { worker: view({ settings: settings() }) });
+      if (call.path.endsWith('/cancel')) return json(200, { booking: booking(), ...answer });
+      return json(200, {
+        bookings: [
+          booking({ ...pending, id: 'x1', external: true }),
+          booking({ id: 'x2', customerName: 'Олег', external: true }),
+        ],
+      });
+    });
+    render(<BookingSection id="b1" onConversations={() => {}} />);
+    const unclear = (await screen.findByText(/Анна/)).closest('li')!;
+    expect(within(unclear).getByText(/Откройте журнал Altegio/)).toBeVisible();
+    expect(within(unclear).getByRole('button', { name: 'Подтвердить' })).toBeVisible();
+
+    const item = screen.getByText(/Олег/).closest('li')!;
+    const cancel = () => {
+      fireEvent.click(within(item).getByRole('button', { name: 'Отменить' }));
+      expect(within(item).getByText(/Она отменится и в Altegio/)).toBeVisible();
+      fireEvent.click(within(item).getByRole('button', { name: 'Отменить запись' }));
+    };
+    cancel();
+    expect(await within(item).findByText('Запись отменена и в Altegio.')).toBeVisible();
+    answer = { message: 'В Altegio эту запись уберите сами.' };
+    cancel();
+    expect(await within(item).findByText('В Altegio эту запись уберите сами.')).toBeVisible();
+  });
+
   it('«Записи»: отмена с подтверждением, отказ удаления 409 — текст сервера у записи, не ошибка', async () => {
     let current = [booking()];
     const conversations: Array<ReadonlySet<string>> = [];

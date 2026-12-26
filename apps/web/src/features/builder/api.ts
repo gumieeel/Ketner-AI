@@ -1020,6 +1020,8 @@ export interface BookingView {
   conversationDeleted: boolean;
   /** Копия в Google: записана, идёт, не удалась; null — действия в Google нет. */
   calendar: 'synced' | 'pending' | 'failed' | null;
+  /** Запись — в системе бизнеса (Altegio), а не в календаре Ketner. */
+  external?: boolean;
   createdAt: string;
 }
 
@@ -1074,12 +1076,12 @@ export async function listBookings(id: string): Promise<BookingView[]> {
   return (await call<{ bookings: BookingView[] }>(`/${enc(id)}/bookings`)).bookings;
 }
 
-export async function cancelBooking(id: string, bookingId: string): Promise<BookingView> {
-  return (
-    await call<{ booking: BookingView }>(`/${enc(id)}/bookings/${enc(bookingId)}/cancel`, {
-      method: 'POST',
-    })
-  ).booking;
+/** `message` — что владельцу ещё сделать самому. */
+export async function cancelBooking(
+  id: string,
+  bookingId: string,
+): Promise<{ booking: BookingView; message?: string }> {
+  return call(`/${enc(id)}/bookings/${enc(bookingId)}/cancel`, { method: 'POST' });
 }
 
 /** Решение владельца по ожидающей записи, переносу или отмене. `message` — что сделано и сказано клиенту. */
@@ -1164,6 +1166,8 @@ export type InboxItem =
       startsAt: string;
       endsAt: string;
       decideUntil: string;
+      /** Altegio не ответил: владелец смотрит, есть ли там запись. */
+      external?: boolean;
     })
   | (InboxBase & {
       /** Напоминание замолчавшему клиенту личного Telegram. */

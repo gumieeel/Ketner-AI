@@ -3229,6 +3229,9 @@ export const ru = {
   'builder.bot.booking.channel.whatsapp': 'WhatsApp',
   'builder.bot.booking.channel.telegram_business': 'Личный Telegram',
   'builder.bot.booking.conversationDeleted': 'разговор удалён',
+  'builder.bot.booking.cancelledOutside': 'Запись отменена и в Altegio.',
+  'builder.bot.booking.cancelConfirmOutside':
+    'Отменить запись? Она отменится и в Altegio, клиенту придёт сообщение об отмене.',
   'builder.bot.booking.cancelConfirm':
     'Отменить запись? Время освободится, событие в Google Календаре отменится, клиенту придёт сообщение об отмене.',
   'builder.bot.booking.deleteConfirm':
@@ -3245,6 +3248,8 @@ export const ru = {
   'builder.bot.booking.clientNotNotified':
     'О вашем решении и отмене клиент узнаёт в том же чате: в Telegram — сразу, в WhatsApp — если писал за последние сутки, на сайте — когда снова откроет чат.',
   'builder.bot.booking.pending.create': 'Новая запись ждёт вашего решения до {until}.',
+  'builder.bot.booking.pending.check':
+    'Altegio не ответил, и запись могла не создаться. Откройте журнал Altegio: запись там есть — подтвердите, нет — отклоните. Клиент сразу получит ответ.',
   'builder.bot.booking.pending.reschedule':
     'Клиент просит перенести запись на это время. Решите до {until} — иначе запись останется в прежнее время.',
   'builder.bot.booking.pending.cancel':

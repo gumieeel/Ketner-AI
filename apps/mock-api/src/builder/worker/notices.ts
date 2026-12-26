@@ -67,6 +67,8 @@ export interface DecisionRequest {
   previousStartsAt: string | null;
   decisionUntil: string;
   timeZone: string;
+  /** Запись уходила в систему бизнеса, ответа нет: владелец смотрит, есть ли она там. */
+  external?: boolean;
 }
 
 /**
@@ -91,6 +93,17 @@ export function decisionRequestText(
   const service = plain(request.serviceName);
   const until = when(request.decisionUntil);
   const who = `Клиент: ${plain(request.customerName)} (${CHANNEL_NAMES[request.channel]}).`;
+  if (request.external && request.change === 'create') {
+    return {
+      subject: 'Проверьте запись в Altegio',
+      text: [
+        `Агент записывал клиента: ${service}, ${when(request.startsAt)}.`,
+        who,
+        'Altegio не ответил, и запись могла не создаться. Откройте журнал Altegio: запись там есть — подтвердите, нет — отклоните. Клиент сразу получит ответ.',
+        `Записи агента: ${link}`,
+      ].join('\n'),
+    };
+  }
   switch (request.change) {
     case 'create':
       return {
@@ -226,6 +239,27 @@ export function ownerSendsText(request: OwnerSendsRequest): string {
     `<code>${escapeHtml(request.text)}</code>`,
     `${OWNER_SENDS_WHY[request.reason]} Нажмите на текст, чтобы скопировать, и вставьте в чат.`,
   ].join('\n\n');
+}
+
+/** Чем кончились перенос или отмена, на которые система бизнеса сразу не ответила. */
+export function settledVisitText(
+  kind: 'moved' | 'cancelled' | 'unchanged',
+  booking: Booking,
+  timeZone: string,
+  language: Language,
+): string {
+  const en = language === 'en';
+  const visit = `${booking.serviceName}, ${formatSlot(Date.parse(booking.startsAt), timeZone, en ? 'en' : 'ru')}`;
+  switch (kind) {
+    case 'moved':
+      return en ? `Your booking is now: ${visit}.` : `Запись перенесена: ${visit}.`;
+    case 'cancelled':
+      return en ? `Your booking is cancelled: ${visit}.` : `Запись отменена: ${visit}.`;
+    case 'unchanged':
+      return en
+        ? `Your booking stays as it was: ${visit}. To reschedule or cancel, write here.`
+        : `Запись осталась прежней: ${visit}. Если нужно перенести или отменить её, напишите.`;
+  }
 }
 
 /** Отмена владельцем из кабинета: сообщение клиенту. */

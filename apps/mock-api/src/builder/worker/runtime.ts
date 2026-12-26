@@ -10,6 +10,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { LoopTool } from '../../agent-core/types.js';
+import type { VisitResult, Visits } from '../../booking-systems/visits.js';
 import type { TierId } from '../../services/tiers.js';
 import type { DeliveryJournal } from '../../google/delivery-journal.js';
 import { RateLimiter } from '../../middleware/rate-limit.js';
@@ -32,6 +33,7 @@ import { bookingCalendarName, ownerBusy } from './google.js';
 import {
   customerOutcomeText,
   ownerCancelText,
+  settledVisitText,
   type DecisionRequest,
   type OwnerSendsReason,
   type OwnerSendsRequest,
@@ -134,6 +136,8 @@ export interface WorkerRuntimeDeps {
   onMissed?: (booking: Booking) => Promise<void>;
   /** Сообщение клиенту в Telegram или WhatsApp; нет — только строка в разговоре. */
   customers?: CustomerSender;
+  /** Записи в системе бизнеса (docs/ONLINE_BOOKING.md); нет — агент пишет только в календарь Ketner. */
+  visits?: () => Visits | null;
   /** Личный чат: готовый текст клиенту — владельцу в бот Ketner. Не ушло — исключение. */
   ownerSends?: (userId: string, request: OwnerSendsRequest) => Promise<void>;
   /**
@@ -239,6 +243,8 @@ export function ownerBooking(booking: Booking, calendar: CalendarState | null = 
     conversationDeleted: booking.conversationId === null,
     calendar,
     createdAt: booking.createdAt,
+    /** Запись — в системе бизнеса, а не в календаре Ketner. */
+    external: booking.external === true,
   };
 }
 
@@ -297,6 +303,16 @@ export class WorkerRuntime {
     this.catalog = deps.catalogToken
       ? new CatalogReader({ token: deps.catalogToken, fetchImpl: this.fetchImpl, now: this.now })
       : null;
+  }
+
+  /** Настройки агента этой записи. С системой бизнеса их могли и не заполнять — тогда обычные. */
+  private settingsFor(
+    booking: Booking,
+    solution: Solution | null | undefined,
+  ): WorkerSettings | null {
+    const saved = readWorkerSettings(solution?.bot?.worker);
+    if (saved || !booking.external) return saved;
+    return defaultWorkerSettings(this.deps.timeZoneOf?.(booking.userId) ?? undefined);
   }
 
   /** Настройка напоминаний решения (для срока напоминания подтверждённой владельцем записи). */
@@ -482,6 +498,7 @@ export class WorkerRuntime {
       previousStartsAt: previous?.startsAt ?? null,
       decisionUntil: booking.decisionUntil,
       timeZone: settings.timeZone,
+      ...(booking.external ? { external: true } : {}),
     };
     this.background(
       this.deps.notifyDecision(booking.userId, request),
@@ -715,11 +732,16 @@ export class WorkerRuntime {
       if (change === 'reschedule' && previous) this.sync.kick(previous, approval);
     }
     const solution = await this.deps.solutions()?.getSolution(booking.userId, booking.solutionId);
-    const settings = readWorkerSettings(solution?.bot?.worker);
+    const settings = this.settingsFor(booking, solution);
     if (!solution || !settings) return 'no_conversation';
+    // Срок здесь — начало визита: «не подтвердили» в эту минуту может быть неправдой.
+    if (booking.external && outcome === 'expired') return 'no_conversation';
     const language = await this.languageOf(solution);
+    // Свободное время системы бизнеса агент назовёт сам, когда клиент ответит.
     const free =
-      change === 'create' && outcome !== 'confirmed' ? await this.freeSoon(booking, settings) : [];
+      change === 'create' && outcome !== 'confirmed' && !booking.external
+        ? await this.freeSoon(booking, settings)
+        : [];
     const delivery = await this.tellCustomer(
       booking,
       customerOutcomeText(decided, settings.timeZone, language, free),
@@ -727,6 +749,31 @@ export class WorkerRuntime {
     );
     this.log(`[booking] итог ${change}/${outcome} по ${booking.id}: клиенту — ${delivery}`);
     return delivery;
+  }
+
+  /**
+   * Записи в системе бизнеса, на которые она сразу не ответила: клиенту — чем кончилось, а если
+   * неизвестно, создалась ли запись, решает владелец.
+   */
+  private async settleVisits(): Promise<void> {
+    const visits = this.deps.visits?.();
+    if (!visits) return;
+    for (const { kind, booking } of await visits.sweep(async () => null)) {
+      const solution = await this.deps.solutions()?.getSolution(booking.userId, booking.solutionId);
+      const settings = this.settingsFor(booking, solution);
+      if (!solution || !settings) continue;
+      this.log(`[booking] ${booking.id} в системе бизнеса: ${kind}`);
+      if (kind === 'create_unknown') {
+        this.requested(booking, null, settings);
+        continue;
+      }
+      const language = await this.languageOf(solution);
+      const message = settledVisitText(kind, booking, settings.timeZone, language);
+      this.background(
+        this.tellCustomer(booking, message, true),
+        `[booking] итог по ${booking.id} клиенту не отправлен`,
+      );
+    }
   }
 
   // ─── Владелец ────────────────────────────────────────────────────────────────────────────
@@ -1295,6 +1342,19 @@ export class WorkerRuntime {
         message: text(language, 'Запись не найдена', 'Booking not found'),
       };
     }
+    const visit = await this.deps.visits?.()?.ofOwner(userId, bookingId);
+    if (visit?.state === 'creating') {
+      return {
+        ok: false,
+        status: 409,
+        code: 'still_sending',
+        message: text(
+          language,
+          'Altegio ещё отвечает на эту запись. Вернитесь к ней через несколько минут.',
+          'Altegio is still answering about this booking. Come back to it in a few minutes.',
+        ),
+      };
+    }
     const result = await bookings.decide(userId, solutionId, bookingId, approve, this.now(), (id) =>
       this.reminderRule(userId, id),
     );
@@ -1349,7 +1409,7 @@ export class WorkerRuntime {
     solutionId: string,
     bookingId: string,
     language: Language,
-  ): Promise<OwnerResult<{ booking: Booking; delivery: CustomerDelivery }>> {
+  ): Promise<OwnerResult<{ booking: Booking; delivery: CustomerDelivery; message?: string }>> {
     const bookings = this.deps.bookings();
     const booking = bookings ? await bookings.get(solutionId, bookingId) : null;
     if (!bookings || !booking || booking.userId !== userId) {
@@ -1360,7 +1420,12 @@ export class WorkerRuntime {
         message: text(language, 'Запись не найдена', 'Booking not found'),
       };
     }
-    const cancelled = await bookings.cancel(booking);
+    const visits = booking.external ? this.deps.visits?.() : null;
+    const outside = visits ? await visits.cancelByOwner(booking) : null;
+    if (outside && outside.status !== 'ok' && outside.status !== 'by_hand') {
+      return outsideRefusal(outside, language);
+    }
+    const cancelled = outside?.status === 'ok' ? outside.booking : await bookings.cancel(booking);
     if (!cancelled) {
       return {
         ok: false,
@@ -1375,7 +1440,7 @@ export class WorkerRuntime {
     }
     this.sync.kick(cancelled);
     const solution = await this.ownBot(userId, solutionId);
-    const settings = readWorkerSettings(solution?.bot?.worker);
+    const settings = this.settingsFor(booking, solution);
     const delivery =
       solution && settings
         ? await this.tellCustomer(
@@ -1383,7 +1448,20 @@ export class WorkerRuntime {
             ownerCancelText(cancelled, settings.timeZone, await this.languageOf(solution)),
           )
         : 'no_conversation';
-    return { ok: true, booking: cancelled, delivery };
+    return {
+      ok: true,
+      booking: cancelled,
+      delivery,
+      ...(outside?.status === 'by_hand'
+        ? {
+            message: text(
+              language,
+              'Отменено в Ketner. В Altegio эту запись уберите сами: у Ketner нет к ней доступа.',
+              'Cancelled in Ketner. Remove this booking in Altegio yourself: Ketner has no access to it.',
+            ),
+          }
+        : {}),
+    };
   }
 
   /**
@@ -1440,8 +1518,8 @@ export class WorkerRuntime {
           code: 'cancel_first',
           message: text(
             language,
-            'Это предстоящая подтверждённая запись. Сначала отмените её — событие в Google Календаре тоже отменится, — затем удалите.',
-            'This is an upcoming confirmed booking. Cancel it first (its Google Calendar event is cancelled too), then delete it.',
+            'Это предстоящая подтверждённая запись. Сначала отмените её — в календаре она тоже отменится, — затем удалите.',
+            'This is an upcoming confirmed booking. Cancel it first (it is cancelled in the calendar too), then delete it.',
           ),
         };
       case 'calendar_pending':
@@ -1484,6 +1562,7 @@ export class WorkerRuntime {
         });
       }
     }
+    await this.settleVisits();
     await this.sync.sweep();
     await this.reminders.sweep();
     const now = this.now();
@@ -1493,6 +1572,41 @@ export class WorkerRuntime {
     const removed = await bookings.purgeOlderThan(now - BOOKING_RETENTION_DAYS * 24 * HOUR, 500);
     if (removed > 0) this.log(`[booking] срок хранения: удалено записей ${removed}`);
   }
+}
+
+/** Система бизнеса запись не отменила: что делать владельцу. */
+function outsideRefusal(
+  result: Exclude<VisitResult, { status: 'ok' }>,
+  language: Language,
+): { ok: false; status: number; code: string; message: string } {
+  const refusal = (status: number, code: string, ru: string, en: string) => ({
+    ok: false as const,
+    status,
+    code,
+    message: text(language, ru, en),
+  });
+  if (result.status === 'unclear' || result.code === 'not_changeable') {
+    return refusal(
+      409,
+      'still_sending',
+      'Altegio ещё не ответил. Ketner проверит сам: посмотрите на запись через несколько минут.',
+      'Altegio has not answered yet. Ketner will check it: look at the booking in a few minutes.',
+    );
+  }
+  if (result.code === 'busy' || result.code === 'unavailable' || result.code === 'bad_response') {
+    return refusal(
+      502,
+      'booking_system_unavailable',
+      'Altegio не ответил, запись не отменена. Попробуйте через несколько минут.',
+      'Altegio did not answer, the booking is not cancelled. Try again in a few minutes.',
+    );
+  }
+  return refusal(
+    409,
+    'cancel_in_system',
+    'Altegio не разрешил отменить отсюда. Отмените запись в журнале Altegio, затем нажмите «Отменить» здесь ещё раз — клиент получит сообщение.',
+    'Altegio did not allow cancelling from here. Cancel the booking in Altegio, then press “Cancel” here again: the customer gets a message.',
+  );
 }
 
 const BOOKING_ID_PATTERN = /^bk[0-9a-v]{24}$/;
