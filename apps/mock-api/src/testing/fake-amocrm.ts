@@ -30,6 +30,25 @@ export interface FakeAmocrm {
   apiStatus: number | null;
   /** Сделки: id → название (поиск `query`). */
   leads: Map<number, string>;
+  /** Сделки сценариев: создание, список по дате, правка. */
+  deals: Map<number, FakeDeal>;
+  /** Следующее создание: `lost` — сделка есть, а ответа нет; число — отказ с этим статусом. */
+  nextCreate: 'lost' | number | null;
+  /** Ответ на примечания с этим статусом. */
+  noteStatus: number | null;
+  now: () => number;
+}
+
+export interface FakeDeal {
+  id: number;
+  name: string;
+  price: number;
+  pipeline_id: number;
+  status_id: number;
+  created_at: number;
+  is_deleted: boolean;
+  contacts: unknown[];
+  notes: string[];
 }
 
 export function createFakeAmocrm(): FakeAmocrm {
@@ -42,6 +61,10 @@ export function createFakeAmocrm(): FakeAmocrm {
     tokenStatus: null,
     apiStatus: null,
     leads: new Map(),
+    deals: new Map(),
+    nextCreate: null,
+    noteStatus: null,
+    now: Date.now,
     fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(typeof input === 'string' ? input : input.toString());
       const method = init?.method ?? 'GET';
@@ -114,6 +137,50 @@ export function createFakeAmocrm(): FakeAmocrm {
             ],
           },
         });
+      }
+      const sent = init?.body ? (JSON.parse(String(init.body)) as unknown) : null;
+      if (url.pathname === '/api/v4/leads/complex' && method === 'POST') {
+        const next = fake.nextCreate;
+        fake.nextCreate = null;
+        if (typeof next === 'number') return json(next, { title: 'error' });
+        const [body] = sent as [Record<string, unknown>];
+        const embedded = body._embedded as { contacts?: unknown[] };
+        const id = 9001 + fake.deals.size;
+        fake.deals.set(id, {
+          id,
+          name: String(body.name),
+          price: Number(body.price ?? 0),
+          pipeline_id: Number(body.pipeline_id),
+          status_id: Number(body.status_id),
+          created_at: Math.floor(fake.now() / 1000),
+          is_deleted: false,
+          contacts: embedded.contacts ?? [],
+          notes: [],
+        });
+        if (next === 'lost') throw new TypeError('fetch failed');
+        return json(200, [{ id, contact_id: 1, company_id: null, merged: false }]);
+      }
+      const one = /^\/api\/v4\/leads\/(\d+)(\/notes)?$/.exec(url.pathname);
+      if (one) {
+        const deal = fake.deals.get(Number(one[1]));
+        if (!deal) return new Response(null, { status: 204 });
+        if (one[2]) {
+          if (fake.noteStatus) return json(fake.noteStatus, { title: 'error' });
+          const [note] = sent as [{ params: { text: string } }];
+          deal.notes.push(note.params.text);
+          return json(200, {});
+        }
+        if (method === 'PATCH') Object.assign(deal, sent);
+        return json(200, deal);
+      }
+      const from = url.searchParams.get('filter[created_at][from]');
+      if (url.pathname === '/api/v4/leads' && from !== null) {
+        const found = [...fake.deals.values()].filter((deal) => deal.created_at >= Number(from));
+        const limit = Number(url.searchParams.get('limit') ?? 50);
+        const start = (Number(url.searchParams.get('page') ?? 1) - 1) * limit;
+        const leads = found.slice(start, start + limit);
+        if (!leads.length) return new Response(null, { status: 204 });
+        return json(200, { _embedded: { leads } });
       }
       if (url.pathname === '/api/v4/leads') {
         const query = url.searchParams.get('query') ?? '';

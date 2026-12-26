@@ -16,6 +16,7 @@ import {
 import { GoogleSheetsError } from '../google/sheets.js';
 import { clip } from '../mail/letter-text.js';
 import type { Language } from '../types.js';
+import { createDealHandler, undoDeal, type DealDeps } from './crm-deal.js';
 import { chatLinks, type ChatLink } from './chat-links.js';
 import { noticeHtml, type LeadFields, type NoticeLine } from './plan.js';
 import type { ActionHandler, ActionHandlers, HandlerResult } from './runner.js';
@@ -45,6 +46,8 @@ export interface ReplyDeps {
 export interface ScenarioActionDeps {
   sheets: Pick<SheetsDelivery, 'withSheet'>;
   notice: OwnerNoticeDeps;
+  /** Сделки в amoCRM; нет — шаг не поддерживается. */
+  crm?: DealDeps;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -263,6 +266,7 @@ export function scenarioActions(
     'sheet.append_row': sheetRow(deps),
     'owner.notify': ownerNotice(deps),
     ask: true,
+    ...(deps.crm ? { 'record.create_external': createDealHandler(deps.crm) } : {}),
     ...(deps.reply ? { 'lead.reply': leadReply({ ...deps, ...deps.reply }, store) } : {}),
   };
 }
@@ -271,7 +275,7 @@ export type UndoResult =
   | { result: 'undone' }
   /** Нечего отменять: чужое, срок прошёл, отменить нельзя или уже отменено. */
   | { result: 'not_available' }
-  /** Владелец строку менял: показываем и не трогаем. */
+  /** Владелец строку или сделку менял: показываем и не трогаем. */
   | { result: 'changed'; url: string | null }
   | { result: 'failed'; code: string };
 
@@ -284,7 +288,7 @@ const cellsOf = (value: unknown): SheetCell[] =>
 const UNDO_WAITS = 20;
 const UNDO_WAIT_MS = 300;
 
-/** «Убрать строку» (раздел 6). Строку уже убрали руками — тоже «отменено». */
+/** «Убрать строку», «Закрыть сделку» (раздел 6). Уже убрали руками — тоже «отменено». */
 export async function undoAction(
   deps: UndoDeps,
   userId: string,
@@ -307,7 +311,10 @@ export async function undoAction(
   }
   let removed: UndoResult;
   try {
-    removed = await removeRow(deps, userId, action);
+    removed =
+      action.action === 'record.create_external'
+        ? await closeDeal(deps, action)
+        : await removeRow(deps, userId, action);
   } catch (error) {
     await store.releaseUndo(userId, actionId);
     throw error;
@@ -317,7 +324,15 @@ export async function undoAction(
   return removed;
 }
 
-type UndoDeps = Pick<ScenarioActionDeps, 'sheets' | 'fetchImpl' | 'now'> & { store: ScenarioStore };
+type UndoDeps = Pick<ScenarioActionDeps, 'sheets' | 'crm' | 'fetchImpl' | 'now'> & {
+  store: ScenarioStore;
+};
+
+async function closeDeal(deps: UndoDeps, action: AiAction): Promise<UndoResult> {
+  const closed = deps.crm ? await undoDeal(deps.crm, action) : { failed: 'unavailable' };
+  if (closed === 'changed') return { result: 'changed', url: action.targetUrl };
+  return closed === 'closed' ? { result: 'undone' } : { result: 'failed', code: closed.failed };
+}
 
 async function removeRow(deps: UndoDeps, userId: string, action: AiAction): Promise<UndoResult> {
   const target = action.targetRef!;
@@ -351,7 +366,7 @@ async function removeRow(deps: UndoDeps, userId: string, action: AiAction): Prom
 /** Можно ли сейчас отменить — для кнопки в журнале. */
 export function undoable(action: AiAction, now: number): boolean {
   return (
-    action.action === 'sheet.append_row' &&
+    (action.action === 'sheet.append_row' || action.action === 'record.create_external') &&
     action.status === 'done' &&
     action.undo !== 'none' &&
     action.undoUntil !== null &&

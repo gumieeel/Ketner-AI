@@ -137,7 +137,10 @@ const ACTION_TONE: Record<ActionStatus, BadgeTone> = {
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 /** Что сделано, строками «название: значение». */
-function actionLines({ action, details }: ScenarioAction): string[] {
+function actionLines(
+  { action, details }: ScenarioAction,
+  t: (key: TranslationKey) => string,
+): string[] {
   switch (action) {
     case 'sheet.append_row': {
       const cells = list(details.cells);
@@ -148,6 +151,19 @@ function actionLines({ action, details }: ScenarioAction): string[] {
         const { label, value } = line as { label?: unknown; value?: unknown };
         return `${String(label ?? '')}: ${value == null ? '—' : String(value)}`;
       });
+    case 'record.create_external': {
+      const { title, amount, name, contact, note } = details;
+      const lines: Array<[TranslationKey, unknown]> = [
+        ['scenarios.action.deal.title', title],
+        ['scenarios.action.deal.amount', amount],
+        ['scenarios.action.deal.name', name],
+        ['scenarios.action.deal.contact', contact],
+        ['scenarios.action.deal.note', note],
+      ];
+      return lines.flatMap(([key, value]) =>
+        value == null ? [] : [`${t(key)}: ${String(value)}`],
+      );
+    }
     case 'reply.draft':
       return typeof details.text === 'string' ? [details.text] : [];
     default:
@@ -158,13 +174,20 @@ function actionLines({ action, details }: ScenarioAction): string[] {
 const ACTION_NAME: Record<string, TranslationKey> = {
   'sheet.append_row': 'scenarios.action.sheet',
   'owner.notify': 'scenarios.action.notice',
+  'record.create_external': 'scenarios.action.deal',
   'reply.draft': 'scenarios.action.reply',
 };
 
-function reasonKey({ status, errorCode, action }: ScenarioAction): TranslationKey | null {
+function reasonKey({ status, errorCode, action, details }: ScenarioAction): TranslationKey | null {
+  if (details.noteMissing === true) return 'scenarios.action.why.noteMissing';
   if (status === 'unknown') return 'scenarios.action.why.check';
   if (status !== 'failed') return null;
   if (errorCode === 'no_channel') return 'scenarios.action.why.no_channel';
+  if (action === 'record.create_external') {
+    return errorCode === 'payment_required'
+      ? 'scenarios.action.why.crmUnpaid'
+      : 'scenarios.action.why.crm';
+  }
   return action === 'sheet.append_row' ? 'scenarios.action.why.sheet' : null;
 }
 
@@ -192,6 +215,7 @@ export function ActionCard({
     }
   };
   const why = reasonKey(action);
+  const deal = action.action === 'record.create_external';
   const url = safeHref(action.targetUrl);
   return (
     <article className={`${cardClass} flex flex-col gap-2`}>
@@ -208,7 +232,7 @@ export function ActionCard({
         </span>
       </div>
       {scenarioName ? <p className="text-[13px] break-words text-muted">{scenarioName}</p> : null}
-      {actionLines(action).map((line, at) => (
+      {actionLines(action, t).map((line, at) => (
         <p key={at} className="text-[14px] leading-6 break-words whitespace-pre-wrap text-text">
           {line}
         </p>
@@ -249,7 +273,7 @@ export function ActionCard({
             rel="noopener noreferrer"
             className="text-[14px] text-text underline underline-offset-4"
           >
-            {t('scenarios.action.open')}
+            {t(deal ? 'scenarios.action.openDeal' : 'scenarios.action.open')}
           </a>
         ) : null}
         {action.undo ? (
@@ -260,7 +284,7 @@ export function ActionCard({
             disabled={busy !== null}
             onClick={() => void run('undo', () => scenariosApi.undo(action.id))}
           >
-            {t('scenarios.action.undo')}
+            {t(deal ? 'scenarios.action.closeDeal' : 'scenarios.action.undo')}
           </Button>
         ) : null}
       </div>

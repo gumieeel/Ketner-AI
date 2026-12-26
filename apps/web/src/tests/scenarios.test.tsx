@@ -413,4 +413,24 @@ describe('Сценарии', () => {
     expect(await screen.findByText('работает')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Ждут вас' })).toBeNull();
   });
+
+  it('сделка в журнале: свои подписи, чужой текст — текстом, примечание не записалось', async () => {
+    const { state } = stubServer({ items: [summary()] });
+    state.journal = [
+      row({
+        action: 'record.create_external',
+        details: { title: HOSTILE, amount: 150000, name: null, note: 'цвет', noteMissing: true },
+        targetUrl: 'https://studio.amocrm.ru/leads/detail/9001',
+      }),
+    ];
+    renderRoute('/scenarios/journal');
+    const card = (await screen.findByText('Сделка в amoCRM')).closest('article')!;
+    expect(card).toHaveTextContent(`Название: ${HOSTILE}`);
+    expect(card).toHaveTextContent('Сумма: 150000');
+    expect(card).not.toHaveTextContent('Имя:');
+    expect(card).toHaveTextContent('Примечание к сделке не записалось.');
+    expect(card.querySelector('img')).toBeNull();
+    expect(within(card).getByRole('link', { name: 'Открыть сделку' })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Закрыть сделку' })).toBeInTheDocument();
+  });
 });

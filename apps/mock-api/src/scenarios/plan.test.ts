@@ -99,6 +99,7 @@ test('сделка: заголовок и сумма; ничего не узна
   };
   assert.equal(deal(known).title, 'Айгерим, 150 000');
   assert.equal(deal(known).amount, 150_000);
+  assert.deepEqual(deal(known).lead, { name: 'Айгерим', contact: null, question: 'цена?' });
   const bare: ScenarioSpec = {
     ...spec,
     steps: [{ key: 'deal', do: 'record.create_external', title: '{event.name}', approval: 'auto' }],

@@ -162,6 +162,7 @@ export type PlannedStep =
       title: string;
       amount: number | null;
       note: string | null;
+      lead: LeadFields;
     }
   | { do: 'owner.notify'; key: string; urgent: boolean; lines: NoticeLine[] }
   /** Готовый ответ на заявку: отправляет владелец (`isReadyReply`). */
@@ -183,16 +184,16 @@ function plan(
 ): PlannedStep {
   const { key } = step;
   const show = (value: FieldValue) => shown(value, language);
+  const text = (ref: string) => {
+    const value = valueOf(fields, ref);
+    return value === undefined ? null : String(value);
+  };
+  const lead: LeadFields = {
+    name: text('event.name'),
+    contact: text('event.contact'),
+    question: text('event.question'),
+  };
   if (step.do === 'message.send' && isReadyReply(step, spec.event.type)) {
-    const known = (ref: string) => {
-      const value = valueOf(fields, ref);
-      return value === undefined ? null : String(value);
-    };
-    const lead = {
-      name: known('event.name'),
-      contact: known('event.contact'),
-      question: known('event.question'),
-    };
     return { do: 'lead.reply', key, write: step.write, lead };
   }
   switch (step.do) {
@@ -220,6 +221,7 @@ function plan(
         amount: typeof amount === 'number' ? amount : null,
         note:
           step.note === undefined ? null : oneLine(fill(step.note, fields, show), 2_000) || null,
+        lead,
       };
     }
     case 'owner.notify':
