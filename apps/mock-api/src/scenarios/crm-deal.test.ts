@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createBitrix24Store } from '../bitrix24/store.js';
 import type { OwnerNoticeDeps } from '../google/delivery-runtime.js';
 import { runMigrations } from '../db/migrate.js';
 import { MIGRATIONS } from '../db/migration-list.js';
@@ -69,7 +70,10 @@ async function setup(t: test.TestContext) {
   const deps = {
     sheets: { withSheet: async () => ({ ok: false as const, code: 'disconnected', retry: false }) },
     notice: { ownerEmail: () => null, log: () => undefined } as unknown as OwnerNoticeDeps,
-    crm,
+    crm: {
+      amocrm: crm,
+      bitrix24: { store: createBitrix24Store({ secret: 'x'.repeat(32) }), enabledFor: () => false },
+    },
     now: () => time.now,
   };
   const runner = new ScenarioRunner({

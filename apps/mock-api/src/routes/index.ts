@@ -915,6 +915,9 @@ export function createApiRouter(deps: ApiDeps): Router {
     store: defaultBitrix24Store,
     enabledFor: (userId: string) => bitrix24EnabledFor(userId) && scenariosEnabledFor(userId),
   };
+  /** Можно ли подключить CRM: amoCRM для всех ждёт публичной интеграции (docs/N8N_AMOCRM.md, 1). */
+  const crmOpen = (userId: string) =>
+    amocrmTemplateEnabledFor(userId) || bitrix24.enabledFor(userId);
   const crmServicesOf = (userId: string) =>
     (n8nDeps.store.activeOf(userId, 'amocrm') ? 1 : 0) + (bitrix24.store.activeOf(userId) ? 1 : 0);
   const notionServicesOf = (userId: string) =>
@@ -1358,11 +1361,14 @@ export function createApiRouter(deps: ApiDeps): Router {
     sheets: sheetsDelivery,
     notice: scenarioNotice,
     crm: {
-      access: async (userId, renew) =>
-        amocrmTemplateEnabledFor(userId)
-          ? (deps.amocrm?.connections ?? defaultAmocrmConnections).direct(userId, renew)
-          : 'disconnected',
-      ...(deps.amocrm?.fetchImpl ? { fetchImpl: deps.amocrm.fetchImpl } : {}),
+      bitrix24,
+      amocrm: {
+        access: async (userId, renew) =>
+          amocrmTemplateEnabledFor(userId)
+            ? (deps.amocrm?.connections ?? defaultAmocrmConnections).direct(userId, renew)
+            : 'disconnected',
+        ...(deps.amocrm?.fetchImpl ? { fetchImpl: deps.amocrm.fetchImpl } : {}),
+      },
     },
     reply: {
       composeReply: replyComposer({
@@ -1519,15 +1525,16 @@ export function createApiRouter(deps: ApiDeps): Router {
           agent?.status === 'active' && readWorkerSettings(agent.bot?.worker)?.enabled === true
         );
       },
-      crm: (userId) => n8nDeps.store.activeOf(userId, 'amocrm')?.status === 'connected',
+      crm: (userId) =>
+        n8nDeps.store.activeOf(userId, 'amocrm')?.status === 'connected' ||
+        bitrix24.store.activeOf(userId)?.status === 'connected',
       owner_notice: (userId) =>
         scenarioNotice.telegram!.canNotify(userId) ||
         (scenarioNotice.mailer?.kind !== 'none' && scenarioNotice.ownerEmail(userId) !== null),
     },
-    // amoCRM для всех ждёт публичной интеграции (docs/N8N_AMOCRM.md, 1).
     openTo: (userId, connection) =>
       connection === 'crm'
-        ? amocrmTemplateEnabledFor(userId)
+        ? crmOpen(userId)
         : connection !== 'mailbox' || mailInboxEnabledFor(userId),
     actionLimitOf,
     limitOf: (userId) =>
@@ -1575,7 +1582,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       solutions: () => platformStores()?.builder ?? null,
       callerOf: builderRuntime.caller,
       analyses: () => platformStores()?.store ?? null,
-      crmOpen: amocrmTemplateEnabledFor,
+      crmOpen,
       forms,
       saved,
     }),

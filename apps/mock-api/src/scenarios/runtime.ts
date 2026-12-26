@@ -71,9 +71,9 @@ export function actionQuestion(action: Pick<AiAction, 'action' | 'details'>): st
     return `Добавить строку в таблицу?\n${row.join('\n')}`;
   }
   if (action.action === 'record.create_external') {
-    const { title, amount, contact } = action.details;
+    const { crm, title, amount, contact } = action.details;
     return [
-      'Создать сделку в amoCRM?',
+      `Создать сделку в ${crm === 'bitrix24' ? 'Bitrix24' : 'amoCRM'}?`,
       clip(String(title ?? ''), 200),
       ...(typeof amount === 'number' ? [`Сумма: ${amount}`] : []),
       ...(typeof contact === 'string' ? [`Контакт: ${clip(contact, 150)}`] : []),

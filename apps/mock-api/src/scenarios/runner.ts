@@ -83,7 +83,7 @@ export type ActionKind = ActionStep['do'];
 
 export interface ActionHandler<K extends ActionKind = ActionKind> {
   /** Данные фразы журнала: только то, что увидит владелец. */
-  details(step: Extract<ActionStep, { do: K }>): Record<string, unknown>;
+  details(step: Extract<ActionStep, { do: K }>, userId: string): Record<string, unknown>;
   /**
    * До строки журнала и вопроса владельцу: подробности с готовым текстом. `owner_sends` — написать
    * самим нельзя, владелец получит готовый ответ (`lead.reply`).
@@ -388,7 +388,7 @@ export class ScenarioRunner {
       agentId: scenario.agentId,
       stepKey: planned.key,
       action: JOURNAL[planned.do],
-      details: details ?? handler.details(planned),
+      details: details ?? handler.details(planned, run.userId),
       ...(asks ? { decisionUntil: this.iso(this.now() + DECISION_MS) } : {}),
     });
     const context: ActionContext = { run, scenario, action, language, trial };

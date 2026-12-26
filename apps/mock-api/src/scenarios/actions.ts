@@ -16,6 +16,11 @@ import {
 import { GoogleSheetsError } from '../google/sheets.js';
 import { clip } from '../mail/letter-text.js';
 import type { Language } from '../types.js';
+import {
+  createBitrix24DealHandler,
+  undoBitrix24Deal,
+  type Bitrix24DealDeps,
+} from './bitrix24-deal.js';
 import { createDealHandler, undoDeal, type DealDeps } from './crm-deal.js';
 import { chatLinks, type ChatLink } from './chat-links.js';
 import type { StepReader } from './decide.js';
@@ -51,11 +56,16 @@ export interface ReplyDeps {
   ) => Promise<unknown>;
 }
 
+export interface CrmDeps {
+  amocrm: DealDeps;
+  bitrix24: Bitrix24DealDeps;
+}
+
 export interface ScenarioActionDeps {
   sheets: Pick<SheetsDelivery, 'withSheet'>;
   notice: OwnerNoticeDeps;
-  /** Сделки в amoCRM; нет — шаг не поддерживается. */
-  crm?: DealDeps;
+  /** Сделки в CRM владельца; нет — шаг не поддерживается. */
+  crm?: CrmDeps;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -291,6 +301,22 @@ function ownerNotice(deps: ScenarioActionDeps): ActionHandler<'owner.notify'> {
   };
 }
 
+/**
+ * Сделка в той CRM, что подключена (docs/BITRIX24.md, 2). Какая это CRM, решается один раз, вместе с
+ * записью в журнале: владелец сменил CRM посреди повторов — в новой второй сделки не появится.
+ */
+function crmDeal(deps: CrmDeps): ActionHandler<'record.create_external'> {
+  const amocrm = createDealHandler(deps.amocrm);
+  const bitrix24 = createBitrix24DealHandler(deps.bitrix24);
+  const of = (action: AiAction) => (action.details.crm === 'bitrix24' ? bitrix24 : amocrm);
+  return {
+    details: (step, userId) =>
+      (deps.bitrix24.store.activeOf(userId) ? bitrix24 : amocrm).details(step, userId),
+    perform: (step, context) => of(context.action).perform(step, context),
+    check: (step, context) => of(context.action).check(step, context),
+  };
+}
+
 export function scenarioActions(
   deps: ScenarioActionDeps & {
     reply?: ReplyDeps;
@@ -305,7 +331,7 @@ export function scenarioActions(
     'owner.notify': ownerNotice(deps),
     ask: true,
     ...(deps.read ? { extract: deps.read, decide: deps.read } : {}),
-    ...(deps.crm ? { 'record.create_external': createDealHandler(deps.crm) } : {}),
+    ...(deps.crm ? { 'record.create_external': crmDeal(deps.crm) } : {}),
     ...(deps.reply ? { 'lead.reply': leadReply({ ...deps, ...deps.reply }, store) } : {}),
     // Без готового ответа сообщение некуда деть, когда написать самим нельзя.
     ...(deps.reply && deps.visitMessages
@@ -372,7 +398,12 @@ type UndoDeps = Pick<ScenarioActionDeps, 'sheets' | 'crm' | 'fetchImpl' | 'now'>
 };
 
 async function closeDeal(deps: UndoDeps, action: AiAction): Promise<UndoResult> {
-  const closed = deps.crm ? await undoDeal(deps.crm, action) : { failed: 'unavailable' };
+  const { crm } = deps;
+  const closed = !crm
+    ? { failed: 'unavailable' }
+    : action.details.crm === 'bitrix24'
+      ? await undoBitrix24Deal(crm.bitrix24, action)
+      : await undoDeal(crm.amocrm, action);
   if (closed === 'changed') return { result: 'changed', url: action.targetUrl };
   return closed === 'closed' ? { result: 'undone' } : { result: 'failed', code: closed.failed };
 }
