@@ -17,6 +17,7 @@
 import type { LoopTool, ToolOutcome } from '../../agent-core/types.js';
 import type { RateLimiter } from '../../middleware/rate-limit.js';
 import type { Language } from '../../types.js';
+import { CANCEL_DESCRIPTION, cancelGuard, type CancelQuestions } from './cancel-guard.js';
 import type { CatalogItem } from './catalog.js';
 import { normalizeContact, whatsappNumber } from './contact.js';
 import { changeNeedsOwner, createNeedsOwner, decisionUntil } from './policy.js';
@@ -75,6 +76,9 @@ export interface WorkerToolContext {
     /** Вызовы `book` в разговоре: 3 в час. */
     conversation: RateLimiter;
   };
+  cancelAsked: CancelQuestions;
+  /** Сообщение клиента, на которое отвечает агент: без его согласия запись не отменяется. */
+  message: string;
   /** Запись создана или изменена: копия в Google (sync.kick). */
   changed: (booking: Booking) => void;
   /** Сегодня дневной предел автозаписей исчерпан (уведомление владельцу — одно в день). */
@@ -92,9 +96,9 @@ export interface WorkerToolContext {
 
 type Outcome = ToolOutcome;
 
-const human = (ctx: WorkerToolContext, ms: number) =>
+const human = (ctx: Pick<WorkerToolContext, 'settings' | 'language'>, ms: number) =>
   formatSlot(ms, ctx.settings.timeZone, ctx.language === 'en' ? 'en' : 'ru');
-const slotLine = (ctx: WorkerToolContext, ms: number) =>
+const slotLine = (ctx: Pick<WorkerToolContext, 'settings' | 'language'>, ms: number) =>
   `${localStamp(ms, ctx.settings.timeZone)} (${human(ctx, ms)})`;
 const say = (ctx: WorkerToolContext, ru: string, en: string) => (ctx.language === 'en' ? en : ru);
 
@@ -207,7 +211,10 @@ async function checkNewTime(
 }
 
 /** Состояние записи для модели в `my_bookings`. */
-function statusLine(ctx: WorkerToolContext, booking: Booking): string {
+function statusLine(
+  ctx: Pick<WorkerToolContext, 'settings' | 'language'>,
+  booking: Booking,
+): string {
   const until = booking.decisionUntil ? slotLine(ctx, Date.parse(booking.decisionUntil)) : '';
   if (booking.pendingChange === 'create')
     return `waiting for staff confirmation until ${until} (not confirmed yet)`;
@@ -397,6 +404,19 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
             'ask the customer for a phone number; the business requires it',
           );
         }
+        // Модель записывает ещё раз на «да, спасибо»: такая запись у клиента уже есть.
+        const mine = await ctx.bookings.activeForVisitor(ctx.solutionId, ctx.visitorId, ctx.now());
+        const same = mine.find(
+          (item) =>
+            item.serviceKey === service.key &&
+            localStamp(Date.parse(item.startsAt), settings.timeZone) === startRaw,
+        );
+        if (same) {
+          return {
+            content: `Already booked earlier in this chat: ${same.serviceName}, ${slotLine(ctx, Date.parse(same.startsAt))}, ${statusLine(ctx, same)}. Booking id: ${same.id}. Nothing new was booked; tell the customer the booking stands.`,
+            meta: { result: 'already_booked', bookingId: same.id },
+          };
+        }
         // 5.2, пункт 4: лимит по IP — только сайт; считается каждая созданная запись. Место в окне
         // занимается сразу (проверка и запись — одним синхронным шагом), а если запись не
         // состоялась — возвращается: параллельные вызовы с одного IP из разных разговоров не
@@ -519,21 +539,13 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     parse: () => ({ ok: true, value: null }),
     async execute() {
-      const mine = await ctx.bookings.activeForVisitor(ctx.solutionId, ctx.visitorId, ctx.now());
-      if (mine.length === 0)
-        return {
-          content: 'The customer has no upcoming bookings in this chat.',
-          meta: { result: 'none', count: 0 },
-        };
-      return {
-        content: mine
-          .map(
-            (booking) =>
-              `${booking.id}: ${booking.serviceName}, ${slotLine(ctx, Date.parse(booking.startsAt))}, ${statusLine(ctx, booking)}`,
-          )
-          .join('\n'),
-        meta: { result: 'ok', count: mine.length },
-      };
+      const lines = await ownVisitLines(ctx);
+      return lines.length > 0
+        ? { content: lines.join('\n'), meta: { result: 'ok', count: lines.length } }
+        : {
+            content: 'The customer has no upcoming bookings in this chat.',
+            meta: { result: 'none', count: 0 },
+          };
     },
   });
 
@@ -660,11 +672,11 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
       },
     });
 
+    const guard = cancelGuard(ctx.cancelAsked, ctx.now, ctx.message);
     tools.push({
       name: 'cancel',
       action: changeAction,
-      description:
-        "Cancel one of the customer's own bookings (id from my_bookings) after the customer confirmed they want to cancel.",
+      description: CANCEL_DESCRIPTION,
       parameters: {
         type: 'object',
         properties: { booking: { type: 'string', description: 'Booking id from my_bookings' } },
@@ -677,6 +689,11 @@ export function workerTools(ctx: WorkerToolContext): LoopTool[] {
         if (!('id' in booking)) return booking;
         const owner = ownerDecision(booking, 'cancel');
         if (owner && 'outcome' in owner) return owner.outcome;
+        const stop = guard(
+          booking.id,
+          `${booking.serviceName}, ${slotLine(ctx, Date.parse(booking.startsAt))}`,
+        );
+        if (stop) return stop;
         if (owner) {
           const requested = await ctx.bookings.requestCancel(booking, owner.until);
           if (!requested.ok) return requested.code === 'pending' ? pending() : notOwn();
@@ -764,6 +781,37 @@ export const CATALOG_RULE = {
 } as const;
 
 /** Дописка к промпту: дата у бизнеса, услуги и правила записи. */
+/** Предстоящие записи этого клиента из этого чата — строками для модели. */
+export async function ownVisitLines(
+  ctx: Pick<
+    WorkerToolContext,
+    'bookings' | 'solutionId' | 'visitorId' | 'now' | 'settings' | 'language'
+  >,
+): Promise<string[]> {
+  const mine = await ctx.bookings.activeForVisitor(ctx.solutionId, ctx.visitorId, ctx.now());
+  return mine.map(
+    (booking) =>
+      `${booking.id}: ${booking.serviceName}, ${slotLine(ctx, Date.parse(booking.startsAt))}, ${statusLine(ctx, booking)}`,
+  );
+}
+
+/**
+ * Дополнение к подсказке: без него модель не помнит, что клиента уже записала, на «да, спасибо» ищет
+ * то же время, говорит «занято» и записывает второй раз. Записей нет — подсказка прежняя.
+ */
+export function ownVisitsRule(lines: readonly string[], language: Language): string {
+  if (lines.length === 0) return '';
+  return [
+    '',
+    language === 'en'
+      ? '- <customer_bookings> are the bookings this customer already has: they stand, do not book them again and do not look for that time.'
+      : '- <customer_bookings> — записи, которые у этого клиента уже есть: они в силе, второй раз не записывай и то же время не ищи.',
+    '<customer_bookings>',
+    ...lines,
+    '</customer_bookings>',
+  ].join('\n');
+}
+
 export function workerInstructions(
   settings: WorkerSettings,
   language: Language,
