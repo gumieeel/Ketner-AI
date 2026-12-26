@@ -84,8 +84,8 @@ test('ModelRegistry: получение, разрешение и проверк�
   );
   assert.equal(registry.get('claude-3.5-sonnet')?.id, 'claude-sonnet-5.5');
   assert.equal(registry.get('gemini-pro')?.id, 'gemini-3.8-flash');
-  assert.equal(registry.get('nemotron-ultra')?.id, 'nemotron-ultra');
-  assert.equal(registry.get('nemotron')?.id, 'nemotron-ultra');
+  assert.equal(registry.get('nemotron-super')?.id, 'nemotron-super');
+  assert.equal(registry.get('nemotron')?.id, 'nemotron-super');
   const premiumIds = registry.getPremiumModelIds();
   assert.ok(
     premiumIds.has('gpt-6.1-sol') &&
@@ -212,7 +212,7 @@ test('AutoRouter.route: детерминированный выбор модел
           hard,
           stage: 'exhausted',
         }).modelId,
-        'nemotron-ultra',
+        'nemotron-super',
       );
     }
   }

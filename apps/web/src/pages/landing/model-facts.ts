@@ -8,7 +8,7 @@ export const GOOD_FOR: Record<string, TranslationKey> = {
   'deepseek-v4.1-flash': 'home.good.deepseek',
   'gpt-5.6-luna-pro': 'home.good.luna',
   'qwen3.8-27b': 'home.good.qwen',
-  'gemini-3.7-flash': 'home.good.gemini',
+  'gemini-3.8-flash': 'home.good.gemini',
   'glm-5.3': 'home.good.glm',
   'gpt-6.1-sol': 'home.good.sol61',
   'claude-opus-5.5': 'home.good.opus',

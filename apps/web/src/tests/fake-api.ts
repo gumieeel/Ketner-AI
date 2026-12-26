@@ -522,8 +522,8 @@ export function installFakeApi(options: FakeApiOptions = {}): FakeApi {
           return json({ error: { code, message } }, status);
         }
         const reviewer = {
-          modelId: 'gemini-3.7-flash',
-          modelName: 'Gemini 3.7 Flash',
+          modelId: 'gemini-3.8-flash',
+          modelName: 'Gemini 3.8 Flash',
           developer: 'Google',
         };
         const review = {
@@ -558,8 +558,8 @@ export function installFakeApi(options: FakeApiOptions = {}): FakeApi {
       if (url === '/api/chat/compare/judge' && method === 'POST') {
         api.judgeBodies.push(body);
         const reviewer = {
-          modelId: 'gemini-3.7-flash',
-          modelName: 'Gemini 3.7 Flash',
+          modelId: 'gemini-3.8-flash',
+          modelName: 'Gemini 3.8 Flash',
           developer: 'Google',
         };
         const content = 'Итог консилиума: рекурсия — это вызов функции из самой себя.';
@@ -601,7 +601,7 @@ export function installFakeApi(options: FakeApiOptions = {}): FakeApi {
           success: true,
           runId: String(body.runId ?? ''),
           messageId: 'judge-message',
-          modelId: 'gemini-3.7-flash',
+          modelId: 'gemini-3.8-flash',
         });
       }
 

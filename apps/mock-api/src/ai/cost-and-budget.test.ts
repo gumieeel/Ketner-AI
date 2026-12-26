@@ -21,10 +21,12 @@ test('стоимость от провайдера приоритетнее та
   assert.deepEqual(r, { usd: 0.00123, source: 'provider' });
 });
 
-test('в реестре нет бесплатных моделей: каждая стоит денег и попадает в учёт', () => {
+const FREE_IDS = ['nemotron-super', 'gemma-4-free', 'nemotron-lightning'];
+
+test('кроме трёх бесплатных, каждая модель реестра стоит денег и попадает в учёт', () => {
   for (const entry of modelRegistry
     .getAll()
-    .filter((m) => m.id !== 'auto' && m.id !== 'nemotron-ultra' && m.id !== 'north-mini-code')) {
+    .filter((m) => m.id !== 'auto' && !FREE_IDS.includes(m.id))) {
     assert.ok(entry.pricing.inputPricePerMillion > 0, `${entry.id}: цена входа не задана`);
     assert.ok(entry.pricing.outputPricePerMillion > 0, `${entry.id}: цена выхода не задана`);
     assert.equal(
@@ -35,19 +37,19 @@ test('в реестре нет бесплатных моделей: каждая
   }
 });
 
-test('north-mini-code — бесплатная модель агента Free, запасная у неё платная', () => {
-  const north = modelRegistry.resolve('north-mini-code');
-  assert.equal(north.id, 'north-mini-code');
-  assert.equal(isFreeEngine(north.providerModelId), true);
-  assert.equal(north.fallbackModelId, 'ketner-mini');
-  assert.equal(modelRegistry.resolve('nemotron-ultra').fallbackModelId, 'ketner-mini');
-});
-
-test('nemotron-ultra — бесплатная модель OpenRouter для анонимных пользователей', () => {
-  const nemotron = modelRegistry.resolve('nemotron-ultra');
-  assert.equal(nemotron.id, 'nemotron-ultra');
-  assert.equal(nemotron.tier, 'free');
-  assert.equal(isFreeEngine(nemotron.providerModelId), true);
+test('бесплатные модели запасные друг другу, последней отвечает платная Ketner Mini', () => {
+  const chain = modelRegistry.getFallbackChain('nemotron-super', 4);
+  assert.deepEqual(
+    chain.map(({ id }) => id),
+    [...FREE_IDS, 'ketner-mini'],
+  );
+  for (const { providerModelId, tier } of chain.slice(0, -1)) {
+    assert.equal(isFreeEngine(providerModelId), true, providerModelId);
+    assert.equal(tier, 'free');
+  }
+  // Старый выбор и история расхода ведут на замену отключённых моделей.
+  assert.equal(modelRegistry.get('nemotron-ultra')?.id, 'nemotron-super');
+  assert.equal(modelRegistry.get('north-mini-code')?.id, 'nemotron-lightning');
 });
 
 test('модель с нулевой ценой в реестре (ошибка админа) считается по консервативной цене', () => {

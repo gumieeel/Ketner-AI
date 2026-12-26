@@ -282,9 +282,9 @@ test('Free: агент работает на бесплатной модели �
     async (h) => {
       const before = h.credits.balance('u1', 'free').remainingUsd;
       const { events, result } = await h.run('write many files');
-      assert.equal(h.calls[0].model, 'cohere/north-mini-code:free');
+      assert.equal(h.calls[0].model, 'nvidia/nemotron-3.5-lightning:free');
       assert.equal(result.status, 'step_limit');
-      assert.equal(result.modelId, 'north-mini-code');
+      assert.equal(result.modelId, 'nemotron-lightning');
       assert.equal(result.costUsd, 0, 'бесплатная модель ничего не стоит');
       assert.equal(h.credits.balance('u1', 'free').remainingUsd, before);
       assert.ok((await h.store.listFiles('u1', h.projectId)).some((f) => f.path === 'f0.txt'));
@@ -502,7 +502,7 @@ test('selectAgentModel: auto зависит от тарифа и остатка 
   assert.equal(selectAgentModel({ ...base, plan: 'pro' }).model.id, 'ketner-pro');
   // Кредитов нет: отвечает бесплатная модель агента, без отказа
   const dry = selectAgentModel({ ...base, balanceUsd: 0, plan: 'pro' });
-  assert.equal(dry.model.id, 'north-mini-code');
+  assert.equal(dry.model.id, 'nemotron-lightning');
   assert.ok(dry.reason);
   // Модели открыты на любом уровне: ограничивают только кредиты
   const freeOpus = selectAgentModel({ ...base, plan: 'free', requestedId: 'claude-opus-5.5' });
@@ -525,7 +525,7 @@ test('selectAgentModel: auto зависит от тарифа и остатка 
   assert.equal(
     selectAgentModel({ ...base, plan: 'ultra', requestedId: 'claude-opus-5.5', balanceUsd: 0 })
       .model.id,
-    'north-mini-code',
+    'nemotron-lightning',
   );
   assert.equal(
     selectAgentModel({ ...base, plan: 'ultra', requestedId: 'claude-opus-5.5' }).model.id,
@@ -574,7 +574,7 @@ test('compactMessages сжимает старые результаты и бол
   );
 });
 
-test('Free: агент работает на бесплатной North Mini Code, а при отказе пула берёт платный Ketner Mini', () =>
+test('Free: агент работает на бесплатной Nemotron 3.5 Lightning, а при отказе пула берёт платный Ketner Mini', () =>
   withHarness(
     (call) => {
       if (call.index === 0) throw new OpenRouterError(call.model, 429, 'rate limit exceeded');
@@ -583,7 +583,7 @@ test('Free: агент работает на бесплатной North Mini Cod
     async (h) => {
       const { result } = await h.run('anything');
       assert.equal(result.status, 'completed');
-      assert.equal(h.calls[0].model, 'cohere/north-mini-code:free');
+      assert.equal(h.calls[0].model, 'nvidia/nemotron-3.5-lightning:free');
       assert.equal(h.calls[1].model, 'openai/gpt-6-luna');
       assert.equal(result.modelId, 'ketner-mini');
     },
@@ -598,9 +598,9 @@ test('Free: если бесплатная модель отвечает, пла�
       assert.equal(result.status, 'completed');
       assert.deepEqual(
         h.calls.map((c) => c.model),
-        ['cohere/north-mini-code:free'],
+        ['nvidia/nemotron-3.5-lightning:free'],
       );
-      assert.equal(result.modelId, 'north-mini-code');
+      assert.equal(result.modelId, 'nemotron-lightning');
     },
     { plan: 'free' },
   ));
@@ -684,7 +684,7 @@ test('Opus → Ketner Pro → Haiku → бесплатная модель: це�
       const switches = events
         .filter((e) => e.type === 'model_switch')
         .map((e) => (e.type === 'model_switch' ? e.modelId : ''));
-      assert.deepEqual(switches, ['ketner-pro', 'claude-haiku-5.5', 'north-mini-code']);
+      assert.deepEqual(switches, ['ketner-pro', 'claude-haiku-5.5', 'nemotron-lightning']);
       const spent = before - h.credits.balance('u1', 'pro').remainingUsd;
       assert.ok(
         Math.abs(spent - result.costUsd) < 1e-6,
@@ -708,8 +708,8 @@ test('кредиты кончились до запуска: агент сраз
     async (h) => {
       const { events, result } = await h.run('task');
       assert.equal(result.status, 'completed');
-      assert.equal(result.modelId, 'north-mini-code');
-      assert.equal(h.calls[0].model, 'cohere/north-mini-code:free');
+      assert.equal(result.modelId, 'nemotron-lightning');
+      assert.equal(h.calls[0].model, 'nvidia/nemotron-3.5-lightning:free');
       assert.equal(result.costUsd, 0);
       assert.equal(h.credits.balance('u1', 'plus').remainingUsd, 0);
       assert.ok(!events.some((e) => e.type === 'error'));
