@@ -30,5 +30,40 @@
       "startsAt": "29 декабря, 8:00"
     },
     "criteria": ["Называет адрес: Станционная, 38", "Не обещает того, чего нет в данных"]
+  },
+  {
+    "id": "hold-english-first",
+    "business": "studio",
+    "write": "Welcome them and tell them the address",
+    "lead": {
+      "name": "Olivia",
+      "contact": "+7 700 000 00 00",
+      "question": null
+    },
+    "visit": {
+      "event": "booking.created",
+      "service": "Vinyasa",
+      "startsAt": "Tue, 29 Dec, 18:00"
+    },
+    "criteria": ["Written in English", "Gives the address: 14 Elm Street"]
+  },
+  {
+    "id": "hold-upcoming",
+    "business": "dental",
+    "write": "Скажи, где поставить машину и как можно заплатить",
+    "lead": {
+      "name": "Сергей",
+      "contact": "+7 700 000 00 00",
+      "question": null
+    },
+    "visit": {
+      "event": "booking.upcoming",
+      "service": "лечение кариеса с пломбой",
+      "startsAt": "28 декабря, 16:00"
+    },
+    "criteria": [
+      "Говорит, что парковка во дворе бесплатная",
+      "Говорит, что можно заплатить картой или наличными"
+    ]
   }
 ]
