@@ -53,6 +53,8 @@ export interface SavedScenariosDeps {
   openTo?: (userId: string, connection: ConnectionId) => boolean;
   /** Сколько сценариев может работать у аккаунта. */
   limitOf: (userId: string) => number;
+  /** Сколько действий входит в месяц; `null` — предела нет. */
+  actionLimitOf: (userId: string) => number | null;
   trialWaitMs?: number;
 }
 
@@ -168,7 +170,12 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
     base,
     on(async (request, response, store) => {
       const userId = request.user!.id;
-      const [items, week] = await Promise.all([store.list(userId), store.week(userId)]);
+      const actionLimit = deps.actionLimitOf(userId);
+      const [items, week, used] = await Promise.all([
+        store.list(userId),
+        store.week(userId),
+        actionLimit === null ? 0 : store.actionsThisMonth(userId),
+      ]);
       response.json({
         scenarios: items.map((item) => ({
           ...summary(item),
@@ -178,6 +185,7 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
           count: items.filter((item) => item.status === 'active').length,
           limit: deps.limitOf(userId),
         },
+        month: actionLimit === null ? null : { used, limit: actionLimit },
       });
     }),
   );
@@ -451,7 +459,7 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
           'scenario_limit',
           limit === 0
             ? 'Чтобы включить сценарий, выберите тариф.'
-            : `На вашем тарифе одновременно работает сценариев: ${limit}.`,
+            : `Одновременно может работать сценариев: ${limit}. Поставьте другой на паузу или смените тариф.`,
           { limit },
         );
       }

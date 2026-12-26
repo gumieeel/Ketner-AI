@@ -28,6 +28,8 @@ export interface FormIntakeDeps {
   kick: (runId: string) => Promise<unknown>;
   /** Заявка владельцу сообщением. `false` — не дошло ни одним каналом. */
   tellOwner: (userId: string, subject: string, text: string) => Promise<boolean>;
+  /** Можно ли начать запуск (scenarios/limits.ts); нет функции — можно. */
+  allowed?: (userId: string) => Promise<boolean>;
   now?: () => number;
 }
 
@@ -88,8 +90,17 @@ export class FormIntake {
     const { key, previous } = this.eventKey(hook, body, fields);
 
     const matching = await store.matching(hook.userId, hook.agentId, 'form.submitted');
+    // Бесплатные действия кончились: сценарий не запускаем, заявка приходит владельцу целиком.
+    const allowed = matching.length === 0 || (await this.deps.allowed?.(hook.userId)) !== false;
+    let handled = false;
     const runs: string[] = [];
     for (const { scenario, spec } of matching) {
+      if (!allowed) {
+        for (const seen of [key, previous]) {
+          handled ||= seen !== null && (await store.eventSeen(scenario.id, seen));
+        }
+        continue;
+      }
       if (previous && (await store.eventSeen(scenario.id, previous))) continue;
       const run = await store.startRun({
         userId: hook.userId,
@@ -101,7 +112,8 @@ export class FormIntake {
       });
       if (run) runs.push(run.id);
     }
-    if (matching.length === 0 && !(await this.notify(claims, hook, { key, previous }, event))) {
+    const direct = matching.length === 0 || (!allowed && !handled);
+    if (direct && !(await this.notify(claims, hook, { key, previous }, event))) {
       return { result: 'unavailable' };
     }
     this.remember(hook.id, fields);

@@ -727,6 +727,16 @@ export class ScenarioStore {
     return rows.length > 0;
   }
 
+  /** Действий, которые считаются в предел (9.3), с начала месяца по UTC. */
+  async actionsThisMonth(userId: string): Promise<number> {
+    const [row] = await this.sql.query<Row>(
+      `SELECT count(*) AS count FROM ai_actions
+        WHERE user_id = $1 AND counted AND created_at >= $2::timestamptz`,
+      [userId, `${this.at().slice(0, 7)}-01T00:00:00.000Z`],
+    );
+    return Number(row?.count ?? 0);
+  }
+
   /** Готовых ответов аккаунта за сутки, вместе с пробами. */
   async repliesToday(userId: string): Promise<number> {
     const [row] = await this.sql.query<Row>(

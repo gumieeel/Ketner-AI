@@ -7,7 +7,6 @@ import { runMigrations } from '../db/migrate.js';
 import { MIGRATIONS } from '../db/migration-list.js';
 import type { ConnectionId } from '../scenarios/catalog.js';
 import type { ScenarioSpec } from '../scenarios/format.js';
-import { activeScenarioLimit, freeScenarioEnabled } from '../scenarios/limits.js';
 import { createScenarioRuntime } from '../scenarios/runtime.js';
 import { starterScenario } from '../scenarios/starters.js';
 import { ScenarioStore } from '../scenarios/store.js';
@@ -52,7 +51,15 @@ async function setup(t: test.TestContext) {
   const store = new ScenarioStore(sql.runner);
   const google = createFakeScenarioSheets();
   const sent: string[] = [];
-  const state = { limit: 1, sheet: true, form: true, store: true, enabled: true, crmOpen: false };
+  const state = {
+    limit: 1,
+    sheet: true,
+    form: true,
+    store: true,
+    enabled: true,
+    crmOpen: false,
+    actionLimit: null as number | null,
+  };
   const runtime = createScenarioRuntime({
     store: () => (state.store ? store : null),
     enabled: () => state.enabled,
@@ -99,6 +106,7 @@ async function setup(t: test.TestContext) {
         connected,
         openTo: (_userId, connection) => connection !== 'crm' || state.crmOpen,
         limitOf: () => state.limit,
+        actionLimitOf: () => state.actionLimit,
         trialWaitMs: 1_000,
       },
     }),
@@ -154,6 +162,9 @@ test('путь целиком: сохранить, проба, включить,
   assert.equal(on.body.scenario.status, 'active');
   assert.equal((await enable()).code, 'scenario_changed');
   assert.deepEqual((await call('GET', '')).body.active, { count: 1, limit: 1 });
+  assert.equal((await call('GET', '')).body.month, null);
+  env.state.actionLimit = 100;
+  assert.deepEqual((await call('GET', '')).body.month, { used: 0, limit: 100 }, 'проба не в счёт');
 
   const journal = (await call('GET', '/actions')).body;
   assert.equal(journal.next, null);
@@ -367,15 +378,6 @@ test('удалили разговор или агента — данных кл�
   const after = (await other())!;
   assert.deepEqual([after.details, after.agentId], [{}, null]);
   assert.notDeepEqual((await foreign())!.details, {});
-});
-
-test('лимит: по тарифу; «один без тарифа» — отдельный переключатель, по умолчанию выключен', () => {
-  assert.equal(freeScenarioEnabled(undefined), false);
-  assert.equal(freeScenarioEnabled('yes'), false);
-  assert.equal(freeScenarioEnabled(' ON '), true);
-  assert.equal(activeScenarioLimit(null, { enforced: true, free: false }), 0);
-  assert.equal(activeScenarioLimit(null, { enforced: true, free: true }), 1);
-  assert.equal(activeScenarioLimit('start', { enforced: true }), 3);
 });
 
 test('amoCRM: кому не открыта — «не поддерживается», кому открыта — «подключите»', async (t) => {

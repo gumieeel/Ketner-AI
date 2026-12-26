@@ -51,6 +51,7 @@ async function setup(t: test.TestContext) {
     now: Date.parse('2026-12-24T10:00:00Z'),
     enabled: true,
     slow: false,
+    allowed: true,
     chat: true,
     meanwhile: async () => {},
   };
@@ -105,6 +106,7 @@ async function setup(t: test.TestContext) {
       },
     }),
     enabledFor: () => state.enabled,
+    allowed: async () => state.allowed,
     gateway,
     callerOf: (userId) => ({ userId, plan: 'free', isVip: false, anonymous: false }),
     startWaitMs: 50,
@@ -219,6 +221,18 @@ test('два сценария спрашивают по очереди, отве
   assert.equal(env.told.length, 1);
   assert.equal(env.told[0]!['Что нужно'], 'кухня');
   assert.deepEqual(await env.write('…'), ['city']);
+});
+
+test('бесплатные действия кончились: новый разговор без сценария, начатый доделывается', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  await env.activate();
+  assert.deepEqual(await env.write('Делаете кухни?', true), ['need', 'budget']);
+  env.state.allowed = false;
+  assert.deepEqual(await env.write('А шкафы?', true, 'conv-2'), []);
+  env.replies.push({ values: { need: 'кухня', budget: 300_000 } });
+  await env.read('Кухня, тысяч 300');
+  assert.equal(env.told.length, 1);
 });
 
 test('два сервера читают разом: второй дополняет ответы первого, а не затирает', async (t) => {

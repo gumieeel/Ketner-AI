@@ -116,7 +116,7 @@ import { createScenariosRouter } from './scenarios.js';
 import { ScenarioConversations } from '../scenarios/conversations.js';
 import { replyComposer } from '../scenarios/first-reply.js';
 import { FormIntake } from '../scenarios/form-intake.js';
-import { activeScenarioLimit } from '../scenarios/limits.js';
+import { actionAllowance, activeScenarioLimit, monthlyActionLimit } from '../scenarios/limits.js';
 import { createScenarioRuntime, startScenarioSweep } from '../scenarios/runtime.js';
 import { scenariosEnabledFor, scenariosMode } from '../scenarios/switch.js';
 import { createTelegramBusinessRouter } from './telegram-business.js';
@@ -1303,10 +1303,19 @@ export function createApiRouter(deps: ApiDeps): Router {
     ...(deps.googleFetch ? { fetchImpl: deps.googleFetch } : {}),
   });
   startScenarioSweep(scenarios);
+  const actionLimitOf = (userId: string) =>
+    monthlyActionLimit(activeAccountTiers.tierOf(userId), { enforced: tierEnforced() });
+  const scenarioAllowed = actionAllowance({
+    store: scenarios.store,
+    limitOf: actionLimitOf,
+    claims: () => platformStores()?.counters ?? null,
+    tellOwner: scenarios.tellOwner,
+  });
   conversations = new ScenarioConversations({
     store: scenarios.store,
     runner: scenarios.runner,
     enabledFor: scenariosEnabledFor,
+    allowed: scenarioAllowed,
     gateway: builderRuntime.gateway,
     callerOf: builderRuntime.caller,
   });
@@ -1324,6 +1333,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       claims: () => platformStores()?.counters ?? null,
       kick: async (runId) => scenarios.runner()?.kick(runId),
       tellOwner: scenarios.tellOwner,
+      allowed: scenarioAllowed,
     }),
   };
   router.use(createFormIntakeRouter(forms));
@@ -1358,6 +1368,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         },
         // amoCRM для всех ждёт публичной интеграции (docs/N8N_AMOCRM.md, 1).
         openTo: (userId, connection) => connection !== 'crm' || amocrmTemplateEnabledFor(userId),
+        actionLimitOf,
         limitOf: (userId) =>
           activeScenarioLimit(activeAccountTiers.tierOf(userId), { enforced: tierEnforced() }),
       },

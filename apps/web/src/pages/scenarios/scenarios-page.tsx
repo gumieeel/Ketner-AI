@@ -21,9 +21,13 @@ export function ScenariosPage() {
 function ScenarioList() {
   const { t } = useTranslation();
   const [items, setItems] = useState<ScenarioListItem[] | null>(null);
+  const [month, setMonth] = useState<{ used: number; limit: number } | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
-    scenariosApi.list().then(({ scenarios }) => setItems(scenarios), setError);
+    scenariosApi.list().then((page) => {
+      setItems(page.scenarios);
+      setMonth(page.month);
+    }, setError);
   }, []);
 
   if (isClosed(error)) {
@@ -78,6 +82,11 @@ function ScenarioList() {
             </li>
           ))}
         </ul>
+      ) : null}
+      {month && items && items.length > 0 ? (
+        <p className="mt-4 text-[14px] leading-6 text-muted">
+          {t(month.used < month.limit ? 'scenarios.month' : 'scenarios.month.over', month)}
+        </p>
       ) : null}
       {items ? (
         <div className="mt-6 flex flex-wrap items-center gap-3">
