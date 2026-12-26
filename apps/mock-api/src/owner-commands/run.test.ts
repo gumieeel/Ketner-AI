@@ -265,6 +265,19 @@ test('«запомни»: ждёт кнопки; чужие числа не пр
   assert.equal((await facts.active('u-a', 'sol-a')).length, 1);
   assert.match((await say(fact('Парковка стоит 500')))!.html, /уже знает/);
 
+  // Предел фактов: «запомнил» не говорим.
+  const extra = fact('Парковка по субботам платная');
+  await say(extra);
+  const again = (await list()).find(({ status }) => status === 'proposed');
+  assert.equal((await decideProposal(facts, 'u-a', again!.id, false)).ok, true);
+  await env.sql.runner.query(
+    `INSERT INTO business_facts (id, user_id, agent_id, kind, text, status, source, decided_at)
+     SELECT 'bf' || lpad(n::text, 24, '0'), 'u-a', 'sol-a', 'fact', 'Факт ' || n, 'active', 'manual', now()
+       FROM generate_series(1, 199) n`,
+  );
+  assert.match((await say(extra))!.html, /помнит до 200 фактов/);
+  await env.sql.runner.query(`DELETE FROM business_facts WHERE text LIKE 'Факт %'`);
+
   // Такого числа владелец не писал.
   assert.match((await say(fact('Парковка стоит 900')))!.html, /Не получилось разобрать/);
   assert.equal((await list()).length, 1);
