@@ -15,7 +15,7 @@
 
 import type { Language } from '../types.js';
 import { askDeadline, openFields, withDeadline, type AskStep } from './ask.js';
-import { contactsIn } from './chat-links.js';
+import { phonesIn } from './chat-links.js';
 import { isReadyReply, stepApproval, type ScenarioSpec, type ScenarioStep } from './format.js';
 import { nextStep, type PlannedStep } from './plan.js';
 import {
@@ -242,7 +242,7 @@ export class ScenarioRunner {
 
   /**
    * `true` — ждём клиента. Дальше идём, когда узнали всё, вышел срок или спросить негде. Клиент
-   * заявки с формы придёт в чат сам (`ScenarioConversations.join`), а в пробе клиента нет.
+   * заявки с формы придёт в чат сам (`ScenarioConversations.link`), а в пробе клиента нет.
    */
   private async ask(
     step: AskStep,
@@ -253,7 +253,7 @@ export class ScenarioRunner {
     if (run.mode === 'trial') return false;
     const comes =
       event === 'form.submitted' &&
-      contactsIn(String(run.data['event.contact'] ?? '')).size > 0 &&
+      phonesIn(String(run.data['event.contact'] ?? '')).size > 0 &&
       this.deps.leadChat?.(run.userId, scenario.agentId) === true;
     if (!run.conversationId && !comes) return false;
     if (openFields(step, run.data).length === 0) return false;
