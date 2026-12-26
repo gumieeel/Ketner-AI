@@ -14,6 +14,7 @@
  */
 
 import type { Language } from '../types.js';
+import { askDeadline, openFields, withDeadline, type AskStep } from './ask.js';
 import { isReadyReply, stepApproval, type ScenarioSpec, type ScenarioStep } from './format.js';
 import { nextStep, type PlannedStep } from './plan.js';
 import {
@@ -76,8 +77,11 @@ export interface ActionHandler<K extends ActionKind = ActionKind> {
   ): Promise<ActionOutcome | 'not_done' | null>;
 }
 
-/** Действие, для которого нет обработчика, включить нельзя (`unsupportedSteps`). */
-export type ActionHandlers = { [K in ActionKind]?: ActionHandler<K> };
+/**
+ * Действие, для которого нет обработчика, включить нельзя (`unsupportedSteps`). `ask` — не
+ * действие: спрашивает агент в разговоре (conversations.ts), исполнитель только ждёт.
+ */
+export type ActionHandlers = { [K in ActionKind]?: ActionHandler<K> } & { ask?: true };
 
 export interface RunnerDeps {
   store: ScenarioStore;
@@ -94,7 +98,11 @@ export interface RunnerDeps {
 export function unsupportedSteps(spec: ScenarioSpec, handlers: ActionHandlers): string[] {
   const kind = (step: ScenarioStep) =>
     isReadyReply(step, spec.event.type) ? 'lead.reply' : step.do;
-  return spec.steps.filter((step) => !Object.hasOwn(handlers, kind(step))).map((step) => step.key);
+  const supported = (step: ScenarioStep) =>
+    Object.hasOwn(handlers, kind(step)) &&
+    // У заявки с формы разговора с клиентом пока нет: спросить негде.
+    !(step.do === 'ask' && spec.event.type === 'form.submitted');
+  return spec.steps.filter((step) => !supported(step)).map((step) => step.key);
 }
 
 const errorName = (error: unknown) => (error instanceof Error ? error.name : 'unknown');
@@ -204,6 +212,14 @@ export class ScenarioRunner {
         return;
       }
       const planned = next.step;
+      if (planned.do === 'ask' && this.deps.handlers.ask) {
+        const waits = await this.ask(planned.step, run);
+        if (waits) return;
+        const moved = await store.stepDone(run, planned.key, run.data, RUN_LEASE_MS);
+        if (!moved) return;
+        run = moved;
+        continue;
+      }
       if (!this.supported(planned)) return this.finish(run, 'failed', 'unsupported_step');
       const step = spec.steps.find((item) => item.key === planned.key)!;
       const asks = stepApproval(step, { standing: true, event: spec.event.type }) !== 'none';
@@ -223,6 +239,20 @@ export class ScenarioRunner {
       if (!moved) return;
       run = moved;
     }
+  }
+
+  /**
+   * `true` — ждём клиента. Дальше идём, когда узнали всё, вышел срок или спросить негде: у заявки
+   * с формы разговора нет, а в пробе нет клиента.
+   */
+  private async ask(step: AskStep, run: LeasedRun): Promise<boolean> {
+    if (run.mode === 'trial' || !run.conversationId) return false;
+    if (openFields(step, run.data).length === 0) return false;
+    const until = askDeadline(step, run.data) ?? this.now() + step.giveUpAfterHours * HOUR;
+    if (until <= this.now()) return false;
+    const data = withDeadline(step, run.data, until);
+    await this.deps.store.wait(run, 'waiting_customer', this.iso(until), data);
+    return true;
   }
 
   private iso(at: number): string {

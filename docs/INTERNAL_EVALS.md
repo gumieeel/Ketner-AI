@@ -214,6 +214,8 @@ npm run eval:discovery -- --configs new --limit-usd 2 --out <папка>
   код, суть и черновик — судья. Судья не ответил по всем критериям — `error`, а не промах;
 - сборка сценария: `npm run eval:scenario -- --limit-usd 0.4 --out <папка>`. Оценивает код, судьи нет;
   прогонять при правке `scenarios/build.ts`, словаря или формата сценария;
+- узнать у клиента: `npm run eval:ask -- --limit-usd 0.03`; оценивает код, судьи нет; прогонять при
+  правке `scenarios/ask.ts`;
 - первый ответ на заявку: `npm run eval:first-reply -- --limit-usd 0.1 --out <папка>`; прогонять при
   правке `scenarios/first-reply.ts`;
 - «личное»: `npm run eval:personal -- --limit-usd 0.05 --out <папка>`; по отложенной части — только
