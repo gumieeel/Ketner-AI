@@ -707,11 +707,11 @@ test('кредиты кончились: отвечает бесплатная �
         credits: { charged: number; balance: number; stage: string };
       };
     }>(response);
-    assert.equal(body.model, 'north-mini-code');
+    assert.equal(body.model, 'nemotron-lightning');
     assert.match(body.ketner.routing_reason, /Credits used up/);
     assert.deepEqual(body.ketner.credits, { charged: 0, balance: 0, stage: 'exhausted' });
   }
-  assert.equal(h.calls[0].model, 'cohere/north-mini-code:free');
+  assert.equal(h.calls[0].model, 'nvidia/nemotron-3.5-lightning:free');
 });
 
 test('подмена модели видна клиенту: не хватает кредитов на выбранную — отвечает та, на которую хватает', async (t) => {

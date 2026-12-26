@@ -45,7 +45,7 @@ function report(balance: number, overrides: Partial<CreditsReport> = {}): Credit
     nextExpiresAt: exhausted ? null : '2099-12-01T10:00:00.000Z',
     nextExpiring: balance,
     grants: [],
-    freeModel: { id: 'nemotron-ultra', name: 'Nemotron 3 Ultra' },
+    freeModel: { id: 'nemotron-super', name: 'Nemotron 3.5 Super VL' },
     models: [
       {
         id: 'claude-opus-5.5',
@@ -66,8 +66,8 @@ function report(balance: number, overrides: Partial<CreditsReport> = {}): Credit
         affordable: balance >= 1.8,
       },
       {
-        id: 'nemotron-ultra',
-        name: 'Nemotron 3 Ultra',
+        id: 'nemotron-super',
+        name: 'Nemotron 3.5 Super VL',
         requestCredits: 0,
         priceSource: 'estimate',
         free: true,
@@ -118,7 +118,7 @@ describe('строка кредитов под выбором модели', () 
     const line = await screen.findByTestId('credits-line');
     await waitFor(() => expect(line).toHaveAttribute('data-stage', 'low'));
     expect(line).toHaveTextContent('Кредиты на исходе');
-    expect(line).toHaveTextContent('ответит бесплатная Nemotron 3 Ultra');
+    expect(line).toHaveTextContent('ответит бесплатная Nemotron 3.5 Super VL');
     expect(within(line).getByRole('link', { name: 'Купить кредиты' })).toHaveAttribute(
       'href',
       '/pricing',
@@ -135,7 +135,7 @@ describe('строка кредитов под выбором модели', () 
     await waitFor(() => expect(line).toHaveAttribute('data-stage', 'exhausted'));
     expect(line).toHaveTextContent('Кредиты: 0');
     expect(line).toHaveTextContent(
-      'Кредиты закончились: отвечает бесплатная Nemotron 3 Ultra, кредиты не тратятся',
+      'Кредиты закончились: отвечает бесплатная Nemotron 3.5 Super VL, кредиты не тратятся',
     );
     expect(within(line).getByRole('link', { name: 'Купить кредиты' })).toHaveAttribute(
       'href',

@@ -204,7 +204,7 @@ export const config = {
   enableMockBilling: !isProduction,
   enableDemoAccount: !isProduction || optionalEnv('ENABLE_DEMO_ACCOUNT') === 'true',
   /**
-   * Анонимный доступ к чату и диалогам через бесплатную модель OpenRouter (nvidia/nemotron-3-ultra-550b-a55b:free).
+   * Анонимный доступ к чату и диалогам через бесплатную модель OpenRouter (nvidia/nemotron-3.5-super-vl:free).
    * Разрешён по умолчанию (отключается явно через ALLOW_ANONYMOUS_CHAT=false).
    */
   allowAnonymousChat: optionalEnv('ALLOW_ANONYMOUS_CHAT') === 'false' ? false : true,

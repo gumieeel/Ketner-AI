@@ -233,7 +233,9 @@ export function ModelsPage() {
                   {model.name.replace(/\s*\(Free\)$/, '')}
                 </span>{' '}
                 от {model.developer} —{' '}
-                {model.id === 'north-mini-code' ? 'агент Ketner Code' : 'чат и гости без аккаунта'}
+                {model.id === 'nemotron-lightning'
+                  ? 'агент Ketner Code'
+                  : 'чат и гости без аккаунта'}
               </li>
             ))}
           </ul>
