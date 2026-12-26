@@ -11,6 +11,7 @@ import { createTelegramChannelStore } from '../telegram-channel/channel-store.js
 import { createTelegramChatStore } from '../telegram-channel/chat-store.js';
 import { createWhatsAppChannelStore } from '../whatsapp-channel/channel-store.js';
 import { createWhatsAppChatStore } from '../whatsapp-channel/chat-store.js';
+import { createBitrix24Store } from '../bitrix24/store.js';
 import { createIntegrationConnectionStore } from '../n8n/connection-store.js';
 import { createNotionStateStore } from '../n8n/notion-state-store.js';
 import { createNotionConnections } from '../n8n/notion-connections.js';
@@ -93,6 +94,8 @@ export const whatsappChatStore = createWhatsAppChatStore();
 export const integrationConnectionStore = createIntegrationConnectionStore({
   secret: config.betterAuthSecret,
 });
+/** Подключение Bitrix24 для сценариев (docs/BITRIX24.md): только Postgres (миграция 0031). */
+export const bitrix24Store = createBitrix24Store({ secret: config.betterAuthSecret });
 /** Одноразовые nonce подключения Notion: `ketner_docs`, пространство `notion_oauth`. */
 export const notionStateStore = createNotionStateStore();
 /** Шаблоны n8n у агентов (`automation_deployments`, миграция 0018): секреты вебхуков зашифрованы. */
@@ -165,6 +168,7 @@ registerAccountErasure(accountErasure, {
   },
   mail: { sql: getDiscoverySql, styles: mailStyleStore },
   scenarios: { sql: getDiscoverySql },
+  bitrix24: { sql: getDiscoverySql, store: bitrix24Store },
 });
 
 /** Хранилище подписок по умолчанию: файл из `config.subscriptionStoreFile`. */

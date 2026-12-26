@@ -300,6 +300,7 @@ test('удаление аккаунта стирает его отметки, ч
     payments: null,
     mail: null,
     scenarios: null,
+    bitrix24: null,
   });
   assert.ok(registry.registered().includes('waitlist'));
   const preview = await registry.preview('user-1');
