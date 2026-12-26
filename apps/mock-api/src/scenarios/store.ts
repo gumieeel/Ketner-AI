@@ -551,6 +551,51 @@ export class ScenarioStore {
     return { ...run, step: next.step.step };
   }
 
+  /** Заявки с формы, которые ждут клиента в чате этого агента: новые первыми. */
+  async waitingLeads(
+    userId: string,
+    agentId: string,
+  ): Promise<Array<{ eventKey: string; data: RunData }>> {
+    const rows = await this.sql.query<{ eventKey: string; data: RunData }>(
+      `SELECT r.event_key AS "eventKey", r.data
+         FROM scenario_runs r
+         JOIN scenarios s ON s.id = r.scenario_id AND s.status = 'active' AND s.agent_id = $2
+        WHERE r.user_id = $1 AND r.status = 'waiting_customer' AND r.conversation_id IS NULL
+          AND r.wake_at > $3::timestamptz
+        ORDER BY r.created_at DESC LIMIT 500`,
+      [userId, agentId, this.at()],
+    );
+    return rows;
+  }
+
+  /**
+   * Клиент заявки пришёл в этот разговор. Одну заявку могут ждать несколько сценариев — связываем
+   * их все. `false` — заявка уже в другом разговоре или этот занят другой заявкой.
+   */
+  async joinChat(
+    {
+      userId,
+      agentId,
+      conversationId,
+    }: { userId: string; agentId: string; conversationId: string },
+    eventKey: string,
+  ): Promise<boolean> {
+    const rows = await this.sql.query(
+      `UPDATE scenario_runs r SET conversation_id = $4, updated_at = $5::timestamptz
+         FROM scenarios s
+        WHERE s.id = r.scenario_id AND s.agent_id = $2
+          AND r.user_id = $1 AND r.event_key = $3 AND r.status = 'waiting_customer'
+          AND r.conversation_id IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM scenario_runs other
+             WHERE other.conversation_id = $4 AND other.status = 'waiting_customer'
+               AND other.event_key LIKE 'form:%' AND other.event_key <> $3)
+        RETURNING r.id`,
+      [userId, agentId, eventKey, conversationId, this.at()],
+    );
+    return rows.length > 0;
+  }
+
   /** Клиент ответил: сохранить поля; узнали всё — продолжить. `false` — уже не ждём. */
   async answered(runId: string, data: RunData, complete: boolean): Promise<boolean> {
     const rows = await this.sql.query(

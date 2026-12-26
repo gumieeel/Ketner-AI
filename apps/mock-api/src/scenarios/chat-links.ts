@@ -17,6 +17,12 @@ export function phoneDigits(contact: string): string | null {
   return null;
 }
 
+/** Все понятные номера в тексте: в заявке их бывает несколько. */
+export function phonesIn(text: string): Set<string> {
+  const phones = [...text.matchAll(new RegExp(PHONE, 'gu'))].map(([item]) => phoneDigits(item));
+  return new Set(phones.filter((item) => item !== null));
+}
+
 export interface ChatLink {
   app: 'whatsapp' | 'telegram';
   url: string;

@@ -209,7 +209,7 @@ test('включение: причины отказа названы, лимит
   const site = (await save(starterScenario('site_leads'))).scenario;
   const refused = await trial(site.id);
   assert.equal(refused.code, 'not_supported_yet');
-  assert.deepEqual(refused.body.error.details.unsupportedSteps, ['hello', 'ask']);
+  assert.deepEqual(refused.body.error.details.unsupportedSteps, ['hello']);
   assert.equal(env.google.state.writes, 0);
 
   const { scenario } = await save();

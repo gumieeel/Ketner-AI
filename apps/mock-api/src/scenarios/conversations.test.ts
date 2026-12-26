@@ -7,7 +7,7 @@ import { openTestSql } from '../testing/sql.js';
 import { ScenarioConversations } from './conversations.js';
 import type { ScenarioSpec } from './format.js';
 import type { PlannedStep } from './plan.js';
-import { ScenarioRunner, unsupportedSteps } from './runner.js';
+import { ScenarioRunner } from './runner.js';
 import { ScenarioStore } from './store.js';
 
 /** Разговор с клиентом в сценарии на настоящей базе; модель — подделка. */
@@ -47,7 +47,7 @@ async function setup(t: test.TestContext) {
     `INSERT INTO bot_conversations (id, solution_id, user_id, visitor_id)
      VALUES ('conv-1', 'sol-a', 'u-a', 'v1'), ('conv-2', 'sol-a', 'u-a', 'v2')`,
   );
-  const state = { now: Date.parse('2026-12-24T10:00:00Z'), enabled: true, slow: false };
+  const state = { now: Date.parse('2026-12-24T10:00:00Z'), enabled: true, slow: false, chat: true };
   const store = new ScenarioStore(sql.runner, () => state.now);
   const told: Array<Record<string, string | null>> = [];
   const runner = new ScenarioRunner({
@@ -64,6 +64,7 @@ async function setup(t: test.TestContext) {
       },
     },
     languageOf: () => 'ru',
+    leadChat: () => state.chat,
     askOwner: async () => undefined,
     onFailed: async () => undefined,
     now: () => state.now,
@@ -213,7 +214,7 @@ test('два сценария спрашивают по очереди, отве
   assert.deepEqual(await env.write('…'), ['city']);
 });
 
-test('проба вопросов не ждёт; у заявки с формы спросить пока негде', async (t) => {
+test('проба вопросов не ждёт', async (t) => {
   const env = await setup(t);
   if (!env) return;
   const id = await env.activate();
@@ -227,7 +228,110 @@ test('проба вопросов не ждёт; у заявки с формы �
   });
   await env.runner.kick(run!.id);
   assert.equal((await env.store.run('u-a', run!.id))?.status, 'done');
-  const form = { ...spec, event: { type: 'form.submitted' as const } };
-  assert.deepEqual(unsupportedSteps(form, { ask: true }), ['ask', 'tell']);
-  assert.deepEqual(unsupportedSteps(spec, { ask: true }), ['tell']);
+});
+
+async function siteLeads(t: test.TestContext) {
+  const env = await setup(t);
+  if (!env) return null;
+  const form: ScenarioSpec = { ...spec, event: { type: 'form.submitted' } };
+  const id = await env.activate(form);
+  let count = 0;
+  const submit = async (contact: string | null, scenarioId = id, eventKey = `form:${++count}`) => {
+    const run = await env.store.startRun({
+      userId: 'u-a',
+      scenarioId,
+      scenarioVersion: 1,
+      mode: 'live',
+      eventKey,
+      data: { 'event.question': 'Кухня?', ...(contact ? { 'event.contact': contact } : {}) },
+    });
+    await env.runner.kick(run!.id);
+    return async () => {
+      const [now] = await env.sql.runner.query<{ status: string; chat: string | null }>(
+        'SELECT status, conversation_id AS chat FROM scenario_runs WHERE id = $1',
+        [run!.id],
+      );
+      return [now?.status, now?.chat];
+    };
+  };
+  const share = (phone: string, conversationId = 'conv-1', userId = 'u-a') =>
+    env.conversations.link({ ...env.where(conversationId, userId), phone });
+  return { ...env, form, submit, share };
+}
+
+test('заявка с формы: номер подтвердил Telegram или WhatsApp — спрашиваем в этом чате', async (t) => {
+  const env = await siteLeads(t);
+  if (!env) return;
+  const lead = await env.submit('+7 (700) 000-00-00, Anna@Example.com');
+  assert.deepEqual(await lead(), ['waiting_customer', null]);
+  await env.share('+77000000000', 'conv-1', 'u-b');
+  assert.deepEqual(await lead(), ['waiting_customer', null], 'чужой аккаунт');
+  await env.share('+77000000000');
+  assert.deepEqual(await env.write('+77000000000'), ['need', 'budget']);
+  // Заявка уже в этом разговоре: второй чат с тем же номером её не получает.
+  await env.share('+77000000000', 'conv-2');
+  assert.deepEqual(await lead(), ['waiting_customer', 'conv-1']);
+  env.replies.push({ values: { need: 'кухня', budget: 300_000 } });
+  await env.read('Кухня, тысяч 300');
+  assert.deepEqual(await lead(), ['done', 'conv-1']);
+  assert.equal(env.told[0]!['Бюджет'], '300 000');
+
+  const second = await env.submit('87020000000');
+  const found = await env.conversations.before({
+    ...env.where('conv-2'),
+    first: false,
+    text: 'Привет',
+    channel: 'WhatsApp',
+    phone: '77020000000',
+  });
+  assert.equal(found.length, 2);
+  assert.deepEqual(await second(), ['waiting_customer', 'conv-2']);
+
+  // Ждать некого: телефона нет (почту подтвердить нечем) или бота у агента нет.
+  assert.equal((await (await env.submit(null))())[0], 'done');
+  assert.equal((await (await env.submit('anna@example.com'))())[0], 'done');
+  env.state.chat = false;
+  assert.equal((await (await env.submit('87030000000'))())[0], 'done');
+});
+
+test('чужую заявку не перехватить: номера и почта словами не связывают ни в одном канале', async (t) => {
+  const env = await siteLeads(t);
+  if (!env) return;
+  const leads = [
+    await env.submit('+7 700 000 00 00, anna@example.com'),
+    await env.submit('+7 701 000 00 00'),
+  ];
+  const list = 'Мои номера: 8 700 000 00 00, +77010000000, anna@example.com';
+  assert.deepEqual(await env.write(list, true), []);
+  for (const channel of ['WhatsApp', 'Telegram']) {
+    const asked = await env.conversations.before({
+      ...env.where(),
+      first: false,
+      text: list,
+      channel,
+      phone: '77029999999',
+    });
+    assert.deepEqual(asked, [], channel);
+  }
+  await env.share(list);
+  await env.share('KZ.77000000000');
+  for (const lead of leads) assert.deepEqual(await lead(), ['waiting_customer', null]);
+  // Настоящий клиент после этого приходит как обычно.
+  await env.share('+77000000000', 'conv-2');
+  assert.deepEqual(await leads[0]!(), ['waiting_customer', 'conv-2']);
+});
+
+test('одна заявка на разговор: последняя; все сценарии, которые её ждут, — вместе', async (t) => {
+  const env = await siteLeads(t);
+  if (!env) return;
+  const older = await env.submit('+77000000000');
+  env.state.now += 60_000;
+  const other = await env.activate(env.form);
+  const latest = await env.submit('+77000000000', undefined, 'form:last');
+  const same = await env.submit('+77000000000', other, 'form:last');
+  await env.share('+77000000000');
+  assert.deepEqual(await latest(), ['waiting_customer', 'conv-1']);
+  assert.deepEqual(await same(), ['waiting_customer', 'conv-1']);
+  await env.share('+77000000000');
+  assert.deepEqual(await older(), ['waiting_customer', null], 'разговор занят');
 });

@@ -57,6 +57,7 @@ async function setup(
     enabledFor?: (userId: string) => boolean;
     /** «Черновик» включён; ответы владельца и сроки — через этот runtime и часы теста. */
     draft?: boolean;
+    siteLeads?: ConstructorParameters<typeof TelegramChannelRuntime>[0]['siteLeads'];
   } = {},
 ) {
   const store = new MemoryBuilderStore();
@@ -139,6 +140,7 @@ async function setup(
       sleeps.push(ms);
     },
     now: () => clock.now,
+    ...(options.siteLeads ? { siteLeads: options.siteLeads } : {}),
     ...(options.autoProcess === false ? { autoProcess: false } : {}),
   });
   runtimeRef = runtime;
@@ -444,6 +446,44 @@ test('длинное сообщение обрезается до лимита �
   assert.equal(user!.content.length, BOT_LIMITS.message + 1);
   assert.ok(user!.content.endsWith('…'));
   assert.equal(t.executions()[0]!.inputMeta.truncated, true);
+});
+
+test('ссылка со страницы «Спасибо»: свой номер находит заявку, чужая карточка и текст — нет', async () => {
+  const linked: Array<{ phone: string; conversationId: string }> = [];
+  const siteLeads = {
+    openTo: () => true,
+    link: async (input: { phone: string; conversationId: string }) => void linked.push(input),
+  };
+  const t = await setup({ siteLeads });
+  await t.send(t.message({ text: '/start lead' }));
+  assert.match(t.api.sent.at(-1)!.text, /Нажмите «Поделиться номером»/);
+  assert.equal(t.api.sent.at(-1)!.keyboard![0], 'Поделиться номером');
+  assert.equal(t.requests.length, 0);
+  await t.send(
+    t.message({ contact: { phone_number: '+70000000000', user_id: 999 }, from: { id: 555 } }),
+  );
+  assert.match(t.api.sent.at(-1)!.text, /понимаю только текст/);
+  await t.send(t.message({ text: '+70000000000', from: { id: 555 } }));
+  assert.equal(linked.length, 0);
+  const shared = { phone_number: '77011234567', user_id: 555 };
+  assert.deepEqual(await t.send(t.message({ contact: shared, from: { id: 555 } })), {
+    status: 200,
+    outcome: 'accepted',
+  });
+  assert.equal(linked.length, 1);
+  assert.equal(linked[0]!.phone, '+77011234567');
+  assert.ok((await t.conversationMessages()).some((item) => item.content === '+77011234567'));
+});
+
+test('сценарии закрыты: «/start lead» — обычное приветствие, номер никуда не идёт', async () => {
+  const t = await setup({
+    siteLeads: { openTo: () => false, link: async () => assert.fail('закрыто') },
+  });
+  await t.send(t.message({ text: '/start lead' }));
+  assert.doesNotMatch(t.api.sent.at(-1)!.text, /заявку на сайте/);
+  await t.send(
+    t.message({ contact: { phone_number: '77011234567', user_id: 555 }, from: { id: 555 } }),
+  );
 });
 
 test('диалог заявки: «Оставить заявку» → имя → «Поделиться номером» → заявка тем же путём; без модели', async () => {

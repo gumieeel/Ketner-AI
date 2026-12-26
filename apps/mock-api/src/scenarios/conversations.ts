@@ -10,6 +10,7 @@ import type { AIGateway } from '../ai/gateway.js';
 import type { TaskCaller } from '../discovery/run-task.js';
 import type { Language } from '../types.js';
 import { openFields, readAnswers, withAnswers, type AskField, type AskTurn } from './ask.js';
+import { phoneDigits, phonesIn } from './chat-links.js';
 import { collectFields } from './plan.js';
 import type { ScenarioRunner } from './runner.js';
 import type { AskingRun, ScenarioStore } from './store.js';
@@ -45,17 +46,48 @@ export class ScenarioConversations {
    * клиента. Сбой — пусто: клиент получит обычный ответ.
    */
   async before(
-    input: ConversationInput & { first: boolean; text: string; channel: string },
+    input: ConversationInput & {
+      first: boolean;
+      text: string;
+      channel: string;
+      /** Номер, с которого клиент пишет (WhatsApp). */
+      phone?: string;
+    },
   ): Promise<AskField[]> {
     const store = this.deps.store();
     if (!store || !this.deps.enabledFor(input.userId)) return [];
     try {
+      if (input.phone) await this.link({ ...input, phone: input.phone });
       if (input.first) await this.start(store, input);
       const run = await store.asking(input.userId, input.agentId, input.conversationId);
       return run ? openFields(run.step, run.data) : [];
     } catch (error) {
       console.error(`[scenarios] разговор ${input.conversationId}: ${errorName(error)}`);
       return [];
+    }
+  }
+
+  /**
+   * Человек оставил заявку на сайте и продолжил в чате. Связываем только по номеру, который
+   * подтвердил сам мессенджер: отправитель WhatsApp или «Поделиться номером» в Telegram. Номеру или
+   * почте, написанным словами, не верим: назвать чужие может кто угодно, и ответы постороннего ушли
+   * бы владельцу как ответы клиента.
+   *
+   * Берём одну заявку, последнюю; пока о ней спрашиваем, другую к разговору не привязываем.
+   */
+  async link(input: ConversationInput & { phone: string }): Promise<void> {
+    const store = this.deps.store();
+    // Один номер цифрами, как его отдаёт мессенджер; любой другой текст — не номер.
+    const digits = /^\+?(\d+)$/.exec(input.phone)?.[1];
+    const phone = digits ? phoneDigits(`+${digits}`) : null;
+    if (!store || !phone || !this.deps.enabledFor(input.userId)) return;
+    try {
+      const lead = (await store.waitingLeads(input.userId, input.agentId)).find((item) =>
+        phonesIn(String(item.data['event.contact'] ?? '')).has(phone),
+      );
+      if (lead) await store.joinChat(input, lead.eventKey);
+    } catch (error) {
+      console.error(`[scenarios] разговор ${input.conversationId}: ${errorName(error)}`);
     }
   }
 

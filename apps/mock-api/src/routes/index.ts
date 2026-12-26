@@ -83,7 +83,11 @@ import type { AutomationDeploymentStore } from '../n8n/deployment-store.js';
 import type { Deployments } from '../n8n/deployments.js';
 import { n8nAdapter } from '../n8n/runtime.js';
 import { n8nSchemaInMigrations } from '../n8n/switch.js';
-import { TelegramChannelRuntime, startTelegramChannelSweep } from '../telegram-channel/runtime.js';
+import {
+  SITE_LEAD_START,
+  TelegramChannelRuntime,
+  startTelegramChannelSweep,
+} from '../telegram-channel/runtime.js';
 import {
   telegramChannelEnabledFor,
   telegramChannelEnabledForAnyone,
@@ -1262,6 +1266,14 @@ export function createApiRouter(deps: ApiDeps): Router {
         (deps.botService ?? telegramBotService).notifyOwner(userId, html),
     },
   };
+  const leadChatUrl = (userId: string, agentId: string): string | null => {
+    const channel = (deps.telegramChannelStore ?? defaultTelegramChannelStore).forSolution(agentId);
+    return channel?.userId === userId &&
+      channel.status === 'connected' &&
+      telegramChannelEnabledFor(userId)
+      ? `https://t.me/${channel.username}?start=${SITE_LEAD_START}`
+      : null;
+  };
   const scenarios = createScenarioRuntime({
     store: () => platformStores()?.scenarios ?? null,
     enabled: () => scenariosMode() !== 'off',
@@ -1279,6 +1291,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     askInTelegram: (userId, html, actionId) =>
       (deps.botService ?? telegramBotService).notifyScenarioDecision(userId, html, actionId),
     siteUrl,
+    leadChat: (userId, agentId) => leadChatUrl(userId, agentId) !== null,
     ...(deps.googleFetch ? { fetchImpl: deps.googleFetch } : {}),
   });
   startScenarioSweep(scenarios);
@@ -1296,6 +1309,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     agentExists: async (userId, agentId) =>
       Boolean(await platformStores()?.builder.getSolution(userId, agentId)),
     siteUrl,
+    continueUrl: leadChatUrl,
     intake: new FormIntake({
       hooks: () => platformStores()?.formHooks ?? null,
       store: () => platformStores()?.scenarios ?? null,
@@ -1506,6 +1520,10 @@ export function createApiRouter(deps: ApiDeps): Router {
     bots: builderRuntime.bots,
     journal: () => platformStores()?.journal ?? null,
     enabledFor: telegramChannelEnabledFor,
+    siteLeads: {
+      openTo: (userId) => scenariosEnabledFor(userId),
+      link: async (input) => conversations?.link(input),
+    },
     webhookUrl: (channelId) =>
       channelWebhookUrl((deps.telegramWebhookBase ?? siteUrl)(), channelId),
     notifyBroken: (channel, code) =>

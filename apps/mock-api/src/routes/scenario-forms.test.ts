@@ -69,6 +69,7 @@ async function setup(t: test.TestContext) {
     enabledFor: () => state.enabled,
     agentExists: async (userId, agentId) => agentId === `sol-${userId.slice(2)}`,
     siteUrl: () => 'https://example.com',
+    continueUrl: (userId, agentId) => (userId === 'u-a' ? `https://t.me/${agentId}` : null),
     now: () => state.now,
     intake: new FormIntake({
       hooks: () => hooks,
@@ -160,7 +161,9 @@ test('заявка: запуск записан до ответа, повтор 
   assert.deepEqual(env.messages, [], 'сценарий работает — отдельного сообщения нет');
   assert.equal(await env.submit(address, lead('1:2')), 200);
   assert.equal((await env.runs()).length, 2);
-  assert.equal((await env.call('GET', '')).body.forms[0].status, 'connected');
+  const [connected] = (await env.call('GET', '')).body.forms;
+  assert.equal(connected.status, 'connected');
+  assert.equal(connected.continueUrl, 'https://t.me/sol-a');
 });
 
 test('без номера заявки: то же содержимое рядом — повтор, позже — новая', async (t) => {
