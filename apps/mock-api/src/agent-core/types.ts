@@ -83,6 +83,8 @@ export interface LoopTool {
   /** Проверка входа до вызова; ошибка уходит модели как результат инструмента. */
   parse(input: unknown): { ok: true; value: unknown } | { ok: false; error: string };
   execute(input: unknown, context: { step: number; signal: AbortSignal }): Promise<ToolOutcome>;
+  /** Свой срок вызова вместо общего `toolTimeoutMs`: система, которая отвечает дольше. */
+  timeoutMs?: number;
 }
 
 /** Решение о праве на действие: проверяется перед каждым вызовом инструмента. */

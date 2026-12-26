@@ -75,7 +75,7 @@ export interface Booking {
   visitOutcome: VisitOutcome | null;
   /**
    * Запись сделана в системе бизнеса (`booking_external`, 0032), а не в календаре Ketner. Заполняют
-   * `get`, `listForOwner`, `decide`, `expireDue` и всё в visit-store.ts; в остальных ответах поля нет.
+   * `get`, `listForOwner`, `activeForVisitor`, `decide`, `expireDue` и всё в visit-store.ts; в остальных ответах поля нет.
    */
   external?: boolean;
   createdAt: string;
@@ -1152,7 +1152,8 @@ export class PostgresBookingStore implements BookingStore {
 
   async activeForVisitor(solutionId: string, visitorId: string, now: number) {
     const rows = await this.sql.query<BookingRow>(
-      `SELECT b.* FROM agent_bookings b
+      `SELECT b.*, EXISTS (SELECT 1 FROM booking_external x WHERE x.booking_id = b.id) AS external
+         FROM agent_bookings b
          JOIN bot_conversations c ON c.id = b.conversation_id
         WHERE b.solution_id = $1 AND c.solution_id = $1 AND c.visitor_id = $2
           AND ${BUSY_SQL('$3::timestamptz')} AND b.ends_at > $3::timestamptz

@@ -307,7 +307,7 @@ async function callTool(
   else signal.addEventListener('abort', onRunAbort, { once: true });
   let toolTimer: ReturnType<typeof setTimeout> | undefined;
   let toolTimedOut = false;
-  const timeoutMs = run.limits.toolTimeoutMs;
+  const timeoutMs = tool.timeoutMs ?? run.limits.toolTimeoutMs;
   try {
     const execution = tool.execute(parsed.value, { step, signal: toolController.signal });
     const outcome = timeoutMs

@@ -13,11 +13,11 @@ import type { ReminderRule } from '../builder/worker/reminders.js';
 import type { Booking, NewBooking } from '../builder/worker/store.js';
 import {
   AltegioError,
-  type AltegioAccess,
   type AltegioClient,
   type AltegioErrorCode,
   type AltegioRecordView,
 } from './altegio.js';
+import { createAsk, type RequestDeps } from './request.js';
 import type { BookingConnectionStore } from './store.js';
 import type { BeginRefusal, Visit, VisitRules, VisitStaff, VisitStore } from './visit-store.js';
 
@@ -51,7 +51,7 @@ export interface SettledVisit {
   booking: Booking;
 }
 
-export interface VisitsDeps {
+export interface VisitsDeps extends RequestDeps {
   client: AltegioClient;
   connections: Pick<BookingConnectionStore, 'accessOf' | 'noted'>;
   store: VisitStore;
@@ -64,20 +64,9 @@ const refused = (code: VisitRefusal, customerMessage: string | null = null): Vis
   customerMessage,
 });
 
-export function createVisits({ client, connections, store, now = Date.now }: VisitsDeps) {
-  /** Запрос к Altegio с отметкой, принимает ли он ключ. Чужие ошибки — как есть. */
-  const ask = async <T>(
-    link: NonNullable<Awaited<ReturnType<BookingConnectionStore['accessOf']>>>,
-    run: (access: AltegioAccess) => Promise<T>,
-  ): Promise<T | AltegioError> => {
-    try {
-      return await run(link.access);
-    } catch (error) {
-      if (!(error instanceof AltegioError)) throw error;
-      await connections.noted(link.connection, link.access.key, error.code);
-      return error;
-    }
-  };
+export function createVisits(deps: VisitsDeps) {
+  const { client, connections, store, now = Date.now } = deps;
+  const ask = createAsk(deps);
   /** Подключение, через которое запись сделана: другим ключом её не найти. */
   const linkOf = async ({ booking, connectionId }: Visit) => {
     const link = await connections.accessOf(booking.userId, booking.solutionId);
@@ -252,6 +241,8 @@ export function createVisits({ client, connections, store, now = Date.now }: Vis
       return booking ? { status: 'ok', booking } : { status: 'unclear', booking: visit.booking };
     },
 
+    /** Запись агента, если она сделана в системе бизнеса. */
+    of: (solutionId: string, bookingId: string) => store.get(solutionId, bookingId),
     /** Запись этого владельца, если она сделана в системе бизнеса. */
     ofOwner: (userId: string, bookingId: string) => store.ofOwner(userId, bookingId),
 

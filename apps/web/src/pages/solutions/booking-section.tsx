@@ -51,6 +51,8 @@ export function BookingSection({
   const [hidden, setHidden] = useState(false);
   const [bookings, setBookings] = useState<BookingView[] | null>(null);
   const [listError, setListError] = useState<unknown>(null);
+  /** Записи ведёт Altegio: расписание и Google Календарь Ketner агенту не нужны. */
+  const [outside, setOutside] = useState(false);
 
   const reload = useCallback(async () => {
     try {
@@ -101,20 +103,23 @@ export function BookingSection({
       <h2 id={`${id}-booking`} className="text-[20px] font-medium tracking-[-0.01em] text-text">
         {t('builder.bot.booking.title')}
       </h2>
-      <p className="mt-2 text-[14px] leading-6 text-muted">{t('builder.bot.booking.lead')}</p>
+      <p className="mt-2 text-[14px] leading-6 text-muted">
+        {t(outside ? 'builder.bot.booking.leadOutside' : 'builder.bot.booking.lead')}
+      </p>
       {view.access === 'tier_required' ? <TierRequired /> : null}
       <BookingList
         id={id}
         timeZone={view.settings.timeZone}
         enabled={view.settings.enabled}
+        outside={outside}
         bookings={bookings}
         error={listError}
         onChanged={reload}
       />
-      <BookingSystemCard agentId={id} />
+      <BookingSystemCard agentId={id} onConnected={setOutside} />
       {view.available ? (
         <>
-          <WorkerForm id={id} view={view} onSaved={(next) => setView(next)} />
+          <WorkerForm id={id} view={view} outside={outside} onSaved={(next) => setView(next)} />
           {view.prices ? (
             <CatalogBlock id={id} view={view} onSaved={(next) => setView(next)} />
           ) : null}
@@ -203,6 +208,7 @@ function BookingList({
   id,
   timeZone,
   enabled,
+  outside,
   bookings,
   error,
   onChanged,
@@ -211,6 +217,7 @@ function BookingList({
   timeZone: string;
   /** Запись включена: пустой список — «записей пока нет», иначе — как её включить. */
   enabled: boolean;
+  outside: boolean;
   bookings: BookingView[] | null;
   error: unknown;
   onChanged: () => Promise<void>;
@@ -294,7 +301,13 @@ function BookingList({
       {bookings === null && !error ? <Spinner /> : null}
       {bookings && bookings.length === 0 ? (
         <EmptyState className="mt-2" title={t('builder.bot.booking.empty')}>
-          {enabled ? t('builder.bot.booking.emptyOn') : t('builder.bot.booking.emptyOff')}
+          {t(
+            outside
+              ? 'builder.bot.booking.emptyOutside'
+              : enabled
+                ? 'builder.bot.booking.emptyOn'
+                : 'builder.bot.booking.emptyOff',
+          )}
         </EmptyState>
       ) : null}
       {bookings && bookings.length > 0 ? (
@@ -565,10 +578,13 @@ function Field({
 function WorkerForm({
   id,
   view,
+  outside,
   onSaved,
 }: {
   id: string;
   view: WorkerView;
+  /** Записи ведёт Altegio: остаются только правила — сколько записей и что подтверждает владелец. */
+  outside: boolean;
   onSaved: (view: WorkerView) => void;
 }) {
   const { t } = useTranslation();
@@ -599,6 +615,8 @@ function WorkerForm({
     try {
       const next = await saveWorker(id, {
         ...settings,
+        // Календарь Ketner всё равно не работает (например, Google отключён) — правилам не мешает.
+        enabled: settings.enabled && !(outside && view.problems.length > 0),
         services: settings.services.map((service) => ({
           ...service,
           name: service.name.trim(),
@@ -626,252 +644,265 @@ function WorkerForm({
   return (
     <form onSubmit={(event) => void submit(event)} className="mt-8 flex flex-col gap-6">
       <h3 className="text-[16px] font-medium text-text">{t('builder.bot.booking.settings')}</h3>
-      <div className="flex items-start gap-3">
-        <input
-          id={enabledId}
-          type="checkbox"
-          checked={settings.enabled}
-          onChange={(event) => update({ enabled: event.target.checked })}
-          className="mt-1 size-5 accent-accent"
-        />
-        <label htmlFor={enabledId} className="text-[14px] leading-6 text-text">
-          <span className="font-medium">{t('builder.bot.booking.enabled')}</span>
-          <span className="block text-muted">{t('builder.bot.booking.enabledHint')}</span>
-        </label>
-      </div>
-      {blockers.length > 0 ? (
-        <div className="rounded-lg bg-surface-2 px-4 py-3 text-[14px] leading-6 text-text">
-          <p>{t('builder.bot.booking.problemsLead')}</p>
-          <ul className="mt-1 list-disc pl-5">
-            {blockers.map((problem) => (
-              <li key={problem}>{t(PROBLEM_KEY[problem])}</li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-
-      <Field label={t('builder.bot.booking.timeZone')}>
-        {({ id: fieldId }) => (
-          <select
-            id={fieldId}
-            value={settings.timeZone}
-            onChange={(event) => update({ timeZone: event.target.value })}
-            className={cn(inputClass, 'sm:max-w-xs')}
-          >
-            {timeZones(settings.timeZone).map((zone) => (
-              <option key={zone} value={zone}>
-                {zone}
-              </option>
-            ))}
-          </select>
-        )}
-      </Field>
-
-      <fieldset className="flex flex-col gap-2">
-        <legend className="text-[14px] font-medium text-text">
-          {t('builder.bot.booking.services')}
-        </legend>
-        <p className="text-[13px] leading-5 text-subtle">{t('builder.bot.booking.servicesHint')}</p>
-        {settings.services.map((service, index) => {
-          const edit = (patch: Partial<WorkerSettings['services'][number]>) =>
-            update({
-              services: settings.services.map((item, at) =>
-                at === index ? { ...item, ...patch } : item,
-              ),
-            });
-          return (
-            <div key={service.key} className="grid gap-2 sm:grid-cols-[1fr_8rem_9rem_auto]">
-              <input
-                aria-label={`${t('builder.bot.booking.serviceName')} ${index + 1}`}
-                placeholder={t('builder.bot.booking.serviceName')}
-                required
-                maxLength={WORKER_LIMITS.serviceName}
-                value={service.name}
-                onChange={(event) => edit({ name: event.target.value })}
-                className={inputClass}
-              />
-              <input
-                aria-label={`${t('builder.bot.booking.serviceMinutes')} ${index + 1}`}
-                type="number"
-                min={5}
-                max={480}
-                step={5}
-                required
-                value={service.minutes}
-                onChange={(event) => edit({ minutes: Number(event.target.value) })}
-                className={inputClass}
-              />
-              <input
-                aria-label={`${t('builder.bot.booking.servicePrice')} ${index + 1}`}
-                placeholder={t('builder.bot.booking.servicePrice')}
-                maxLength={WORKER_LIMITS.price}
-                value={service.price ?? ''}
-                onChange={(event) => edit({ price: event.target.value })}
-                className={inputClass}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label={`${t('builder.remove')} ${index + 1}`}
-                onClick={() =>
-                  update({ services: settings.services.filter((_, at) => at !== index) })
-                }
-              >
-                {t('builder.remove')}
-              </Button>
+      {outside ? null : (
+        <>
+          <div className="flex items-start gap-3">
+            <input
+              id={enabledId}
+              type="checkbox"
+              checked={settings.enabled}
+              onChange={(event) => update({ enabled: event.target.checked })}
+              className="mt-1 size-5 accent-accent"
+            />
+            <label htmlFor={enabledId} className="text-[14px] leading-6 text-text">
+              <span className="font-medium">{t('builder.bot.booking.enabled')}</span>
+              <span className="block text-muted">{t('builder.bot.booking.enabledHint')}</span>
+            </label>
+          </div>
+          {blockers.length > 0 ? (
+            <div className="rounded-lg bg-surface-2 px-4 py-3 text-[14px] leading-6 text-text">
+              <p>{t('builder.bot.booking.problemsLead')}</p>
+              <ul className="mt-1 list-disc pl-5">
+                {blockers.map((problem) => (
+                  <li key={problem}>{t(PROBLEM_KEY[problem])}</li>
+                ))}
+              </ul>
             </div>
-          );
-        })}
-        {settings.services.length < WORKER_LIMITS.services ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="self-start"
-            onClick={() =>
-              update({
-                services: [
-                  ...settings.services,
-                  { key: nextServiceKey(settings.services), name: '', minutes: 60 },
-                ],
-              })
-            }
-          >
-            {t('builder.bot.booking.addService')}
-          </Button>
-        ) : null}
-      </fieldset>
+          ) : null}
 
-      <fieldset className="flex flex-col gap-3">
-        <legend className="text-[14px] font-medium text-text">
-          {t('builder.bot.booking.hours')}
-        </legend>
-        {WORKER_WEEKDAYS.map((day) => {
-          const intervals = settings.hours[day];
-          return (
-            <div key={day} className="flex flex-wrap items-center gap-2">
-              <span className="w-10 text-[14px] text-text">{t(DAY_KEY[day])}</span>
-              {intervals.length === 0 ? (
-                <span className="text-[14px] text-muted">{t('builder.bot.booking.dayOff')}</span>
-              ) : null}
-              {intervals.map((interval, index) => (
-                <span key={index} className="flex items-center gap-1">
+          <Field label={t('builder.bot.booking.timeZone')}>
+            {({ id: fieldId }) => (
+              <select
+                id={fieldId}
+                value={settings.timeZone}
+                onChange={(event) => update({ timeZone: event.target.value })}
+                className={cn(inputClass, 'sm:max-w-xs')}
+              >
+                {timeZones(settings.timeZone).map((zone) => (
+                  <option key={zone} value={zone}>
+                    {zone}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+
+          <fieldset className="flex flex-col gap-2">
+            <legend className="text-[14px] font-medium text-text">
+              {t('builder.bot.booking.services')}
+            </legend>
+            <p className="text-[13px] leading-5 text-subtle">
+              {t('builder.bot.booking.servicesHint')}
+            </p>
+            {settings.services.map((service, index) => {
+              const edit = (patch: Partial<WorkerSettings['services'][number]>) =>
+                update({
+                  services: settings.services.map((item, at) =>
+                    at === index ? { ...item, ...patch } : item,
+                  ),
+                });
+              return (
+                <div key={service.key} className="grid gap-2 sm:grid-cols-[1fr_8rem_9rem_auto]">
                   <input
-                    type="time"
-                    aria-label={`${t(DAY_KEY[day])} ${t('builder.bot.booking.from')} ${index + 1}`}
+                    aria-label={`${t('builder.bot.booking.serviceName')} ${index + 1}`}
+                    placeholder={t('builder.bot.booking.serviceName')}
                     required
-                    value={interval.from}
-                    onChange={(event) =>
-                      setDay(
-                        day,
-                        intervals.map((item, at) =>
-                          at === index ? { ...item, from: event.target.value } : item,
-                        ),
-                      )
-                    }
-                    className={cn(inputClass, 'w-[7.5rem] px-2')}
+                    maxLength={WORKER_LIMITS.serviceName}
+                    value={service.name}
+                    onChange={(event) => edit({ name: event.target.value })}
+                    className={inputClass}
                   />
-                  <span className="text-muted">–</span>
                   <input
-                    type="time"
-                    aria-label={`${t(DAY_KEY[day])} ${t('builder.bot.booking.to')} ${index + 1}`}
+                    aria-label={`${t('builder.bot.booking.serviceMinutes')} ${index + 1}`}
+                    type="number"
+                    min={5}
+                    max={480}
+                    step={5}
                     required
-                    value={interval.to === '24:00' ? '23:59' : interval.to}
-                    onChange={(event) =>
-                      setDay(
-                        day,
-                        intervals.map((item, at) =>
-                          at === index
-                            ? {
-                                ...item,
-                                to: event.target.value === '23:59' ? '24:00' : event.target.value,
-                              }
-                            : item,
-                        ),
-                      )
-                    }
-                    className={cn(inputClass, 'w-[7.5rem] px-2')}
+                    value={service.minutes}
+                    onChange={(event) => edit({ minutes: Number(event.target.value) })}
+                    className={inputClass}
+                  />
+                  <input
+                    aria-label={`${t('builder.bot.booking.servicePrice')} ${index + 1}`}
+                    placeholder={t('builder.bot.booking.servicePrice')}
+                    maxLength={WORKER_LIMITS.price}
+                    value={service.price ?? ''}
+                    onChange={(event) => edit({ price: event.target.value })}
+                    className={inputClass}
                   />
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
-                    aria-label={`${t('builder.remove')} ${t(DAY_KEY[day])} ${index + 1}`}
+                    aria-label={`${t('builder.remove')} ${index + 1}`}
                     onClick={() =>
-                      setDay(
-                        day,
-                        intervals.filter((_, at) => at !== index),
-                      )
+                      update({ services: settings.services.filter((_, at) => at !== index) })
                     }
                   >
-                    ×
+                    {t('builder.remove')}
                   </Button>
-                </span>
-              ))}
-              {intervals.length < WORKER_LIMITS.intervalsPerDay ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={`${t('builder.bot.booking.addInterval')} ${t(DAY_KEY[day])}`}
-                  onClick={() =>
-                    setDay(day, [
-                      ...intervals,
-                      intervals.length === 0
-                        ? { from: '10:00', to: '19:00' }
-                        : { from: intervals.at(-1)!.to, to: '24:00' },
-                    ])
-                  }
-                >
-                  {t('builder.bot.booking.addInterval')}
-                </Button>
-              ) : null}
-            </div>
-          );
-        })}
-      </fieldset>
+                </div>
+              );
+            })}
+            {settings.services.length < WORKER_LIMITS.services ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="self-start"
+                onClick={() =>
+                  update({
+                    services: [
+                      ...settings.services,
+                      { key: nextServiceKey(settings.services), name: '', minutes: 60 },
+                    ],
+                  })
+                }
+              >
+                {t('builder.bot.booking.addService')}
+              </Button>
+            ) : null}
+          </fieldset>
+
+          <fieldset className="flex flex-col gap-3">
+            <legend className="text-[14px] font-medium text-text">
+              {t('builder.bot.booking.hours')}
+            </legend>
+            {WORKER_WEEKDAYS.map((day) => {
+              const intervals = settings.hours[day];
+              return (
+                <div key={day} className="flex flex-wrap items-center gap-2">
+                  <span className="w-10 text-[14px] text-text">{t(DAY_KEY[day])}</span>
+                  {intervals.length === 0 ? (
+                    <span className="text-[14px] text-muted">
+                      {t('builder.bot.booking.dayOff')}
+                    </span>
+                  ) : null}
+                  {intervals.map((interval, index) => (
+                    <span key={index} className="flex items-center gap-1">
+                      <input
+                        type="time"
+                        aria-label={`${t(DAY_KEY[day])} ${t('builder.bot.booking.from')} ${index + 1}`}
+                        required
+                        value={interval.from}
+                        onChange={(event) =>
+                          setDay(
+                            day,
+                            intervals.map((item, at) =>
+                              at === index ? { ...item, from: event.target.value } : item,
+                            ),
+                          )
+                        }
+                        className={cn(inputClass, 'w-[7.5rem] px-2')}
+                      />
+                      <span className="text-muted">–</span>
+                      <input
+                        type="time"
+                        aria-label={`${t(DAY_KEY[day])} ${t('builder.bot.booking.to')} ${index + 1}`}
+                        required
+                        value={interval.to === '24:00' ? '23:59' : interval.to}
+                        onChange={(event) =>
+                          setDay(
+                            day,
+                            intervals.map((item, at) =>
+                              at === index
+                                ? {
+                                    ...item,
+                                    to:
+                                      event.target.value === '23:59' ? '24:00' : event.target.value,
+                                  }
+                                : item,
+                            ),
+                          )
+                        }
+                        className={cn(inputClass, 'w-[7.5rem] px-2')}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`${t('builder.remove')} ${t(DAY_KEY[day])} ${index + 1}`}
+                        onClick={() =>
+                          setDay(
+                            day,
+                            intervals.filter((_, at) => at !== index),
+                          )
+                        }
+                      >
+                        ×
+                      </Button>
+                    </span>
+                  ))}
+                  {intervals.length < WORKER_LIMITS.intervalsPerDay ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`${t('builder.bot.booking.addInterval')} ${t(DAY_KEY[day])}`}
+                      onClick={() =>
+                        setDay(day, [
+                          ...intervals,
+                          intervals.length === 0
+                            ? { from: '10:00', to: '19:00' }
+                            : { from: intervals.at(-1)!.to, to: '24:00' },
+                        ])
+                      }
+                    >
+                      {t('builder.bot.booking.addInterval')}
+                    </Button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </fieldset>
+        </>
+      )}
 
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label={t('builder.bot.booking.step')}>
-          {({ id: fieldId }) => (
-            <select
-              id={fieldId}
-              value={settings.slotStepMinutes}
-              onChange={(event) =>
-                update({ slotStepMinutes: Number(event.target.value) as 15 | 30 | 60 })
-              }
-              className={smallInput}
-            >
-              {[15, 30, 60].map((value) => (
-                <option key={value} value={value}>
-                  {t('builder.bot.booking.minutes', { count: value })}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-        <NumberField
-          label={t('builder.bot.booking.buffer')}
-          value={settings.bufferMinutes}
-          min={0}
-          max={60}
-          onChange={(bufferMinutes) => update({ bufferMinutes })}
-        />
-        <NumberField
-          label={t('builder.bot.booking.minLead')}
-          value={settings.minLeadHours}
-          min={0}
-          max={72}
-          onChange={(minLeadHours) => update({ minLeadHours })}
-        />
-        <NumberField
-          label={t('builder.bot.booking.horizon')}
-          value={settings.horizonDays}
-          min={1}
-          max={60}
-          onChange={(horizonDays) => update({ horizonDays })}
-        />
+        {outside ? null : (
+          <>
+            <Field label={t('builder.bot.booking.step')}>
+              {({ id: fieldId }) => (
+                <select
+                  id={fieldId}
+                  value={settings.slotStepMinutes}
+                  onChange={(event) =>
+                    update({ slotStepMinutes: Number(event.target.value) as 15 | 30 | 60 })
+                  }
+                  className={smallInput}
+                >
+                  {[15, 30, 60].map((value) => (
+                    <option key={value} value={value}>
+                      {t('builder.bot.booking.minutes', { count: value })}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            <NumberField
+              label={t('builder.bot.booking.buffer')}
+              value={settings.bufferMinutes}
+              min={0}
+              max={60}
+              onChange={(bufferMinutes) => update({ bufferMinutes })}
+            />
+            <NumberField
+              label={t('builder.bot.booking.minLead')}
+              value={settings.minLeadHours}
+              min={0}
+              max={72}
+              onChange={(minLeadHours) => update({ minLeadHours })}
+            />
+            <NumberField
+              label={t('builder.bot.booking.horizon')}
+              value={settings.horizonDays}
+              min={1}
+              max={60}
+              onChange={(horizonDays) => update({ horizonDays })}
+            />
+          </>
+        )}
         <NumberField
           label={t('builder.bot.booking.perCustomer')}
           value={settings.perCustomerActive}
@@ -889,19 +920,21 @@ function WorkerForm({
         />
       </div>
 
-      <div className="flex items-start gap-3">
-        <input
-          id={phoneId}
-          type="checkbox"
-          checked={settings.requirePhone}
-          onChange={(event) => update({ requirePhone: event.target.checked })}
-          className="mt-1 size-5 accent-accent"
-        />
-        <label htmlFor={phoneId} className="text-[14px] leading-6 text-text">
-          {t('builder.bot.booking.requirePhone')}
-          <span className="block text-muted">{t('builder.bot.booking.requirePhoneHint')}</span>
-        </label>
-      </div>
+      {outside ? null : (
+        <div className="flex items-start gap-3">
+          <input
+            id={phoneId}
+            type="checkbox"
+            checked={settings.requirePhone}
+            onChange={(event) => update({ requirePhone: event.target.checked })}
+            className="mt-1 size-5 accent-accent"
+          />
+          <label htmlFor={phoneId} className="text-[14px] leading-6 text-text">
+            {t('builder.bot.booking.requirePhone')}
+            <span className="block text-muted">{t('builder.bot.booking.requirePhoneHint')}</span>
+          </label>
+        </div>
+      )}
 
       <div className="grid gap-5 sm:grid-cols-2">
         <Field label={t('builder.bot.booking.confirmCreate')}>
@@ -962,41 +995,47 @@ function WorkerForm({
         <p className="text-[13px] leading-5 text-subtle">{t('builder.bot.booking.ownerHint')}</p>
       ) : null}
 
-      <div className="flex items-start gap-3">
-        <input
-          id={remindId}
-          type="checkbox"
-          checked={settings.reminders.enabled}
-          onChange={(event) =>
-            update({ reminders: { ...settings.reminders, enabled: event.target.checked } })
-          }
-          className="mt-1 size-5 accent-accent"
-        />
-        <label htmlFor={remindId} className="text-[14px] leading-6 text-text">
-          {t('builder.bot.booking.reminders')}
-          <span className="block text-muted">{t('builder.bot.booking.remindersHint')}</span>
-        </label>
-      </div>
-      {settings.reminders.enabled ? (
-        <Field label={t('builder.bot.booking.reminderHour')}>
-          {({ id: fieldId }) => (
-            <select
-              id={fieldId}
-              value={settings.reminders.hour}
+      {outside ? null : (
+        <>
+          <div className="flex items-start gap-3">
+            <input
+              id={remindId}
+              type="checkbox"
+              checked={settings.reminders.enabled}
               onChange={(event) =>
-                update({ reminders: { ...settings.reminders, hour: Number(event.target.value) } })
+                update({ reminders: { ...settings.reminders, enabled: event.target.checked } })
               }
-              className={smallInput}
-            >
-              {Array.from({ length: 12 }, (_, index) => index + 9).map((hour) => (
-                <option key={hour} value={hour}>
-                  {`${String(hour).padStart(2, '0')}:00`}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-      ) : null}
+              className="mt-1 size-5 accent-accent"
+            />
+            <label htmlFor={remindId} className="text-[14px] leading-6 text-text">
+              {t('builder.bot.booking.reminders')}
+              <span className="block text-muted">{t('builder.bot.booking.remindersHint')}</span>
+            </label>
+          </div>
+          {settings.reminders.enabled ? (
+            <Field label={t('builder.bot.booking.reminderHour')}>
+              {({ id: fieldId }) => (
+                <select
+                  id={fieldId}
+                  value={settings.reminders.hour}
+                  onChange={(event) =>
+                    update({
+                      reminders: { ...settings.reminders, hour: Number(event.target.value) },
+                    })
+                  }
+                  className={smallInput}
+                >
+                  {Array.from({ length: 12 }, (_, index) => index + 9).map((hour) => (
+                    <option key={hour} value={hour}>
+                      {`${String(hour).padStart(2, '0')}:00`}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          ) : null}
+        </>
+      )}
 
       {error ? <ErrorNotice error={error} redirect={`/solutions/${id}`} /> : null}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

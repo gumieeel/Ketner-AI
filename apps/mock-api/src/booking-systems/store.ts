@@ -132,25 +132,27 @@ export class BookingConnectionStore {
   /**
    * Чем кончился запрос этим ключом: `null` — удачно. Ключ не принят — нужен новый; остальные сбои
    * пройдут сами. Если владелец тем временем вставил другой ключ, прежний сбой его не касается.
+   * `true` — этот ключ только что перестали принимать.
    */
   async noted(
     connection: BookingConnection,
     key: string,
     failure: AltegioErrorCode | null,
-  ): Promise<void> {
-    if (failure !== null && failure !== 'unauthorized') return;
+  ): Promise<boolean> {
+    if (failure !== null && failure !== 'unauthorized') return false;
     const status = failure === null ? 'connected' : 'reconnect_required';
     const row = await this.row(connection.userId, connection.solutionId);
-    if (row?.id !== connection.id || !row.key_enc || row.status === status) return;
-    if (openToken(row.key_enc, this.secret, 'booking-key') !== key) return;
-    await this.sql.query(
+    if (row?.id !== connection.id || !row.key_enc || row.status === status) return false;
+    if (openToken(row.key_enc, this.secret, 'booking-key') !== key) return false;
+    const rows = await this.sql.query(
       `UPDATE booking_connections
           SET status = $3, last_error_code = $4,
               last_ok_at = CASE WHEN $4::text IS NULL THEN now() ELSE last_ok_at END,
               updated_at = now()
-        WHERE id = $1 AND key_enc = $2`,
+        WHERE id = $1 AND key_enc = $2 AND status <> $3 RETURNING id`,
       [connection.id, row.key_enc, status, failure],
     );
+    return failure !== null && rows.length > 0;
   }
 
   /** Стирает ключ. `false` — подключения нет. */

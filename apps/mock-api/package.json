@@ -19,6 +19,7 @@
     "db:test": "tsx src/scripts/test-db.ts",
     "bench:discovery": "tsx src/scripts/benchmark-discovery.ts",
     "eval:commands": "tsx src/scripts/eval-commands.ts",
+    "eval:booking": "tsx src/scripts/eval-booking.ts",
     "eval:discovery": "tsx src/scripts/eval-discovery.ts",
     "eval:agent": "tsx src/scripts/eval-agent.ts",
     "eval:personal": "tsx src/scripts/eval-personal.ts",
