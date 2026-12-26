@@ -3248,6 +3248,9 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.booking.channel.whatsapp': 'WhatsApp',
   'builder.bot.booking.channel.telegram_business': 'Personal Telegram',
   'builder.bot.booking.conversationDeleted': 'conversation deleted',
+  'builder.bot.booking.cancelledOutside': 'Booking cancelled, in Altegio too.',
+  'builder.bot.booking.cancelConfirmOutside':
+    'Cancel this booking? It is cancelled in Altegio too, and the customer gets a message.',
   'builder.bot.booking.cancelConfirm':
     'Cancel this booking? The time becomes free, the Google Calendar event is cancelled and the customer gets a message.',
   'builder.bot.booking.deleteConfirm':
@@ -3264,6 +3267,8 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.booking.clientNotNotified':
     'The customer learns about your decision or cancellation in the same chat: in Telegram right away, in WhatsApp if they wrote within the last 24 hours, on the website when they open the chat again.',
   'builder.bot.booking.pending.create': 'A new booking is waiting for your decision until {until}.',
+  'builder.bot.booking.pending.check':
+    'Altegio did not answer, so the booking may not have been created. Open the Altegio calendar: if the booking is there, confirm; if not, decline. The customer gets the answer right away.',
   'builder.bot.booking.pending.reschedule':
     'The customer asks to move the booking to this time. Decide by {until} — otherwise the booking stays at the old time.',
   'builder.bot.booking.pending.cancel':

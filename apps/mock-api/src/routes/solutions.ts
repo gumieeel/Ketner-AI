@@ -2103,7 +2103,9 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
         booking: ownerBooking(
           result.booking,
           result.booking.status === 'confirmed' && result.outcome === 'confirmed'
-            ? 'pending'
+            ? result.booking.calendarSynced
+              ? 'synced'
+              : 'pending'
             : null,
         ),
         outcome: result.outcome,
@@ -2131,6 +2133,7 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
         booking: ownerBooking(result.booking, result.booking.calendarSynced ? 'synced' : 'pending'),
         clientNotified: result.delivery === 'sent' || result.delivery === 'in_chat',
         delivery: result.delivery,
+        ...(result.message ? { message: result.message } : {}),
       });
     }),
   );

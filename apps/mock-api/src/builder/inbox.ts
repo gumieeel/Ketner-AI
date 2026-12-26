@@ -74,6 +74,8 @@ export type InboxItem =
       startsAt: string;
       endsAt: string;
       decideUntil: string;
+      /** Система бизнеса не ответила: владелец смотрит, есть ли там запись. */
+      external?: boolean;
     })
   | (InboxBase & {
       kind: 'followup';
@@ -288,6 +290,7 @@ export async function buildInbox(ownerId: string, deps: InboxDeps): Promise<Inbo
           startsAt: booking.startsAt,
           endsAt: booking.endsAt,
           decideUntil: booking.decisionUntil,
+          ...(booking.external ? { external: true } : {}),
           at: booking.decisionUntil,
         });
       }

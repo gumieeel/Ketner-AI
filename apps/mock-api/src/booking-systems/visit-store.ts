@@ -18,7 +18,7 @@ import {
   LOCK_SQL,
   newBookingId,
   reminderParams,
-  toBooking,
+  toBooking as toRowBooking,
   type Booking,
   type BookingRow,
   type NewBooking,
@@ -72,6 +72,8 @@ const SELECT = `SELECT b.*, x.connection_id AS x_connection_id, x.state AS x_sta
     x.staff_id AS x_staff_id, x.staff_name AS x_staff_name
   FROM booking_external x JOIN agent_bookings b ON b.id = x.booking_id`;
 
+/** Все записи здесь — в системе бизнеса. */
+const toBooking = (row: BookingRow): Booking => ({ ...toRowBooking(row), external: true });
 const at = (ms: number) => new Date(ms).toISOString();
 
 export class VisitStore {
@@ -207,6 +209,15 @@ export class VisitStore {
     const [row] = await this.sql.query<VisitRow>(
       `${SELECT} WHERE x.booking_id = $1 AND x.solution_id = $2`,
       [bookingId, solutionId],
+    );
+    return row ? this.toVisit(row) : null;
+  }
+
+  /** Запись владельца по id (кнопки в Telegram не знают агента). */
+  async ofOwner(userId: string, bookingId: string): Promise<Visit | null> {
+    const [row] = await this.sql.query<VisitRow>(
+      `${SELECT} WHERE x.booking_id = $1 AND x.user_id = $2`,
+      [bookingId, userId],
     );
     return row ? this.toVisit(row) : null;
   }

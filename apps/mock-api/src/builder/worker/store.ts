@@ -73,6 +73,11 @@ export interface Booking {
   remindAt: string | null;
   /** Отметка владельца, чем кончился визит; `null` — не отмечен. */
   visitOutcome: VisitOutcome | null;
+  /**
+   * Запись сделана в системе бизнеса (`booking_external`, 0032), а не в календаре Ketner. Заполняют
+   * `get`, `listForOwner`, `decide`, `expireDue` и всё в visit-store.ts; в остальных ответах поля нет.
+   */
+  external?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -957,6 +962,7 @@ export interface BookingRow {
   visit_outcome: VisitOutcome | null;
   created_at: Date | string;
   updated_at: Date | string;
+  external?: boolean;
 }
 
 const iso = (value: Date | string) => new Date(value).toISOString();
@@ -984,6 +990,7 @@ export function toBooking(row: BookingRow): Booking {
     reminderStatus: row.reminder_status,
     remindAt: isoOrNull(row.remind_at),
     visitOutcome: row.visit_outcome,
+    ...(row.external ? { external: true } : {}),
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
@@ -992,6 +999,10 @@ export function toBooking(row: BookingRow): Booking {
 /** Занятое время в SQL (как `isBusy`): `$now` — номер параметра момента «сейчас». */
 export const BUSY_SQL = (now: string) =>
   `(status = 'confirmed' OR (status = 'awaiting_owner' AND decision_until > ${now}))`;
+
+/** Запись в системе бизнеса: события в Google у неё нет, копировать нечего. */
+const EXTERNAL_SQL =
+  'EXISTS (SELECT 1 FROM booking_external x WHERE x.booking_id = agent_bookings.id)';
 
 export const LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext('ketner:booking:' || $1))`;
 
@@ -1106,7 +1117,8 @@ export class PostgresBookingStore implements BookingStore {
 
   async get(solutionId: string, id: string) {
     const rows = await this.sql.query<BookingRow>(
-      `SELECT * FROM agent_bookings WHERE id = $1 AND solution_id = $2`,
+      `SELECT *, ${EXTERNAL_SQL} AS external FROM agent_bookings
+        WHERE id = $1 AND solution_id = $2`,
       [id, solutionId],
     );
     return rows[0] ? toBooking(rows[0]) : null;
@@ -1266,7 +1278,7 @@ export class PostgresBookingStore implements BookingStore {
     return this.transaction(async (tx) => {
       await tx.query(LOCK_SQL, [booking.solutionId]);
       const rows = await tx.query<BookingRow>(
-        `UPDATE agent_bookings SET status = 'cancelled', calendar_synced = false,
+        `UPDATE agent_bookings SET status = 'cancelled', calendar_synced = ${EXTERNAL_SQL},
                 reminder_status = 'none', remind_at = NULL, updated_at = now()
           WHERE id = $1 AND solution_id = $2 AND status = 'confirmed' AND pending_change IS NULL
           RETURNING *`,
@@ -1309,18 +1321,21 @@ export class PostgresBookingStore implements BookingStore {
       change === 'cancel'
         ? `UPDATE agent_bookings SET pending_change = NULL, decision_until = NULL,
                   status = CASE WHEN $2 = 'confirmed' THEN 'cancelled' ELSE status END,
-                  calendar_synced = CASE WHEN $2 = 'confirmed' THEN false ELSE calendar_synced END,
+                  calendar_synced = CASE WHEN $2 = 'confirmed' THEN ${EXTERNAL_SQL}
+                                         ELSE calendar_synced END,
                   reminder_status = CASE WHEN $2 = 'confirmed' THEN 'none' ELSE reminder_status END,
                   remind_at = CASE WHEN $2 = 'confirmed' THEN NULL ELSE remind_at END,
                   updated_at = now()
-            WHERE id = $1 RETURNING *`
+            WHERE id = $1 RETURNING *, ${EXTERNAL_SQL} AS external`
         : `UPDATE agent_bookings SET pending_change = NULL, decision_until = NULL, status = $2,
                   confirmed_by = CASE WHEN $2 = 'confirmed' THEN 'owner' ELSE confirmed_by END,
                   reminder_status = CASE WHEN $2 = 'confirmed' THEN $3 ELSE reminder_status END,
                   remind_at = CASE WHEN $2 = 'confirmed' THEN $4::timestamptz ELSE remind_at END,
-                  calendar_synced = false, updated_at = now()
-            WHERE id = $1 RETURNING *`,
-      change === 'cancel' ? [row.id, applied] : [row.id, applied, ...reminderParams(plan)],
+                  calendar_synced = ${EXTERNAL_SQL}, updated_at = now()
+            WHERE id = $1 RETURNING *, ${EXTERNAL_SQL} AS external`,
+      change === 'cancel'
+        ? [row.id, applied]
+        : [row.id, applied, ...reminderParams(row.external ? null : plan)],
     );
     if (applied === 'confirmed' && change === 'reschedule' && previous) {
       const moved = await tx.query<BookingRow>(
@@ -1359,7 +1374,8 @@ export class PostgresBookingStore implements BookingStore {
     return this.transaction(async (tx) => {
       await tx.query(LOCK_SQL, [solution]);
       const rows = await tx.query<BookingRow>(
-        `SELECT * FROM agent_bookings WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+        `SELECT *, ${EXTERNAL_SQL} AS external FROM agent_bookings
+          WHERE id = $1 AND user_id = $2 FOR UPDATE`,
         [id, userId],
       );
       const row = rows[0];
@@ -1393,7 +1409,7 @@ export class PostgresBookingStore implements BookingStore {
         // Решение владельца или другой процесс могли успеть: строка берётся, только если срок всё ещё
         // истёк и изменение не закрыто.
         const rows = await tx.query<BookingRow>(
-          `SELECT * FROM agent_bookings
+          `SELECT *, ${EXTERNAL_SQL} AS external FROM agent_bookings
             WHERE id = $1 AND pending_change IS NOT NULL AND decision_until <= $2::timestamptz
             FOR UPDATE`,
           [item.id, new Date(now).toISOString()],
@@ -1407,7 +1423,8 @@ export class PostgresBookingStore implements BookingStore {
 
   async listForOwner(userId: string, solutionId: string, now: number, limit: number) {
     const rows = await this.sql.query<BookingRow>(
-      `SELECT * FROM agent_bookings WHERE user_id = $1 AND solution_id = $2
+      `SELECT *, ${EXTERNAL_SQL} AS external FROM agent_bookings
+        WHERE user_id = $1 AND solution_id = $2
         ORDER BY (ends_at > $3::timestamptz) DESC,
                  CASE WHEN ends_at > $3::timestamptz THEN starts_at END ASC,
                  starts_at DESC

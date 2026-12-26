@@ -119,6 +119,7 @@ import { createFormIntakeRouter, type FormRoutesDeps } from './scenario-forms.js
 import { createAgentFactsRouter } from './agent-facts.js';
 import { createAltegioClient } from '../booking-systems/altegio.js';
 import { createRequestQueue } from '../booking-systems/queue.js';
+import { createVisits, type Visits } from '../booking-systems/visits.js';
 import { bookingSystemsEnabledFor } from '../booking-systems/switch.js';
 import { createBookingSystemsRouter } from './booking-systems.js';
 import { createScenariosRouter } from './scenarios.js';
@@ -1163,6 +1164,20 @@ export function createApiRouter(deps: ApiDeps): Router {
       notifyOwner: telegram,
     },
   });
+  // Один клиент на процесс: предел запросов Altegio — на адрес сервера, общий для всех владельцев.
+  const altegio = createAltegioClient({ queue: createRequestQueue() });
+  let bookingVisits: Visits | null = null;
+  const agentVisits = () => {
+    const stores = platformStores();
+    if (stores?.bookingConnections && stores.visits) {
+      bookingVisits ??= createVisits({
+        client: altegio,
+        connections: stores.bookingConnections,
+        store: stores.visits,
+      });
+    }
+    return bookingVisits;
+  };
   let conversations: ScenarioConversations | null = null;
   let events: BusinessEvents | null = null;
   let learn: ((edit: OwnerEdit) => Promise<void>) | null = null;
@@ -1200,6 +1215,7 @@ export function createApiRouter(deps: ApiDeps): Router {
           decisionRequestText(request, `${siteUrl()}/solutions/${request.solutionId}#bookings`),
         );
       },
+      visits: agentVisits,
       onBooked: async (booking) => events?.booked(booking),
       onMissed: async (booking) => events?.missed(booking),
       // Таблица цен (5.4): токен подключения Google Таблицы (`drive.file`, только выбранные файлы).
@@ -1584,7 +1600,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     createBookingSystemsRouter({
       store: () => platformStores()?.bookingConnections ?? null,
       solutions: () => platformStores()?.builder ?? null,
-      client: createAltegioClient({ queue: createRequestQueue() }),
+      client: altegio,
       access: (userId) =>
         bookingSystemsEnabledFor(userId)
           ? agentWorkerAccess(userId, (id) => activeAccountTiers.tierOf(id))

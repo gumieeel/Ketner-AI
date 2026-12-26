@@ -237,10 +237,16 @@ function BookingList({
         // Строка решения может уйти из списка (отклонён перенос) — итог показывается над списком.
         setNotice({ bookingId: '', text: result.message, error: false });
       } else if (action === 'cancel') {
-        await cancelBooking(id, booking.id);
+        const { message } = await cancelBooking(id, booking.id);
         setNotice({
           bookingId: booking.id,
-          text: t('builder.bot.booking.cancelled'),
+          text:
+            message ??
+            t(
+              booking.external
+                ? 'builder.bot.booking.cancelledOutside'
+                : 'builder.bot.booking.cancelled',
+            ),
           error: false,
         });
       } else if (action === 'sync') {
@@ -347,14 +353,16 @@ function BookingList({
                 ) : null}
                 {booking.pendingChange && booking.decisionUntil ? (
                   <p className="mt-2 rounded-lg bg-warning-soft px-3 py-2 text-[14px] leading-6 text-text">
-                    {deciding
-                      ? t(
-                          `builder.bot.booking.pending.${booking.pendingChange}` as TranslationKey,
-                          {
-                            until: formatSlot(booking.decisionUntil, timeZone, language),
-                          },
-                        )
-                      : t('builder.bot.booking.pending.expired')}
+                    {deciding && booking.external && booking.pendingChange === 'create'
+                      ? t('builder.bot.booking.pending.check')
+                      : deciding
+                        ? t(
+                            `builder.bot.booking.pending.${booking.pendingChange}` as TranslationKey,
+                            {
+                              until: formatSlot(booking.decisionUntil, timeZone, language),
+                            },
+                          )
+                        : t('builder.bot.booking.pending.expired')}
                   </p>
                 ) : null}
                 {own ? (
@@ -372,7 +380,11 @@ function BookingList({
                   <div role="alert" className="mt-3 rounded-lg bg-warning-soft px-4 py-3">
                     <p className="text-[14px] leading-6 text-text">
                       {confirming.action === 'cancel'
-                        ? t('builder.bot.booking.cancelConfirm')
+                        ? t(
+                            booking.external
+                              ? 'builder.bot.booking.cancelConfirmOutside'
+                              : 'builder.bot.booking.cancelConfirm',
+                          )
                         : t('builder.bot.booking.deleteConfirm')}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-3">
