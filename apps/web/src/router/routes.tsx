@@ -123,6 +123,11 @@ const appRoutes: RouteObject[] = [
         lazy: lazyPage(() => import('@/pages/solutions/solution-page'), 'SolutionPage'),
       },
       {
+        // «Что знает агент» (docs/CORE_V3.md, раздел 4).
+        path: 'solutions/:solutionId/knowledge',
+        lazy: lazyPage(() => import('@/pages/solutions/knowledge-page'), 'KnowledgePage'),
+      },
+      {
         path: 'solutions/:solutionId/connections',
         lazy: lazyPage(
           () => import('@/pages/solutions/wizard/wizard-connections-page'),
