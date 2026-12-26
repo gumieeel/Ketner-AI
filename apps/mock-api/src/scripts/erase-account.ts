@@ -171,6 +171,7 @@ export async function runEraseAccount(
     solutions: { sql: () => deps.sql, widgetInstalls },
     payments: { sql: () => deps.sql },
     mail: { sql: () => deps.sql, styles: mailStyles },
+    scenarios: { sql: () => deps.sql },
   });
 
   const report = args.confirm
