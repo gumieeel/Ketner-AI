@@ -20,11 +20,11 @@ const SC = id('sc', 'a');
 const SR = id('sr', 'a');
 const AC = id('ac', 'a');
 
-test('0029: после 0028 и последняя, текст дословно совпадает с одобренным', () => {
+test('0029: после 0028, перед 0030, текст дословно совпадает с одобренным', () => {
   const index = MIGRATIONS.findIndex((migration) => migration.id === '0029_scenarios');
   const entry = MIGRATIONS[index]!;
   assert.equal(MIGRATIONS[index - 1]?.id, '0028_email_triage');
-  assert.equal(index, MIGRATIONS.length - 1);
+  assert.equal(MIGRATIONS[index + 1]?.id, '0030_business_facts');
   assert.ok(proposal.includes(MARKER));
   const reviewed = proposal.slice(proposal.indexOf(MARKER)).trimEnd();
   assert.equal(entry.sql.slice(entry.sql.indexOf(MARKER)).trimEnd(), reviewed);
