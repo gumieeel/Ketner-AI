@@ -2,6 +2,7 @@
 
 import type { InboxView } from '../builder/inbox.js';
 import type { BuilderStore } from '../builder/store.js';
+import type { Solution } from '../builder/types.js';
 import { readWorkerSettings } from '../builder/worker/settings.js';
 import type { BookingStore } from '../builder/worker/store.js';
 import type { DayCounts } from './schedule.js';
@@ -56,6 +57,10 @@ export const dayCounts =
 
 export const DEFAULT_TIME_ZONE = 'Europe/Moscow';
 
+/** Пояс, в котором агент записывает клиентов. */
+export const bookingTimeZone = (agent: Pick<Solution, 'bot'> | null | undefined): string =>
+  readWorkerSettings(agent?.bot?.worker)?.timeZone ?? DEFAULT_TIME_ZONE;
+
 /** Часы владельца: выбранный им пояс, иначе пояс записи агента, иначе московский. */
 export const ownerTimeZone = async (
   deps: {
@@ -67,6 +72,5 @@ export const ownerTimeZone = async (
 ): Promise<string> => {
   const chosen = deps.timeZoneOf(userId);
   if (chosen) return chosen;
-  const agent = await deps.solutions()?.getSolution(userId, agentId);
-  return readWorkerSettings(agent?.bot?.worker)?.timeZone ?? DEFAULT_TIME_ZONE;
+  return bookingTimeZone(await deps.solutions()?.getSolution(userId, agentId));
 };

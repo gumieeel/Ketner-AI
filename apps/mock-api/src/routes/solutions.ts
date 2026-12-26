@@ -154,7 +154,7 @@ import {
   type TierAlertChannel,
 } from '../billing/tier-alerts.js';
 import type { CounterStore } from '../billing/cost-counters.js';
-import { MailWorker } from '../mail/mail-worker.js';
+import { MailWorker, type MailWorkerDeps } from '../mail/mail-worker.js';
 import { mailInboxEnabled, mailInboxEnabledFor } from '../mail/switch.js';
 
 /** Потолок резерва одного ответа в чате владельца со своим помощником, $ (расчёт — по факту). */
@@ -164,6 +164,8 @@ const ASSISTANT_CHAT_CAP_USD = 0.05;
 const bookingDecisionSchema = z.object({ decision: z.enum(['confirm', 'decline']) }).strict();
 
 export interface SolutionsRouterDeps {
+  /** Письмо владельца разобрано (сценарии «пришло письмо от клиента»). */
+  onLetter?: MailWorkerDeps['onTriaged'];
   /** Решения по напоминаниям (telegram/business-followups.ts); `null` — выключены. */
   followupDecisions?: () => Pick<BusinessFollowups, 'send' | 'ownerSent' | 'dismiss'> | null;
   /** Тарифы аккаунтов (P3): лимит создания по тарифу; по умолчанию — общее хранилище. */
@@ -464,6 +466,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       facts: factReader(() => stores()?.facts ?? null),
       tierAlert: (userId, decision) => tierAlerts.check(userId, decision),
       costAlert: (block) => costAlerts.notify(block),
+      ...(deps.onLetter ? { onTriaged: deps.onLetter } : {}),
     });
     return mail;
   };

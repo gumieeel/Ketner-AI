@@ -76,6 +76,7 @@ async function setup(tier: TierId | null = 'start') {
   });
   const tierAlerts: TierDecision[] = [];
   const costAlerts: CostBlock[] = [];
+  const triaged: string[] = [];
   const make = () =>
     new MailWorker({
       store: () => store,
@@ -108,6 +109,8 @@ async function setup(tier: TierId | null = 'start') {
       enabled: () => state.enabled,
       tierAlert: async (_userId, decision) => void tierAlerts.push(decision),
       costAlert: async (block) => void costAlerts.push(block),
+      onTriaged: async (message, { category }) =>
+        void triaged.push(`${message.fromAddress}: ${category}`),
       now: () => state.now,
     });
   const account = await store.connect({
@@ -140,6 +143,7 @@ async function setup(tier: TierId | null = 'start') {
     training,
     tierAlerts,
     costAlerts,
+    triaged,
     worker,
     make,
     add,
@@ -161,6 +165,7 @@ test('письмо разобрано: одно обращение, чернов
   assert.equal(await s.tierUsage.used('u-a'), 1, 'и столько же — по письмам');
   await s.worker.sweep();
   assert.equal(s.requests.length, 2, 'второй раз не разбирается');
+  assert.deepEqual(s.triaged, ['daria@example.com: lead'], 'сценарии узнали один раз');
 });
 
 test('как пишет владелец — только в черновик, не в разбор', async () => {

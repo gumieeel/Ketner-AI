@@ -76,15 +76,8 @@ export function starterScenario(id: StarterId, language: Language = 'ru'): Scena
     case 'mail_leads':
       return spec(t('Заявки из почты', 'Requests from email'), { type: 'letter.received' }, [
         {
-          key: 'kind',
-          do: 'decide',
-          question: t('Это заявка от клиента?', 'Is this a customer request?'),
-          options: [t('да', 'yes'), t('нет', 'no')],
-        },
-        {
           key: 'row',
           do: 'sheet.append_row',
-          when: { field: 'kind.choice', is: 'equals', value: t('да', 'yes') },
           values: [
             { column: t('Имя', 'Name'), value: '{event.name}' },
             { column: t('Почта', 'Email'), value: '{event.contact}' },
@@ -92,15 +85,7 @@ export function starterScenario(id: StarterId, language: Language = 'ru'): Scena
           ],
           approval: 'auto',
         },
-        {
-          key: 'draft',
-          do: 'reply.draft',
-          when: { field: 'kind.choice', is: 'equals', value: t('да', 'yes') },
-          write: t(
-            'Ответь на вопрос клиента по знаниям о бизнесе',
-            'Answer the customer from the business knowledge',
-          ),
-        },
+        { key: 'tell', do: 'owner.notify', include: ['event.name', 'event.summary'] },
       ]);
     case 'day_summary':
       return spec(
@@ -116,9 +101,16 @@ export function starterScenario(id: StarterId, language: Language = 'ru'): Scena
       );
     case 'visit_reminder':
       return spec(
-        t('Напоминание о визите', 'Visit reminder'),
-        { type: 'booking.upcoming', hoursBefore: 24 },
-        [{ key: 'remind', do: 'booking.reminder', approval: 'auto' }],
+        // Клиенту о визите напоминает сама запись (builder/worker/reminders.ts); это — владельцу.
+        t('Скоро визит — напомнить мне', 'Remind me about a visit'),
+        { type: 'booking.upcoming', hoursBefore: 2 },
+        [
+          {
+            key: 'tell',
+            do: 'owner.notify',
+            include: ['event.starts_at', 'event.service', 'event.name', 'event.contact'],
+          },
+        ],
       );
   }
 }

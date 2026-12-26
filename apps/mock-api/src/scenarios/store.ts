@@ -229,6 +229,18 @@ const toAction = (row: Row): AiAction => ({
 /** Дольше самой долгой отмены: пять обращений к Google по 20 секунд. */
 const UNDO_LEASE_MS = 3 * 60_000;
 
+/** Визит для события «скоро визит». */
+export interface UpcomingVisit {
+  id: string;
+  userId: string;
+  solutionId: string;
+  conversationId: string | null;
+  customerName: string;
+  customerContact: string | null;
+  serviceName: string;
+  startsAt: string;
+}
+
 export class ScenarioStore {
   constructor(
     private readonly sql: SqlRunner,
@@ -462,14 +474,15 @@ export class ScenarioStore {
   /** Работающие сценарии агента на это событие: самый ранний первым — он и ведёт разговор (2.4). */
   async matching(
     userId: string,
-    agentId: string,
+    agentId: string | null,
     event: string,
   ): Promise<Array<{ scenario: Scenario; spec: ScenarioSpec }>> {
     const rows = await this.sql.query<Row>(
       `SELECT ${SCENARIO.replace(/\w+/g, 's.$&')}, v.spec
          FROM scenarios s JOIN scenario_versions v
            ON v.scenario_id = s.id AND v.number = s.active_version
-        WHERE s.agent_id = $1 AND s.active_event = $2 AND s.status = 'active' AND s.user_id = $3
+        WHERE s.user_id = $3 AND s.active_event = $2 AND s.status = 'active'
+          AND ($1::text IS NULL OR s.agent_id = $1::text)
         ORDER BY s.created_at, s.id LIMIT 50`,
       [agentId, event, userId],
     );
@@ -499,6 +512,49 @@ export class ScenarioStore {
       const spec = specOf(row.spec);
       const fireAt = row.next_fire_at ? new Date(row.next_fire_at as string).getTime() : null;
       return spec ? [{ scenario: toScenario(row), spec, fireAt }] : [];
+    });
+  }
+
+  /**
+   * Записи, до которых осталось столько часов, сколько в сценарии «скоро визит», и запуска ещё нет.
+   * Записались позже этого срока — не напоминаем: человек только что записался. Перенос — новая
+   * строка, значит, и новый запуск. Ждёт решения об отмене или переносе — ждём и мы.
+   */
+  async upcomingVisits(
+    limit: number,
+  ): Promise<Array<{ scenario: Scenario; spec: ScenarioSpec; booking: UpcomingVisit }>> {
+    const at = `b.starts_at - make_interval(hours => (v.spec->'event'->>'hoursBefore')::int)`;
+    const rows = await this.sql.query<Row>(
+      `SELECT ${SCENARIO.replace(/\w+/g, 's.$&')}, v.spec, b.id AS booking_id, b.conversation_id,
+              b.customer_name, b.customer_contact, b.service_name, b.starts_at
+         FROM scenarios s
+         JOIN scenario_versions v ON v.scenario_id = s.id AND v.number = s.active_version
+         JOIN agent_bookings b ON b.solution_id = s.agent_id AND b.user_id = s.user_id
+        WHERE s.status = 'active' AND s.active_event = 'booking.upcoming'
+          AND b.status = 'confirmed' AND b.pending_change IS NULL
+          AND b.starts_at > $1::timestamptz AND b.starts_at < $1::timestamptz + interval '73 hours'
+          AND ${at} <= $1::timestamptz AND ${at} > $1::timestamptz - interval '3 hours'
+          AND b.created_at <= ${at}
+          AND NOT EXISTS (SELECT 1 FROM scenario_runs r
+                           WHERE r.scenario_id = s.id AND r.mode = 'live'
+                             AND r.event_key = 'visit:' || b.id)
+        ORDER BY b.starts_at, b.id, s.id LIMIT $2::int`,
+      [this.at(), limit],
+    );
+    return rows.flatMap((row) => {
+      const spec = specOf(row.spec);
+      const scenario = toScenario(row);
+      const booking = {
+        id: row.booking_id as string,
+        userId: scenario.userId,
+        solutionId: scenario.agentId,
+        conversationId: (row.conversation_id as string | null) ?? null,
+        customerName: row.customer_name as string,
+        customerContact: (row.customer_contact as string | null) ?? null,
+        serviceName: row.service_name as string,
+        startsAt: new Date(row.starts_at as string).toISOString(),
+      };
+      return spec ? [{ scenario, spec, booking }] : [];
     });
   }
 

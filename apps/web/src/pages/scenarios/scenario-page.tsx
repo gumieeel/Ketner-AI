@@ -35,7 +35,11 @@ type Current = NonNullable<ScenarioDetail['current']>;
 
 /** Где подключается сервис. Форма сайта подключается на этом же экране (SiteFormCard). */
 const connectHref = (connection: ConnectionId, agentId: string): string =>
-  connection === 'owner_notice' ? '/settings' : `/solutions/${encodeURIComponent(agentId)}`;
+  connection === 'owner_notice'
+    ? '/settings'
+    : connection === 'mailbox'
+      ? '/inbox'
+      : `/solutions/${encodeURIComponent(agentId)}`;
 
 function ScenarioView({ id }: { id: string }) {
   const { t, language } = useTranslation();
