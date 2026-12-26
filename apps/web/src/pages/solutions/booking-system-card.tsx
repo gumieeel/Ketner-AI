@@ -10,7 +10,14 @@ import { ErrorNotice } from '@/pages/analysis/error-notice';
  * Altegio в «Записи клиентов» (docs/ONLINE_BOOKING.md, 2): ключ и ссылка на форму. Раздел закрыт или
  * сервер его не знает — карточки нет: запись в календарь Ketner от неё не зависит.
  */
-export function BookingSystemCard({ agentId }: { agentId: string }) {
+export function BookingSystemCard({
+  agentId,
+  onConnected,
+}: {
+  agentId: string;
+  /** Подключена ли система: тогда услуги и часы берутся оттуда. Передавайте стабильную функцию. */
+  onConnected?: (connected: boolean) => void;
+}) {
   const { t } = useTranslation();
   const api = useMemo(() => bookingSystemApi(agentId), [agentId]);
   const [view, setView] = useState<BookingSystemStatus | null>(null);
@@ -30,6 +37,9 @@ export function BookingSystemCard({ agentId }: { agentId: string }) {
       alive = false;
     };
   }, [api]);
+
+  const connected = view?.connected === true;
+  useEffect(() => onConnected?.(connected), [connected, onConnected]);
 
   const run = async (request: () => Promise<BookingSystemStatus>) => {
     setBusy(true);
@@ -147,7 +157,7 @@ export function BookingSystemCard({ agentId }: { agentId: string }) {
               broken
                 ? 'builder.bot.booking.system.broken'
                 : view.available
-                  ? 'builder.bot.booking.system.later'
+                  ? 'builder.bot.booking.system.works'
                   : 'builder.bot.booking.system.closed',
             )}
           </p>

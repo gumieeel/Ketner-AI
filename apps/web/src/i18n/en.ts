@@ -3212,6 +3212,8 @@ export const en: Record<TranslationKey, string> = {
     'Leads will appear once the agent is running: when a customer leaves a contact, the lead comes here and to your notifications.',
   'builder.bot.booking.emptyOn':
     'A customer books right in the conversation with the agent — the booking appears here and in Google Calendar.',
+  'builder.bot.booking.emptyOutside':
+    'A customer books right in the conversation with the agent — the booking appears here and in Altegio.',
   'builder.bot.booking.emptyOff':
     'Booking is off. Turn it on below — customers will be able to book right in the chat with the agent.',
   'builder.bot.conversations.empty': 'No customer has written to the agent yet.',
@@ -3230,6 +3232,8 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.booking.title': 'Customer bookings',
   'builder.bot.booking.lead':
     'The agent books customers into free time and reschedules or cancels their bookings. Every booking is copied to the “Ketner bookings” calendar in your Google Calendar. To block time (lunch, holiday), add your own event to that calendar.',
+  'builder.bot.booking.leadOutside':
+    'The agent books customers into free time in Altegio and reschedules or cancels the bookings it made. Block time and change services in Altegio: the agent will see it.',
   'builder.bot.booking.list': 'Bookings',
   'builder.bot.booking.empty': 'No bookings yet.',
   'builder.bot.booking.cancelled': 'Booking cancelled. Its Google Calendar event is cancelled too.',
@@ -3315,12 +3319,12 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.booking.system.cancel': 'Cancel',
   'builder.bot.booking.system.formAt': 'Form {form}',
   'builder.bot.booking.system.found': 'Services: {services}, team members: {staff}.',
-  'builder.bot.booking.system.later':
-    'The key works. For now the agent books by the schedule below and in Google Calendar: booking in Altegio is still being prepared.',
+  'builder.bot.booking.system.works':
+    'The agent books customers in Altegio: services, prices, team members and free times come from there. The Ketner schedule and Google Calendar are not needed. Altegio sends reminders to customers if they are on there.',
   'builder.bot.booking.system.broken':
     'Altegio no longer accepts the key: it was reissued or deleted. Paste a new one.',
   'builder.bot.booking.system.closed':
-    'Connecting Altegio is not available to your account right now. You can still disconnect it.',
+    'Booking in Altegio is not available to your account right now, so the agent books no one: customers leave a contact. Disconnect Altegio to book in the Ketner calendar.',
   'builder.bot.booking.system.phoneConfirmation':
     'This form confirms phone numbers with an SMS code. The agent will not send such a code: it will give the customer a link to the form. To let the agent book, turn the confirmation off in its form.',
   'builder.bot.booking.system.confirm':

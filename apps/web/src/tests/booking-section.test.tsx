@@ -488,4 +488,40 @@ describe('«Запись клиентов» в кабинете бота', () =>
     const put = calls.find((call) => call.method === 'PUT')!;
     expect(put.body?.reminders).toEqual({ enabled: true, hour: 10 });
   });
+
+  it('записи ведёт Altegio: расписание Ketner скрыто, остаются правила; они сохраняются и без Google', async () => {
+    const calls = stubFetch((call) => {
+      if (call.path.endsWith('/bookings')) return json(200, { bookings: [] });
+      if (call.path.endsWith('/booking-system')) {
+        return json(200, {
+          available: true,
+          connected: true,
+          system: 'altegio',
+          status: 'connected',
+          formId: 123,
+          lastErrorCode: null,
+        });
+      }
+      return json(200, {
+        worker: view({
+          settings: settings({ enabled: true, ...(call.body as Partial<WorkerSettings> | null) }),
+          problems: ['google_not_connected'],
+        }),
+      });
+    });
+    render(
+      <MemoryRouter>
+        <BookingSection id="b1" onConversations={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/появится здесь и в журнале Altegio/)).toBeInTheDocument();
+    expect(screen.queryByText('Агент записывает клиентов')).toBeNull();
+    expect(screen.queryByText('Часовой пояс')).toBeNull();
+    expect(screen.queryByText(/Напоминать клиентам/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Записей в день без вас'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить настройки записи' }));
+    await waitFor(() => expect(calls.some(({ method }) => method === 'PUT')).toBe(true));
+    const { body } = calls.find(({ method }) => method === 'PUT')!;
+    expect(body).toMatchObject({ enabled: false, confirm: { autoPerDay: 5 } });
+  });
 });

@@ -84,7 +84,7 @@ describe('Altegio в «Записи клиентов»', () => {
     expect(screen.getByText('Форма n123.alteg.io')).toBeInTheDocument();
     expect(screen.getByText(/кодом из SMS/)).toBeInTheDocument();
     // Агент туда ещё не записывает — это сказано прямо.
-    expect(screen.getByText(/запись в Altegio ещё готовится/)).toBeInTheDocument();
+    expect(screen.getByText(/Агент записывает клиентов в Altegio/)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
     await click('Заменить ключ или форму');
     expect(screen.getByRole('textbox', { name: 'Ключ формы' })).toHaveValue('');
@@ -109,7 +109,7 @@ describe('Altegio в «Записи клиентов»', () => {
     page.unmount();
     stub({ view: { ...ON, available: false } });
     show();
-    expect(await screen.findByText(/недоступно вашему аккаунту/)).toBeInTheDocument();
+    expect(await screen.findByText(/недоступна вашему аккаунту/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Заменить ключ или форму' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Отключить Altegio' })).toBeInTheDocument();
   });

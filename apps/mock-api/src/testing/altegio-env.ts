@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import { createAltegioClient } from '../booking-systems/altegio.js';
+import { createBookingCatalog } from '../booking-systems/catalog.js';
 import { createRequestQueue } from '../booking-systems/queue.js';
 import { BookingConnectionStore } from '../booking-systems/store.js';
 import { VisitStore } from '../booking-systems/visit-store.js';
@@ -48,15 +49,20 @@ export async function altegioEnv(t: TestContext) {
   const fake = createFakeAltegio();
   const clock = { now: NOW };
   const store = new VisitStore(sql.runner, transaction, SECRET);
-  const visits = createVisits({
-    client: createAltegioClient({
-      queue: createRequestQueue({ sleep: async () => {}, perSecond: 1_000 }),
-      fetchImpl: fake.fetchImpl,
-    }),
-    connections,
-    store,
-    now: () => clock.now,
+  const client = createAltegioClient({
+    queue: createRequestQueue({ sleep: async () => {}, perSecond: 1_000 }),
+    fetchImpl: fake.fetchImpl,
   });
+  /** Подключения, ключ которых перестали принимать. */
+  const rejected: string[] = [];
+  const deps = {
+    client,
+    connections,
+    onRejected: ({ solutionId }: { solutionId: string }) => void rejected.push(solutionId),
+    now: () => clock.now,
+  };
+  const visits = createVisits({ ...deps, store });
+  const catalog = createBookingCatalog(deps);
   const book = (
     letter = 'a',
     visit: Partial<Parameters<typeof visits.book>[1]> = {},
@@ -113,6 +119,8 @@ export async function altegioEnv(t: TestContext) {
     connect,
     store,
     visits,
+    catalog,
+    rejected,
     book,
     booked,
     rows,

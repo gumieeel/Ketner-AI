@@ -118,7 +118,9 @@ import { createMailAccountsRouter } from './mail-accounts.js';
 import { createFormIntakeRouter, type FormRoutesDeps } from './scenario-forms.js';
 import { createAgentFactsRouter } from './agent-facts.js';
 import { createAltegioClient } from '../booking-systems/altegio.js';
+import { createBookingCatalog, type BookingCatalog } from '../booking-systems/catalog.js';
 import { createRequestQueue } from '../booking-systems/queue.js';
+import type { BookingConnection } from '../booking-systems/store.js';
 import { createVisits, type Visits } from '../booking-systems/visits.js';
 import { bookingSystemsEnabledFor } from '../booking-systems/switch.js';
 import { createBookingSystemsRouter } from './booking-systems.js';
@@ -1166,7 +1168,16 @@ export function createApiRouter(deps: ApiDeps): Router {
   });
   // Один клиент на процесс: предел запросов Altegio — на адрес сервера, общий для всех владельцев.
   const altegio = createAltegioClient({ queue: createRequestQueue() });
+  const onRejected = (connection: BookingConnection) => {
+    void sendOwnerNotice(
+      ownerNoticeDeps(),
+      connection.userId,
+      `[booking] уведомление владельцу ${connection.userId} (booking_key_rejected)`,
+      workerNoticeText('booking_key_rejected', `${siteUrl()}/solutions/${connection.solutionId}`),
+    ).catch(() => console.error('[booking] уведомление о ключе Altegio не отправлено'));
+  };
   let bookingVisits: Visits | null = null;
+  let bookingCatalog: BookingCatalog | null = null;
   const agentVisits = () => {
     const stores = platformStores();
     if (stores?.bookingConnections && stores.visits) {
@@ -1174,9 +1185,17 @@ export function createApiRouter(deps: ApiDeps): Router {
         client: altegio,
         connections: stores.bookingConnections,
         store: stores.visits,
+        onRejected,
       });
     }
     return bookingVisits;
+  };
+  const agentCatalog = () => {
+    const connections = platformStores()?.bookingConnections;
+    if (connections) {
+      bookingCatalog ??= createBookingCatalog({ client: altegio, connections, onRejected });
+    }
+    return bookingCatalog;
   };
   let conversations: ScenarioConversations | null = null;
   let events: BusinessEvents | null = null;
@@ -1216,6 +1235,8 @@ export function createApiRouter(deps: ApiDeps): Router {
         );
       },
       visits: agentVisits,
+      bookingCatalog: agentCatalog,
+      bookingSystemOpen: (userId) => bookingSystemsEnabledFor(userId),
       onBooked: async (booking) => events?.booked(booking),
       onMissed: async (booking) => events?.missed(booking),
       // Таблица цен (5.4): токен подключения Google Таблицы (`drive.file`, только выбранные файлы).

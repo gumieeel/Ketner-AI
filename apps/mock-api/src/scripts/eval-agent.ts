@@ -364,13 +364,18 @@ export async function runConversation(
     plan: PlanId;
     judge: boolean;
     path?: BotPath;
+    /** Инструменты записи (eval-booking.ts) — только на пути платформы. */
+    worker?: NonNullable<ConstructorParameters<typeof BotService>[0]['worker']>;
+    /** Сегодня у бизнеса. */
+    start?: number;
   },
 ): Promise<AgentResult> {
   const started = performance.now();
   const before = options.guard.spent;
   const store = new MemoryBuilderStore();
   const gateway = guarded(options.gateway, options.guard);
-  const now = () => new Date(START);
+  const start = options.start ?? START;
+  const now = () => new Date(start);
   const builder = new BuilderService({
     store,
     discovery: new MemoryDiscoveryStore(),
@@ -406,9 +411,10 @@ export async function runConversation(
     ...(platform
       ? { platform: { enabled: () => true, answer: (input) => platform.answer(input) } }
       : {}),
+    ...(options.worker ? { worker: options.worker } : {}),
   });
   const config: AssistantConfig = { ...business, language: business.language };
-  const iso = new Date(START).toISOString();
+  const iso = new Date(start).toISOString();
   const solution: Solution = {
     id: `eval-${item.id}`,
     ownerId: owner.userId,

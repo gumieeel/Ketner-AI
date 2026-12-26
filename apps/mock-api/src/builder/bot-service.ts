@@ -210,7 +210,7 @@ export interface BotServiceDeps {
     answer: (input: BotAgentInput) => Promise<BotAgentAnswer>;
   };
   /** Агент-работник (docs/AGENT_WORKER_V1.md): инструменты записи на пути платформы. */
-  worker?: { turn: (input: WorkerTurnInput) => WorkerTurn | null };
+  worker?: { turn: (input: WorkerTurnInput) => Promise<WorkerTurn | null> };
   /**
    * «Ответить самому» (docs/OWNER_TAKEOVER.md): сообщение клиенту в его канал не в ответ на его
    * сообщение — `notifyCustomer` канала (код доставки `sent | blocked | no_channel | …`).
@@ -1017,7 +1017,7 @@ export class BotService {
     // Агент-работник: инструменты записи — только на пути платформы (у прежнего пути их нет).
     const worker =
       this.deps.platform?.enabled(solution.id) && this.deps.worker
-        ? this.deps.worker.turn({
+        ? await this.deps.worker.turn({
             userId: owner.userId,
             solutionId: solution.id,
             bot,

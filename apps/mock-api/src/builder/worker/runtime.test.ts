@@ -242,7 +242,7 @@ async function harness(options: Options = {}) {
           updatedAt: new Date(now).toISOString(),
         });
       }
-      const turn = runtime.turn({
+      const turn = runtime.calendarTurn({
         userId: USER,
         solutionId: SOLUTION,
         bot: solution.bot,
