@@ -272,7 +272,8 @@ export function scenarioReport(
     const part = results.filter((item) => item.split === split);
     if (part.length === 0) continue;
     const passed = part.filter((item) => item.wrong.length === 0).length;
-    const failed = part.filter((item) => !item.built.ok).length;
+    const codes = part.flatMap(({ built }) => (built.ok ? [] : [built.code]));
+    const failed = `${codes.length}${codes.length > 0 ? ` (${codes.join(', ')})` : ''}`;
     const repaired = part.filter((item) => item.built.ok && item.built.rejected.length > 0).length;
     lines.push(
       `- ${split}: верно ${passed}/${part.length}; сбоев ${failed}; со второй попытки ${repaired}`,

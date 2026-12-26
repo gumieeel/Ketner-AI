@@ -18,14 +18,21 @@ const NOW = Date.parse('2026-12-24T10:00:00Z');
 const HOUR = 60 * 60_000;
 const BOOKING = `bk${'a'.repeat(24)}`;
 
-const spec = (event: 'booking.missed' | 'booking.created' = 'booking.missed'): ScenarioSpec => ({
+const spec = (
+  event: 'booking.missed' | 'booking.created' = 'booking.missed',
+  approval: 'auto' | 'owner' = 'owner',
+): ScenarioSpec => ({
   schemaVersion: 1,
   name: 'Не пришёл',
   event: { type: event },
-  steps: [{ key: 'hi', do: 'message.send', write: 'Предложи другое время', approval: 'owner' }],
+  steps: [{ key: 'hi', do: 'message.send', write: 'Предложи другое время', approval }],
 });
 
-async function setup(t: test.TestContext, event: 'booking.missed' | 'booking.created') {
+async function setup(
+  t: test.TestContext,
+  event: 'booking.missed' | 'booking.created',
+  approval: 'auto' | 'owner' = 'owner',
+) {
   const sql = await openTestSql();
   if (!sql) {
     t.skip('нет PGlite и TEST_DATABASE_URL');
@@ -94,7 +101,7 @@ async function setup(t: test.TestContext, event: 'booking.missed' | 'booking.cre
   const made = await store.create({
     userId: 'u-a',
     agentId: 'sol-a',
-    spec: spec(event),
+    spec: spec(event, approval),
     source: 'described',
     createdBy: 'ai',
   });
@@ -152,6 +159,20 @@ test('владелец одобряет сам текст; после «Да» �
   assert.equal((await env.again(action.id)).status, 'done');
   assert.equal((await env.store.run('u-a', run.id))!.status, 'done');
   assert.equal(await env.store.actionsThisMonth('u-a'), 1, 'проба не в счёт');
+});
+
+test('в шаге стоит «сам» — владельца всё равно спрашиваем', async (t) => {
+  for (const event of ['booking.missed', 'booking.created'] as const) {
+    const env = await setup(t, event, 'auto');
+    if (!env) return;
+    const { action } = await env.start();
+    await env.runner.sweep();
+    assert.equal((await env.again(action.id)).status, 'waiting_owner', event);
+    assert.equal(env.asked.length, 1);
+    assert.equal(env.written.length, 0, 'без «Да» не уходит');
+    await env.runner.decide('u-a', action.id, true);
+    assert.equal(env.written.length, 1);
+  }
 });
 
 test('«Нет» и изменившийся визит — сообщения нет', async (t) => {

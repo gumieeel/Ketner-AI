@@ -171,6 +171,9 @@ test('согласие: без включения писать клиенту н
   const auto = { ...hello!, approval: 'auto' } as typeof hello;
   assert.equal(stepApproval(auto!, { standing: false, event: 'chat.started' }), 'required');
   assert.equal(stepApproval(auto!, { standing: true, event: 'chat.started' }), 'none');
+  for (const event of ['booking.created', 'booking.upcoming', 'booking.missed'] as const) {
+    assert.equal(stepApproval(auto!, { standing: true, event }), 'required', event);
+  }
   assert.equal(stepApproval(ask!, { standing: false, event: 'chat.started' }), 'required');
   assert.equal(stepApproval(ask!, { standing: true, event: 'chat.started' }), 'none');
   assert.equal(

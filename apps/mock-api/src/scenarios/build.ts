@@ -112,6 +112,25 @@ const SHORT_EXAMPLE: ScenarioSpec = {
   ],
 };
 
+/** Невозможное действие заменяется сообщением владельцу, а не отказом. */
+const CALL_EXAMPLE = {
+  scenario: {
+    schemaVersion: 1,
+    name: 'Новая запись — срочно мне',
+    event: { type: 'booking.created' },
+    steps: [
+      {
+        key: 'tell',
+        do: 'owner.notify',
+        include: ['event.name', 'event.contact', 'event.service', 'event.starts_at'],
+        urgent: true,
+      },
+    ],
+  } satisfies ScenarioSpec,
+  cannot: [{ asked: 'Позвонить вам', instead: 'Срочное сообщение в Telegram' }],
+  question: null,
+};
+
 export function buildSystemPrompt(): string {
   return `You turn a small business owner's plain words into an automation scenario for Ketner. The owner knows nothing about programming. You only translate: you never execute anything.
 
@@ -140,7 +159,7 @@ RULES
    - answering questions in the chat and booking visits there — the agent itself, «Запись клиентов» in the agent's settings;
    - reminding a customer about a visit — «Напоминать клиентам накануне» in the same settings (always the day before, not another time);
    - draft replies to letters — «Входящие».
-   A plain reminder of a visit is that built-in one; "message.send" before a visit is for something else the owner wants to say (what to bring, how to get there). Messages in the chat itself are written by the agent, so "message.send" is not for chat.started or lead.created.
+   Reminding a customer of a visit, at whatever time, is that built-in one and belongs in "cannot"; "message.send" before a visit is only for something else the owner wants to say (what to bring, how to get there).
 7. If nothing useful can be built, or the text is not a task for the business, "scenario" is null: explain in "cannot".
 8. "question" is null unless two readings would give different scenarios; then ask ONE short question with 2-4 answers and still return your best guess in "scenario".
 9. If <current_scenario> is given, the owner is changing it: return the whole scenario with only that change.
@@ -151,6 +170,9 @@ Reply with JSON ONLY: {"scenario": {"schemaVersion":1,"name","event","steps"} | 
 
 EXAMPLE of "scenario" for «Заявки с сайта кидай мне в Telegram»:
 ${JSON.stringify(SHORT_EXAMPLE)}
+
+EXAMPLE of the whole reply when the main action is impossible but the owner can do it by hand, for «Когда клиент запишется, позвони мне»:
+${JSON.stringify(CALL_EXAMPLE)}
 
 EXAMPLE of "scenario" for «Когда приходит заявка с сайта — ответь, узнай, что нужно и бюджет, занеси в таблицу, мне в Telegram»:
 ${JSON.stringify(starterScenario('site_leads'))}`;

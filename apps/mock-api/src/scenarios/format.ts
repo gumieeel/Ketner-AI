@@ -414,7 +414,9 @@ export function stepApproval(
   if (isReadyReply(step, options.event)) return 'none';
   const action = STEP_ACTIONS[step.do];
   if (action === null) return 'none';
-  const wish = 'approval' in step ? step.approval : 'auto';
+  // Слова о визите пишет ИИ, а читает клиент: владелец одобряет их всегда, что бы ни стояло в шаге.
+  const always = isVisitMessage(step, options.event);
+  const wish = always ? 'owner' : 'approval' in step ? step.approval : 'auto';
   const policy: ApprovalPolicy = {
     alwaysApprove: wish === 'owner' ? [action] : [],
     standingPermissions: wish === 'auto' && options.standing ? [action] : [],

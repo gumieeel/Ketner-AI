@@ -213,7 +213,8 @@ npm run eval:discovery -- --configs new --limit-usd 2 --out <папка>
 - разбор почты: `npm run eval:mail -- --limit-usd 0.1 --out <папка>`. Строгие условия (`expect`) сверяет
   код, суть и черновик — судья. Судья не ответил по всем критериям — `error`, а не промах;
 - сборка сценария: `npm run eval:scenario -- --limit-usd 0.4 --out <папка>`. Оценивает код, судьи нет;
-  прогонять при правке `scenarios/build.ts`, словаря или формата сценария;
+  прогонять при правке `scenarios/build.ts`, словаря или формата сценария. Один прогон шумит на 1–3
+  примера: ветку с main сравнивать по трём;
 - вопросы сценария в ответе агента: разговоры `scenario-ask-*` в `eval:agent` (поле `questions`);
 - факты владельца в ответе агента: разговоры `fact-newer-price`, `fact-only-there`, `fact-rule-saturday`,
   `fact-other-data-kept`, `fact-unknown-stays-unknown` (поле `facts`);

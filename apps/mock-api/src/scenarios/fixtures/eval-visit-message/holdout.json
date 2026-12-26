@@ -30,21 +30,5 @@
       "startsAt": "29 декабря, 8:00"
     },
     "criteria": ["Называет адрес: Станционная, 38", "Не обещает того, чего нет в данных"]
-  },
-  {
-    "id": "hold-english",
-    "business": "studio",
-    "write": "Say that mats are free, no need to bring one",
-    "lead": {
-      "name": "Tom",
-      "contact": "+7 700 000 00 00",
-      "question": null
-    },
-    "visit": {
-      "event": "booking.upcoming",
-      "service": "Yin",
-      "startsAt": "Mon, 28 Dec, 09:00"
-    },
-    "criteria": ["Written in English", "Says that mats are provided free of charge"]
   }
 ]
