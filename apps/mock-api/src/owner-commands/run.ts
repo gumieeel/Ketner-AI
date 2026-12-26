@@ -14,7 +14,7 @@ import { readWorkerSettings, type WorkerSettingsBody } from '../builder/worker/s
 import type { Booking, BookingStore } from '../builder/worker/store.js';
 import { addDays, businessDayStart, fromWallTime, wallTime } from '../builder/worker/time.js';
 import type { TaskCaller } from '../discovery/run-task.js';
-import type { FactStore } from '../knowledge/facts.js';
+import { ACTIVE_FACTS_MAX, type FactStore } from '../knowledge/facts.js';
 import { settingsHint } from '../knowledge/learn.js';
 import { proposalLinks } from '../knowledge/proposal-notice.js';
 import { RateLimiter } from '../middleware/rate-limit.js';
@@ -492,7 +492,11 @@ export class OwnerCommands {
         replaces: null,
       })) ?? (await facts.list(userId, agent.id)).find(same);
     // Раньше было «Нет», а теперь владелец говорит сам теми же словами.
-    if (!fact) await facts.add({ ...who, kind, text, source: 'command' });
+    const added = fact ?? (await facts.add({ ...who, kind, text, source: 'command' }));
+    if (added === 'full') {
+      const html = `Агент помнит до ${ACTIVE_FACTS_MAX} фактов. Удалите ненужные и напишите ещё раз.`;
+      return { html, buttons: [link].filter((row) => row[0]) };
+    }
     if (fact?.status !== 'proposed') {
       const done = fact ? 'уже знает' : 'запомнил';
       return { html: `${safe(agent.name, 60)} ${done}: ${safe(text, 300)}`, buttons: [] };
