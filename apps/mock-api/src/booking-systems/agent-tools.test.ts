@@ -108,6 +108,7 @@ async function setup(
       language: 'ru',
       conversationId: `conv-${letter}`,
       visitorId: `v_visitor00000${letter}`,
+      message: 'Да, отмените',
       ip,
     });
   const call = async (
@@ -436,6 +437,8 @@ test('Altegio отключили: прежнюю запись из календ�
     bookings: env.bookings,
     ownerBusy: async () => [],
     limits: { ip: limiter, conversation: limiter },
+    cancelAsked: new Map(),
+    message: 'Да, отмените',
     changed: () => assert.fail('запись изменили'),
     dailyCapReached: () => {},
     requested: () => assert.fail('изменение запросили'),

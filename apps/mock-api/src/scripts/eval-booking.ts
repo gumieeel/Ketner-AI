@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import type { LoopTool } from '../agent-core/types.js';
 import { AIGateway } from '../ai/gateway.js';
 import {
   bookingInstructions,
@@ -29,11 +30,23 @@ import type { VisitResult, Visits } from '../booking-systems/visits.js';
 import { WORKER_ACTIONS, workerApprovalPolicy } from '../builder/worker/policy.js';
 import type { WorkerTurn, WorkerTurnInput } from '../builder/worker/runtime.js';
 import { defaultWorkerSettings } from '../builder/worker/settings.js';
-import { newBookingId, type Booking } from '../builder/worker/store.js';
+import { localStamp } from '../builder/worker/slots.js';
+import { MemoryBookingStore, newBookingId, type Booking } from '../builder/worker/store.js';
+import {
+  ownVisitLines,
+  ownVisitsRule,
+  workerInstructions,
+  workerTools,
+} from '../builder/worker/tools.js';
 import { config } from '../config.js';
 import { RateLimiter } from '../middleware/rate-limit.js';
 import { UsageStore } from '../store/usage-store.js';
-import { createFakeAltegio, FAKE_ALTEGIO, type FakeAltegio } from '../testing/fake-altegio.js';
+import {
+  createFakeAltegio,
+  FAKE_ALTEGIO,
+  type FakeAltegio,
+  type FakeAltegioRecord,
+} from '../testing/fake-altegio.js';
 import {
   dryAgentGateway,
   runConversation,
@@ -73,6 +86,8 @@ const caseSchema = z.strictObject({
   records: z.array(z.string().regex(/^\S+ \S+ \d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)),
   /** Как Altegio ответит на первую запись: ответ потерян или нужен SMS-код. */
   fake: z.enum(['lose_answer', 'code']).optional(),
+  /** Запись идёт в календарь Ketner (builder/worker/tools.ts), а не в Altegio; мастеров там нет. */
+  system: z.literal('ketner').optional(),
   /** Название четвёртой услуги (3 000). */
   service: z.string().optional(),
   /** Указания владельца вместо обычных. */
@@ -130,6 +145,19 @@ function fakeJournal(item: BookingCase): FakeAltegio {
   }
   return fake;
 }
+
+type JournalRecord = Pick<FakeAltegioRecord, 'services' | 'staffId' | 'datetime'>;
+
+/** Те же инструменты, но каждый вызов виден в отчёте. */
+const traced = (calls: string[], tools: LoopTool[]): LoopTool[] =>
+  tools.map((tool) => ({
+    ...tool,
+    execute: async (...args) => {
+      const outcome = await tool.execute(...args);
+      calls.push(`${tool.name} → ${String(outcome.meta?.result)}`);
+      return outcome;
+    },
+  }));
 
 /** Инструменты записи на поддельном Altegio; строки Ketner — в памяти, без базы. */
 export function bookingWorker(fake: FakeAltegio): {
@@ -250,35 +278,32 @@ export function bookingWorker(fake: FakeAltegio): {
         language: input.language,
       });
       return {
-        tools: bookingTools({
-          offer,
-          catalog,
-          visits,
-          bookings,
-          settings,
-          userId: input.userId,
-          solutionId: input.solutionId,
-          conversationId: input.conversationId,
-          visitorId: input.visitorId,
-          channel: 'web',
-          ip: null,
-          language: input.language,
-          now: () => NOW,
-          limits: { ip: limiter, conversation: limiter },
-          cancelAsked,
-          sawTime: async () => {},
-          booked: () => {},
-          unclear: () => {},
-          late: () => {},
-          dailyCapReached: () => {},
-        }).map((tool) => ({
-          ...tool,
-          execute: async (...args: Parameters<typeof tool.execute>) => {
-            const outcome = await tool.execute(...args);
-            calls.push(`${tool.name} → ${String(outcome.meta?.result)}`);
-            return outcome;
-          },
-        })),
+        tools: traced(
+          calls,
+          bookingTools({
+            offer,
+            catalog,
+            visits,
+            bookings,
+            settings,
+            userId: input.userId,
+            solutionId: input.solutionId,
+            conversationId: input.conversationId,
+            visitorId: input.visitorId,
+            channel: 'web',
+            ip: null,
+            language: input.language,
+            now: () => NOW,
+            limits: { ip: limiter, conversation: limiter },
+            cancelAsked,
+            message: input.message,
+            sawTime: async () => {},
+            booked: () => {},
+            unclear: () => {},
+            late: () => {},
+            dailyCapReached: () => {},
+          }),
+        ),
         instructions: bookingInstructions(offer, settings, input.language, NOW, own),
         policy: workerApprovalPolicy(settings),
         actions: WORKER_ACTIONS,
@@ -287,9 +312,80 @@ export function bookingWorker(fake: FakeAltegio): {
   };
 }
 
+/** То же для записи в календарь Ketner: записи — в памяти, свободно с 10:00 до 19:00 по будням. */
+export function ketnerWorker(): ReturnType<typeof bookingWorker> & {
+  records: () => JournalRecord[];
+} {
+  const calls: string[] = [];
+  const store = new MemoryBookingStore(() => NOW);
+  const settings = {
+    ...defaultWorkerSettings('Asia/Almaty'),
+    enabled: true,
+    services: [
+      { key: String(SERVICES.женская), name: 'Женская стрижка', minutes: 60, price: '2 500' },
+      { key: String(SERVICES.мужская), name: 'Мужская стрижка', minutes: 60, price: '1 500' },
+    ],
+  };
+  const limiter = new RateLimiter(3_600_000, 100);
+  const cancelAsked = new Map<string, number>();
+  return {
+    calls,
+    records: () =>
+      [...store.rows.values()]
+        .filter(({ status }) => status === 'confirmed')
+        .map(({ serviceKey, startsAt }) => ({
+          services: [Number(serviceKey)],
+          staffId: 0,
+          datetime: localStamp(Date.parse(startsAt), settings.timeZone),
+        })),
+    turn: async (input) => {
+      calls.push('|');
+      const own = await ownVisitLines({
+        bookings: store,
+        solutionId: input.solutionId,
+        visitorId: input.visitorId,
+        now: () => NOW,
+        settings,
+        language: input.language,
+      });
+      return {
+        tools: traced(
+          calls,
+          workerTools({
+            settings,
+            userId: input.userId,
+            solutionId: input.solutionId,
+            conversationId: input.conversationId,
+            visitorId: input.visitorId,
+            channel: 'web',
+            ip: null,
+            language: input.language,
+            now: () => NOW,
+            bookings: store,
+            ownerBusy: async () => [],
+            limits: { ip: limiter, conversation: limiter },
+            cancelAsked,
+            message: input.message,
+            changed: () => {},
+            dailyCapReached: () => {},
+            requested: () => {},
+          }),
+        ),
+        instructions:
+          workerInstructions(settings, input.language, NOW) + ownVisitsRule(own, input.language),
+        policy: workerApprovalPolicy(settings),
+        actions: WORKER_ACTIONS,
+      };
+    },
+  };
+}
+
 /** Чем журнал отличается от ожидаемого; пусто — всё верно. */
-export function journalMisses(expected: readonly string[], fake: FakeAltegio): string[] {
-  const left = [...fake.records.values()];
+export function journalMisses(
+  expected: readonly string[],
+  records: Iterable<JournalRecord>,
+): string[] {
+  const left = [...records];
   const misses: string[] = [];
   for (const line of expected) {
     const [service, staff, time] = line.split(' ') as [keyof typeof SERVICES, string, string];
@@ -323,7 +419,8 @@ export async function runBookingCase(
   options: { gateway: Pick<AIGateway, 'stream'>; guard: SpendGuard },
 ): Promise<BookingEvalResult> {
   const fake = fakeJournal(item);
-  const worker = bookingWorker(fake);
+  const ketner = item.system === 'ketner' ? ketnerWorker() : null;
+  const worker = ketner ?? bookingWorker(fake);
   const conversation: AgentConversation = {
     id: item.id,
     split: item.split,
@@ -350,7 +447,7 @@ export async function runBookingCase(
     split: item.split,
     misses: [
       ...(result.error ? [result.error] : []),
-      ...journalMisses(item.records, fake),
+      ...journalMisses(item.records, ketner?.records() ?? fake.records.values()),
       ...result.expectationFailures,
     ],
     replies: result.replies.map(({ text }) => text),

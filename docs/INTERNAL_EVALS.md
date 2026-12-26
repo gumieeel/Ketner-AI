@@ -225,9 +225,10 @@ npm run eval:discovery -- --configs new --limit-usd 2 --out <папка>
   правке `knowledge/learn.ts`. Половина набора — то, что запоминать нельзя;
 - поручения владельца: `npm run eval:commands -- --limit-usd 0.05`; оценивает код, судьи нет; прогонять
   при правке `owner-commands/parse.ts`;
-- запись в Altegio: `npm run eval:booking -- --limit-usd 0.06`; журнал поддельный, оценивает код: какие
+- запись клиентов: `npm run eval:booking -- --limit-usd 0.06`; журнал поддельный, оценивает код: какие
   записи в нём остались и что сказано в последнем ответе. `--show` — ответы и вызовы инструментов рабочей
-  части. Прогонять при правке `booking-systems/agent-tools.ts`, по три прогона;
+  части. Разговоры `ketner-*` — то же для записи в календарь Ketner. Прогонять при правке
+  `booking-systems/agent-tools.ts`, `builder/worker/tools.ts` и `cancel-guard.ts`, по три прогона;
 - первый ответ на заявку: `npm run eval:first-reply -- --limit-usd 0.1 --out <папка>`; прогонять при
   правке `scenarios/first-reply.ts`. Сообщения о визите — тот же скрипт с `--set visit`;
 - «личное»: `npm run eval:personal -- --limit-usd 0.05 --out <папка>`; по отложенной части — только

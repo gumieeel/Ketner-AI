@@ -9,6 +9,11 @@
  */
 
 import type { LoopTool, ToolOutcome } from '../agent-core/types.js';
+import {
+  CANCEL_DESCRIPTION,
+  cancelGuard,
+  type CancelQuestions,
+} from '../builder/worker/cancel-guard.js';
 import { normalizeContact, whatsappNumber } from '../builder/worker/contact.js';
 import { changeNeedsOwner, createNeedsOwner } from '../builder/worker/policy.js';
 import { formatSlot, localStamp } from '../builder/worker/slots.js';
@@ -39,8 +44,6 @@ const FOUND_SERVICES = 15;
 /** Чтение — несколько запросов в общей очереди; запись — проверка и создание, до 20 секунд каждое. */
 const READ_TIMEOUT_MS = 20_000;
 const WRITE_TIMEOUT_MS = 45_000;
-/** Сколько ждём «да» на вопрос об отмене. */
-const CANCEL_ASKED_MS = 60 * 60_000;
 
 export interface BookingToolContext {
   offer: BookingOffer;
@@ -58,8 +61,9 @@ export interface BookingToolContext {
   language: Language;
   now: () => number;
   limits: { ip: RateLimiter; conversation: RateLimiter };
-  /** Спросили клиента, точно ли отменить: id записи → когда. Живёт дольше одного ответа. */
-  cancelAsked: Map<string, number>;
+  cancelAsked: CancelQuestions;
+  /** Сообщение клиента, на которое отвечает агент: без его согласия запись не отменяется. */
+  message: string;
   /** Начало свободного времени со смещением: по нему видно часовой пояс филиала. */
   sawTime: (datetime: string) => Promise<void>;
   booked: (booking: Booking) => void;
@@ -282,8 +286,7 @@ export function bookingTools(ctx: BookingToolContext): LoopTool[] {
       : { error: 'staff must be one of the listed staff ids, or leave it out' };
   };
 
-  /** Записи, об отмене которых спросили в этом же ответе: согласия клиента ещё нет. */
-  const askedNow = new Set<string>();
+  const guard = cancelGuard(ctx.cancelAsked, ctx.now, ctx.message);
   const tools: LoopTool[] = [];
 
   if (services.length > SERVICES_IN_PROMPT) {
@@ -633,9 +636,7 @@ export function bookingTools(ctx: BookingToolContext): LoopTool[] {
   tools.push({
     name: 'cancel',
     action: changeAction,
-    description:
-      "Cancel one of the customer's own bookings (id from my_bookings). Call it only when the customer asks to cancel. The first call cancels nothing and returns the question to ask; after the customer answers yes, call it again.",
-
+    description: CANCEL_DESCRIPTION,
     timeoutMs: WRITE_TIMEOUT_MS,
     parameters: {
       type: 'object',
@@ -647,19 +648,8 @@ export function bookingTools(ctx: BookingToolContext): LoopTool[] {
     async execute(value, { signal }) {
       const booking = await changeable(value);
       if (!('id' in booking)) return booking;
-      // Отмену не вернуть: на слово модели, что клиент согласен, не полагаемся — нужен его новый ответ.
-      const now = ctx.now();
-      const asked = ctx.cancelAsked.get(booking.id);
-      if (asked === undefined || now - asked > CANCEL_ASKED_MS || askedNow.has(booking.id)) {
-        if (ctx.cancelAsked.size > 5_000) ctx.cancelAsked.clear();
-        ctx.cancelAsked.set(booking.id, now);
-        askedNow.add(booking.id);
-        return {
-          content: `NOT cancelled yet. If the customer asked to cancel, ask them to confirm: ${data(booking.serviceName)}, ${when(booking)}. When they answer yes, call cancel again. If they did not ask to cancel, the booking stands.`,
-          meta: { result: 'confirm_first', bookingId: booking.id },
-        };
-      }
-      ctx.cancelAsked.delete(booking.id);
+      const stop = guard(booking.id, `${data(booking.serviceName)}, ${when(booking)}`);
+      if (stop) return stop;
       const result = await visits.cancel(ctx.solutionId, booking.id);
       if (result.status === 'refused') {
         return refusal(result, { day: '', serviceId: 0, staffId: 0 });

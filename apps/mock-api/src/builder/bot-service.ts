@@ -1024,6 +1024,7 @@ export class BotService {
             language,
             conversationId: conversation.id,
             visitorId: conversation.visitorId,
+            message: userMessage.content,
             ...(visitorIp ? { ip: visitorIp } : {}),
           })
         : null;

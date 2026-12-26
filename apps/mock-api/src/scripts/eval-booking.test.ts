@@ -53,6 +53,6 @@ test('инструменты проверки пишут в поддельный
     signal: new AbortController().signal,
   });
   assert.match(content, /^Booked/);
-  assert.deepEqual(journalMisses(['женская Мия 2027-01-16T11:00'], fake), []);
-  assert.equal(journalMisses([], fake).length, 1);
+  assert.deepEqual(journalMisses(['женская Мия 2027-01-16T11:00'], fake.records.values()), []);
+  assert.equal(journalMisses([], fake.records.values()).length, 1);
 });

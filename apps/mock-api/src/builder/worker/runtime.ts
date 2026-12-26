@@ -44,6 +44,7 @@ import {
   type OwnerSendsReason,
   type OwnerSendsRequest,
 } from './notices.js';
+import type { CancelQuestions } from './cancel-guard.js';
 import { WORKER_ACTIONS, workerApprovalPolicy } from './policy.js';
 import { BookingReminders, reminderRuleOf } from './reminders.js';
 import {
@@ -59,7 +60,14 @@ import { freeSlots, type Busy } from './slots.js';
 import type { Booking, BookingChannel, BookingStore, Decided, VisitOutcome } from './store.js';
 import { BookingSync, type BookingNotice, type CalendarState, type ResyncResult } from './sync.js';
 import { businessDayStart, formatDay, wallTime, zoneFor } from './time.js';
-import { CATALOG_RULE, catalogTool, workerInstructions, workerTools } from './tools.js';
+import {
+  CATALOG_RULE,
+  catalogTool,
+  ownVisitLines,
+  ownVisitsRule,
+  workerInstructions,
+  workerTools,
+} from './tools.js';
 import {
   agentWorkerAccess,
   agentWorkerServiceOn,
@@ -181,6 +189,8 @@ export interface WorkerTurnInput {
   language: Language;
   conversationId: string;
   visitorId: string;
+  /** Сообщение клиента, на которое отвечает агент. */
+  message: string;
   /** IP посетителя сайта (routes/bots.ts → clientIp); только для лимита, нигде не хранится. */
   ip?: string | null;
 }
@@ -378,7 +388,24 @@ export class WorkerRuntime {
         return null;
       }
     }
-    return this.calendarTurn(input);
+    const turn = this.calendarTurn(input);
+    const bookings = this.deps.bookings();
+    if (!turn || !bookings) return turn;
+    try {
+      const lines = await ownVisitLines({
+        bookings,
+        solutionId: input.solutionId,
+        visitorId: input.visitorId,
+        now: this.now,
+        settings: readWorkerSettings(input.bot?.worker)!,
+        language: input.language,
+      });
+      turn.instructions += ownVisitsRule(lines, input.language);
+    } catch (error) {
+      // Без этого списка агент отвечает как раньше: записи есть в my_bookings.
+      this.log(`[booking] агент ${input.solutionId}: записи клиента (${errorCode(error)})`);
+    }
+    return turn;
   }
 
   /** Запись в календарь Ketner. */
@@ -407,6 +434,8 @@ export class WorkerRuntime {
       ownerBusy: (from, to, fresh) =>
         this.ownerBusy(connectionId, calendarId, settings.timeZone, from, to, fresh),
       limits: { ip: this.ipLimiter, conversation: this.conversationLimiter },
+      cancelAsked: this.cancelAsked,
+      message: input.message,
       changed: (booking) => {
         this.sync.kick(booking);
         void this.deps.onBooked?.(booking);
@@ -476,6 +505,7 @@ export class WorkerRuntime {
       now: this.now,
       limits: { ip: this.ipLimiter, conversation: this.conversationLimiter },
       cancelAsked: this.cancelAsked,
+      message: input.message,
       sawTime: async (datetime) => {
         const zone = zoneFor(datetime, [settings.timeZone, this.deps.timeZoneOf?.(userId)]);
         if (!zone || zone === settings.timeZone) return;
@@ -645,8 +675,7 @@ export class WorkerRuntime {
     );
   }
 
-  /** Вопросы «точно отменить?» (booking-systems/agent-tools.ts); перезапуск — спросим ещё раз. */
-  private readonly cancelAsked = new Map<string, number>();
+  private readonly cancelAsked: CancelQuestions = new Map();
   private readonly pending = new Set<Promise<unknown>>();
 
   /** Фоновая работа (уведомления, сообщения клиенту): сбой — в лог, тесты ждут `drain`. */
