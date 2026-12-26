@@ -278,7 +278,7 @@ function reminderFields(plan: ReminderPlan | null): Pick<Booking, 'reminderStatu
 }
 
 /** То же для SQL: `reminder_status`, `remind_at`. */
-function reminderParams(plan: ReminderPlan | null): [ReminderStatus, string | null] {
+export function reminderParams(plan: ReminderPlan | null): [ReminderStatus, string | null] {
   const fields = reminderFields(plan);
   return [fields.reminderStatus, fields.remindAt];
 }
@@ -934,7 +934,7 @@ function deleteRefusal(
 
 // ─── Postgres ─────────────────────────────────────────────────────────────────────────────────
 
-interface BookingRow {
+export interface BookingRow {
   id: string;
   user_id: string;
   solution_id: string;
@@ -962,7 +962,7 @@ interface BookingRow {
 const iso = (value: Date | string) => new Date(value).toISOString();
 const isoOrNull = (value: Date | string | null) => (value === null ? null : iso(value));
 
-function toBooking(row: BookingRow): Booking {
+export function toBooking(row: BookingRow): Booking {
   return {
     id: row.id,
     userId: row.user_id,
@@ -990,10 +990,10 @@ function toBooking(row: BookingRow): Booking {
 }
 
 /** Занятое время в SQL (как `isBusy`): `$now` — номер параметра момента «сейчас». */
-const BUSY_SQL = (now: string) =>
+export const BUSY_SQL = (now: string) =>
   `(status = 'confirmed' OR (status = 'awaiting_owner' AND decision_until > ${now}))`;
 
-const LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext('ketner:booking:' || $1))`;
+export const LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext('ketner:booking:' || $1))`;
 
 export class PostgresBookingStore implements BookingStore {
   constructor(

@@ -38,6 +38,13 @@ export interface FakeAltegio {
   next: { status: number; body?: unknown; headers?: Record<string, string> } | 'lost' | null;
   /** Следующий запрос выполнится, а ответ не дойдёт. */
   loseAnswer: boolean;
+  /**
+   * То же, но для ближайшего запроса, который меняет записи (создать, перенести, отменить): ответ
+   * потерян, запрос не дошёл или отказ.
+   */
+  onChange: 'lose_answer' | 'drop' | { status: number; meta: Record<string, unknown> } | null;
+  /** Разрешает ли бизнес клиентам переносить и отменять. */
+  allowChanges: boolean;
 }
 
 export function createFakeAltegio(): FakeAltegio {
@@ -146,7 +153,11 @@ export function createFakeAltegio(): FakeAltegio {
           length: 3_600,
           deleted: false,
           staff: staff.find(({ id }) => id === record.staffId),
-          company: { id: location, allow_change_record: true, allow_delete_record: true },
+          company: {
+            id: location,
+            allow_change_record: fake.allowChanges,
+            allow_delete_record: fake.allowChanges,
+          },
         });
       }
       default:
@@ -172,6 +183,8 @@ export function createFakeAltegio(): FakeAltegio {
     records: new Map(),
     next: null,
     loseAnswer: false,
+    onChange: null,
+    allowChanges: true,
     fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
       const method = init?.method ?? 'GET';
@@ -185,8 +198,15 @@ export function createFakeAltegio(): FakeAltegio {
       if (next === 'lost') throw new TypeError('fetch failed');
       if (next) return json(next.status, next.body, next.headers);
       if (key !== fake.key) return fail(401, 'Нужна авторизация');
+      const change =
+        method !== 'GET' && !url.pathname.includes('/book_check/') ? fake.onChange : null;
+      if (change) fake.onChange = null;
+      if (change === 'drop') throw new TypeError('fetch failed');
+      if (change && change !== 'lose_answer') {
+        return json(change.status, { success: false, data: null, meta: change.meta });
+      }
       const done = answer(method, url, body);
-      if (loseAnswer) throw new TypeError('fetch failed');
+      if (loseAnswer || change) throw new TypeError('fetch failed');
       return done;
     }) as typeof fetch,
   };
