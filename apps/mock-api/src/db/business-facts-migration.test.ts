@@ -15,11 +15,10 @@ const MARKER = '-- 1. Факты и правила.';
 const id = (prefix: string, letter: string) => `${prefix}${letter.repeat(24)}`;
 const BK = id('bk', 'a');
 
-test('0030: после 0029 и последняя, текст дословно совпадает с предложением, только добавление', () => {
+test('0030: после 0029, текст дословно совпадает с предложением, только добавление', () => {
   const index = MIGRATIONS.findIndex((migration) => migration.id === '0030_business_facts');
   const entry = MIGRATIONS[index]!;
   assert.equal(MIGRATIONS[index - 1]?.id, '0029_scenarios');
-  assert.equal(index, MIGRATIONS.length - 1);
   assert.ok(proposal.includes(MARKER));
   const reviewed = proposal.slice(proposal.indexOf(MARKER)).trimEnd();
   assert.equal(entry.sql.slice(entry.sql.indexOf(MARKER)).trimEnd(), reviewed);
@@ -36,7 +35,8 @@ test('0030 в Postgres: факты, отметка о визите, прежни
     return;
   }
   t.after(() => sql.close());
-  await runMigrations(sql.db, MIGRATIONS.slice(0, -1));
+  const upTo = MIGRATIONS.findIndex((migration) => migration.id === '0030_business_facts');
+  await runMigrations(sql.db, MIGRATIONS.slice(0, upTo));
   const q = <T = Record<string, unknown>>(text: string) => sql.runner.query<T>(text, []);
   const rejects = (label: string, text: string) =>
     assert.rejects(() => q(text), /violates|duplicate key/, label);

@@ -22,7 +22,9 @@ export type TokenPurpose =
   | 'n8n-connection'
   | 'n8n-webhook-secret'
   // Пароль приложения почтового ящика владельца (docs/PRODUCT_V2.md, 2.3).
-  | 'mail-app-password';
+  | 'mail-app-password'
+  // Входящий вебхук Bitrix24 владельца (docs/BITRIX24.md, 2).
+  | 'bitrix24-webhook';
 
 /** Та же форма, что проверяет ограничение базы `google_connections_token_format`. */
 export const SEALED_TOKEN_FORMAT = /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
