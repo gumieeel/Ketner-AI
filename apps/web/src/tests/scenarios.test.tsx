@@ -86,6 +86,7 @@ function stubServer(
     form: null as SiteForm | null,
     sample: null as Record<string, string> | null,
     draft: { scenario: view('Собранный'), cannot: [], question: null } as unknown,
+    suggested: [] as Array<ScenarioView & { id: string }>,
     replies: {} as Record<string, Reply>,
     /** Журнал; страницы по две строки, как у сервера по `next`. */
     journal: [] as ScenarioAction[],
@@ -125,6 +126,8 @@ function stubServer(
         });
       case 'GET /scenarios/starters':
         return reply({ body: { starters: [{ id: 'site_leads', ...view() }] } });
+      case 'GET /scenarios/suggested':
+        return reply({ body: { suggested: state.suggested } });
       case 'POST /scenarios/draft':
         return reply({ body: state.draft });
       case 'POST /scenarios':
@@ -293,6 +296,11 @@ describe('Сценарии', () => {
     expect(await button('Включить')).toBeDisabled();
     fireEvent.change(screen.getByLabelText('имя'), { target: { value: 'Анна' } });
     state.replies['POST /scenarios/sc1/trial'] = {
+      body: { passed: false, status: 'done', errorCode: null, actions: [] },
+    };
+    fireEvent.click(await button('Попробовать'));
+    expect(await screen.findByText(/условия не сошлись/)).toBeInTheDocument();
+    state.replies['POST /scenarios/sc1/trial'] = {
       body: { passed: true, status: 'done', errorCode: null, actions: [row()] },
     };
     state.detail = {
@@ -450,5 +458,27 @@ describe('Сценарии', () => {
       'не получилось 1',
     );
     expect(screen.getAllByText('За неделю не срабатывал.')).toHaveLength(1);
+  });
+
+  it('по анализу: предложения над готовыми, чужая разметка — текстом; взятое помечено «analysis»', async () => {
+    const { calls, state } = stubServer();
+    state.suggested = [{ id: 'o1', ...view(HOSTILE) }];
+    renderRoute('/scenarios/new?analysis=an1');
+    const section = await screen.findByRole('region', { name: 'По вашему анализу' });
+    expect(within(section).getByText(HOSTILE)).toBeInTheDocument();
+    expect(section.querySelector('img')).toBeNull();
+    fireEvent.click(within(section).getByRole('button', { name: /^Взять/ }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.key === 'POST /scenarios')?.body).toMatchObject({
+        source: 'analysis',
+      }),
+    );
+  });
+
+  it('анализа нет — раздела нет, готовые на месте', async () => {
+    stubServer();
+    renderRoute('/scenarios/new');
+    expect(await screen.findByRole('region', { name: 'Или возьмите готовый' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'По вашему анализу' })).toBeNull();
   });
 });

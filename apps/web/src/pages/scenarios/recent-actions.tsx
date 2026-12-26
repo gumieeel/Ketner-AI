@@ -17,6 +17,7 @@ export function RecentActions({
   waiting = false,
   names,
   open,
+  openUrl,
 }: {
   title: TranslationKey;
   scenario?: string;
@@ -24,6 +25,8 @@ export function RecentActions({
   names?: ReadonlyMap<string, string>;
   /** Mini App: адрес сайта открывается во внешнем браузере. */
   open?: (path: string) => void;
+  /** Mini App: чужой адрес (таблица, сделка) — тоже. */
+  openUrl?: (url: string) => void;
 }) {
   const { t } = useTranslation();
   const [actions, setActions] = useState<ScenarioAction[]>([]);
@@ -52,6 +55,7 @@ export function RecentActions({
         <ActionCard
           key={action.id}
           initial={action}
+          openUrl={openUrl}
           scenarioName={action.scenarioId ? names?.get(action.scenarioId) : undefined}
         />
       ))}

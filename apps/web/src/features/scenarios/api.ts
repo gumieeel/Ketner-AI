@@ -121,6 +121,11 @@ export const scenariosApi = {
   list: () => call<{ scenarios: ScenarioListItem[]; active: { count: number; limit: number } }>(''),
   starters: (language: Language) =>
     call<{ starters: Array<ScenarioView & { id: string }> }>(`/starters?language=${language}`),
+  /** Что поручить по анализу: последнему готовому или указанному. */
+  suggested: (language: Language, analysis?: string) =>
+    call<{ suggested: Array<ScenarioView & { id: string }> }>(
+      `/suggested?${new URLSearchParams({ language, ...(analysis ? { analysis } : {}) })}`,
+    ),
   /** Собрать по описанию; с `current` — изменить готовый. */
   draft: (input: { request: string; language: Language; agentId?: string; current?: unknown }) =>
     call<ScenarioDraft>('/draft', send('POST', input)),
@@ -129,7 +134,7 @@ export const scenariosApi = {
       agentId: string;
       spec: unknown;
       request?: string;
-      source: 'described' | 'starter';
+      source: 'described' | 'analysis' | 'starter';
     },
     language: Language,
   ) => call<ScenarioDetail>(`?language=${language}`, send('POST', input)),

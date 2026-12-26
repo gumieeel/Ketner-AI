@@ -4100,6 +4100,9 @@ export const en: Record<TranslationKey, string> = {
   'scenarios.new.createAgent': 'Create an agent',
   'scenarios.new.build': 'Build',
   'scenarios.new.building': 'Putting the steps together. It usually takes a few seconds.',
+  'scenarios.new.suggested': 'From your analysis',
+  'scenarios.analysis.title': 'What AI can take over right away',
+  'scenarios.analysis.open': 'See the steps',
   'scenarios.new.starters': 'Or take a ready-made one',
   'scenarios.new.take': 'Take it',
   'scenarios.new.notBuilt': 'This cannot be turned into a scenario.',
@@ -4131,6 +4134,8 @@ export const en: Record<TranslationKey, string> = {
   'scenarios.trial.run': 'Try it',
   'scenarios.trial.passed': 'The test went well. Look at the result and turn it on.',
   'scenarios.trial.failed': 'The test did not pass. Fix what is listed below and try again.',
+  'scenarios.trial.empty':
+    'Nothing happened with this example: the conditions were not met. Change the example so that the steps run, and try again.',
   'scenarios.trial.needed': 'You can turn it on after a successful test.',
   'scenarios.enable': 'Turn on',
   'scenarios.enableNew': 'Turn on the new version',

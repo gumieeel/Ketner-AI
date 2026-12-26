@@ -199,7 +199,13 @@ function ScenarioView({ id }: { id: string }) {
       {trial ? (
         <section aria-live="polite" className="mt-4 flex flex-col gap-3">
           <p className="text-[15px] leading-6 text-text">
-            {t(trial.passed ? 'scenarios.trial.passed' : 'scenarios.trial.failed')}
+            {t(
+              trial.passed
+                ? 'scenarios.trial.passed'
+                : trial.actions.length === 0
+                  ? 'scenarios.trial.empty'
+                  : 'scenarios.trial.failed',
+            )}
           </p>
           {trial.actions.map((action) => (
             <ActionCard key={action.id} initial={action} />

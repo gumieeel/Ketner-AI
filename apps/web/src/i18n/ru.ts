@@ -4066,6 +4066,9 @@ export const ru = {
   'scenarios.new.createAgent': 'Создать агента',
   'scenarios.new.build': 'Собрать',
   'scenarios.new.building': 'Собираем шаги. Обычно это несколько секунд.',
+  'scenarios.new.suggested': 'По вашему анализу',
+  'scenarios.analysis.title': 'Что можно поручить ИИ сразу',
+  'scenarios.analysis.open': 'Посмотреть шаги',
   'scenarios.new.starters': 'Или возьмите готовый',
   'scenarios.new.take': 'Взять',
   'scenarios.new.notBuilt': 'Из этого сценарий не собрать.',
@@ -4097,6 +4100,8 @@ export const ru = {
   'scenarios.trial.run': 'Попробовать',
   'scenarios.trial.passed': 'Проба прошла. Посмотрите, что получилось, и включайте.',
   'scenarios.trial.failed': 'Проба не прошла. Исправьте то, что ниже, и попробуйте ещё раз.',
+  'scenarios.trial.empty':
+    'На этом примере сценарий ничего не сделал: условия не сошлись. Измените пример так, чтобы шаги сработали, и попробуйте ещё раз.',
   'scenarios.trial.needed': 'Включить можно после успешной пробы.',
   'scenarios.enable': 'Включить',
   'scenarios.enableNew': 'Включить новую версию',
