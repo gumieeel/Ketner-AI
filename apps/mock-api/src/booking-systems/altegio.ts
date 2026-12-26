@@ -430,19 +430,17 @@ export function createAltegioClient({ queue, fetchImpl = fetch }: AltegioOptions
       });
     },
 
-    /** Отменить. Записи уже нет — тоже отменена. */
+    /**
+     * Отменить. `not_found` — не доказательство отмены: так Altegio отвечает и об уже отменённой
+     * записи, и о записи вне формы этого ключа. Говорить клиенту «отменено» по нему нельзя.
+     */
     async cancel(access: AltegioAccess, record: AltegioRecord): Promise<void> {
-      try {
-        await send(
-          access.key,
-          'DELETE',
-          `/user/records/${record.recordId}/${encodeURIComponent(record.code)}`,
-          { writing: true },
-        );
-      } catch (error) {
-        if (error instanceof AltegioError && error.code === 'not_found') return;
-        throw error;
-      }
+      await send(
+        access.key,
+        'DELETE',
+        `/user/records/${record.recordId}/${encodeURIComponent(record.code)}`,
+        { writing: true },
+      );
     },
   };
 }

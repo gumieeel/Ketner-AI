@@ -128,7 +128,7 @@ test('запись: проверка, создание, просмотр, пер
   assert.equal((await client.record(access, record)).datetime, '2027-01-16T14:00:00+05:00');
   await fails(client.cancel(access, { ...record, code: 'чужой' }), 'forbidden');
   await client.cancel(access, record);
-  await client.cancel(access, record);
+  await fails(client.cancel(access, record), 'not_found');
   await fails(client.record(access, record), 'not_found');
   await assert.rejects(client.create(access, { ...anna, visit: { ...visit, datetime: 'завтра' } }));
   assert.equal(fake.records.size, 1);
