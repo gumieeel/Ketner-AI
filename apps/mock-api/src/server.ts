@@ -9,6 +9,7 @@ import { startPilotReminders } from './billing/pilot-reminders.js';
 import { telegramBotService } from './telegram/bot.js';
 import { telegramSupportBotService } from './telegram/support-bot.js';
 import { hasPostgresConfig, initDatabaseSync } from './db/sync.js';
+import { modelRegistry } from './ai/model-registry.js';
 import { getMigrationState } from './db/migrate.js';
 import { getDiscoverySql, getDiscoveryStores } from './discovery/runtime.js';
 import { ImapMailbox } from './mail/mailbox.js';
@@ -17,6 +18,7 @@ import { notifyMailAuthFailed } from './mail/notices.js';
 import { mailInboxEnabled, mailInboxEnabledFor } from './mail/switch.js';
 import { siteUrl } from './seo/pages.js';
 import { n8nAdapter } from './n8n/runtime.js';
+import { checkModels } from './ops/models.js';
 import { openRouterRemaining, opsMonitor, startCanary, startOpsSweep } from './ops/runtime.js';
 import { usageStore, userStore } from './store/index.js';
 import { mailer } from './services/mailer.js';
@@ -179,6 +181,15 @@ async function startOpsAlerts(): Promise<void> {
     n8nHealthy: async () => (await n8nAdapter()?.healthy()) ?? null,
     serviceKeyRemaining: () =>
       openRouterRemaining(config.openRouterBaseUrl, config.openRouterApiKey),
+    models: () =>
+      checkModels({
+        baseUrl: config.openRouterBaseUrl,
+        apiKey: config.openRouterApiKey,
+        models: modelRegistry
+          .getAll()
+          .filter(({ id, provider }) => id !== 'auto' && provider === 'openrouter')
+          .map(({ providerModelId }) => providerModelId),
+      }),
   });
   // Пилоты (docs/PILOTS.md): за 3 дня до конца тарифа с датой окончания и в день окончания.
   startPilotReminders(() => {

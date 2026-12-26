@@ -57,6 +57,7 @@ test('«Состояние» в приложении: администратор
       'canary',
       'payments',
       'mailboxes',
+      'models',
     ],
   );
   const alert = await fetch(`${url}/test-alert`, { method: 'POST', headers: admin });

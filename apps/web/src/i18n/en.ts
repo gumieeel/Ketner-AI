@@ -1039,6 +1039,7 @@ export const en: Record<TranslationKey, string> = {
   'admin.health.signal.canary': 'Canary bot',
   'admin.health.signal.payments': 'Payments (Dodo)',
   'admin.health.signal.mailboxes': 'Owners’ mailboxes',
+  'admin.health.signal.models': 'Models at OpenRouter',
   'admin.freeBudget.title': 'Free building today (UTC)',
   'admin.freeBudget.value': '{spent} $ of {limit} $ ({percent}%)',
   'admin.freeBudget.hint':
