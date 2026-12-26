@@ -7,6 +7,7 @@
  */
 
 import type { AIGateway } from '../ai/gateway.js';
+import type { BotLead } from '../builder/types.js';
 import type { TaskCaller } from '../discovery/run-task.js';
 import type { Language } from '../types.js';
 import { openFields, readAnswers, withAnswers, type AskField, type AskTurn } from './ask.js';
@@ -60,7 +61,11 @@ export class ScenarioConversations {
     if (!store || !this.deps.enabledFor(input.userId)) return [];
     try {
       if (input.phone) await this.link({ ...input, phone: input.phone });
-      if (input.first) await this.start(store, input);
+      if (input.first) {
+        const { text, channel } = input;
+        const event = { question: text, channel };
+        await this.start(store, input, 'chat.started', `chat:${input.conversationId}`, event);
+      }
       const run = await store.asking(input.userId, input.agentId, input.conversationId);
       return run ? openFields(run.step, run.data) : [];
     } catch (error) {
@@ -93,12 +98,32 @@ export class ScenarioConversations {
     }
   }
 
+  /** Клиент оставил контакт: сценарии «когда оставили контакт». Никогда не бросает. */
+  async lead(
+    lead: Pick<BotLead, 'id' | 'ownerId' | 'solutionId' | 'conversationId'> &
+      Pick<BotLead, 'name' | 'contact' | 'question'>,
+  ): Promise<void> {
+    const { ownerId: userId, solutionId: agentId, conversationId, name, contact, question } = lead;
+    const store = this.deps.store();
+    if (!store || !this.deps.enabledFor(userId)) return;
+    try {
+      const event = { name, contact, question };
+      const input = { userId, agentId, conversationId };
+      await this.start(store, input, 'lead.created', `lead:${lead.id}`, event);
+    } catch (error) {
+      console.error(`[scenarios] заявка ${lead.id}: ${errorName(error)}`);
+    }
+  }
+
   private async start(
     store: ScenarioStore,
-    input: ConversationInput & { text: string; channel: string },
+    input: Omit<ConversationInput, 'conversationId'> & { conversationId: string | null },
+    type: 'chat.started' | 'lead.created',
+    eventKey: string,
+    event: Record<string, string>,
   ) {
     const started: string[] = [];
-    const matching = await store.matching(input.userId, input.agentId, 'chat.started');
+    const matching = await store.matching(input.userId, input.agentId, type);
     if (matching.length === 0 || (await this.deps.allowed?.(input.userId)) === false) return;
     for (const { scenario, spec } of matching) {
       const run = await store.startRun({
@@ -106,9 +131,9 @@ export class ScenarioConversations {
         scenarioId: scenario.id,
         scenarioVersion: scenario.activeVersion!,
         mode: 'live',
-        eventKey: `chat:${input.conversationId}`,
+        eventKey,
         conversationId: input.conversationId,
-        data: collectFields(spec, 'event', { question: input.text, channel: input.channel }),
+        data: collectFields(spec, 'event', event),
       });
       if (run) started.push(run.id);
     }
@@ -119,7 +144,7 @@ export class ScenarioConversations {
       for (const id of started) await runner.kick(id);
     })().catch((error: unknown) => {
       // Запуск в базе: его продолжит минутный обход.
-      console.error(`[scenarios] разговор ${input.conversationId}: ${errorName(error)}`);
+      console.error(`[scenarios] ${eventKey}: ${errorName(error)}`);
     });
     const late = new Promise<void>((resolve) => {
       timer = setTimeout(resolve, this.deps.startWaitMs ?? START_WAIT_MS);

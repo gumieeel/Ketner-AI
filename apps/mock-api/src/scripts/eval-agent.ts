@@ -399,6 +399,7 @@ export async function runConversation(
                 ...question,
               })),
             after: async () => undefined,
+            lead: async () => undefined,
           },
         }
       : {}),

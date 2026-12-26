@@ -479,6 +479,43 @@ export class ScenarioStore {
     });
   }
 
+  /**
+   * Работающие сценарии по времени: срок наступил или ещё не назначен (`fireAt: null`) — после
+   * включения и снятия с паузы.
+   */
+  async dueByTime(
+    limit: number,
+  ): Promise<Array<{ scenario: Scenario; spec: ScenarioSpec; fireAt: number | null }>> {
+    const rows = await this.sql.query<Row>(
+      `SELECT ${SCENARIO.replace(/\w+/g, 's.$&')}, s.next_fire_at, v.spec
+         FROM scenarios s JOIN scenario_versions v
+           ON v.scenario_id = s.id AND v.number = s.active_version
+        WHERE s.status = 'active' AND s.active_event = 'time.scheduled'
+          AND (s.next_fire_at IS NULL OR s.next_fire_at <= $1::timestamptz)
+        ORDER BY s.next_fire_at NULLS FIRST, s.id LIMIT $2::int`,
+      [this.at(), limit],
+    );
+    return rows.flatMap((row) => {
+      const spec = specOf(row.spec);
+      const fireAt = row.next_fire_at ? new Date(row.next_fire_at as string).getTime() : null;
+      return spec ? [{ scenario: toScenario(row), spec, fireAt }] : [];
+    });
+  }
+
+  /** Следующий срок. Сценарий остановили или срок уже передвинули — ничего. */
+  async scheduleNext(id: string, previous: number | null, next: number): Promise<void> {
+    await this.sql.query(
+      `UPDATE scenarios SET next_fire_at = $3::timestamptz
+        WHERE id = $1 AND status = 'active' AND active_event = 'time.scheduled'
+          AND next_fire_at IS NOT DISTINCT FROM $2::timestamptz`,
+      [
+        id,
+        previous === null ? null : new Date(previous).toISOString(),
+        new Date(next).toISOString(),
+      ],
+    );
+  }
+
   // ─── Запуски ───────────────────────────────────────────────────────────────────────────────
 
   /** Записать событие. `null` — это событие сценарий уже получил. */
@@ -728,12 +765,19 @@ export class ScenarioStore {
   }
 
   /** Заявок с форм сайта за `[from, to)`: одна заявка в нескольких сценариях — одна. */
-  async formLeads(userId: string, from: string, to: string): Promise<number> {
+  async formLeads(
+    userId: string,
+    from: string,
+    to: string,
+    agentId: string | null = null,
+  ): Promise<number> {
     const [row] = await this.sql.query<Row>(
-      `SELECT count(DISTINCT event_key) AS count FROM scenario_runs
-        WHERE user_id = $1 AND mode = 'live' AND event_key LIKE 'form:%'
-          AND created_at >= $2::timestamptz AND created_at < $3::timestamptz`,
-      [userId, from, to],
+      `SELECT count(DISTINCT r.event_key) AS count
+         FROM scenario_runs r JOIN scenarios s ON s.id = r.scenario_id
+        WHERE r.user_id = $1 AND r.mode = 'live' AND r.event_key LIKE 'form:%'
+          AND r.created_at >= $2::timestamptz AND r.created_at < $3::timestamptz
+          AND ($4::text IS NULL OR s.agent_id = $4::text)`,
+      [userId, from, to, agentId],
     );
     return Number(row?.count ?? 0);
   }

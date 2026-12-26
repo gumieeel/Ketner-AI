@@ -115,7 +115,9 @@ import { createFormIntakeRouter, type FormRoutesDeps } from './scenario-forms.js
 import { createAgentFactsRouter } from './agent-facts.js';
 import { createScenariosRouter } from './scenarios.js';
 import { ScenarioConversations } from '../scenarios/conversations.js';
+import { dayCounts, ownerTimeZone } from '../scenarios/day-counts.js';
 import { enableScenario } from '../scenarios/enable.js';
+import { ScenarioSchedule } from '../scenarios/schedule.js';
 import { replyComposer } from '../scenarios/first-reply.js';
 import { OwnerCommands } from '../owner-commands/run.js';
 import { buildInbox } from '../builder/inbox.js';
@@ -1181,6 +1183,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     scenarios: {
       before: async (input) => conversations?.before(input) ?? [],
       after: async (input) => conversations?.after(input),
+      lead: async (lead) => conversations?.lead(lead),
     },
     learn: async (edit) => learn?.(edit),
     // Заявка: Google Таблица и шаблоны n8n — независимо, в фоне; каждый сам пишет сбои в лог.
@@ -1286,6 +1289,17 @@ export function createApiRouter(deps: ApiDeps): Router {
       ? `https://t.me/${channel.username}?start=${SITE_LEAD_START}`
       : null;
   };
+  const inboxOf = async (userId: string) => {
+    const stores = platformStores();
+    if (!stores) return null;
+    return buildInbox(userId, {
+      store: stores.builder,
+      bookings: stores.bookings ?? null,
+      followups: followupDecisions() ? (stores.followups ?? null) : null,
+      mail: mailInboxEnabledFor(userId) ? (stores.mail ?? null) : null,
+      now: new Date(),
+    });
+  };
   const scenarios = createScenarioRuntime({
     store: () => platformStores()?.scenarios ?? null,
     enabled: () => scenariosMode() !== 'off',
@@ -1312,9 +1326,9 @@ export function createApiRouter(deps: ApiDeps): Router {
       (deps.botService ?? telegramBotService).notifyScenarioDecision(userId, html, actionId),
     siteUrl,
     leadChat: (userId, agentId) => leadChatUrl(userId, agentId) !== null,
+    schedule: () => schedule,
     ...(deps.googleFetch ? { fetchImpl: deps.googleFetch } : {}),
   });
-  startScenarioSweep(scenarios);
   const actionLimitOf = (userId: string) =>
     monthlyActionLimit(activeAccountTiers.tierOf(userId), { enforced: tierEnforced() });
   const scenarioAllowed = actionAllowance({
@@ -1323,6 +1337,28 @@ export function createApiRouter(deps: ApiDeps): Router {
     claims: () => platformStores()?.counters ?? null,
     tellOwner: scenarios.tellOwner,
   });
+  const schedule = new ScenarioSchedule({
+    store: scenarios.store,
+    runner: scenarios.runner,
+    enabledFor: scenariosEnabledFor,
+    allowed: scenarioAllowed,
+    timeZoneOf: (userId, agentId) =>
+      ownerTimeZone(
+        {
+          timeZoneOf: (id) => activeGooglePrefs.timeZoneOf(id),
+          solutions: () => platformStores()?.builder ?? null,
+        },
+        userId,
+        agentId,
+      ),
+    counts: dayCounts({
+      solutions: () => platformStores()?.builder ?? null,
+      bookings: () => platformStores()?.bookings ?? null,
+      scenarios: scenarios.store,
+      inbox: inboxOf,
+    }),
+  });
+  startScenarioSweep(scenarios);
   conversations = new ScenarioConversations({
     store: scenarios.store,
     runner: scenarios.runner,
@@ -1406,17 +1442,7 @@ export function createApiRouter(deps: ApiDeps): Router {
           expected: version,
           number: activeVersion ?? currentVersion,
         }),
-      inbox: async (userId) => {
-        const stores = platformStores();
-        if (!stores) return null;
-        return buildInbox(userId, {
-          store: stores.builder,
-          bookings: stores.bookings ?? null,
-          followups: followupDecisions() ? (stores.followups ?? null) : null,
-          mail: mailInboxEnabledFor(userId) ? (stores.mail ?? null) : null,
-          now: new Date(),
-        });
-      },
+      inbox: inboxOf,
       saveBooking: async (userId, agentId, body) =>
         (await builderRuntime.worker()?.save(userId, agentId, body, 'ru')) ?? {
           ok: false,

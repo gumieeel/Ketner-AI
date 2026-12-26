@@ -14,6 +14,7 @@ import {
   type UndoResult,
 } from './actions.js';
 import { ScenarioRunner, type ActionHandlers } from './runner.js';
+import type { ScenarioSchedule } from './schedule.js';
 import type { AiAction, Scenario, ScenarioRun, ScenarioStore } from './store.js';
 
 export const SCENARIO_SWEEP_MS = 60_000;
@@ -31,6 +32,8 @@ export interface ScenarioRuntimeDeps extends ScenarioActionDeps {
   reply?: ReplyDeps;
   /** Сколько ждать итога, прежде чем ответить на нажатие. */
   decisionWaitMs?: number;
+  /** Сценарии по времени (scenarios/schedule.ts). */
+  schedule?: () => Pick<ScenarioSchedule, 'tick'>;
   /** Вопрос с кнопками «Подтвердить» и «Отклонить» в боте Ketner. */
   askInTelegram?: (userId: string, html: string, actionId: string) => Promise<unknown>;
 }
@@ -196,7 +199,10 @@ export function createScenarioRuntime(deps: ScenarioRuntimeDeps): ScenarioRuntim
     async sweep() {
       const store = deps.store();
       if (!store) return;
-      if (deps.enabled()) await runner()!.sweep();
+      if (deps.enabled()) {
+        await deps.schedule?.().tick();
+        await runner()!.sweep();
+      }
       if (now() - purgedAt < PURGE_EVERY_MS) return;
       purgedAt = now();
       await store.purge();
