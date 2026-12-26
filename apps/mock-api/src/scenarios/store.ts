@@ -475,6 +475,7 @@ export class ScenarioStore {
         RETURNING ${RUN}`,
       [this.at(), MAX_RUN_ATTEMPTS, limit],
     );
+    for (const row of rows) await this.closeWaiting(String(row.id));
     return rows.map(toRun);
   }
 
@@ -512,15 +513,26 @@ export class ScenarioStore {
     );
   }
 
+  /** Завершить запуск. Действия, которые в нём так и не начали, больше не ждут. */
   async finish(
     run: LeasedRun,
     status: RunFinal,
     errorCode: string | null = null,
   ): Promise<boolean> {
-    return this.ifLeased(
+    const finished = await this.ifLeased(
       run,
       `status = $4, error_code = $5, lease_until = NULL, finished_at = $3::timestamptz`,
       [status, errorCode],
+    );
+    if (finished) await this.closeWaiting(run.id);
+    return finished;
+  }
+
+  private async closeWaiting(runId: string): Promise<void> {
+    await this.sql.query(
+      `UPDATE ai_actions SET status = 'expired', updated_at = $2::timestamptz
+        WHERE run_id = $1 AND status = 'waiting_owner'`,
+      [runId, this.at()],
     );
   }
 
