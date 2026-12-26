@@ -375,3 +375,41 @@ test('одна заявка на разговор: последняя; все с
   await env.share('+77000000000');
   assert.deepEqual(await older(), ['waiting_customer', null], 'разговор занят');
 });
+
+test('клиент оставил контакт: сценарий запускается один раз и может спросить в этом же чате', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  await env.activate({
+    ...spec,
+    event: { type: 'lead.created' },
+    steps: [
+      spec.steps[0]!,
+      { key: 'tell', do: 'owner.notify', include: ['event.name', 'event.contact'] },
+    ],
+  });
+  const lead = {
+    id: 'lead-1',
+    ownerId: 'u-a',
+    solutionId: 'sol-a',
+    conversationId: 'conv-1',
+    name: 'Дана',
+    contact: '@dana',
+    question: '',
+  };
+  env.state.enabled = false;
+  await env.conversations.lead(lead);
+  env.state.enabled = true;
+  assert.deepEqual(
+    await env.write('Здравствуйте', true),
+    [],
+    'сценарий ждёт контакта, а не сообщения',
+  );
+  await env.conversations.lead(lead);
+  await env.conversations.lead(lead);
+  assert.deepEqual(await env.write('Хочу кухню'), ['need', 'budget']);
+  assert.equal(env.told.length, 0);
+  // Разговора нет (форма на странице до первого сообщения): спросить негде, владелец узнаёт сразу.
+  await env.conversations.lead({ ...lead, id: 'lead-2', conversationId: null });
+  assert.equal(env.told.length, 1);
+  assert.ok(Object.values(env.told[0]!).includes('@dana'));
+});

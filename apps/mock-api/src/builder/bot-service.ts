@@ -182,8 +182,8 @@ export interface BotServiceDeps {
   facts?: FactSourceOf;
   /** Владелец исправил черновик или ответил сам: что запомнить (knowledge/learn.ts); не бросает. */
   learn?: (edit: OwnerEdit) => Promise<void>;
-  /** Сценарии в разговоре; оба вызова не бросают. */
-  scenarios?: Pick<ScenarioConversations, 'before' | 'after'>;
+  /** Сценарии в разговоре; вызовы не бросают. */
+  scenarios?: Pick<ScenarioConversations, 'before' | 'after' | 'lead'>;
   /**
    * Шаг «заявка → менеджер» (builder/lead-notify.ts): письмо и Telegram владельцу о новой заявке
    * по настройке бота. Сбой канала заявку не теряет.
@@ -2187,6 +2187,7 @@ export class BotService {
     void this.deps.onLeadCreated?.(lead).catch((error: unknown) => {
       console.error(`[bot] заявка ${lead.id}: запись в таблицу не начата`, error);
     });
+    void this.deps.scenarios?.lead(lead);
     // Шаг «заявка → менеджер» — в фоне: заявка уже сохранена, посетитель не ждёт почту и Telegram
     // (таймаут Telegram — до 15 с). Итог каждого канала — строка в логе (builder/lead-notify.ts).
     const owner = this.deps.owner(solution.ownerId);
