@@ -5,6 +5,7 @@ import express from 'express';
 import { PostgresBuilderStore } from '../builder/store.js';
 import { runMigrations } from '../db/migrate.js';
 import { MIGRATIONS } from '../db/migration-list.js';
+import { createBitrix24Store } from '../bitrix24/store.js';
 import type { ConnectionId } from '../scenarios/catalog.js';
 import type { ScenarioSpec } from '../scenarios/format.js';
 import { createScenarioRuntime } from '../scenarios/runtime.js';
@@ -79,7 +80,10 @@ async function setup(t: test.TestContext) {
       log: () => undefined,
     },
     fetchImpl: google.fetchImpl,
-    crm: { access: async () => 'disconnected' },
+    crm: {
+      amocrm: { access: async () => 'disconnected' },
+      bitrix24: { store: createBitrix24Store({ secret: 'x'.repeat(32) }), enabledFor: () => false },
+    },
   });
   const connected: Partial<Record<ConnectionId, (userId: string) => boolean>> = {
     google_sheet: () => state.sheet,

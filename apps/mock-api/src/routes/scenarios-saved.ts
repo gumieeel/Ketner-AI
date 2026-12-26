@@ -249,10 +249,12 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
     on(async (request, response, store) => {
       const userId = request.user!.id;
       const undone = await deps.runtime.undo(userId, id(request));
-      const deal =
+      const action =
         undone.result === 'changed' || undone.result === 'failed'
-          ? (await store.action(userId, id(request)))?.action === 'record.create_external'
-          : false;
+          ? await store.action(userId, id(request))
+          : null;
+      const deal = action?.action === 'record.create_external';
+      const crm = action?.details.crm === 'bitrix24' ? 'Bitrix24' : 'amoCRM';
       switch (undone.result) {
         case 'undone': {
           const action = await store.action(userId, id(request));
@@ -267,7 +269,7 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
             409,
             deal ? 'deal_changed' : 'row_changed',
             deal
-              ? 'Сделку уже изменили, поэтому мы её не трогаем. Закройте её в amoCRM сами.'
+              ? `Сделку уже изменили, поэтому мы её не трогаем. Закройте её в ${crm} сами.`
               : 'Вы изменили эту строку, поэтому мы её не трогаем. Удалите её в таблице сами.',
             { url: undone.url },
           );
@@ -277,7 +279,7 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
             502,
             'undo_failed',
             deal
-              ? 'amoCRM сейчас недоступна. Проверьте подключение и попробуйте ещё раз.'
+              ? `Нет связи с ${crm}. Проверьте подключение и попробуйте ещё раз.`
               : 'Таблица сейчас недоступна. Проверьте подключение Google и попробуйте ещё раз.',
           );
       }

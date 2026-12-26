@@ -11,7 +11,7 @@
 import { newDraftId } from '../builder/draft-mode.js';
 import type { SqlRunner } from '../code/postgres-driver.js';
 import { openToken, sealToken } from '../platform/token-crypto.js';
-import type { Bitrix24Webhook } from './api.js';
+import type { Bitrix24ErrorCode, Bitrix24Webhook } from './api.js';
 
 export type Bitrix24Status = 'connected' | 'reconnect_required' | 'disconnected';
 
@@ -40,12 +40,24 @@ export interface Bitrix24Store {
   webhookOf(userId: string): Bitrix24Webhook | undefined;
   /** Подключить проверенную ссылку или заменить прежнюю. */
   connect(userId: string, webhook: Bitrix24Webhook): Promise<Bitrix24Connection>;
+  /**
+   * Чем кончился запрос по этой ссылке: `null` — удачно. Ссылка больше не принимается — нужна новая. Если
+   * владелец тем временем подключил другую, прежний сбой её не касается.
+   */
+  noted(userId: string, webhook: Bitrix24Webhook, failure: Bitrix24ErrorCode | null): Promise<void>;
   /** Стирает ссылку. `false` — подключения нет. */
   disconnect(userId: string): Promise<boolean>;
   /** Аккаунт удалён: строки в базе удаляет bitrix24/erasure.ts. */
   forget(userId: string): void;
   attach(rows: StoredBitrix24Connection[], driver: Bitrix24DbDriver): void;
 }
+
+/** Помогут только новая ссылка (`true`) или тариф Bitrix24; остальные сбои пройдут сами. */
+const LASTING: Partial<Record<Bitrix24ErrorCode, boolean>> = {
+  unauthorized: true,
+  no_scope: true,
+  no_plan: false,
+};
 
 export function createBitrix24Store(options: { secret: string; now?: () => Date }): Bitrix24Store {
   const now = () => (options.now?.() ?? new Date()).toISOString();
@@ -63,19 +75,21 @@ export function createBitrix24Store(options: { secret: string; now?: () => Date 
     return view(row);
   };
 
+  const webhookOf = (userId: string): Bitrix24Webhook | undefined => {
+    const row = active(userId);
+    if (row?.status !== 'connected' || !row.webhookEnc) return undefined;
+    const [id, code] =
+      openToken(row.webhookEnc, options.secret, 'bitrix24-webhook')?.split('/') ?? [];
+    return id && code ? { host: row.host, userId: id, code } : undefined;
+  };
+
   return {
     durable: () => driver !== null,
     activeOf(userId) {
       const row = active(userId);
       return row && view(row);
     },
-    webhookOf(userId) {
-      const row = active(userId);
-      if (row?.status !== 'connected' || !row.webhookEnc) return undefined;
-      const [id, code] =
-        openToken(row.webhookEnc, options.secret, 'bitrix24-webhook')?.split('/') ?? [];
-      return id && code ? { host: row.host, userId: id, code } : undefined;
-    },
+    webhookOf,
     connect: (userId, webhook) =>
       write({
         id: rows.get(userId)?.id ?? `bx${newDraftId().slice(2)}`,
@@ -90,6 +104,20 @@ export function createBitrix24Store(options: { secret: string; now?: () => Date 
           'bitrix24-webhook',
         ),
       }),
+    async noted(userId, webhook, failure) {
+      const row = active(userId);
+      const current = webhookOf(userId);
+      if (!row || current?.host !== webhook.host || current.code !== webhook.code) return;
+      const lasting = failure === null ? undefined : LASTING[failure];
+      if (failure !== null && lasting === undefined) return;
+      if (row.lastErrorCode === failure) return;
+      await write({
+        ...row,
+        status: lasting ? 'reconnect_required' : 'connected',
+        lastErrorCode: failure,
+        ...(failure === null ? { lastOkAt: now() } : {}),
+      });
+    },
     async disconnect(userId) {
       const row = active(userId);
       if (!row) return false;

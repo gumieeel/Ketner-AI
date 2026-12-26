@@ -90,6 +90,7 @@ function noteOf({ note, lead }: DealStep): string {
 export function createDealHandler(deps: DealDeps): ActionHandler<'record.create_external'> {
   const now = () => deps.now?.() ?? Date.now();
   const details = (step: DealStep) => ({
+    crm: 'amocrm',
     title: step.title,
     // Сумма в amoCRM — целое число.
     amount: step.amount === null ? null : Math.round(step.amount),
