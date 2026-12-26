@@ -618,6 +618,27 @@ export class TelegramBotService implements TelegramPaymentsPort {
     if (sent === null) throw new Error('Telegram не принял сообщение');
   }
 
+  /** «Запомнить?» (docs/CORE_V3.md, раздел 4): `bf:y:<id>`, 31 байт. `html` уже экранирован. */
+  async notifyFactProposal(
+    userId: string,
+    html: string,
+    factId: string,
+    { remember, link }: { remember: boolean; link: { text: string; url: string } },
+  ): Promise<void> {
+    const chatId = this.deps.userStore.findById(userId)?.telegramChatId;
+    if (!chatId) throw new Error('Telegram не привязан');
+    const no = { text: 'Нет', callback_data: `bf:n:${factId}` };
+    // Кнопка-ссылка только на https: localhost Telegram не принимает.
+    const open = /^https:\/\//.test(link.url) ? [link] : [];
+    const rows = remember
+      ? [[{ text: '✅ Запомнить', callback_data: `bf:y:${factId}` }, no], open]
+      : [open, [no]];
+    const sent = await this.sendMessage(chatId, html, {
+      reply_markup: { inline_keyboard: rows.filter((row) => row.length > 0) },
+    });
+    if (sent === null) throw new Error('Telegram не принял сообщение');
+  }
+
   /** Действие сценария ждёт согласия (docs/CORE_V3.md, 2.5): `ac:y:<id>`. `html` уже экранирован. */
   async notifyScenarioDecision(userId: string, html: string, actionId: string): Promise<void> {
     await this.askOwner(userId, html, 'ac', actionId);
@@ -831,6 +852,13 @@ export class TelegramBotService implements TelegramPaymentsPort {
   private bookingDecisions: DecisionPort | null = null;
   /** Решения по действиям сценариев (кнопки `ac:`). */
   private scenarioDecisions: DecisionPort | null = null;
+
+  /** «Запомнить» и «Нет» (кнопки `bf:`). */
+  private factDecisions: DecisionPort | null = null;
+
+  attachFactDecisions(port: DecisionPort): void {
+    this.factDecisions = port;
+  }
 
   attachScenarioDecisions(port: DecisionPort): void {
     this.scenarioDecisions = port;
@@ -1539,7 +1567,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
     if (data.startsWith('auth:')) return this.handleAuthDecision(cb, chatId, data);
     if (data.startsWith('rf:')) return this.handleRefundDecision(cb, chatId, data);
     if (data.startsWith('rp:')) return this.handleResetPlanDecision(cb, chatId, data);
-    if (data.startsWith('bk:') || data.startsWith('ac:')) {
+    if (/^(bk|ac|bf):/.test(data)) {
       return this.handleOwnerDecision(cb, chatId, data);
     }
     if (data.startsWith('dr:')) return this.handleDraftDecision(cb, chatId, data);
@@ -1581,7 +1609,11 @@ export class TelegramBotService implements TelegramPaymentsPort {
   ): Promise<{ handled: boolean; action?: string }> {
     const [prefix, decision, id] = data.split(':');
     const [port, name] =
-      prefix === 'ac' ? [this.scenarioDecisions, 'scenario'] : [this.bookingDecisions, 'booking'];
+      prefix === 'ac'
+        ? [this.scenarioDecisions, 'scenario']
+        : prefix === 'bf'
+          ? [this.factDecisions, 'fact']
+          : [this.bookingDecisions, 'booking'];
     const user = this.resolveUser(chatId);
     if (!user) {
       await this.answerCallbackQuery(cb.id, 'Этот Telegram не привязан к аккаунту', true);
@@ -1590,9 +1622,9 @@ export class TelegramBotService implements TelegramPaymentsPort {
     if (!port || !id || (decision !== 'y' && decision !== 'n')) {
       await this.answerCallbackQuery(
         cb.id,
-        prefix === 'ac'
-          ? 'Сейчас решить нельзя — откройте кабинет'
-          : 'Сейчас решить нельзя — откройте «Записи» в кабинете',
+        prefix === 'bk'
+          ? 'Сейчас решить нельзя — откройте «Записи» в кабинете'
+          : 'Сейчас решить нельзя — откройте кабинет',
         true,
       );
       return { handled: true, action: `${name}_unavailable` };

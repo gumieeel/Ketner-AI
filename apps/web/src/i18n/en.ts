@@ -4110,6 +4110,11 @@ export const en: Record<TranslationKey, string> = {
   'knowledge.settings': 'Also known from the settings',
   'knowledge.settings.hint':
     'Where this differs from the lines above, the agent trusts the lines above.',
+  'knowledge.settings.price':
+    'This price comes from the booking settings: change it there, or the agent will book at the old one.',
+  'knowledge.settings.schedule':
+    'Days and hours come from the booking settings: change them there, or the agent will offer the old times.',
+  'knowledge.settings.booking': 'Open the booking settings',
   'knowledge.settings.open': 'Edit in the settings',
   'knowledge.link': 'Prices, terms and rules in plain phrases',
   'knowledge.link.waiting': 'Waiting for your decision: {count}',

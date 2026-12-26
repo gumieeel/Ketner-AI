@@ -4077,6 +4077,11 @@ export const ru = {
   'knowledge.source.manual': 'вы добавили сами',
   'knowledge.settings': 'Ещё агент знает из настроек',
   'knowledge.settings.hint': 'Если здесь сказано иначе, чем выше, агент верит тому, что выше.',
+  'knowledge.settings.price':
+    'Это цена из настроек записи: поправьте её там, иначе агент запишет по старой.',
+  'knowledge.settings.schedule':
+    'За днями и часами следят настройки записи: поправьте их там, иначе агент предложит прежнее время.',
+  'knowledge.settings.booking': 'Открыть настройки записи',
   'knowledge.settings.open': 'Изменить в настройках',
   'knowledge.link': 'Цены, условия и правила простыми фразами',
   'knowledge.link.waiting': 'Ждут вашего решения: {count}',

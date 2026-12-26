@@ -13,6 +13,7 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { BuilderStore } from '../builder/store.js';
+import type { Solution } from '../builder/types.js';
 import {
   ACTIVE_FACTS_MAX,
   FACT_MAX,
@@ -20,6 +21,7 @@ import {
   type FactChange,
   type FactStore,
 } from '../knowledge/facts.js';
+import { settingsHint } from '../knowledge/learn.js';
 import { requireAuth } from '../middleware/auth.js';
 import { sendError } from '../middleware/errors.js';
 import { RateLimiter } from '../middleware/rate-limit.js';
@@ -64,7 +66,13 @@ export function createAgentFactsRouter(deps: AgentFactsDeps): Router {
   };
 
   type Handler = (
-    context: { store: FactStore; userId: string; agentId: string; factId: string },
+    context: {
+      store: FactStore;
+      userId: string;
+      agent: Solution;
+      agentId: string;
+      factId: string;
+    },
     request: Request,
     response: Response,
   ) => Promise<void>;
@@ -78,14 +86,13 @@ export function createAgentFactsRouter(deps: AgentFactsDeps): Router {
         const message = 'Эта страница пока недоступна.';
         return sendError(response, 503, 'feature_unavailable', message);
       }
-      if ((await solutions.getSolution(userId, agentId))?.type !== 'customer_bot') {
-        return missing(response);
-      }
+      const agent = await solutions.getSolution(userId, agentId);
+      if (agent?.type !== 'customer_bot') return missing(response);
       if (request.method !== 'GET' && changes.hit(userId)) {
         return sendError(response, 429, 'rate_limited', 'Слишком часто. Подождите минуту.');
       }
       const factId = String(request.params.factId);
-      await run({ store, userId, agentId, factId }, request, response);
+      await run({ store, userId, agent, agentId, factId }, request, response);
     };
     handle().catch(next);
   };
@@ -93,8 +100,13 @@ export function createAgentFactsRouter(deps: AgentFactsDeps): Router {
   router.get(
     base,
     requireAuth,
-    on(async ({ store, userId, agentId }, _request, response) => {
-      response.json({ facts: await store.list(userId, agentId), limit: ACTIVE_FACTS_MAX });
+    on(async ({ store, userId, agent }, _request, response) => {
+      const facts = await store.list(userId, agent.id);
+      response.json({
+        // `settings` — за этим следят настройки записи: одного факта мало.
+        facts: facts.map((fact) => ({ ...fact, settings: settingsHint(fact.text, agent.bot) })),
+        limit: ACTIVE_FACTS_MAX,
+      });
     }),
   );
   router.post(
