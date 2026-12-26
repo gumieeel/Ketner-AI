@@ -3291,6 +3291,35 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.booking.remindersHint':
     'Ketner sends the customer one reminder the day before, in the channel where they booked: always in Telegram, in WhatsApp if the customer wrote within the last day. In your personal Telegram the agent sends it when it replies on its own and the customer wrote within the last day; otherwise the text comes to you in the Ketner bot. There are no reminders on the website. Applies to bookings confirmed after you turn it on.',
   'builder.bot.booking.reminderHour': 'Reminder time',
+  'builder.bot.booking.system.title': 'Booking in Altegio',
+  'builder.bot.booking.system.connected': 'connected',
+  'builder.bot.booking.system.attention': 'needs your attention',
+  'builder.bot.booking.system.lead':
+    'Do you keep bookings in Altegio? Connect your online booking form so the agent takes services and free times from there.',
+  'builder.bot.booking.system.step1':
+    'In Altegio, open “Online booking” and create a separate form for the agent, so its bookings are easy to tell apart.',
+  'builder.bot.booking.system.step2':
+    'In that form’s settings, open the “API key” tab, create a key and copy it.',
+  'builder.bot.booking.system.step3':
+    'Copy the link to the same form, then paste the key and the link here.',
+  'builder.bot.booking.system.key': 'Form key',
+  'builder.bot.booking.system.form': 'Link to the form',
+  'builder.bot.booking.system.connect': 'Connect Altegio',
+  'builder.bot.booking.system.replace': 'Change the key or form',
+  'builder.bot.booking.system.disconnect': 'Disconnect Altegio',
+  'builder.bot.booking.system.cancel': 'Cancel',
+  'builder.bot.booking.system.formAt': 'Form {form}',
+  'builder.bot.booking.system.found': 'Services: {services}, team members: {staff}.',
+  'builder.bot.booking.system.later':
+    'The key works. For now the agent books by the schedule below and in Google Calendar: booking in Altegio is still being prepared.',
+  'builder.bot.booking.system.broken':
+    'Altegio no longer accepts the key: it was reissued or deleted. Paste a new one.',
+  'builder.bot.booking.system.closed':
+    'Connecting Altegio is not available to your account right now. You can still disconnect it.',
+  'builder.bot.booking.system.phoneConfirmation':
+    'This form confirms phone numbers with an SMS code. The agent will not send such a code: it will give the customer a link to the form. To let the agent book, turn the confirmation off in its form.',
+  'builder.bot.booking.system.confirm':
+    'Ketner will erase the key. Bookings stay in Altegio, but the agent will not be able to move or cancel them.',
   'builder.bot.booking.catalog.title': 'Prices and stock',
   'builder.bot.booking.catalog.lead':
     'The agent will quote prices and stock from your Google Sheet — only what it says, with the time it was read. Discounts and bargaining are passed to you. Ketner gets access only to the chosen file and only reads it; the sheet is re-read every 5 minutes.',

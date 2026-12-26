@@ -28,6 +28,7 @@ import type { Language } from '@/features/preferences/preferences-store';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
+import { BookingSystemCard } from './booking-system-card';
 import { CatalogBlock } from './catalog-block';
 import { EmptyState } from './empty-state';
 
@@ -110,6 +111,7 @@ export function BookingSection({
         error={listError}
         onChanged={reload}
       />
+      <BookingSystemCard agentId={id} />
       {view.available ? (
         <>
           <WorkerForm id={id} view={view} onSaved={(next) => setView(next)} />
