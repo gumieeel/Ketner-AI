@@ -16,7 +16,8 @@ export type OpsSignalKind =
   | 'model_spend'
   | 'canary'
   | 'payments'
-  | 'mailboxes';
+  | 'mailboxes'
+  | 'models';
 
 export interface OpsSignal {
   kind: OpsSignalKind;

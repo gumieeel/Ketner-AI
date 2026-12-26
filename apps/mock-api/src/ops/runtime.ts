@@ -7,6 +7,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { SqlRunner } from '../code/postgres-driver.js';
 import { canaryRunner } from './canary.js';
+import type { ModelHealth } from './models.js';
 import { OpsMonitor, type ModelSpend } from './monitor.js';
 
 export const opsMonitor = new OpsMonitor();
@@ -14,6 +15,8 @@ export const opsMonitor = new OpsMonitor();
 export const OPS_SWEEP_MS = 5 * 60_000;
 /** Остаток OpenRouter — раз в 30 минут (каждая шестая проверка). */
 const BALANCE_EVERY = 6;
+/** Модели у OpenRouter — раз в 6 часов. */
+const MODELS_EVERY = 72;
 /** Ящик не читается столько — пора вмешаться. */
 const MAILBOX_SILENT_MS = 24 * 60 * 60_000;
 const FETCH_TIMEOUT_MS = 10_000;
@@ -105,6 +108,8 @@ export interface OpsSweepDeps {
    * `free` — пул аккаунтов без тарифа, если он включён.
    */
   modelSpend?: () => ModelSpend | null;
+  /** Все ли модели каталога есть у OpenRouter (`null` — не узнать). */
+  models?: () => Promise<ModelHealth | null>;
   /** Коды сбоев ящиков, которые не читаются с этого времени (`null` — почта выключена). */
   unreadMailboxes?: (since: string) => Promise<Array<string | null> | null>;
   now?: () => number;
@@ -139,6 +144,9 @@ export async function runOpsSweep(deps: OpsSweepDeps, tick: number): Promise<voi
   }
   if (tick % BALANCE_EVERY === 0) {
     await step('OpenRouter', async () => monitor.balance(await deps.serviceKeyRemaining()));
+  }
+  if (deps.models && tick % MODELS_EVERY === 0) {
+    await step('модели', async () => monitor.models(await deps.models!()));
   }
 }
 

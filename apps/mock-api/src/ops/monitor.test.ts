@@ -404,6 +404,38 @@ test('почта: ящики молчат больше суток — раз в 
   assert.ok(!h.sent[0]!.includes('<b>timeout'), 'код экранирован');
 });
 
+test('модели: пропавшие — оповещение раз в сутки, скорое отключение — раз в неделю', async () => {
+  const h = harness();
+  await h.monitor.models(null);
+  assert.equal(statusOf(h.monitor, 'models').state, 'unknown');
+  await h.monitor.models({ gone: [], expiring: [], checked: 27 });
+  assert.equal(statusOf(h.monitor, 'models').state, 'ok');
+  assert.equal(h.sent.length, 0);
+  const health = { gone: ['a/dead:free'], expiring: ['b/soon — 2027-01-28'], checked: 27 };
+  await h.monitor.models(health);
+  await h.monitor.models(health);
+  assert.equal(statusOf(h.monitor, 'models').state, 'alert');
+  assert.equal(h.sent.length, 2);
+  assert.match(h.sent[0]!, /отключил модели: a\/dead:free/);
+  assert.match(h.sent[1]!, /скоро отключит модели: b\/soon — 2027-01-28/);
+});
+
+test('фоновая проверка: модели — в первом проходе и раз в 6 часов', async () => {
+  let checks = 0;
+  const deps = {
+    monitor: harness().monitor,
+    sql: () => null,
+    n8nHealthy: async () => null,
+    serviceKeyRemaining: async () => null,
+    models: async () => {
+      checks += 1;
+      return null;
+    },
+  };
+  for (let tick = 0; tick < 73; tick += 1) await runOpsSweep(deps, tick);
+  assert.equal(checks, 2);
+});
+
 test('deliveryFailuresSince: окончательные сбои доставок за час по видам (Postgres)', async (t) => {
   const sql = await openTestSql();
   if (!sql) {
