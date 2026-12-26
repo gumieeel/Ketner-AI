@@ -221,6 +221,8 @@ npm run eval:discovery -- --configs new --limit-usd 2 --out <папка>
   правке `scenarios/ask.ts`;
 - ИИ учится на правках: `npm run eval:learn -- --limit-usd 0.03`; оценивает код, судьи нет; прогонять при
   правке `knowledge/learn.ts`. Половина набора — то, что запоминать нельзя;
+- поручения владельца: `npm run eval:commands -- --limit-usd 0.05`; оценивает код, судьи нет; прогонять
+  при правке `owner-commands/parse.ts`;
 - первый ответ на заявку: `npm run eval:first-reply -- --limit-usd 0.1 --out <папка>`; прогонять при
   правке `scenarios/first-reply.ts`;
 - «личное»: `npm run eval:personal -- --limit-usd 0.05 --out <папка>`; по отложенной части — только

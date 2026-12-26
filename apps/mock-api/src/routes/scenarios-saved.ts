@@ -19,11 +19,11 @@ import { z } from 'zod';
 import { sendError } from '../middleware/errors.js';
 import { undoable } from '../scenarios/actions.js';
 import { REQUEST_CHARS, withOwnerApproval } from '../scenarios/build.js';
-import { EVENTS, type ConnectionId } from '../scenarios/catalog.js';
+import { EVENTS } from '../scenarios/catalog.js';
 import { describeScenario } from '../scenarios/describe.js';
 import { parseScenario, requiredConnections, type ScenarioSpec } from '../scenarios/format.js';
+import { enableScenario, scenarioBlockers, type EnableDeps } from '../scenarios/enable.js';
 import { collectFields } from '../scenarios/plan.js';
-import { unsupportedSteps } from '../scenarios/runner.js';
 import type { ScenarioRuntime } from '../scenarios/runtime.js';
 import {
   isPermitted,
@@ -41,18 +41,9 @@ export const TRIALS_PER_DAY = 10;
 const TRIAL_WAIT_MS = 45_000;
 const JOURNAL_PAGE = 50;
 
-/** Подключение проверяется для аккаунта, а форма сайта — ещё и для агента. */
-export type ConnectionCheck = (userId: string, agentId: string) => boolean | Promise<boolean>;
-
-export interface SavedScenariosDeps {
+export interface SavedScenariosDeps extends EnableDeps {
   runtime: ScenarioRuntime;
   agentExists: (userId: string, agentId: string) => Promise<boolean>;
-  /** Подключено ли. Подключения нет в списке — сценарии с ним работать ещё не умеют. */
-  connected: Partial<Record<ConnectionId, ConnectionCheck>>;
-  /** Подключение открыто не всем (amoCRM — пилот). Нет функции — открыто. */
-  openTo?: (userId: string, connection: ConnectionId) => boolean;
-  /** Сколько сценариев может работать у аккаунта. */
-  limitOf: (userId: string) => number;
   /** Сколько действий входит в месяц; `null` — предела нет. */
   actionLimitOf: (userId: string) => number | null;
   trialWaitMs?: number;
@@ -135,22 +126,6 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
     sendError(response, 409, 'scenario_changed', 'Сценарий уже изменили. Обновите страницу.');
   const id = (request: Request) => String(request.params.id);
 
-  /** Чего не хватает версии, чтобы работать. */
-  const blockers = async ({ userId, agentId }: Scenario, spec: ScenarioSpec) => {
-    const needed = requiredConnections(spec);
-    const connect: ConnectionId[] = [];
-    const open = (item: ConnectionId) =>
-      deps.connected[item] !== undefined && (deps.openTo?.(userId, item) ?? true);
-    for (const item of needed.filter(open)) {
-      const check = deps.connected[item];
-      if (check && !(await check(userId, agentId))) connect.push(item);
-    }
-    return {
-      unsupportedSteps: unsupportedSteps(spec, deps.runtime.handlers),
-      unsupportedConnections: needed.filter((item) => !open(item)),
-      connect,
-    };
-  };
   const detail = async (
     scenario: Scenario,
     version: ScenarioVersion | null,
@@ -162,7 +137,7 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
       request: version.request,
       trialPassed: version.trialPassedAt !== null,
       ...scenarioView(version.spec, language),
-      blockers: await blockers(scenario, version.spec),
+      blockers: await scenarioBlockers(deps, scenario, version.spec),
     },
   });
 
@@ -359,7 +334,7 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
       const scenario = await store.get(userId, id(request));
       const version = scenario && (await store.versionOf(userId, scenario.id, body.data.number));
       if (!scenario || !version) return missing(response);
-      const missingParts = await blockers(scenario, version.spec);
+      const missingParts = await scenarioBlockers(deps, scenario, version.spec);
       if (missingParts.unsupportedSteps.length > 0) {
         return sendError(
           response,
@@ -423,49 +398,16 @@ export function addSavedScenarioRoutes(router: Router, deps: SavedScenariosDeps)
       const userId = request.user!.id;
       const body = enableSchema.safeParse(request.body);
       if (!body.success) return invalid(response);
-      const scenario = await store.get(userId, id(request));
-      const version = scenario && (await store.versionOf(userId, scenario.id, body.data.number));
-      if (!scenario || !version) return missing(response);
-      const {
-        unsupportedSteps: steps,
-        unsupportedConnections,
-        connect,
-      } = await blockers(scenario, version.spec);
-      if (steps.length > 0 || unsupportedConnections.length > 0) {
-        return sendError(
-          response,
-          409,
-          'not_supported_yet',
-          'Этот сценарий Ketner пока не умеет выполнять полностью.',
-          { unsupportedSteps: steps, unsupportedConnections },
-        );
+      const { version: expected, number } = body.data;
+      const result = await enableScenario(deps, store, userId, id(request), { expected, number });
+      if (result.ok) {
+        response.json({ scenario: summary(result.scenario) });
+        return;
       }
-      if (connect.length > 0) {
-        return sendError(response, 409, 'connection_required', 'Сначала подключите сервисы.', {
-          connect,
-        });
-      }
-      if (version.trialPassedAt === null) {
-        return sendError(response, 409, 'trial_required', 'Сначала проверьте сценарий на примере.');
-      }
-      const limit = deps.limitOf(userId);
-      const others = (await store.list(userId)).filter(
-        (item) => item.status === 'active' && item.id !== scenario.id,
-      );
-      if (others.length >= limit) {
-        return sendError(
-          response,
-          402,
-          'scenario_limit',
-          limit === 0
-            ? 'Чтобы включить сценарий, выберите тариф.'
-            : `Одновременно может работать сценариев: ${limit}. Поставьте другой на паузу или смените тариф.`,
-          { limit },
-        );
-      }
-      const enabled = await store.enable(userId, scenario.id, body.data.version, version.number);
-      if (!enabled) return outdated(response);
-      response.json({ scenario: summary(enabled) });
+      if (result.code === 'not_found') return missing(response);
+      if (result.code === 'scenario_changed') return outdated(response);
+      const status = result.code === 'scenario_limit' ? 402 : 409;
+      sendError(response, status, result.code, result.message, result.details);
     }),
   );
 

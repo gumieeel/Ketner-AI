@@ -1,3 +1,4 @@
+import { COMMAND_PREFIX, type CommandReply, type OwnerCommands } from '../owner-commands/run.js';
 import { productSwitch } from '../product-switches.js';
 import { config } from '../config.js';
 import { LEGACY_PLANS, PLANS } from '../routes/billing.js';
@@ -136,6 +137,8 @@ export interface TelegramUpdate extends TelegramBusinessUpdate {
     sticker?: { file_id: string };
     date: number;
     reply_to_message?: { message_id: number; from?: TelegramFrom; text?: string; caption?: string };
+    /** Переслано: слова чужие, поручением не считаются. */
+    forward_origin?: unknown;
     successful_payment?: SuccessfulPayment;
     refunded_payment?: {
       currency: string;
@@ -860,6 +863,13 @@ export class TelegramBotService implements TelegramPaymentsPort {
     this.factDecisions = port;
   }
 
+  /** Поручения владельца текстом и их кнопки `cm:` (owner-commands/run.ts). */
+  private ownerCommands: Pick<OwnerCommands, 'text' | 'button'> | null = null;
+
+  attachOwnerCommands(port: NonNullable<TelegramBotService['ownerCommands']>): void {
+    this.ownerCommands = port;
+  }
+
   attachScenarioDecisions(port: DecisionPort): void {
     this.scenarioDecisions = port;
   }
@@ -1545,6 +1555,23 @@ export class TelegramBotService implements TelegramPaymentsPort {
       return { handled: true, action: 'draft_edit_hint' };
     }
 
+    const commander = this.ownerCommands && this.resolveUser(chatId);
+    if (commander && text && !command.startsWith('/')) {
+      if (msg.forward_origin) {
+        await this.sendMessage(
+          chatId,
+          'Пересланное не выполняю. Напишите поручение своими словами.',
+        );
+        return { handled: true, action: 'command_forwarded' };
+      }
+      void this.callApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+      const reply = await this.ownerCommands!.text(commander.id, text);
+      if (reply) {
+        await this.sendCommandReply(chatId, reply);
+        return { handled: true, action: 'command' };
+      }
+    }
+
     await this.sendMessage(
       chatId,
       'Всё управление — в кабинете: кредиты, оплата, возвраты и вход на сайт.',
@@ -1553,6 +1580,35 @@ export class TelegramBotService implements TelegramPaymentsPort {
       },
     );
     return { handled: true, action: 'fallback' };
+  }
+
+  private async sendCommandReply(chatId: number | string, reply: CommandReply): Promise<void> {
+    await this.sendMessage(chatId, reply.html, {
+      ...(reply.buttons.length > 0 ? { reply_markup: { inline_keyboard: reply.buttons } } : {}),
+    });
+  }
+
+  /** Кнопка поручения: решает аккаунт, привязанный к этому чату. Ответ — новым сообщением. */
+  private async handleCommandButton(
+    cb: NonNullable<TelegramUpdate['callback_query']>,
+    chatId: number | string,
+    data: string,
+  ): Promise<{ handled: boolean; action?: string }> {
+    const user = this.resolveUser(chatId);
+    if (!user) {
+      await this.answerCallbackQuery(cb.id, 'Этот Telegram не привязан к аккаунту', true);
+      return { handled: true, action: 'command_unlinked' };
+    }
+    const reply = await Promise.resolve(this.ownerCommands?.button(user.id, data)).catch(
+      () => undefined,
+    );
+    if (!reply) {
+      await this.answerCallbackQuery(cb.id, 'Не получилось — попробуйте в кабинете', true);
+      return { handled: true, action: 'command_failed' };
+    }
+    await this.answerCallbackQuery(cb.id);
+    await this.sendCommandReply(chatId, reply);
+    return { handled: true, action: 'command_button' };
   }
 
   private async handleCallback(
@@ -1570,6 +1626,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
     if (/^(bk|ac|bf):/.test(data)) {
       return this.handleOwnerDecision(cb, chatId, data);
     }
+    if (data.startsWith(COMMAND_PREFIX)) return this.handleCommandButton(cb, chatId, data);
     if (data.startsWith('dr:')) return this.handleDraftDecision(cb, chatId, data);
     if (data.startsWith(FOLLOWUP_CALLBACK)) return this.handleFollowup(cb, chatId, data);
     if (data.startsWith(BUSINESS_AGENT_CALLBACK)) return this.handleBusinessAgent(cb, chatId, data);

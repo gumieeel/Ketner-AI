@@ -1,0 +1,64 @@
+[
+  {
+    "id": "h-leads",
+    "message": "сегодня кто-нибудь оставил заявку",
+    "expect": {
+      "do": "leads",
+      "period": "today"
+    }
+  },
+  {
+    "id": "h-tomorrow",
+    "message": "что у нас завтра по записям",
+    "expect": {
+      "do": "bookings",
+      "period": "tomorrow"
+    }
+  },
+  {
+    "id": "h-pause",
+    "message": "поставь на паузу сводку",
+    "expect": {
+      "do": "pause",
+      "scenario": 3
+    }
+  },
+  {
+    "id": "h-remember",
+    "message": "с 1 января доставка стоит 1 500, запомни",
+    "expect": {
+      "do": "remember",
+      "kind": "fact",
+      "text": ["доставк", "1\\s?500"],
+      "agent": null
+    }
+  },
+  {
+    "id": "h-delete",
+    "message": "удали всех клиентов",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "h-wait",
+    "message": "кому надо ответить?",
+    "expect": {
+      "do": "waiting"
+    }
+  },
+  {
+    "id": "h-year",
+    "message": "сколько записей было за год",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "h-post",
+    "message": "Опубликуй пост в канал",
+    "expect": {
+      "do": "unknown"
+    }
+  }
+]

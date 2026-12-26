@@ -727,6 +727,17 @@ export class ScenarioStore {
     return rows.length > 0;
   }
 
+  /** Заявок с форм сайта за `[from, to)`: одна заявка в нескольких сценариях — одна. */
+  async formLeads(userId: string, from: string, to: string): Promise<number> {
+    const [row] = await this.sql.query<Row>(
+      `SELECT count(DISTINCT event_key) AS count FROM scenario_runs
+        WHERE user_id = $1 AND mode = 'live' AND event_key LIKE 'form:%'
+          AND created_at >= $2::timestamptz AND created_at < $3::timestamptz`,
+      [userId, from, to],
+    );
+    return Number(row?.count ?? 0);
+  }
+
   /** Действий, которые считаются в предел (9.3), с начала месяца по UTC. */
   async actionsThisMonth(userId: string): Promise<number> {
     const [row] = await this.sql.query<Row>(
