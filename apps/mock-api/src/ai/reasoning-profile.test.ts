@@ -7,6 +7,7 @@ import {
   profileEffort,
   toProviderReasoning,
 } from './reasoning-policy.js';
+import { modelRegistry } from './model-registry.js';
 import { MODELS } from './models.js';
 
 const STD = { standard: 'medium', max: 'xhigh' } as const;
@@ -62,9 +63,8 @@ test('каталог /api/meta отдаёт профиль размышлени�
     standard: 'medium',
     max: 'xhigh',
   });
-  assert.equal(
-    MODELS.some((m) => m.id === 'gemini-3.8-flash'),
-    false,
-    'Gemini 3.8 Flash теперь только запасная',
-  );
+  // Gemini 3.7 Flash отключают 28.01.2027: в списке — 3.8, старый выбор ведёт на неё.
+  assert.ok(MODELS.some((m) => m.id === 'gemini-3.8-flash'));
+  assert.ok(!MODELS.some((m) => m.id === 'gemini-3.7-flash'));
+  assert.equal(modelRegistry.get('gemini-3.7-flash')?.id, 'gemini-3.8-flash');
 });

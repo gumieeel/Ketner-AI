@@ -229,7 +229,6 @@ export const ru = {
   'chat.modelGptSol': 'GPT-6.1 Sol',
   'chat.modelLunaPro': 'GPT-5.6 Luna Pro',
   'chat.modelQwen27b': 'Qwen3.8 27B',
-  'chat.modelGemini37': 'Gemini 3.7 Flash',
   'chat.modelGlm': 'GLM-5.3',
   'chat.modelGlmFlash': 'GLM-5.3 Flash',
   'chat.modelMiniMax': 'MiniMax M3.1 Flash',
@@ -1613,7 +1612,7 @@ export const ru = {
     'Ошибки приходят в формате OpenAI: `{"error": {"message", "type", "code"}}`. 401 — неверный или отозванный ключ, 403 — API закрыт: нужны купленные кредиты, 429 — слишком много запросов, повторите через `Retry-After` секунд. У каждого ответа есть заголовок `X-Request-Id` — назовите его поддержке, если что-то пошло не так.',
   'home.demoTitle': 'Одна переписка, любая модель',
   'home.demoSummary':
-    'Иллюстрация: три запроса в одном чате, на каждый отвечает выбранная модель — Claude Opus 5.5, GPT-6 Astra или Gemini 3.7 Flash.',
+    'Иллюстрация: три запроса в одном чате, на каждый отвечает выбранная модель — Claude Opus 5.5, GPT-6 Astra или Gemini 3.8 Flash.',
   'home.demoRequest': 'Запрос',
   'home.demoModel': 'Модель',
   'home.demoAnswer': 'Ответ',

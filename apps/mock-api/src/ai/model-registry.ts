@@ -455,37 +455,6 @@ const DEFAULT_REGISTRY_ENTRIES: ModelRegistryEntry[] = [
     createdAt: now(),
     updatedAt: now(),
   },
-  {
-    id: 'gemini-3.7-flash',
-    name: 'Gemini 3.7 Flash',
-    provider: 'openrouter',
-    providerModelId: 'google/gemini-3.7-flash',
-    enabled: true,
-    tier: 'premium',
-    costClass: 'work',
-    reasoning: reasoning(true, ['low', 'medium', 'high']),
-    capabilities: makeCapabilities({
-      coding: true,
-      reasoning: true,
-      vision: true,
-      math: true,
-      translation: true,
-      creative: true,
-      research: true,
-      longContext: true,
-    }),
-    contextWindow: 1048576,
-    maxOutputTokens: 16384,
-    pricing: makePricing(0.75, 3.75, 0.075),
-    direct: direct('google', 'gemini-3.7-flash', 0.75, 3.75, 0.075),
-    requiredPlan: null,
-    contextMessages: 60,
-    isPro: false,
-    fallbackModelId: 'claude-haiku-5.5',
-    defaultSystemPrompt: DEFAULT_SYSTEM_PROMPT,
-    createdAt: now(),
-    updatedAt: now(),
-  },
   // ── Открытая флагманская модель: Auto отдаёт ей задачи средней сложности по коду, математике и
   // логике вместо премиум-модели (ai/auto-router.ts). Класс work — недорогой в кредитах.
   {
@@ -998,8 +967,8 @@ const DEFAULT_REGISTRY_ENTRIES: ModelRegistryEntry[] = [
     providerModelId: 'google/gemini-3.8-flash',
     enabled: true,
     tier: 'premium',
-    // Запасная модель для Terra и Gemini 4 Argon (в списке выбора не показывается). Цена запроса
-    // ≈ $0.013, как у Gemini 3.7 Flash в Plus, поэтому класс work, а не премиум.
+    // Она же запасная для Terra и Gemini 4 Argon. Цена запроса ≈ $0.013, поэтому класс work, а не
+    // премиум. Сменила Gemini 3.7 Flash: ту OpenRouter отключает 28.01.2027.
     costClass: 'work',
     reasoning: reasoning(true, ['low', 'medium', 'high']),
     capabilities: makeCapabilities({
@@ -1009,6 +978,7 @@ const DEFAULT_REGISTRY_ENTRIES: ModelRegistryEntry[] = [
       longContext: true,
       math: true,
       translation: true,
+      creative: true,
       research: true,
     }),
     contextWindow: 1048576,
@@ -1039,6 +1009,7 @@ export const LEGACY_MODEL_ALIASES: Readonly<Record<string, string>> = {
   'claude-3-haiku': 'claude-haiku-5.5',
   'gemini-2.5-pro': 'gemini-3.8-flash',
   'gemini-pro': 'gemini-3.8-flash',
+  'gemini-3.7-flash': 'gemini-3.8-flash',
   'gpt-4o-mini': 'ketner-mini',
   'gemini-2.5-flash': 'ketner-mini',
   // Бесплатные эндпоинты, которые OpenRouter отключил (26.12.2026).

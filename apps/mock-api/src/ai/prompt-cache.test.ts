@@ -92,7 +92,7 @@ function rememberPrefixes(wire: Wire[], cachedPrefixes: Set<string>): void {
 test('вендоры: кто кэширует сам, кому нужны точки cache_control, кому кэш не положен', () => {
   assert.equal(vendorOf('anthropic/claude-opus-5.5'), 'anthropic');
   assert.equal(promptCachePolicy('anthropic/claude-opus-5.5').mode, 'explicit');
-  assert.equal(promptCachePolicy('google/gemini-3.7-flash').mode, 'explicit-last');
+  assert.equal(promptCachePolicy('google/gemini-3.8-flash').mode, 'explicit-last');
   assert.equal(promptCachePolicy('openai/gpt-6.1-sol').mode, 'automatic');
   assert.equal(promptCachePolicy('nvidia/nemotron-3.5-super-vl:free').mode, 'none');
 });
@@ -152,10 +152,10 @@ test('Gemini: одна точка и только на длинном префи
     { role: 'assistant', content: 'Привет!' },
     { role: 'user', content: 'Как дела?' },
   ];
-  assert.deepEqual(prepareMessages('google/gemini-3.7-flash', short), short);
+  assert.deepEqual(prepareMessages('google/gemini-3.8-flash', short), short);
 
   const long = [{ ...short[0], content: 'Код проекта. '.repeat(3000) }, ...short.slice(1)];
-  const wire = prepareMessages('google/gemini-3.7-flash', long);
+  const wire = prepareMessages('google/gemini-3.8-flash', long);
   assert.deepEqual(wire.map(hasBreakpoint), [false, false, true, false]);
 });
 

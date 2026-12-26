@@ -28,7 +28,7 @@ describe('каталог моделей: доступ открыт всем, п�
       ['qwen3.8-flash', 'Qwen3.8 Flash'],
       ['gpt-5.6-luna-pro', 'GPT-5.6 Luna Pro'],
       ['qwen3.8-27b', 'Qwen3.8 27B'],
-      ['gemini-3.7-flash', 'Gemini 3.7 Flash'],
+      ['gemini-3.8-flash', 'Gemini 3.8 Flash'],
       ['gpt-6.1-terra', 'GPT-6.1 Terra'],
       ['glm-5.3', 'GLM-5.3'],
       ['qwen3.8-max', 'Qwen3.8 Max'],
