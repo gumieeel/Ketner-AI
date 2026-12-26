@@ -4165,10 +4165,41 @@ export const en: Record<TranslationKey, string> = {
   'scenarios.connect.mailbox': 'Mailbox',
   'scenarios.connect.booking': 'Customer booking',
   'scenarios.connect.google_sheet': 'Google Sheet',
-  'scenarios.connect.crm': 'amoCRM',
+  'scenarios.connect.crm': 'CRM',
   'scenarios.connect.owner_notice': 'Telegram or email to reach you',
   'scenarios.connect.open': 'Connect',
   'scenarios.connect.soon': 'not supported yet',
+  'scenarios.crm.title': 'Your CRM',
+  'scenarios.crm.connected': 'connected',
+  'scenarios.crm.attention': 'needs your attention',
+  'scenarios.crm.lead':
+    'Bitrix24 connects with a single link. It needs a paid Bitrix24 plan with the “BitrixGPT + Marketplace” subscription, or a trial.',
+  'scenarios.crm.step1':
+    'In Bitrix24, open “Developer resources” → “Common use cases” → “Other” → “Inbound webhook”. If it is not there, ask your administrator for access.',
+  'scenarios.crm.step2': 'Under permissions, tick only “CRM” and save.',
+  'scenarios.crm.step3':
+    'Copy the address from the “Webhook to call REST API” field and paste it here.',
+  'scenarios.crm.link': 'Link from Bitrix24',
+  'scenarios.crm.linkHint':
+    'The link works like a key to your CRM: do not share it. We store it encrypted.',
+  'scenarios.crm.connect': 'Connect Bitrix24',
+  'scenarios.crm.replace': 'Replace the link',
+  'scenarios.crm.disconnect': 'Disconnect Bitrix24',
+  'scenarios.crm.cancel': 'Cancel',
+  'scenarios.crm.confirm':
+    'Scenarios will stop creating deals. We will erase the link; delete the webhook itself in Bitrix24.',
+  'scenarios.crm.closed':
+    'Bitrix24 is currently switched off in Ketner, so no deals are created. You can disconnect it.',
+  'scenarios.crm.problem.link':
+    'Bitrix24 no longer accepts the link. Create a new one and replace it.',
+  'scenarios.crm.problem.scope':
+    'The link has no “CRM” permission. Tick it in Bitrix24 and paste the link again.',
+  'scenarios.crm.problem.plan':
+    'Bitrix24 does not allow other services: it needs a paid plan with the subscription, or a trial.',
+  'scenarios.crm.noSlot': 'You need a plan with a free slot for an external service.',
+  'scenarios.crm.amocrmConnected': 'amoCRM is connected. Deals will appear there.',
+  'scenarios.crm.amocrmBroken': 'amoCRM is connected but access was lost: connect it again.',
+  'scenarios.crm.amocrmOpen': 'amoCRM settings',
   'scenarios.unsupported':
     'This scenario cannot be turned on yet: it has something Ketner cannot do. Change it in words, for example remove that step.',
   'scenarios.trial.title': 'Test it on an example',
@@ -4273,7 +4304,7 @@ export const en: Record<TranslationKey, string> = {
   'scenarios.journal.showAll': 'Show all',
   'scenarios.journal.kept': 'We keep action details for 180 days.',
   'scenarios.action.until': 'Decide by {date}, otherwise the action will not run.',
-  'scenarios.action.deal': 'amoCRM deal',
+  'scenarios.action.deal': '{crm} deal',
   'scenarios.action.deal.title': 'Title',
   'scenarios.action.deal.amount': 'Amount',
   'scenarios.action.deal.name': 'Name',
@@ -4281,7 +4312,11 @@ export const en: Record<TranslationKey, string> = {
   'scenarios.action.deal.note': 'Note',
   'scenarios.action.openDeal': 'Open the deal',
   'scenarios.action.closeDeal': 'Close the deal',
-  'scenarios.action.why.crm': 'Check the amoCRM connection and try again.',
+  'scenarios.action.why.crm': 'Check the {crm} connection and try again.',
+  'scenarios.action.why.crmRejected':
+    '{crm} did not accept the deal. You may have required fields there.',
+  'scenarios.action.why.crmForbidden':
+    'The employee who created the {crm} link has no access to deals. Create the link as an administrator.',
   'scenarios.action.why.crmUnpaid': 'amoCRM is not paid for, so it does not accept new deals.',
   'scenarios.action.why.noteMissing':
     'The note was not added to the deal. Add it in amoCRM yourself.',

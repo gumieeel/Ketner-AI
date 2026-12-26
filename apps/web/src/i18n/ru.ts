@@ -4130,10 +4130,40 @@ export const ru = {
   'scenarios.connect.mailbox': 'Почта',
   'scenarios.connect.booking': 'Запись клиентов',
   'scenarios.connect.google_sheet': 'Google Таблица',
-  'scenarios.connect.crm': 'amoCRM',
+  'scenarios.connect.crm': 'CRM',
   'scenarios.connect.owner_notice': 'Telegram или почта, куда писать вам',
   'scenarios.connect.open': 'Подключить',
   'scenarios.connect.soon': 'пока не поддерживается',
+  'scenarios.crm.title': 'Ваша CRM',
+  'scenarios.crm.connected': 'подключено',
+  'scenarios.crm.attention': 'нужно ваше внимание',
+  'scenarios.crm.lead':
+    'Bitrix24 подключается одной ссылкой. В нём нужен платный тариф с подпиской «BitrixGPT + Маркетплейс» или пробный режим.',
+  'scenarios.crm.step1':
+    'В Bitrix24 откройте «Разработчикам» → «Готовые сценарии» → «Другое» → «Входящий вебхук». Нет такого пункта — попросите администратора дать доступ.',
+  'scenarios.crm.step2': 'В настройке прав отметьте только «CRM» и сохраните.',
+  'scenarios.crm.step3': 'Скопируйте адрес из поля «Вебхук для вызова rest api» и вставьте сюда.',
+  'scenarios.crm.link': 'Ссылка из Bitrix24',
+  'scenarios.crm.linkHint':
+    'Ссылка работает как ключ к CRM: не пересылайте её никому. Мы храним её зашифрованной.',
+  'scenarios.crm.connect': 'Подключить Bitrix24',
+  'scenarios.crm.replace': 'Заменить ссылку',
+  'scenarios.crm.disconnect': 'Отключить Bitrix24',
+  'scenarios.crm.cancel': 'Отмена',
+  'scenarios.crm.confirm':
+    'Сценарии перестанут создавать сделки. Ссылку мы сотрём, а сам вебхук удалите в Bitrix24.',
+  'scenarios.crm.closed':
+    'Bitrix24 в Ketner сейчас выключен: сделки не создаются. Подключение можно отключить.',
+  'scenarios.crm.problem.link':
+    'Bitrix24 больше не принимает ссылку. Создайте новую и замените её.',
+  'scenarios.crm.problem.scope':
+    'У ссылки нет права «CRM». Отметьте его в Bitrix24 и вставьте ссылку заново.',
+  'scenarios.crm.problem.plan':
+    'Bitrix24 не пускает другие сервисы: нужен платный тариф с подпиской или пробный режим.',
+  'scenarios.crm.noSlot': 'Нужен тариф со свободным местом для внешнего сервиса.',
+  'scenarios.crm.amocrmConnected': 'Подключена amoCRM. Сделки появятся в ней.',
+  'scenarios.crm.amocrmBroken': 'amoCRM подключена, но доступ пропал: подключите её снова.',
+  'scenarios.crm.amocrmOpen': 'Настройки amoCRM',
   'scenarios.unsupported':
     'Этот сценарий пока нельзя включить: в нём есть то, чего Ketner ещё не умеет. Измените его словами — например, уберите этот шаг.',
   'scenarios.trial.title': 'Проверьте на примере',
@@ -4237,7 +4267,7 @@ export const ru = {
   'scenarios.journal.showAll': 'Показать все',
   'scenarios.journal.kept': 'Подробности действий храним 180 дней.',
   'scenarios.action.until': 'Решите до {date}, иначе действие не выполнится.',
-  'scenarios.action.deal': 'Сделка в amoCRM',
+  'scenarios.action.deal': 'Сделка в {crm}',
   'scenarios.action.deal.title': 'Название',
   'scenarios.action.deal.amount': 'Сумма',
   'scenarios.action.deal.name': 'Имя',
@@ -4245,7 +4275,11 @@ export const ru = {
   'scenarios.action.deal.note': 'Примечание',
   'scenarios.action.openDeal': 'Открыть сделку',
   'scenarios.action.closeDeal': 'Закрыть сделку',
-  'scenarios.action.why.crm': 'Проверьте подключение amoCRM и попробуйте ещё раз.',
+  'scenarios.action.why.crm': 'Проверьте подключение {crm} и попробуйте ещё раз.',
+  'scenarios.action.why.crmRejected':
+    '{crm} не принял данные сделки. Возможно, у вас там есть обязательные поля.',
+  'scenarios.action.why.crmForbidden':
+    'У сотрудника, который создал ссылку {crm}, нет прав на сделки. Создайте ссылку от имени администратора.',
   'scenarios.action.why.crmUnpaid': 'amoCRM не оплачена: она не принимает новые сделки.',
   'scenarios.action.why.noteMissing':
     'Примечание к сделке не записалось. Добавьте его в amoCRM сами.',

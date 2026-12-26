@@ -16,6 +16,7 @@ import {
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
+import { CrmCard } from './crm-card';
 import { RecentActions } from './recent-actions';
 import { SiteFormCard } from './site-form-card';
 import { ActionCard, DraftView, ScenarioBadge, ScenarioSteps } from './parts';
@@ -33,7 +34,7 @@ export function ScenarioPage() {
 
 type Current = NonNullable<ScenarioDetail['current']>;
 
-/** Где подключается сервис. Форма сайта подключается на этом же экране (SiteFormCard). */
+/** Где подключается сервис. Форма сайта и CRM подключаются на этом же экране. */
 const connectHref = (connection: ConnectionId, agentId: string): string =>
   connection === 'owner_notice'
     ? '/settings'
@@ -101,6 +102,7 @@ function ScenarioView({ id }: { id: string }) {
 
   const { scenario } = detail;
   const { unsupportedSteps, unsupportedConnections, connect } = current.blockers;
+  const elsewhere = connect.filter((item) => item !== 'site_form' && item !== 'crm');
   const unsupported = unsupportedSteps.length > 0 || unsupportedConnections.length > 0;
   const works = scenario.status === 'active';
   const newVersion = scenario.activeVersion !== null && scenario.activeVersion !== current.number;
@@ -152,26 +154,24 @@ function ScenarioView({ id }: { id: string }) {
         <p className="mt-3 text-[14px] leading-6 text-text">{t('scenarios.unsupported')}</p>
       ) : null}
 
-      {connect.length > 0 || unsupportedConnections.length > 0 ? (
+      {elsewhere.length > 0 || unsupportedConnections.length > 0 ? (
         <section className="mt-8">
           <h2 className="text-[18px] font-medium text-text">{t('scenarios.connect.title')}</h2>
           <ul className="mt-3 flex flex-col gap-2">
-            {connect
-              .filter((item) => item !== 'site_form')
-              .map((item) => (
-                <li key={item} className={`${cardClass} flex flex-wrap items-center gap-3`}>
-                  <span className="min-w-0 flex-1 text-[15px] text-text">
-                    {t(`scenarios.connect.${item}`)}
-                  </span>
-                  <Link
-                    to={connectHref(item, scenario.agentId)}
-                    aria-label={`${t('scenarios.connect.open')}: ${t(`scenarios.connect.${item}`)}`}
-                    className={buttonClasses({ variant: 'outline', size: 'sm' })}
-                  >
-                    {t('scenarios.connect.open')}
-                  </Link>
-                </li>
-              ))}
+            {elsewhere.map((item) => (
+              <li key={item} className={`${cardClass} flex flex-wrap items-center gap-3`}>
+                <span className="min-w-0 flex-1 text-[15px] text-text">
+                  {t(`scenarios.connect.${item}`)}
+                </span>
+                <Link
+                  to={connectHref(item, scenario.agentId)}
+                  aria-label={`${t('scenarios.connect.open')}: ${t(`scenarios.connect.${item}`)}`}
+                  className={buttonClasses({ variant: 'outline', size: 'sm' })}
+                >
+                  {t('scenarios.connect.open')}
+                </Link>
+              </li>
+            ))}
             {unsupportedConnections.map((item) => (
               <li key={item} className={`${cardClass} text-[15px] text-muted`}>
                 {t(`scenarios.connect.${item}`)} — {t('scenarios.connect.soon')}
@@ -183,6 +183,10 @@ function ScenarioView({ id }: { id: string }) {
 
       {current.connections.includes('site_form') ? (
         <SiteFormCard agentId={scenario.agentId} asks={asks} onChange={load} />
+      ) : null}
+
+      {current.connections.includes('crm') && !unsupportedConnections.includes('crm') ? (
+        <CrmCard agentId={scenario.agentId} onChange={load} />
       ) : null}
 
       {unsupportedSteps.length === 0 ? (
