@@ -1,7 +1,7 @@
 /**
  * Поручения владельца (docs/CORE_V3.md, раздел 5.1): выполняет команду и отвечает сообщением бота
  * Ketner. Числа и имена — из базы, модель их не пишет. Читать и ставить на паузу можно сразу, включить
- * и запомнить — после нажатия кнопки. Всё — по аккаунту, привязанному к чату.
+ * и запомнить — после нажатия кнопки. Сделки — skills/deal-commands.ts. Всё — по аккаунту, привязанному к чату.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -20,6 +20,8 @@ import { proposalLinks } from '../knowledge/proposal-notice.js';
 import { RateLimiter } from '../middleware/rate-limit.js';
 import type { EnableResult } from '../scenarios/enable.js';
 import type { Scenario, ScenarioStore } from '../scenarios/store.js';
+import type { DealCommands } from '../skills/deal-commands.js';
+import { parseSkill, type SkillCommand } from '../skills/skill-parse.js';
 import { PERIODS, parseCommand, type OwnerCommand, type Period } from './parse.js';
 import type { NoShowMessages } from './no-shows.js';
 import type { VisitMarks } from './visits.js';
@@ -70,8 +72,18 @@ export interface OwnerCommandsDeps {
   visits?: () => Pick<VisitMarks, 'button'>;
   /** «Напиши всем, кто не пришёл» (no-shows.ts). */
   noShows?: () => Pick<NoShowMessages, 'propose' | 'send'>;
+  /** Сделки (skills/deal-commands.ts). */
+  deals?: () => Pick<DealCommands, 'open' | 'list' | 'add' | 'move' | 'button'>;
   siteUrl: () => string;
   now?: () => number;
+}
+
+const CANNOT = 'Такого я пока не умею. Вот что могу:';
+
+/** Кнопка-ссылка на кабинет. Только https: localhost Telegram не принимает. */
+export function siteLink(siteUrl: string, path: string): CommandButton[] {
+  const url = `${siteUrl}${path}`;
+  return url.startsWith('https://') ? [{ text: 'Открыть в Ketner', url }] : [];
 }
 
 const PERIOD_NAME: Record<Period, string> = {
@@ -143,6 +155,18 @@ export class OwnerCommands {
       console.warn(`[commands] поручение не разобрано (${parsed.code})`);
       return this.menu('Не получилось разобрать. Напишите ещё раз или выберите:');
     }
+    const deals = this.deps.deals?.();
+    if (parsed.command.do === 'unknown' && deals?.open(userId)) {
+      const skill = await parseSkill({
+        gateway,
+        caller,
+        taskId: `command-${randomUUID()}`,
+        message,
+      });
+      if (!skill.ok) console.warn(`[commands] поручение не разобрано (${skill.code})`);
+      const reply = skill.ok ? await this.deal(userId, deals, skill.command) : null;
+      if (reply) return reply;
+    }
     return this.run(userId, parsed.command, saved, agents);
   }
 
@@ -150,12 +174,13 @@ export class OwnerCommands {
   async button(userId: string, data: string): Promise<CommandReply | null> {
     const scenarios = this.deps.scenarios();
     if (!this.deps.enabledFor(userId) || !scenarios) return null;
-    const [, action, value = ''] = data.split(':');
+    const [, action, value = '', ...rest] = data.split(':');
     const period = PERIODS.find((item) => item === value);
     if (action === 'l' && period) return this.leads(userId, period);
     if (action === 'b' && period) return this.bookings(userId, period);
     if (action === 'w') return this.waiting(userId);
     if (action === 's') return this.apply(userId, value);
+    if (action === 'd') return (await this.deps.deals?.().button(userId, [value, ...rest])) ?? null;
     if (action === 'm') return (await this.deps.noShows?.().send(userId, value)) ?? null;
     if (action === 'n' || action === 'c' || action === 'a') {
       return (await this.deps.visits?.().button(userId, action, value)) ?? null;
@@ -194,11 +219,21 @@ export class OwnerCommands {
         const zone = this.zone(userId, agents);
         const range = periodRange(command.period, this.now(), zone, false);
         const reply = await this.deps.noShows?.().propose(userId, range, command.text);
-        return reply ?? this.menu('Такого я пока не умею. Вот что могу:');
+        return reply ?? this.menu(CANNOT);
       }
       case 'unknown':
-        return this.menu('Такого я пока не умею. Вот что могу:');
+        return this.menu(CANNOT, userId);
     }
+  }
+
+  private async deal(
+    userId: string,
+    deals: Pick<DealCommands, 'list' | 'add' | 'move'>,
+    command: SkillCommand,
+  ): Promise<CommandReply | null> {
+    if (command.do === 'deals') return deals.list(userId, command.stage);
+    if (command.do === 'deal_add') return deals.add(userId, command);
+    return command.do === 'deal_move' ? deals.move(userId, command) : null;
   }
 
   private async agents(userId: string): Promise<Solution[]> {
@@ -207,16 +242,17 @@ export class OwnerCommands {
   }
 
   private url(path: string): CommandButton[] {
-    const url = `${this.deps.siteUrl()}${path}`;
-    // Кнопка-ссылка только на https: localhost Telegram не принимает.
-    return url.startsWith('https://') ? [{ text: 'Открыть в Ketner', url }] : [];
+    return siteLink(this.deps.siteUrl(), path);
   }
 
-  private menu(lead: string): CommandReply {
+  /** `userId` — добавить примеры о сделках, если «Продажи» открыты. */
+  private menu(lead: string, userId?: string): CommandReply {
+    const deals = userId !== undefined && this.deps.deals?.().open(userId);
     return {
       html: [
         escapeHtml(lead),
-        '• «Сколько заявок сегодня?»\n• «Кто записан на завтра?»\n• «Что ждёт меня?»\n• «Выключи заявки с сайта»\n• «Напиши всем, кто не пришёл»\n• «Запомни: парковка бесплатная»',
+        '• «Сколько заявок сегодня?»\n• «Кто записан на завтра?»\n• «Что ждёт меня?»\n• «Выключи заявки с сайта»\n• «Напиши всем, кто не пришёл»\n• «Запомни: парковка бесплатная»' +
+          (deals ? '\n• «Покажи сделки»\n• «Сделка Марата: договорились»' : ''),
       ].join('\n\n'),
       buttons: [
         [

@@ -29,7 +29,6 @@ import {
   LOST_REASONS,
   NEXT_STEP_MAX,
   TITLE_MAX,
-  isClosed,
   newDeal,
   ownerEdited,
   type Deal,
@@ -226,24 +225,17 @@ export function createDealsRouter(deps: DealsRouterDeps): Router {
       const body = patchSchema.safeParse(request.body);
       if (!body.success) return invalid(response);
       const { version, ...change } = body.data;
-      const deal = await store.get(userId, String(request.params.id));
-      if (!deal) return missing(response);
-      const changed = () =>
-        sendError(response, 409, 'deal_changed', 'Сделку уже изменили. Обновите страницу.');
-      if (deal.version !== version) return changed();
-      const { currency } = await store.settings(userId);
-      const next = ownerEdited(deal, change, at(), currency);
-      // В одном разговоре — одна открытая сделка: вернуть старую рядом с новой нельзя.
-      if (isClosed(deal.stage) && !isClosed(next.stage) && (await store.hasNewer(deal))) {
-        return sendError(
-          response,
-          409,
-          'chat_has_deal',
-          'В этом разговоре уже есть новая сделка. Продолжите в ней.',
-        );
+      const result = await store.edit(userId, String(request.params.id), change, version);
+      if (result.ok) {
+        response.json({ deal: dealView(result.deal) });
+        return;
       }
-      if (!(await store.save(next))) return changed();
-      response.json({ deal: dealView({ ...next, version: version + 1 }) });
+      if (result.why === 'missing') return missing(response);
+      const [code, message] =
+        result.why === 'chat_has_deal'
+          ? ['chat_has_deal', 'В этом разговоре уже есть новая сделка. Продолжите в ней.']
+          : ['deal_changed', 'Сделку уже изменили. Обновите страницу.'];
+      sendError(response, 409, code, message);
     }),
   );
 

@@ -92,6 +92,9 @@ async function setup(t: test.TestContext) {
     reply: '{}',
     saved: [] as Array<{ agentId: string; body: WorkerSettingsBody }>,
     saveFails: false,
+    dealsOpen: false,
+    /** Ответ на каждый второй вызов: разбор умений после «не понял». */
+    second: '',
     calls: 0,
     agents: [agent] as unknown as Solution[],
     leads: [] as Partial<BotLead>[],
@@ -102,7 +105,7 @@ async function setup(t: test.TestContext) {
   const gateway = {
     async stream(_request: GatewayRequest, callbacks: GatewayStreamCallbacks) {
       state.calls += 1;
-      callbacks.onDelta(state.reply);
+      callbacks.onDelta(state.calls % 2 === 0 && state.second ? state.second : state.reply);
       callbacks.onDone({
         inputTokens: 1,
         outputTokens: 1,
@@ -140,6 +143,13 @@ async function setup(t: test.TestContext) {
         { expected: version, number: activeVersion ?? currentVersion },
       ),
     inbox: async () => ({ counts: state.counts }),
+    deals: () => ({
+      open: () => state.dealsOpen,
+      list: async (_userId, stage) => ({ html: `сделки: ${stage}`, buttons: [] }),
+      add: async (_userId, { title }) => ({ html: `новая: ${title}`, buttons: [] }),
+      move: async (_userId, { who, stage }) => ({ html: `${who} → ${stage}`, buttons: [] }),
+      button: async (_userId, parts) => ({ html: parts.join('|'), buttons: [] }),
+    }),
     noShows: () => ({
       propose: async (_userId, range, note) => {
         state.noShows.push(range);
@@ -404,6 +414,30 @@ test('«напиши всем, кто не пришёл»: период и сл�
   assert.equal((await commands.button('u-a', 'cm:m:abc'))!.html, 'отправка abc');
   state.enabled = false;
   assert.equal(await commands.button('u-a', 'cm:m:abc'), null);
+});
+
+test('сделки: спрашиваем второй раз, только если не поняли и «Продажи» открыты', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  const { say, commands, state } = env;
+  const skill = (command: object) => {
+    state.calls = 0;
+    state.second = JSON.stringify(command);
+    return say({ do: 'unknown' });
+  };
+  assert.doesNotMatch((await skill({ do: 'deals' }))!.html, /сделки/i);
+  assert.equal(state.calls, 1, 'не открыты — второго вызова нет');
+  state.dealsOpen = true;
+  assert.equal((await skill({ do: 'deals', stage: 'offered' }))!.html, 'сделки: offered');
+  assert.equal(state.calls, 2);
+  assert.equal((await skill({ do: 'deal_add', title: 'Кухня' }))!.html, 'новая: Кухня');
+  const move = { do: 'deal_move', customer: 'Марат', stage: 'agreed' };
+  assert.equal((await skill(move))!.html, 'Марат → agreed');
+  assert.match((await skill({ do: 'unknown' }))!.html, /пока не умею[\s\S]+Покажи сделки/);
+  state.calls = 0;
+  await say({ do: 'waiting' });
+  assert.equal(state.calls, 1, 'поняли сразу — второго вызова нет');
+  assert.equal((await commands.button('u-a', 'cm:d:won:dl1:500'))!.html, 'won|dl1|500');
 });
 
 test('модель ответила мусором или не поняла — подсказка с кнопками', async (t) => {

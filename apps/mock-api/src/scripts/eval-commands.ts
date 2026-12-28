@@ -23,6 +23,8 @@ import {
   type CommandContext,
   type OwnerCommand,
 } from '../owner-commands/parse.js';
+import { DEAL_STAGES } from '../skills/deals.js';
+import { SKILL_CAP_USD, parseSkill, type SkillCommand } from '../skills/skill-parse.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
 import { SpendGuard, startEval } from './eval-run.js';
 
@@ -51,6 +53,12 @@ const caseSchema = z.strictObject({
     price: z.string().optional(),
     minutes: z.number().int().nullable().optional(),
     days: z.array(z.enum(WEEKDAYS)).optional(),
+    /** Сделки: `customer` — и для «чья сделка». */
+    customer: z.string().optional(),
+    title: z.string().optional(),
+    stage: z.enum(DEAL_STAGES).nullable().optional(),
+    reason: z.string().nullable().optional(),
+    amount: z.number().nullable().optional(),
     text: z.array(z.string()).default([]),
   }),
 });
@@ -71,19 +79,26 @@ export function loadCommandEvalSet(dir = COMMAND_FIXTURES): CommandCase[] {
 }
 
 /** Чем команда отличается от ожидаемой; пусто — всё верно. */
-export function commandMisses({ expect }: CommandCase, command: OwnerCommand): string[] {
-  const found: Partial<Record<string, unknown>> = { ...command };
+export function commandMisses(
+  { expect }: CommandCase,
+  command: OwnerCommand | SkillCommand,
+): string[] {
+  const found: Partial<Record<string, unknown>> = {
+    ...command,
+    ...(command.do === 'deal_move' ? { customer: command.who } : {}),
+  };
   const whole = (pattern: string, value: unknown) =>
     new RegExp(`^${pattern}$`, 'iu').test(String(value));
   if (!whole(expect.do, command.do)) return [`${command.do} вместо ${expect.do}`];
   const text = String(found.text ?? '');
   return [
-    ...(['period', 'scenario', 'agent', 'minutes'] as const).flatMap((key) =>
-      key in expect && key in found && found[key] !== expect[key]
-        ? [`${key}: ${String(found[key])} вместо ${String(expect[key])}`]
-        : [],
+    ...(['period', 'scenario', 'agent', 'minutes', 'stage', 'reason', 'amount'] as const).flatMap(
+      (key) =>
+        key in expect && key in found && found[key] !== expect[key]
+          ? [`${key}: ${String(found[key])} вместо ${String(expect[key])}`]
+          : [],
     ),
-    ...(['kind', 'name', 'price'] as const).flatMap((key) => {
+    ...(['kind', 'name', 'price', 'customer', 'title'] as const).flatMap((key) => {
       const pattern = expect[key];
       return pattern && !whole(pattern, found[key]) ? [`${key}: ${String(found[key])}`] : [];
     }),
@@ -128,7 +143,8 @@ export async function runCommandCase(
 ): Promise<CommandEvalResult> {
   const id = `eval-commands-${item.id}`;
   const base = { id: item.id, split: item.split };
-  if (!guard.reserve(COMMAND_CAP_USD)) return { ...base, misses: ['лимит расходов'] };
+  const cap = COMMAND_CAP_USD + SKILL_CAP_USD;
+  if (!guard.reserve(cap)) return { ...base, misses: ['лимит расходов'] };
   let spent = 0;
   try {
     const result = await parseCommand({
@@ -139,10 +155,24 @@ export async function runCommandCase(
       context: COMMAND_CONTEXT,
     });
     spent = result.costUsd;
-    const misses = result.ok ? commandMisses(item, result.command) : [`сбой: ${result.code}`];
-    return { ...base, misses };
+    if (!result.ok) return { ...base, misses: [`сбой: ${result.code}`] };
+    if (result.command.do !== 'unknown') {
+      return { ...base, misses: commandMisses(item, result.command) };
+    }
+    // Как в боте, когда умения открыты: не поняли — второй разбор.
+    const skill = await parseSkill({
+      gateway,
+      caller: { userId: id, plan: 'free', isVip: false, anonymous: false },
+      taskId: `${id}-skill`,
+      message: item.message,
+    });
+    spent += skill.costUsd;
+    return {
+      ...base,
+      misses: skill.ok ? commandMisses(item, skill.command) : [`сбой: ${skill.code}`],
+    };
   } finally {
-    guard.settle(COMMAND_CAP_USD, spent, 'command');
+    guard.settle(cap, spent, 'command');
   }
 }
 

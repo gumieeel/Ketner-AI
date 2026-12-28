@@ -4,6 +4,16 @@ export const CURRENCIES = ['KZT', 'RUB', 'USD', 'EUR', 'KGS', 'UZS', 'BYN', 'UAH
 export type Currency = (typeof CURRENCIES)[number];
 export const DEFAULT_CURRENCY: Currency = 'KZT';
 
+/** «450 000 ₸»: в сообщениях бота. */
+export const moneyText = (amount: number, currency: string) =>
+  new Intl.NumberFormat('ru-RU', {
+    style: 'currency',
+    currency,
+    currencyDisplay: 'narrowSymbol',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(amount);
+
 const end = '(?!\\p{L})';
 const WORDS: ReadonlyArray<readonly [Currency, RegExp]> = [
   ['KZT', new RegExp(`₸|(?<!\\p{L})(тг|тенге|теңге|tenge|kzt)${end}`, 'iu')],
