@@ -6,7 +6,12 @@ import { MemoryCounterStore } from '../billing/cost-counters.js';
 import { runMigrations } from '../db/migrate.js';
 import { MIGRATIONS } from '../db/migration-list.js';
 import { FormHookStore } from '../scenarios/form-hooks.js';
-import { FormIntake, REPEAT_WINDOW_MS, SAMPLE_MS } from '../scenarios/form-intake.js';
+import {
+  FormIntake,
+  type FormIntakeDeps,
+  REPEAT_WINDOW_MS,
+  SAMPLE_MS,
+} from '../scenarios/form-intake.js';
 import type { ScenarioSpec } from '../scenarios/format.js';
 import { createScenarioRuntime } from '../scenarios/runtime.js';
 import { ScenarioStore } from '../scenarios/store.js';
@@ -65,6 +70,8 @@ async function setup(t: test.TestContext) {
   };
   const messages: string[] = [];
   const kicked: string[] = [];
+  /** Что ушло в воронку продаж (skills/deal-sync.ts). */
+  const submitted: Array<Parameters<NonNullable<FormIntakeDeps['submitted']>>[0]> = [];
   const deps: FormRoutesDeps = {
     hooks: () => hooks,
     enabledFor: () => state.enabled,
@@ -83,6 +90,7 @@ async function setup(t: test.TestContext) {
         return state.told;
       },
       allowed: async () => state.allowed,
+      submitted: async (input) => void submitted.push(input),
       now: () => state.now,
     }),
   };
@@ -144,7 +152,7 @@ async function setup(t: test.TestContext) {
   };
   const runs = () =>
     sql.runner.query<{ data: Record<string, unknown> }>(`SELECT data FROM scenario_runs`);
-  return { sql, state, messages, kicked, call, submit, create, active, runs };
+  return { sql, state, messages, kicked, submitted, call, submit, create, active, runs };
 }
 
 test('заявка: запуск записан до ответа, повтор Tilda второго не создаёт', async (t) => {
@@ -194,6 +202,14 @@ test('сценария нет: заявка целиком у владельца
   env.state.told = true;
   assert.equal(await env.submit(address, lead('1:1', { Услуга: 'Маникюр' })), 200);
   assert.equal(await env.submit(address, lead('1:1', { Услуга: 'Маникюр' })), 200);
+  // Не дошла владельцу — и в воронку не попала; повтор приходит с тем же ключом.
+  assert.equal(env.submitted.length, 2);
+  assert.equal(env.submitted[0]!.key, env.submitted[1]!.key);
+  assert.deepEqual(env.submitted[0]!.event, {
+    name: 'Айгерим',
+    contact: '+77000000000',
+    question: 'Услуга: Маникюр',
+  });
   assert.equal(env.messages.length, 1);
   assert.match(env.messages[0]!, /Айгерим[\s\S]*\+77000000000[\s\S]*Услуга: Маникюр/);
 });

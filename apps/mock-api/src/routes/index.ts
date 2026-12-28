@@ -145,6 +145,8 @@ import { decideProposal, proposalHtml, proposalLinks } from '../knowledge/propos
 import { actionAllowance, activeScenarioLimit, monthlyActionLimit } from '../scenarios/limits.js';
 import { createScenarioRuntime, startScenarioSweep } from '../scenarios/runtime.js';
 import { scenariosEnabledFor, scenariosMode } from '../scenarios/switch.js';
+import { DealSync, startSkillsSweep } from '../skills/deal-sync.js';
+import { skillsEnabledFor } from '../skills/switch.js';
 import { createTelegramBusinessRouter } from './telegram-business.js';
 import { notifyBrokenChannel } from '../telegram-channel/notices.js';
 import type { WhatsAppChannelStore } from '../whatsapp-channel/channel-store.js';
@@ -1498,6 +1500,12 @@ export function createApiRouter(deps: ApiDeps): Router {
       (deps.botService ?? telegramBotService).sendOwnerQuestion(userId, message),
   });
   startScenarioSweep(scenarios);
+  // Воронка продаж (docs/SKILLS_V4.md, 2.1): заявки, разговоры и записи — по этапам, без модели.
+  const deals = new DealSync({
+    store: () => platformStores()?.deals ?? null,
+    enabledFor: skillsEnabledFor,
+  });
+  startSkillsSweep(deals);
   conversations = new ScenarioConversations({
     store: scenarios.store,
     runner: scenarios.runner,
@@ -1539,6 +1547,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       kick: async (runId) => scenarios.runner()?.kick(runId),
       tellOwner: scenarios.tellOwner,
       allowed: scenarioAllowed,
+      submitted: (input) => deals.form(input),
     }),
   };
   const saved: SavedScenariosDeps = {

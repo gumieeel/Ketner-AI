@@ -30,6 +30,14 @@ export interface FormIntakeDeps {
   tellOwner: (userId: string, subject: string, text: string) => Promise<boolean>;
   /** Можно ли начать запуск (scenarios/limits.ts); нет функции — можно. */
   allowed?: (userId: string) => Promise<boolean>;
+  /** Заявка принята: воронка (skills/deal-sync.ts) заводит сделку. Ответа не ждём. */
+  submitted?: (input: {
+    userId: string;
+    agentId: string;
+    key: string;
+    previous: string | null;
+    event: Record<string, string>;
+  }) => Promise<void>;
   now?: () => number;
 }
 
@@ -116,6 +124,13 @@ export class FormIntake {
     if (direct && !(await this.notify(claims, hook, { key, previous }, event))) {
       return { result: 'unavailable' };
     }
+    void this.deps.submitted?.({
+      userId: hook.userId,
+      agentId: hook.agentId,
+      key,
+      previous,
+      event,
+    });
     this.remember(hook.id, fields);
     await hooks.received(hook.id, guessed);
     return { result: 'accepted', runs };
