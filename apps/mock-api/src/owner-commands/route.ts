@@ -8,14 +8,15 @@ import type { AIGateway } from '../ai/gateway.js';
 import type { TaskCaller } from '../discovery/run-task.js';
 import { aboutMoney, parseLedger, type LedgerCommand } from '../skills/ledger-parse.js';
 import { asksDocument } from '../skills/document-kinds.js';
+import type { OutgoingKind } from '../skills/outgoing-store.js';
 import { parseSkill, type SkillCommand } from '../skills/skill-parse.js';
 import { parseCommand, type CommandContext, type OwnerCommand } from './parse.js';
 
 export type RoutedCommand =
   | { by: 'ledger'; command: LedgerCommand }
   | { by: 'deals'; command: SkillCommand }
-  /** Просьбу сделать КП, счёт или акт разбирает сам автор документов. */
-  | { by: 'offer'; kind: 'offer' | 'invoice' | 'act'; words: string }
+  /** Просьбу сделать КП, счёт, акт или договор разбирает сам автор документов. */
+  | { by: 'offer'; kind: OutgoingKind; words: string }
   | { by: 'owner'; command: OwnerCommand };
 
 /** `code` — общий разбор не удался; сбой умения — только причина в `failed`. */

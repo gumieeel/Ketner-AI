@@ -6,7 +6,8 @@
 import { createRequire } from 'node:module';
 import PDFDocument from 'pdfkit';
 import { moneyText } from './money.js';
-import { DOCUMENTS } from './document-kinds.js';
+import { filledBody } from './doc-templates.js';
+import { DOCUMENTS, longDay } from './document-kinds.js';
 import { shiftDay } from './ledger.js';
 import { LINES_MARK, lineTotal, offerTotal, qtyText, type OfferLine } from './offers.js';
 import type { BusinessCard, Outgoing } from './outgoing-store.js';
@@ -30,12 +31,9 @@ export interface PrintedDocument {
   currency: string;
   /** «Действует до 11 января 2027 г.» */
   footer: string | null;
+  /** Текст владельца целиком: шапка и подпись в нём уже есть. */
+  own: boolean;
 }
-
-const longDay = (day: string) =>
-  new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' }).format(
-    new Date(`${day}T00:00:00Z`),
-  );
 
 /** Готовый документ так, как его видит клиент: и в PDF, и по ссылке. */
 export function printedOffer(offer: Outgoing, business: BusinessCard): PrintedDocument {
@@ -43,14 +41,16 @@ export function printedOffer(offer: Outgoing, business: BusinessCard): PrintedDo
   // У КП, готовых до появления поля, день считается от срока.
   const from = offer.day ?? (offer.dueOn && shiftDay(offer.dueOn, -(kind.days ?? 0)));
   const day = from && longDay(from);
+  const { own } = offer;
   return {
     business,
     title: `${kind.title} № ${offer.number}${day ? ` от ${day}` : ''}`,
     customer: offer.customer,
-    body: offer.body,
-    lines: offer.lines,
+    body: own ? filledBody(offer, business, from) : offer.body,
+    lines: own && !offer.body.includes(LINES_MARK) ? [] : offer.lines,
     currency: offer.currency ?? 'KZT',
-    footer: offer.dueOn ? kind.footer.replace('%', longDay(offer.dueOn)) : null,
+    own,
+    footer: offer.dueOn && !own ? kind.footer.replace('%', longDay(offer.dueOn)) : null,
   };
 }
 
@@ -72,12 +72,14 @@ export async function documentPdf(input: PrintedDocument): Promise<Buffer> {
   const text = (value: string, font: keyof typeof FONTS, size: number, color = '#111111') =>
     pdf.font(font).fontSize(size).fillColor(color).text(value, MARGIN, pdf.y, { width });
 
-  text(input.business.name, 'bold', 13);
-  if (input.business.details) text(input.business.details, 'regular', 9, GREY);
-  pdf.moveDown(1.5);
-  text(input.title, 'bold', 16);
-  if (input.customer) text(`Для: ${input.customer}`, 'regular', 11, GREY);
-  pdf.moveDown(1);
+  if (!input.own) {
+    text(input.business.name, 'bold', 13);
+    if (input.business.details) text(input.business.details, 'regular', 9, GREY);
+    pdf.moveDown(1.5);
+    text(input.title, 'bold', 16);
+    if (input.customer) text(`Для: ${input.customer}`, 'regular', 11, GREY);
+    pdf.moveDown(1);
+  }
   const [before = '', after = ''] = input.body.split(LINES_MARK);
   if (before.trim()) {
     text(before.trim(), 'regular', 11);

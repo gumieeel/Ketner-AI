@@ -31,6 +31,10 @@ export interface Outgoing {
   dueOn: string | null;
   /** Просьба владельца и его поправки по порядку. */
   words: string[];
+  /** Поля шаблона, которые назвал владелец. */
+  fields: Record<string, string>;
+  /** Текст из шаблона владельца, а не стандартный. */
+  own: boolean;
   /** О чём спросил бот: поправка или как назвать бизнес. */
   asks: OutgoingAsk;
   approvedAt: string | null;
@@ -51,6 +55,15 @@ export interface OutgoingContent {
   amount: number | null;
   currency: string;
   words: string[];
+  fields?: Record<string, string>;
+  own?: boolean;
+}
+
+/** Шаблон владельца: свой текст счёта, акта или договора. */
+export interface DocumentTemplate {
+  kind: OutgoingKind;
+  body: string;
+  updatedAt: string;
 }
 
 /** Сколько дней открывается ссылка. */
@@ -65,6 +78,11 @@ export interface BusinessCard {
   details: string;
 }
 
+const detailsOf = ({ words, fields = {}, own = false }: OutgoingContent) => ({
+  words,
+  fields,
+  own,
+});
 const COLUMNS = `id, user_id, kind, number, deal_id, customer, status, lines, body, amount, currency,
   to_char(due_on, 'YYYY-MM-DD') AS due_on, details, approved_at, link_until, viewed_at, created_at`;
 const text = (value: unknown) => (value === null || value === undefined ? null : String(value));
@@ -91,6 +109,8 @@ export class OutgoingStore {
       asks?: OutgoingAsk;
       link?: string;
       day?: string;
+      fields?: Record<string, string>;
+      own?: boolean;
     };
     const linkUntil = time(row.link_until);
     const alive = linkUntil !== null && Date.parse(linkUntil) > this.now();
@@ -109,6 +129,8 @@ export class OutgoingStore {
       day: details.day ?? null,
       dueOn: text(row.due_on),
       words: details.words ?? [],
+      fields: details.fields ?? {},
+      own: details.own ?? false,
       asks: details.asks ?? 'words',
       approvedAt: time(row.approved_at),
       link: alive && details.link ? this.secret(String(row.id), details.link) : null,
@@ -154,7 +176,7 @@ export class OutgoingStore {
           input.body,
           input.amount,
           input.amount === null ? null : input.currency,
-          JSON.stringify({ words: input.words }),
+          JSON.stringify(detailsOf(input)),
           this.at(),
         ],
       );
@@ -224,14 +246,14 @@ export class OutgoingStore {
         input.body,
         input.amount,
         input.amount === null ? null : input.currency,
-        JSON.stringify({ words: input.words }),
+        JSON.stringify(detailsOf(input)),
         this.at(),
       ],
     );
     return row ? this.read(row) : null;
   }
 
-  /** Владелец проверил. `null` — уже не черновик или сумма не посчитана. */
+  /** Владелец проверил. `null` — уже не черновик или сумма не посчитана; без позиций суммы нет. */
   async approve(
     userId: string,
     id: string,
@@ -241,7 +263,8 @@ export class OutgoingStore {
       `UPDATE outgoing_documents
           SET status = 'approved', approved_at = $3::timestamptz, due_on = $4::date,
               details = details || jsonb_build_object('day', $5::text), updated_at = $3::timestamptz
-        WHERE user_id = $1 AND id = $2 AND status = 'draft' AND amount IS NOT NULL
+        WHERE user_id = $1 AND id = $2 AND status = 'draft'
+          AND (amount IS NOT NULL OR lines = '[]'::jsonb)
         RETURNING ${COLUMNS}`,
       [userId, id, this.at(), dueOn, day],
     );
@@ -311,6 +334,46 @@ export class OutgoingStore {
           AND d.id = $3 AND d.user_id = $1`,
       [userId, id, dealId],
     );
+  }
+
+  /** Шаблоны владельца: на каждый вид — последний. */
+  async templates(userId: string): Promise<DocumentTemplate[]> {
+    const rows = await this.sql.query<Row>(
+      `SELECT DISTINCT ON (kind) kind, body, updated_at FROM document_templates
+        WHERE user_id = $1 ORDER BY kind, updated_at DESC`,
+      [userId],
+    );
+    return rows.map((row) => ({
+      kind: row.kind as OutgoingKind,
+      body: String(row.body),
+      updatedAt: time(row.updated_at)!,
+    }));
+  }
+
+  async template(userId: string, kind: OutgoingKind): Promise<DocumentTemplate | null> {
+    return (await this.templates(userId)).find((item) => item.kind === kind) ?? null;
+  }
+
+  /** Один шаблон на вид: новый текст заменяет прежний; готовые документы не меняются. */
+  async saveTemplate(userId: string, kind: OutgoingKind, name: string, body: string) {
+    const [row] = await this.sql.query(
+      `UPDATE document_templates SET body = $3, updated_at = $4::timestamptz
+        WHERE user_id = $1 AND kind = $2 RETURNING id`,
+      [userId, kind, body, this.at()],
+    );
+    if (row) return;
+    await this.sql.query(
+      `INSERT INTO document_templates (id, user_id, kind, name, body, created_at, updated_at)
+       VALUES ($2, $1, $3, $4, $5, $6::timestamptz, $6::timestamptz)`,
+      [userId, `dt${newDraftId().slice(-24)}`, kind, name, body, this.at()],
+    );
+  }
+
+  async dropTemplate(userId: string, kind: OutgoingKind): Promise<void> {
+    await this.sql.query('DELETE FROM document_templates WHERE user_id = $1 AND kind = $2', [
+      userId,
+      kind,
+    ]);
   }
 
   async business(userId: string): Promise<BusinessCard | null> {

@@ -30,6 +30,7 @@
     "eval:ledger": "tsx src/scripts/eval-ledger.ts",
     "eval:papers": "tsx src/scripts/eval-papers.ts",
     "eval:offer": "tsx src/scripts/eval-offer.ts",
+    "eval:template": "tsx src/scripts/eval-template.ts",
     "eval:voice": "tsx src/scripts/eval-voice.ts",
     "eval:learn": "tsx src/scripts/eval-learn.ts",
     "eval:first-reply": "tsx src/scripts/eval-first-reply.ts",
