@@ -34,6 +34,7 @@ test('0017: текст после заголовка дословно совпа
       '0030_business_facts',
       '0031_bitrix24',
       '0032_online_booking',
+      '0033_deals',
     ],
   );
   assert.ok(proposal.includes(MARKER));

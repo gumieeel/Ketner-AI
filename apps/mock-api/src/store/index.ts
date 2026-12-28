@@ -169,6 +169,7 @@ registerAccountErasure(accountErasure, {
   mail: { sql: getDiscoverySql, styles: mailStyleStore },
   scenarios: { sql: getDiscoverySql },
   bitrix24: { sql: getDiscoverySql, store: bitrix24Store },
+  skills: { sql: getDiscoverySql },
 });
 
 /** Хранилище подписок по умолчанию: файл из `config.subscriptionStoreFile`. */

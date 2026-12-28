@@ -10,6 +10,8 @@ CREATE TABLE business_profiles (
   settings jsonb NOT NULL DEFAULT '{}'::jsonb,
   -- За какой день утренний список уже собран: второй раз за день он не уходит.
   last_digest_on date,
+  -- До какого времени заявки, разговоры и записи уже разложены по сделкам; NULL — ещё ни разу.
+  synced_until timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT business_profiles_settings CHECK (
@@ -41,11 +43,15 @@ CREATE TABLE deals (
   reached jsonb NOT NULL DEFAULT '{}'::jsonb,
   amount numeric(14, 2),
   currency text CHECK (currency ~ '^[A-Z]{3}$'),
-  amount_by text CHECK (amount_by IN ('code', 'ai', 'owner')),
+  -- Что исправил владелец: эти поля ИИ больше не меняет.
+  owner_fields text[] NOT NULL DEFAULT '{}'
+    CHECK (owner_fields <@ ARRAY['title', 'customer', 'amount', 'next_step']),
   next_step text CHECK (char_length(next_step) BETWEEN 1 AND 200),
   next_step_on date,
   lost_reason text CHECK (lost_reason IN (
-    'price', 'timing', 'competitor', 'no_reply', 'not_available', 'opt_out', 'other'
+    'price', 'timing', 'competitor', 'no_reply', 'not_available', 'opt_out', 'other',
+    -- Владелец сказал «это не сделка»: на доске и в итогах её нет, второй раз она не появится.
+    'not_a_deal'
   )),
   -- До какого сообщения разговор прочитан моделью.
   read_until timestamptz,
@@ -60,7 +66,7 @@ CREATE TABLE deals (
   closed_at timestamptz,
   CONSTRAINT deals_id_user_key UNIQUE (id, user_id),
   CONSTRAINT deals_amount CHECK (
-    (amount IS NULL) = (currency IS NULL) AND (amount IS NULL) = (amount_by IS NULL) AND amount >= 0
+    (amount IS NULL) = (currency IS NULL) AND amount >= 0
   ),
   CONSTRAINT deals_reached CHECK (
     jsonb_typeof(reached) = 'object' AND octet_length(reached::text) <= 1024
