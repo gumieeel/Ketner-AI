@@ -49,11 +49,15 @@ async function setup(t: TestContext) {
   await runMigrations(sql.db, MIGRATIONS);
   const store = new DealStore(sql.runner, () => NOW);
   await store.saveSettings('u-a', { enabled: true });
-  const state = { open: true };
+  const state = { open: true, incomeFails: false };
   const commands = new DealCommands({
     enabledFor: () => state.open,
     store: () => store,
     link: (path) => siteLink('https://example.com', path),
+    income: async ({ id }) => {
+      if (state.incomeFails) throw new Error('нет базы');
+      return [{ text: 'Записать приход', callback_data: `cm:u:i:${id}` }];
+    },
     now: () => NOW,
   });
   const press = (reply: CommandReply | null, at = 0, user = 'u-a') => {
@@ -154,8 +158,14 @@ test('сдвинуть и вернуть вместе с суммой; опла�
   const paid = await move('won', { amount: 450_000 });
   assert.match(text(paid), /450 000 ₸\n\nОтметить оплаченной\?/);
   assert.deepEqual(await now(), ['talking', null, null], 'без кнопки не закрываем');
-  await h.press(paid);
+  assert.ok(data(await h.press(paid)).some((item) => item.startsWith('cm:u:i:')));
   assert.deepEqual(await now(), ['won', 450_000, null]);
+  h.state.incomeFails = true;
+  assert.match(
+    text(await h.press(paid)),
+    /оплачено/,
+    'деньги недоступны — сделка всё равно закрыта',
+  );
 
   const lost = await move('lost');
   assert.match(lost!.html, /Почему\?/);

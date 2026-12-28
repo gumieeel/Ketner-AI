@@ -14,7 +14,7 @@ import { clip, numbersIn } from '../mail/letter-text.js';
 import type { AskTurn } from '../scenarios/ask.js';
 import type { Deal } from './deals.js';
 import { dealText } from './deals.js';
-import { callName } from './nudge.js';
+import { callName } from './words.js';
 import {
   INTRO_MAX,
   LINE_TITLE_MAX,

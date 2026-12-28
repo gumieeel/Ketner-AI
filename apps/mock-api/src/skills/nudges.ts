@@ -27,6 +27,8 @@ import type { Language } from '../types.js';
 import { dealLine } from './deal-commands.js';
 import type { DealStore } from './deal-store.js';
 import { isClosed, type Deal } from './deals.js';
+import { askedSum, reminderText, type Debt } from './debts.js';
+import { dayOf, dayText } from './ledger.js';
 import type { NudgeCandidate, NudgeDraft, NudgeStore } from './nudge-store.js';
 import {
   NUDGES_PER_DAY,
@@ -80,6 +82,11 @@ export interface NudgesDeps {
     text: string,
     options: { check?: boolean },
   ) => Promise<string>;
+  /** Кто не заплатил (debt-commands.ts). */
+  debts?: () => {
+    all: (userId: string, today: string) => Promise<Debt[]>;
+    of: (userId: string, dealId: string, today: string) => Promise<Debt | null>;
+  };
   /** Не кончились ли действия месяца (scenarios/limits.ts). */
   allowed: (userId: string) => Promise<boolean>;
   canNotify: (userId: string) => boolean;
@@ -109,6 +116,18 @@ export function businessCalendar(
   return { timeZone: ownerZone ?? bookingTimeZone(null), days: [1, 2, 3, 4, 5] };
 }
 
+/** О какой сумме текст: изменилась — старый не отправляем. */
+const sumKey = (debt: Debt) => `${askedSum(debt)} ${debt.currency}`;
+const byHandButtons = (contact: string | null, text: string): CommandButton[][] => {
+  const row: CommandButton[] = [
+    ...(text.length <= COPY_MAX ? [{ text: '📋 Скопировать', copy_text: { text } }] : []),
+    ...chatLinks(contact, text).map(({ app, url }) => ({
+      text: app === 'whatsapp' ? 'WhatsApp' : 'Telegram',
+      url,
+    })),
+  ];
+  return row.length > 0 ? [row] : [];
+};
 const errorName = (error: unknown) => (error instanceof Error ? error.name : 'unknown');
 const plain = (html: string): CommandReply => ({ html, buttons: [] });
 const GONE = 'Это сообщение уже решено или устарело. Клиенту ничего не ушло.';
@@ -163,7 +182,12 @@ export class Nudges {
   }
 
   private async morning(store: NudgeStore, userId: string, today: string) {
-    const candidates = await store.candidates(userId);
+    const found = await store.candidates(userId);
+    const debts = found.length > 0 ? ((await this.deps.debts?.().all(userId, today)) ?? []) : [];
+    const candidates = found.map((item) => ({
+      ...item,
+      debt: debts.find(({ dealId }) => dealId === item.deal.id) ?? null,
+    }));
     let [sent, failed] = [0, 0];
     for (const nudge of pickNudges(candidates, today, this.now())) {
       if (sent + failed >= NUDGES_PER_DAY) break;
@@ -176,7 +200,12 @@ export class Nudges {
         const reach = await this.reach(nudge.deal, conversation);
         if (SILENT.has(reach)) continue;
         const text = await this.write(userId, nudge, candidate, today);
-        draft = await store.propose(userId, { deal: nudge.deal, reason: nudge.reason, text });
+        draft = await store.propose(userId, {
+          deal: nudge.deal,
+          reason: nudge.reason,
+          text,
+          ...(nudge.debt ? { sum: sumKey(nudge.debt) } : {}),
+        });
         const why = whyText(nudge, today, this.now());
         await this.deps.send(userId, this.message(nudge.deal, draft, reach, conversation, why));
         sent += 1;
@@ -191,8 +220,8 @@ export class Nudges {
 
   private async write(
     userId: string,
-    { deal, reason }: Nudge,
-    { last }: NudgeCandidate,
+    { deal, reason, debt }: Nudge,
+    { last }: Pick<NudgeCandidate, 'last'>,
     today: string,
   ): Promise<string> {
     const agent = deal.agentId ? await this.deps.agentOf(userId, deal.agentId) : null;
@@ -201,6 +230,7 @@ export class Nudges {
       : [];
     const said = turns.filter(({ role }) => role === 'customer').at(-1)?.text ?? last?.text;
     const language = followupLanguage(said ?? deal.title, agent?.language ?? 'ru');
+    if (reason === 'debt') return reminderText(debt!, today, language);
     const caller = this.deps.callerOf(userId);
     if (caller) {
       const { text, code } = await writeNudge({
@@ -219,6 +249,36 @@ export class Nudges {
       console.warn(`[skills] сделка ${deal.id}: шаблон вместо текста модели (${code})`);
     }
     return nudgeTemplate(reason, deal.customerName, language);
+  }
+
+  /** «Напомнить» в «Кто должен»: то же предложение с кнопками, но по просьбе владельца. */
+  async remind(userId: string, debt: Debt, today: string): Promise<CommandReply> {
+    const store = this.deps.nudges();
+    const deal = debt.dealId ? await this.deps.deals()?.get(userId, debt.dealId) : null;
+    if (!store || !deal) {
+      const text = reminderText(debt, today, 'ru');
+      return {
+        html: `<code>${escapeHtml(text)}</code>\n\nСам написать не могу: у счёта нет разговора с клиентом. Скопируйте текст.`,
+        buttons: byHandButtons(debt.contact, text),
+      };
+    }
+    const before = await store.debtRemindedAt(userId, deal.id);
+    if (before) {
+      const { timeZone } = await this.deps.calendarOf(userId);
+      return plain(
+        `Об оплате уже напоминали: ${dayText(dayOf(Date.parse(before), timeZone), today)}. Чаще раза в три дня не пишем.`,
+      );
+    }
+    const conversation = await this.conversation(deal);
+    const reach = await this.reach(deal, conversation);
+    if (SILENT.has(reach)) {
+      return plain('Клиент просил не писать или закрыл чат. Свяжитесь с ним сами.');
+    }
+    const nudge: Nudge = { deal, reason: 'debt', since: '', debt };
+    const text = await this.write(userId, nudge, { last: null }, today);
+    await store.replaceDebt(userId, deal.id);
+    const draft = await store.propose(userId, { deal, reason: 'debt', text, sum: sumKey(debt) });
+    return this.message(deal, draft, reach, conversation, null);
   }
 
   // ─── Сообщение владельцу ────────────────────────────────────────────────────
@@ -256,16 +316,7 @@ export class Nudges {
       : this.deps.link('/sales');
     const later = act('l', 'Не сейчас');
     const buttons: CommandButton[][] = byHand
-      ? [
-          [
-            ...(text.length <= COPY_MAX ? [{ text: '📋 Скопировать', copy_text: { text } }] : []),
-            ...chatLinks(deal.customerContact, text).map(({ app, url }) => ({
-              text: app === 'whatsapp' ? 'WhatsApp' : 'Telegram',
-              url,
-            })),
-          ],
-          [act('w', '✅ Написал'), later],
-        ]
+      ? [...byHandButtons(deal.customerContact, text), [act('w', '✅ Написал'), later]]
       : [[act('s', '✉️ Отправить'), act('e', '✏️ Исправить')], [later]];
     return { html, buttons: [...buttons, open].filter((row) => row.length > 0) };
   }
@@ -343,6 +394,22 @@ export class Nudges {
     if (!journal || !deal || isClosed(deal.stage) || !conversation) {
       await store.decide(userId, draft.id, 'declined');
       return plain('Сделка уже закрыта или разговора больше нет. Клиенту ничего не ушло.');
+    }
+    if (draft.reason === 'debt') {
+      const { timeZone } = await this.deps.calendarOf(userId);
+      const debt = await this.deps.debts?.().of(userId, deal.id, dayOf(this.now(), timeZone));
+      const asked = debt ? sumKey(debt) : null;
+      const reminded = asked && (await store.debtRemindedAt(userId, deal.id));
+      if (asked !== draft.sum || reminded) {
+        await store.decide(userId, draft.id, 'declined');
+        return plain(
+          !asked
+            ? 'Здесь уже всё оплачено. Клиенту ничего не ушло.'
+            : reminded
+              ? 'Об этой оплате недавно уже напоминали. Клиенту ничего не ушло.'
+              : 'Сумма долга с тех пор изменилась. Клиенту ничего не ушло — спросите «кто мне должен?» и возьмите новый текст.',
+        );
+      }
     }
     const wrote = await store.customerWroteAt(userId, conversation.id);
     if (wrote !== null && Date.parse(wrote) > Date.parse(draft.createdAt)) {

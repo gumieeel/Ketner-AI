@@ -339,7 +339,7 @@ function closest(found: readonly Deal[]): readonly Deal[] {
   return open.length > 0 ? open : found;
 }
 
-const paidButton = (entry: LedgerEntry, deal: Deal): CommandButton[][] =>
+export const paidButton = (entry: LedgerEntry, deal: Deal): CommandButton[][] =>
   entry.kind === 'income' && !isClosed(deal.stage)
     ? [[{ text: '✅ Сделка оплачена', callback_data: `${DEAL_BUTTON}won:${deal.id}` }]]
     : [];

@@ -159,7 +159,8 @@ export async function runLedgerCase(
     const code = found.failed[0] ?? (found.ok ? undefined : found.code);
     if (!found.ok || code) return { ...base, misses: [`сбой: ${code}`] };
     if (found.by === 'ledger') return { ...base, ...ledgerMisses(item, found.command) };
-    if (found.by === 'offer' || found.by === 'files') return { ...base, misses: ['КП'] };
+    if (found.by === 'offer' || found.by === 'files' || found.by === 'debts')
+      return { ...base, misses: ['КП'] };
     // Фразу не о деньгах вправе забрать другой разбор.
     const command = item.expect.do === 'unknown' ? { do: 'unknown' as const } : null;
     return command

@@ -7,6 +7,7 @@
 import { newDraftId } from '../builder/draft-mode.js';
 import type { SqlRunner } from '../code/postgres-driver.js';
 import type { DealStore } from './deal-store.js';
+import type { Deal } from './deals.js';
 import { NUDGE_EVERY_DAYS, type NudgeFacts, type NudgeReason } from './nudge.js';
 
 type Row = Record<string, unknown>;
@@ -20,6 +21,8 @@ export interface NudgeDraft {
   dealId: string | null;
   text: string;
   reason: NudgeReason;
+  /** О какой сумме напоминание об оплате: «45000 KZT». */
+  sum: string | null;
   createdAt: string;
 }
 
@@ -33,12 +36,13 @@ export type NudgeCandidate = NudgeFacts & { visitorId: string | null };
 const WAITING = `user_id = $1 AND origin = 'skill' AND action = 'message.send'
   AND status = 'waiting_owner' AND decided_at IS NULL AND decision_until > $2::timestamptz`;
 const toDraft = (row: Row): NudgeDraft => {
-  const details = row.details as { text?: unknown; why?: unknown };
+  const details = row.details as { text?: unknown; why?: unknown; sum?: unknown };
   return {
     id: String(row.id),
     dealId: (row.deal_id as string | null) ?? null,
     text: String(details.text ?? ''),
     reason: details.why as NudgeReason,
+    sum: typeof details.sum === 'string' ? details.sum : null,
     createdAt: new Date(row.created_at as string).toISOString(),
   };
 };
@@ -162,7 +166,12 @@ export class NudgeStore {
   /** Текст готов и ждёт владельца. */
   async propose(
     userId: string,
-    { deal, reason, text }: { deal: NudgeFacts['deal']; reason: NudgeReason; text: string },
+    {
+      deal,
+      reason,
+      text,
+      sum,
+    }: { deal: Pick<Deal, 'id' | 'customerName'>; reason: NudgeReason; text: string; sum?: string },
   ): Promise<NudgeDraft> {
     const [row] = await this.sql.query<Row>(
       `INSERT INTO ai_actions (id, user_id, agent_id, conversation_id, deal_id, origin, action,
@@ -179,6 +188,7 @@ export class NudgeStore {
         JSON.stringify({
           text,
           why: reason,
+          ...(sum ? { sum } : {}),
           ...(deal.customerName ? { to: deal.customerName } : {}),
         }),
         this.at(NUDGE_TTL_MS),
@@ -186,6 +196,28 @@ export class NudgeStore {
     );
     if (!row) throw new Error('сделки уже нет');
     return toDraft(row);
+  }
+
+  /** Прежнее напоминание об оплате, которое ещё ждёт кнопки: новое его заменяет. */
+  async replaceDebt(userId: string, dealId: string): Promise<void> {
+    await this.sql.query(
+      `UPDATE ai_actions SET status = 'declined', decided_at = $2::timestamptz,
+              updated_at = $2::timestamptz
+        WHERE deal_id = $3 AND details ->> 'why' = 'debt' AND ${WAITING}`,
+      [userId, this.at(), dealId],
+    );
+  }
+
+  /** Когда об оплате этой сделки напоминали за последние три дня. */
+  async debtRemindedAt(userId: string, dealId: string): Promise<string | null> {
+    const [row] = await this.sql.query<Row>(
+      `SELECT max(updated_at) AS at FROM ai_actions
+        WHERE user_id = $1 AND deal_id = $2 AND action = 'message.send' AND origin = 'skill'
+          AND details ->> 'why' = 'debt' AND status IN ('running', 'done', 'unknown')
+          AND updated_at > $3::timestamptz`,
+      [userId, dealId, this.at(-NUDGE_EVERY_DAYS * DAY)],
+    );
+    return row?.at ? new Date(row.at as string).toISOString() : null;
   }
 
   /** Владельцу текст не дошёл: предложения как не было. */

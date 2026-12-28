@@ -168,6 +168,7 @@ import { PaperReminders } from '../skills/paper-reminders.js';
 import { dayOf } from '../skills/ledger.js';
 import { SheetExport } from '../skills/sheet-export.js';
 import { DealCommands } from '../skills/deal-commands.js';
+import { DebtCommands } from '../skills/debt-commands.js';
 import { DealReading } from '../skills/deal-reading.js';
 import { Nudges, businessCalendar } from '../skills/nudges.js';
 import { skillsEnabledFor } from '../skills/switch.js';
@@ -1565,7 +1566,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     return businessCalendar(agents, activeGooglePrefs.timeZoneOf(userId));
   };
   // «Кому написать сегодня» (docs/SKILLS_V4.md, 2.2): утром — владельцу, клиенту — по кнопке.
-  const nudges = new Nudges({
+  const nudges: Nudges = new Nudges({
     enabledFor: skillsEnabledFor,
     deals: () => platformStores()?.deals ?? null,
     nudges: () => platformStores()?.nudges ?? null,
@@ -1581,10 +1582,20 @@ export function createApiRouter(deps: ApiDeps): Router {
     },
     calendarOf,
     customers: notifyCustomer,
+    debts: () => debtCommands,
     allowed: scenarioAllowed,
     canNotify: (userId) => (deps.botService ?? telegramBotService).canNotifyUser(userId),
     send: (userId, message) =>
       (deps.botService ?? telegramBotService).sendOwnerQuestion(userId, message),
+    link: (path) => siteLink(siteUrl(), path),
+  });
+  // «Кто мне должен?» (docs/SKILLS_V4.md, 3.3).
+  const debtCommands: DebtCommands = new DebtCommands({
+    enabledFor: skillsEnabledFor,
+    store: () => platformStores()?.debts ?? null,
+    ledger: () => platformStores()?.ledger ?? null,
+    deals: () => platformStores()?.deals ?? null,
+    nudges: () => nudges,
     link: (path) => siteLink(siteUrl(), path),
   });
   // Те же сделки — в amoCRM или Bitrix24 владельца, если он это включил.
@@ -1764,6 +1775,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     enabledFor: skillsEnabledFor,
     store: () => platformStores()?.deals ?? null,
     link: (path) => siteLink(siteUrl(), path),
+    income: (deal) => debtCommands.incomeButtons(deal),
   });
   const ledgerCommands = new LedgerCommands({
     enabledFor: skillsEnabledFor,
@@ -1794,6 +1806,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       papers: () => paperCommands,
       offers: () => offerCommands,
       files: () => fileCommands,
+      debts: () => debtCommands,
       nudges: () => nudges,
       speech: createSpeech({ usage: activeUsageStore }),
       saveBooking: async (userId, agentId, body) =>

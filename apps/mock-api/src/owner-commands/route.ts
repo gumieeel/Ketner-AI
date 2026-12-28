@@ -7,6 +7,7 @@
 import type { AIGateway } from '../ai/gateway.js';
 import type { TaskCaller } from '../discovery/run-task.js';
 import { aboutMoney, parseLedger, type LedgerCommand } from '../skills/ledger-parse.js';
+import { asksDebts } from '../skills/debts.js';
 import { asksDocument } from '../skills/document-kinds.js';
 import { asksFiles } from '../skills/file-commands.js';
 import type { OutgoingKind } from '../skills/outgoing-store.js';
@@ -20,6 +21,8 @@ export type RoutedCommand =
   | { by: 'offer'; kind: OutgoingKind; words: string }
   /** Вопрос по документам бизнеса; `named` — владелец сам о них сказал. */
   | { by: 'files'; words: string; named: boolean }
+  /** «Кто мне должен?»: узнаёт код. */
+  | { by: 'debts'; words: string }
   | { by: 'owner'; command: OwnerCommand };
 
 /** `code` — общий разбор не удался; сбой умения — только причина в `failed`. */
@@ -40,10 +43,15 @@ export async function routeCommand(input: {
   offers?: boolean;
   /** Открыты ли вопросы по документам. */
   files?: boolean;
+  /** Открыт ли список «Кто должен». */
+  debts?: boolean;
 }): Promise<RouteResult> {
-  const { context, ledger, deals, offers, files, ...asked } = input;
+  const { context, ledger, deals, offers, files, debts, ...asked } = input;
   const failed: string[] = [];
   let costUsd = 0;
+  if (debts && asksDebts(input.message)) {
+    return { ok: true, by: 'debts', words: input.message, costUsd, failed };
+  }
   // «Сделай КП Марату: 3 окна по 45 000» — не запись о деньгах.
   const kind = offers ? asksDocument(input.message) : null;
   if (kind) return { ok: true, by: 'offer', kind, words: input.message, costUsd, failed };
