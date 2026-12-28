@@ -43,7 +43,7 @@ async function open(t: TestContext) {
     before: null as (() => Promise<void>) | null,
   };
   const claims = new MemoryCounterStore();
-  const reader = () =>
+  const reader = (room = Infinity) =>
     new DealReading({
       store: () => store,
       claims: () => claims,
@@ -66,6 +66,7 @@ async function open(t: TestContext) {
       },
       callerOf: (userId) => ({ userId, plan: 'free', isVip: false, anonymous: false }),
       enabledFor: () => true,
+      dealRoom: async () => room,
       agentOf: async () => ({ purpose: 'Ремонт квартир', language: 'ru' }),
       timeZoneOf: async () => 'Asia/Almaty',
       now: () => clock.now,
@@ -168,4 +169,16 @@ test('дневной предел чтений; сбой модели сдело
   await h.say('c-1', 'user', 'Ответите мне сегодня или нет?', ago(20));
   assert.equal(await h.reader().sweep(), 0);
   assert.equal((await h.store.settings('u-a')).currency, 'KZT');
+});
+
+test('место без тарифа кончилось: за новую сделку модели не платим, начатую читаем дальше', async (t) => {
+  const h = await open(t);
+  if (!h) return;
+  await h.say('c-1', 'user', 'Сколько стоит ремонт ванной?', ago(30));
+  assert.equal(await h.reader(0).sweep(), 0);
+  assert.equal(h.asked.length, 0);
+  assert.equal(await h.reader(1).sweep(), 1, 'место появилось — разговор прочитан');
+  await h.say('c-1', 'user', 'Беру, давайте завтра замер', ago(20));
+  assert.equal(await h.reader(0).sweep(), 1);
+  assert.equal((await h.deals()).length, 1);
 });

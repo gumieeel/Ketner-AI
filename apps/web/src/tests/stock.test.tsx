@@ -1,13 +1,14 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuth } from '@/features/auth/auth-store';
+import type { SkillsPlan } from '@/features/plan/api';
 import type { StockItem, StockMove } from '@/features/stock/api';
 import { setSiteFeatures } from '@/lib/features';
 import { renderRoute, resetAuth, resetPreferences } from './test-utils';
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
 
-function stubServer(options: { closed?: boolean; items?: StockItem[] } = {}) {
+function stubServer(options: { closed?: boolean; items?: StockItem[]; plan?: SkillsPlan } = {}) {
   const calls: Array<{ key: string; body: Record<string, unknown> | null }> = [];
   const items = options.items ?? [
     { id: 'si1', name: HOSTILE, unit: 'pcs', left: 3, lowAt: 4, low: true },
@@ -30,6 +31,10 @@ function stubServer(options: { closed?: boolean; items?: StockItem[] } = {}) {
     calls.push({ key, body });
     if (options.closed) {
       return json(503, { error: { code: 'feature_unavailable', message: 'Закрыто.' } });
+    }
+    if (key === 'GET /skills/plan') return json(200, options.plan ?? { full: true });
+    if (options.plan && key === 'POST /stock') {
+      return json(403, { error: { code: 'tier_required', message: 'Это входит в любой тариф.' } });
     }
     if (key === 'GET /stock') return json(200, { items, limit: 300 });
     if (key === 'GET /stock/si2') return json(200, { item: items[1], moves });
@@ -90,6 +95,22 @@ describe('Остатки', () => {
     stubServer({ items: [] });
     renderRoute('/stock');
     expect(await screen.findByText(/Товаров пока нет/)).toBeInTheDocument();
+  });
+
+  it('без тарифа: строка сверху, отказ сервера — со ссылкой на тарифы', async () => {
+    const none = { used: 0, limit: 20 };
+    stubServer({ plan: { full: false, deals: none, ledger: none } });
+    renderRoute('/stock');
+    expect(await screen.findByText(/Новое здесь — на любом тарифе/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить товар' }));
+    fireEvent.change(screen.getByLabelText('Название'), { target: { value: 'Краска' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Это входит в любой тариф.');
+    expect(within(alert).getByRole('link', { name: 'Посмотреть тарифы' })).toHaveAttribute(
+      'href',
+      '/pricing',
+    );
   });
 
   it('новый товар: число проверено, занятое имя — ошибка словами', async () => {
