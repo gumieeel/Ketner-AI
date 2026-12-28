@@ -38,6 +38,7 @@ test('0018: текст после заголовка дословно совпа
       '0033_deals',
       '0034_ledger',
       '0035_outgoing_documents',
+      '0036_business_files',
     ],
   );
   assert.ok(proposal.includes(MARKER));
