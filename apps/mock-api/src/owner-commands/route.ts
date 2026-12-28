@@ -13,11 +13,15 @@ import { asksReviews } from '../skills/reviews.js';
 import { asksSales } from '../skills/sales-totals.js';
 import { dayOf, type LedgerPeriod } from '../skills/ledger.js';
 import { asksFiles } from '../skills/file-commands.js';
+import { parseStock, type StockCommand } from '../skills/stock-parse.js';
+import { aboutStock, type StockItem } from '../skills/stock.js';
 import type { OutgoingKind } from '../skills/outgoing-store.js';
 import { parseSkill, type SkillCommand } from '../skills/skill-parse.js';
 import { parseCommand, type CommandContext, type OwnerCommand } from './parse.js';
 
 export type RoutedCommand =
+  /** `money` — в той же фразе названа и оплата: «продали 3 шампуня за 9 000». */
+  | { by: 'stock'; command: StockCommand; money: LedgerCommand | null }
   | { by: 'ledger'; command: LedgerCommand }
   | { by: 'deals'; command: SkillCommand }
   /** Просьбу сделать КП, счёт, акт или договор разбирает сам автор документов. */
@@ -56,8 +60,10 @@ export async function routeCommand(input: {
   reviews?: boolean;
   /** Открыты ли итоги продаж. */
   sales?: boolean;
+  /** Товары владельца — если остатки открыты. */
+  stock?: (() => Promise<readonly StockItem[]>) | null;
 }): Promise<RouteResult> {
-  const { context, ledger, deals, offers, files, debts, reviews, sales, ...asked } = input;
+  const { context, ledger, deals, offers, files, debts, reviews, sales, stock, ...asked } = input;
   const failed: string[] = [];
   let costUsd = 0;
   if (debts && asksDebts(input.message)) {
@@ -74,8 +80,28 @@ export async function routeCommand(input: {
   if (files && asksFiles(input.message)) {
     return { ok: true, by: 'files', words: input.message, named: true, costUsd, failed };
   }
+  const askLedger = () =>
+    parseLedger({ ...asked, taskId: `${input.taskId}-money`, today: ledger! });
+  const items = stock ? await stock() : [];
+  if (stock && aboutStock(input.message, items)) {
+    const goods = await parseStock({
+      ...asked,
+      taskId: `${input.taskId}-stock`,
+      items,
+    });
+    costUsd += goods.costUsd;
+    if (!goods.ok) failed.push(goods.code);
+    else if (goods.command.do !== 'unknown') {
+      const { command } = goods;
+      const paid = ledger && command.do === 'moves' && command.money ? await askLedger() : null;
+      costUsd += paid?.costUsd ?? 0;
+      if (paid && !paid.ok) failed.push(paid.code);
+      const money = paid?.ok && paid.command.do === 'entries' ? paid.command : null;
+      return { ok: true, by: 'stock', command, money, costUsd, failed };
+    }
+  }
   if (ledger && aboutMoney(input.message)) {
-    const money = await parseLedger({ ...asked, taskId: `${input.taskId}-money`, today: ledger });
+    const money = await askLedger();
     costUsd += money.costUsd;
     if (!money.ok) failed.push(money.code);
     else if (money.command.do !== 'unknown') {

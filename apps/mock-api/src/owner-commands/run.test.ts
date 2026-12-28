@@ -32,6 +32,15 @@ import {
 
 const NOW = Date.parse('2026-12-24T20:30:00.000Z');
 const ZONE = 'Asia/Almaty';
+const SHAMPOO = {
+  id: 'si1',
+  name: 'Шампунь',
+  unit: 'pcs' as const,
+  lowAt: null,
+  left: 10,
+  lowNotified: false,
+  updatedAt: '2026-12-24T00:00:00.000Z',
+};
 const data = (reply: CommandReply | null) =>
   (reply?.buttons ?? [])
     .flat()
@@ -108,6 +117,8 @@ async function setup(t: test.TestContext) {
     debtsOpen: false,
     reviewsOpen: false,
     salesOpen: false,
+    stockOpen: false,
+    stock: [] as unknown[][],
     debts: [] as unknown[][],
     /** Что расслышали; `null` — сбой распознавания. */
     heard: '' as string | null,
@@ -184,6 +195,16 @@ async function setup(t: test.TestContext) {
     sales: () => ({
       open: () => state.salesOpen,
       show: async (_userId, period) => ({ html: `итоги ${period}`, buttons: [] }),
+    }),
+    stock: () => ({
+      open: () => state.stockOpen,
+      items: async () => [SHAMPOO],
+      run: async (...args) => {
+        state.stock.push(args);
+        return { html: 'движение', buttons: [] };
+      },
+      planned: async (_userId, command) => (command.do === 'moves' ? 'Записать?\nПродано 3' : null),
+      button: async (_userId, parts) => ({ html: `остатки ${parts.join('|')}`, buttons: [] }),
     }),
     debts: () => ({
       open: () => state.debtsOpen,
@@ -600,6 +621,50 @@ test('деньги: фразу с числом сначала читает их 
   );
   assert.equal(state.ledger.length, 1);
   assert.equal((await commands.button('u-a', 'cm:k:x:le1'))!.html, `x|le1|${String(today)}`);
+});
+
+test('остатки: свой разбор первым, оплата из той же фразы — рядом, голос ждёт кнопки', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  const { state, commands } = h;
+  const line = { item: 1, name: null, what: 'sold', quantity: 3, unit: null };
+  const sold = { do: 'moves', items: [line], money: false };
+  const income = { kind: 'income', amount: 9000, category: 'sales', date: null, customer: null };
+  state.reply = JSON.stringify(sold);
+  await commands.text('u-a', 'продали 3 шампуня', 'tg:1:1');
+  assert.equal(state.stock.length, 0, 'остатки закрыты');
+
+  state.stockOpen = true;
+  state.ledgerOpen = true;
+  state.calls = 0;
+  assert.equal((await commands.text('u-a', 'продали 3 шампуня', 'tg:1:2'))!.html, 'движение');
+  assert.equal(state.calls, 1);
+  assert.deepEqual(state.stock[0]!.slice(2), ['tg:1:2']);
+  assert.equal(state.ledger.length, 0);
+
+  state.reply = JSON.stringify({ ...sold, money: true });
+  state.second = JSON.stringify({ do: 'entries', entries: [income] });
+  state.calls = 0;
+  const both = await commands.text('u-a', 'продали 3 шампуня за 9 000', 'tg:1:3');
+  assert.equal(both!.html, 'движение\n\nзаписал');
+  assert.equal(state.ledger.length, 1);
+
+  state.heard = 'продали 3 шампуня за 9 000';
+  state.calls = 0;
+  const audio = Buffer.from('OggS0000');
+  const asked = (await commands.voice('u-a', { audio, key: 'tg:1:4', question: undefined }))!;
+  assert.match(asked.html, /Записать\?\nПродано 3\nПриход 9.000/);
+  assert.equal(state.stock.length, 2, 'без кнопки не записываем');
+  const [yes] = data(asked) as [string];
+  assert.equal((await commands.button('u-a', yes))!.html, 'движение\n\nзаписал');
+  assert.equal(state.stock.length, 3);
+  assert.equal((await commands.button('u-a', 'cm:j:x:sm1'))!.html, 'остатки x|sm1');
+
+  // Не о товаре: разбор остатков отвечает «не понял», и фраза идёт дальше — к деньгам.
+  state.reply = JSON.stringify({ do: 'unknown' });
+  state.calls = 0;
+  assert.equal((await commands.text('u-a', 'пришло 9 000 от Марата', 'tg:1:5'))!.html, 'записал');
+  assert.equal(state.calls, 2);
 });
 
 test('модель ответила мусором или не поняла — подсказка с кнопками', async (t) => {

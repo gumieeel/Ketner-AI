@@ -1,5 +1,5 @@
 /**
- * Листы «Сделки» и «Деньги» в Google Таблице владельца (docs/SKILLS_V4.md, 3.5): раз в сутки и по
+ * Листы «Сделки», «Деньги» и «Остатки» в Google Таблице владельца (docs/SKILLS_V4.md, 3.5): раз в сутки и по
  * кнопке. Включает владелец. Обратно Ketner ничего не читает.
  */
 
@@ -7,9 +7,10 @@ import type { SheetsDelivery } from '../google/delivery.js';
 import { tableTabUrl, writeTables } from '../google/table-sheet.js';
 import { digestPeriod } from '../mail/digest.js';
 import type { DealStore } from './deal-store.js';
-import { EXPORT_ROWS, dealsTable, ledgerTable, type Table } from './export.js';
+import { EXPORT_ROWS, dealsTable, ledgerTable, stockTable, type Table } from './export.js';
 import type { ExportStore } from './export-store.js';
 import type { LedgerStore } from './ledger-store.js';
+import type { StockStore } from './stock-store.js';
 
 /** Раньше утреннего списка: к началу дня таблица свежая. */
 export const SHEET_HOUR = 6;
@@ -25,6 +26,7 @@ export interface SheetExportDeps {
   store: () => ExportStore | null;
   deals: () => Pick<DealStore, 'settings' | 'all'> | null;
   ledger: () => Pick<LedgerStore, 'list'> | null;
+  stock: () => Pick<StockStore, 'items' | 'used'> | null;
   sheets: Pick<SheetsDelivery, 'withSheet' | 'available'>;
   connection: (userId: string) => { status: string; spreadsheetId: string | null } | undefined;
   timeZoneOf: (userId: string) => Promise<string>;
@@ -86,14 +88,18 @@ export class SheetExport {
   private async tables(userId: string): Promise<Table[]> {
     const deals = this.deps.deals()!;
     const { enabled } = await deals.settings(userId);
-    const [entries, found, timeZone] = await Promise.all([
+    const stock = this.deps.stock()!;
+    const [entries, found, items, stocked, timeZone] = await Promise.all([
       this.deps.ledger()!.list(userId, ALL_DAYS, EXPORT_ROWS, false),
       enabled ? deals.all(userId, EXPORT_ROWS) : [],
+      stock.items(userId),
+      stock.used(userId),
       this.deps.timeZoneOf(userId),
     ]);
     return [
       ledgerTable(entries, entries.length === EXPORT_ROWS),
       ...(enabled ? [dealsTable(found, timeZone, found.length === EXPORT_ROWS)] : []),
+      ...(stocked ? [stockTable(items)] : []),
     ];
   }
 
