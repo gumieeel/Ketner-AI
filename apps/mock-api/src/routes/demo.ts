@@ -5,13 +5,15 @@
  *   POST /api/demo/agents/:id/messages             ответ демо-агента `{ language, messages }`
  *
  * Ничего не хранится: история приходит от страницы (до 12 сообщений по 500 символов), ответ —
- * обычный текст. Модель — только бесплатная: запрос идёт в шлюз как гостевой (`isAnonymous`), а гость
- * всегда получает бесплатную модель без запасных платных и без списаний (ai/gateway.ts, шаг 3).
+ * обычный текст. Ответ на первый вопрос разговора сутки лежит в памяти процесса под отпечатком
+ * вопроса: тот же вопрос второй раз модель не вызывает. Модель — только бесплатная: запрос идёт в
+ * шлюз как гостевой (`isAnonymous`), а гость всегда получает бесплатную модель без запасных платных и
+ * без списаний (ai/gateway.ts, шаг 3).
  * Лимиты: с одного адреса — 15 сообщений за 10 минут и 60 за сутки; на весь сервис —
  * `DEMO_DAILY_LIMIT` в сутки (UTC). Выключатель — `DEMO_AGENTS_ENABLED=false`.
  */
 
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { AIGateway } from '../ai/gateway.js';
@@ -29,6 +31,7 @@ export const DEMO_LIMITS = {
   perAddressDay: 60,
   replyTokens: 400,
   timeoutMs: 30_000,
+  cachedReplies: 500,
 } as const;
 
 const TEN_MINUTES = 10 * 60_000;
@@ -81,6 +84,18 @@ export function createDemoRouter(deps: DemoRouterDeps = {}): Router {
   const guestId = (ip: string) =>
     `guest_demo_${createHmac('sha256', salt).update(ip).digest('hex').slice(0, 24)}`;
 
+  // Ответы на первый вопрос: ключ — отпечаток, сам вопрос не хранится.
+  const replies = new Map<string, { at: number; reply: string; offerContact: boolean }>();
+  const replyKey = (id: string, language: Language, content: string) =>
+    createHash('sha256')
+      .update(
+        `${id}\n${language}\n${content
+          .toLowerCase()
+          .replace(/\s+/g, ' ')
+          .replace(/[\s.?!…]+$/, '')}`,
+      )
+      .digest('hex');
+
   router.use((_request, response, next) => {
     if (!enabled || !deps.gateway) {
       sendError(response, 503, 'demo_unavailable', 'Демо сейчас выключено.');
@@ -109,6 +124,14 @@ export function createDemoRouter(deps: DemoRouterDeps = {}): Router {
     const ip = clientIp(request);
     if (perAddress.isLimited(ip) || perAddressDay.isLimited(ip)) {
       sendError(response, 429, 'rate_limited', 'Слишком много сообщений. Попробуйте позже.');
+      return;
+    }
+    const key = messages.length === 1 ? replyKey(id, language, messages[0]!.content) : null;
+    const known = key ? replies.get(key) : undefined;
+    if (known && now() - known.at < DAY) {
+      perAddress.record(ip);
+      perAddressDay.record(ip);
+      response.json({ reply: known.reply, offerContact: known.offerContact });
       return;
     }
     const today = new Date(now()).toISOString().slice(0, 10);
@@ -171,7 +194,13 @@ export function createDemoRouter(deps: DemoRouterDeps = {}): Router {
       sendError(response, 502, 'demo_busy', BUSY[language]);
       return;
     }
-    response.json({ reply: reply.text, offerContact: reply.offerContact });
+    const answer = { reply: reply.text, offerContact: reply.offerContact };
+    if (key) {
+      replies.delete(key);
+      replies.set(key, { at: now(), ...answer });
+      if (replies.size > DEMO_LIMITS.cachedReplies) replies.delete(replies.keys().next().value!);
+    }
+    response.json(answer);
   });
 
   return router;

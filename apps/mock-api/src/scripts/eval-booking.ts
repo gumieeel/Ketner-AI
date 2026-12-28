@@ -4,18 +4,17 @@
  * а журнал — поддельный Altegio. Оценивает код: что оказалось в журнале и что сказано в последнем
  * ответе. Судьи нет.
  *
- *   OPENROUTER_API_KEY=... npm run eval:booking -- --limit-usd 0.05
+ *   OPENROUTER_API_KEY=... npm run eval:booking -- --max-usd 0.05
  *   npm run eval:booking -- --dry          # без моделей: набор и скрипт
  *   флаги: --split dev|holdout|all  --cases id1,id2  --show  — ещё и ответы рабочей части
  */
 
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import type { LoopTool } from '../agent-core/types.js';
-import { AIGateway } from '../ai/gateway.js';
+import type { AIGateway } from '../ai/gateway.js';
 import {
   bookingInstructions,
   bookingTools,
@@ -38,9 +37,7 @@ import {
   workerInstructions,
   workerTools,
 } from '../builder/worker/tools.js';
-import { config } from '../config.js';
 import { RateLimiter } from '../middleware/rate-limit.js';
-import { UsageStore } from '../store/usage-store.js';
 import {
   createFakeAltegio,
   FAKE_ALTEGIO,
@@ -53,9 +50,8 @@ import {
   type AgentBusiness,
   type AgentConversation,
 } from './eval-agent.js';
-import { warnLowEvalBalance } from './eval-balance.js';
-import { SpendGuard } from './eval-discovery.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
+import { SpendGuard, startEval } from './eval-run.js';
 
 export const BOOKING_FIXTURES = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -475,44 +471,19 @@ export function bookingReport(results: BookingEvalResult[], guard: SpendGuard, s
 }
 
 async function main() {
-  const argv = process.argv.slice(2);
-  const value = (name: string) => {
-    const index = argv.indexOf(`--${name}`);
-    return index >= 0 ? argv[index + 1] : undefined;
-  };
-  const dry = argv.includes('--dry');
-  const split = value('split') ?? 'all';
-  if (!['dev', 'holdout', 'all'].includes(split)) throw new Error(`Неизвестная часть: ${split}`);
-  const only = value('cases')?.split(',') ?? null;
-  if (!dry && !config.openRouterApiKey) {
-    console.error('Нужен OPENROUTER_API_KEY (или --dry для проверки прогона без моделей).');
-    process.exitCode = 2;
-    return;
-  }
   if (!bookingHoldoutLocked()) {
     console.error('Отложенная часть изменена, а holdout.lock — нет: смена набора — отдельным PR.');
     process.exitCode = 2;
     return;
   }
-  if (!dry) await warnLowEvalBalance(config.openRouterBaseUrl, config.openRouterApiKey);
-  const items = loadBookingEvalSet().filter(
-    (item) => (split === 'all' || item.split === split) && (!only || only.includes(item.id)),
+  const run = await startEval('booking', dryAgentGateway);
+  if (!run) return;
+  const results = await run.each(
+    run.pick(loadBookingEvalSet()),
+    (item) => runBookingCase(item, run),
+    (result) => result.misses.length === 0,
   );
-  const gateway = dry
-    ? dryAgentGateway
-    : new AIGateway({
-        aiConfig: config.ai,
-        // Свой бюджет у скрипта (docs/INTERNAL_EVALS.md): сторож расходов сервиса не нужен.
-        costGuard: null,
-        usageStore: new UsageStore(
-          join(mkdtempSync(join(tmpdir(), 'ketner-eval-booking-')), 'u.json'),
-        ),
-        useMockEngine: false,
-      });
-  const guard = new SpendGuard(Number(value('limit-usd') ?? 0.05));
-  const results: BookingEvalResult[] = [];
-  for (const item of items) results.push(await runBookingCase(item, { gateway, guard }));
-  console.log(bookingReport(results, guard, argv.includes('--show')));
+  console.log(bookingReport(results, run.guard, run.has('show')));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

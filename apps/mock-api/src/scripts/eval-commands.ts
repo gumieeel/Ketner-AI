@@ -3,19 +3,17 @@
  * вымышленная фраза → тот же вызов модели и та же проверка кодом, что в боте → сверка команды и её
  * параметров с ожидаемыми. Судьи нет.
  *
- *   OPENROUTER_API_KEY=... npm run eval:commands -- --limit-usd 0.05
+ *   OPENROUTER_API_KEY=... npm run eval:commands -- --max-usd 0.05
  *   npm run eval:commands -- --dry          # без моделей: набор и скрипт
  *   флаги: --split dev|holdout|all  --cases id1,id2
  */
 
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { AIGateway } from '../ai/gateway.js';
+import type { AIGateway } from '../ai/gateway.js';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
-import { config } from '../config.js';
 import { WEEKDAYS } from '../builder/worker/settings.js';
 import {
   COMMAND_CAP_USD,
@@ -25,10 +23,8 @@ import {
   type CommandContext,
   type OwnerCommand,
 } from '../owner-commands/parse.js';
-import { UsageStore } from '../store/usage-store.js';
-import { warnLowEvalBalance } from './eval-balance.js';
-import { SpendGuard } from './eval-discovery.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
+import { SpendGuard, startEval } from './eval-run.js';
 
 export const COMMAND_FIXTURES = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -169,44 +165,19 @@ export function commandReport(results: CommandEvalResult[], guard: SpendGuard): 
 }
 
 async function main() {
-  const argv = process.argv.slice(2);
-  const value = (name: string) => {
-    const index = argv.indexOf(`--${name}`);
-    return index >= 0 ? argv[index + 1] : undefined;
-  };
-  const dry = argv.includes('--dry');
-  const split = value('split') ?? 'all';
-  if (!['dev', 'holdout', 'all'].includes(split)) throw new Error(`Неизвестная часть: ${split}`);
-  const only = value('cases')?.split(',') ?? null;
-  if (!dry && !config.openRouterApiKey) {
-    console.error('Нужен OPENROUTER_API_KEY (или --dry для проверки прогона без моделей).');
-    process.exitCode = 2;
-    return;
-  }
   if (!commandHoldoutLocked()) {
     console.error('Отложенная часть изменена, а holdout.lock — нет: смена набора — отдельным PR.');
     process.exitCode = 2;
     return;
   }
-  if (!dry) await warnLowEvalBalance(config.openRouterBaseUrl, config.openRouterApiKey);
-  const items = loadCommandEvalSet().filter(
-    (item) => (split === 'all' || item.split === split) && (!only || only.includes(item.id)),
+  const run = await startEval('commands', dryCommandGateway);
+  if (!run) return;
+  const results = await run.each(
+    run.pick(loadCommandEvalSet()),
+    (item) => runCommandCase(item, run),
+    (result) => result.misses.length === 0,
   );
-  const gateway: Gateway = dry
-    ? dryCommandGateway
-    : new AIGateway({
-        aiConfig: config.ai,
-        // Свой бюджет у скрипта (docs/INTERNAL_EVALS.md): сторож расходов сервиса не нужен.
-        costGuard: null,
-        usageStore: new UsageStore(
-          join(mkdtempSync(join(tmpdir(), 'ketner-eval-commands-')), 'u.json'),
-        ),
-        useMockEngine: false,
-      });
-  const guard = new SpendGuard(Number(value('limit-usd') ?? 0.05));
-  const results: CommandEvalResult[] = [];
-  for (const item of items) results.push(await runCommandCase(item, { gateway, guard }));
-  console.log(commandReport(results, guard));
+  console.log(commandReport(results, run.guard));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

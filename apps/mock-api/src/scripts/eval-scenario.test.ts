@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { BuildResult } from '../scenarios/build.js';
 import type { ScenarioSpec } from '../scenarios/format.js';
 import { starterScenario } from '../scenarios/starters.js';
-import { SpendGuard } from './eval-discovery.js';
+import { SpendGuard } from './eval-run.js';
 import {
   dryScenarioGateway,
   gradeScenario,

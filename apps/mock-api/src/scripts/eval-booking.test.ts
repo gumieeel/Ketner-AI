@@ -10,7 +10,7 @@ import {
   loadBookingEvalSet,
   runBookingCase,
 } from './eval-booking.js';
-import { SpendGuard } from './eval-discovery.js';
+import { SpendGuard } from './eval-run.js';
 
 /** Набор и скрипт проверки записи в систему бизнеса; модель — подделка. */
 test('набор заперт; в журнале не то или в ответе не то — промах; отложенная часть — только счёт', async () => {

@@ -134,6 +134,44 @@ test('демо: лимит с адреса за 10 минут и потолок 
   assert.equal((await daily.post('shop', ask('4'))).status, 200);
 });
 
+test('демо: тот же первый вопрос — из памяти сутки, без модели и суточного потолка; продолжение разговора — моделью', async (t) => {
+  let now = Date.parse('2026-12-28T10:00:00Z');
+  const fake = fakeGateway((_request, callbacks) =>
+    callbacks.onDelta(`Ответ ${fake.calls.length}\n[[CONTACT]]`),
+  );
+  const server = await serve({ gateway: fake.gateway, dailyLimit: 4, now: () => now });
+  t.after(() => server.close());
+  const reply = async (id: string, body: unknown) => (await server.post(id, body)).json();
+
+  const first = await reply('beauty', ask('Сколько стоит стрижка?'));
+  assert.deepEqual(first, { reply: 'Ответ 1', offerContact: true });
+  assert.deepEqual(await reply('beauty', ask('  сколько  стоит стрижка ')), first);
+  assert.equal(fake.calls.length, 1);
+
+  // Другая ниша, другой язык и вопрос внутри разговора — отдельные ответы.
+  await reply('clinic', ask('Сколько стоит стрижка?'));
+  await reply('beauty', ask('Сколько стоит стрижка?', 'en'));
+  await reply('beauty', {
+    language: 'ru',
+    messages: [
+      { role: 'user', content: 'Привет' },
+      { role: 'assistant', content: 'Здравствуйте!' },
+      { role: 'user', content: 'Сколько стоит стрижка?' },
+    ],
+  });
+  assert.equal(fake.calls.length, 4);
+
+  // Потолок сервиса выбран: известный вопрос отвечает, новый — нет.
+  assert.deepEqual(await reply('beauty', ask('Сколько стоит стрижка?')), first);
+  assert.equal((await server.post('beauty', ask('Где вы находитесь?'))).status, 429);
+
+  now += 24 * 60 * 60_000;
+  assert.deepEqual(await reply('beauty', ask('Сколько стоит стрижка?')), {
+    reply: 'Ответ 5',
+    offerContact: true,
+  });
+});
+
 test('демо: сбой модели или пустой ответ — 502 «занято»; выключено или нет шлюза — 503', async (t) => {
   const failing = await serve({
     gateway: fakeGateway((_r, cb) => cb.onError({ code: 'provider_error', message: 'секрет' }))

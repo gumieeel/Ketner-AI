@@ -8,7 +8,7 @@ import {
   loadCommandEvalSet,
   runCommandCase,
 } from './eval-commands.js';
-import { SpendGuard } from './eval-discovery.js';
+import { SpendGuard } from './eval-run.js';
 
 /** Набор и скрипт проверки поручений владельца; модель — подделка. */
 test('набор заперт; другая команда или параметр — промах; отложенная часть — только счёт', async () => {
