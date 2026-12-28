@@ -50,6 +50,8 @@ export interface DealCommandsDeps {
   store: () => DealStore | null;
   /** Кнопка-ссылка на страницу кабинета; пусто — адрес не https. */
   link: (path: string) => CommandButton[];
+  /** Кнопка «Записать приход» под оплаченной сделкой; пусто — всё записано (debt-commands.ts). */
+  income?: (deal: Deal) => Promise<CommandButton[]>;
   now?: () => number;
 }
 
@@ -77,7 +79,10 @@ export function findDeals(deals: readonly Deal[], who: string): Deal[] {
 }
 
 /** Сделки, чей клиент назван в сообщении: «Сделай КП для Марата». По делу не ищем: слова общие. */
-export function dealsNamed(deals: readonly Deal[], message: string): Deal[] {
+export function dealsNamed<T extends Pick<Deal, 'customerName'>>(
+  deals: readonly T[],
+  message: string,
+): T[] {
   const said = words(message).filter((word) => word.length > 2);
   const match = (same: (word: string, have: string) => boolean) =>
     deals.filter((deal) => {
@@ -312,10 +317,14 @@ export class DealCommands {
           { text, callback_data: `${DEAL_BUTTON}${key}:${deal.id}` },
         ])
       : [];
+    const income =
+      stage === 'won'
+        ? await (this.deps.income?.(next) ?? Promise.resolve([])).catch(() => [])
+        : [];
     const arrow = same || stageRank(stage) > stageRank(deal.stage) ? '✅' : '↩️';
     return {
       html: `${arrow} ${dealLine(next, 160)}: ${STAGE_NAME[stage].toLowerCase()}.${noReason ? '\n\nПочему?' : ''}`,
-      buttons: rows(...reasons, undo),
+      buttons: rows(...reasons, income, undo),
     };
   }
 }

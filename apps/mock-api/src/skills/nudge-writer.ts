@@ -16,7 +16,8 @@ import type { AskTurn } from '../scenarios/ask.js';
 import type { Language } from '../types.js';
 import { dayWithWeekday } from './deal-reader.js';
 import type { Deal } from './deals.js';
-import { callName, type NudgeReason } from './nudge.js';
+import type { WrittenReason } from './nudge.js';
+import { callName } from './words.js';
 
 export const NUDGE_MODEL_ID = 'ketner-mini';
 export const NUDGE_TURNS = 12;
@@ -28,7 +29,7 @@ const RULE_CHARS = 200;
 const OUTPUT_TOKENS = 400;
 const TIMEOUT_MS = 20_000;
 
-const WHY: Record<NudgeReason, string> = {
+const WHY: Record<WrittenReason, string> = {
   reply:
     'the last message is from the customer and nobody has answered. Apologise briefly for the delay and pick up their question. If the chat or the rules contain the answer, give it; if not, do not make one up: ask what is needed to help them.',
   new: 'they left a request and nobody has written to them yet. Say that the request has been received and ask one concrete question about what they need (size, day, place), never «какой следующий шаг».',
@@ -53,7 +54,7 @@ export function nudgeSystemPrompt(language: Language): string {
 }
 
 export interface NudgeInput {
-  reason: NudgeReason;
+  reason: WrittenReason;
   deal: Pick<Deal, 'title' | 'customerName' | 'amount' | 'currency' | 'nextStep' | 'nextStepOn'>;
   /** Чем занимается бизнес — словами владельца. */
   purpose: string;

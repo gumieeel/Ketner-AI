@@ -23,6 +23,7 @@ import type { EnableResult } from '../scenarios/enable.js';
 import type { Scenario, ScenarioStore } from '../scenarios/store.js';
 import { STAGE_NAME, type DealCommands } from '../skills/deal-commands.js';
 import { dayOf, entryLine } from '../skills/ledger.js';
+import type { DebtCommands } from '../skills/debt-commands.js';
 import type { FileCommands } from '../skills/file-commands.js';
 import type { LedgerCommands } from '../skills/ledger-commands.js';
 import { moneyText } from '../skills/money.js';
@@ -131,6 +132,8 @@ export interface OwnerCommandsDeps {
   offers?: () => Pick<OfferCommands, 'open' | 'make' | 'button' | 'asked' | 'answered'>;
   /** Вопросы по документам бизнеса (skills/file-commands.ts). */
   files?: () => Pick<FileCommands, 'open' | 'ask'>;
+  /** «Кто мне должен?» (skills/debt-commands.ts). */
+  debts?: () => Pick<DebtCommands, 'open' | 'list' | 'button'>;
   /** Голос в текст (ai/speech.ts). */
   speech?: Speech;
   siteUrl: () => string;
@@ -265,7 +268,7 @@ export class OwnerCommands {
           buttons: [[{ text: '⏸ На паузу', callback_data: `cm:p:${paused.id}` }]],
         });
       }
-    } else if (found.by !== 'offer' && found.by !== 'files') {
+    } else if (found.by === 'ledger' || found.by === 'deals') {
       const plan = await this.planned(userId, found, agents);
       if (plan) {
         const token = this.heard.keep({ userId, found, key });
@@ -357,6 +360,7 @@ export class OwnerCommands {
       deals: this.deps.deals?.().open(userId) ?? false,
       offers: this.deps.offers?.().open(userId) ?? false,
       files: this.deps.files?.().open(userId) ?? false,
+      debts: this.deps.debts?.().open(userId) ?? false,
     });
     for (const code of [...found.failed, ...(found.ok ? [] : [found.code])]) {
       console.warn(`[commands] поручение не разобрано (${code})`);
@@ -387,7 +391,9 @@ export class OwnerCommands {
             ? await this.deps.offers!().make(userId, found.words, key, found.kind)
             : found.by === 'files'
               ? await this.deps.files!().ask(userId, found.words, found.named)
-              : await this.run(userId, found.command, saved, agents);
+              : found.by === 'debts'
+                ? await this.deps.debts!().list(userId, found.words, this.today(userId, agents))
+                : await this.run(userId, found.command, saved, agents);
     return reply ?? this.menu(CANNOT, userId);
   }
 
@@ -440,6 +446,10 @@ export class OwnerCommands {
     if (action === 'o') {
       const today = this.today(userId, await this.agents(userId));
       return (await this.deps.offers?.().button(userId, [value, ...rest], today)) ?? null;
+    }
+    if (action === 'u') {
+      const today = this.today(userId, await this.agents(userId));
+      return (await this.deps.debts?.().button(userId, [value, ...rest], today)) ?? null;
     }
     if (action === 'v') return this.confirmed(userId, value, rest[0] ?? '');
     if (action === 'g') {
@@ -535,7 +545,9 @@ export class OwnerCommands {
           (offers
             ? '\n• «Сделай КП для Марата»\n• «Выстави счёт Марату»\n• «Скидка до 10% от 50 000»'
             : '') +
-          (ledger ? '\n• «Потратил 15 000 на материалы»\n• «Сколько заработали за неделю?»' : ''),
+          (ledger
+            ? '\n• «Потратил 15 000 на материалы»\n• «Сколько заработали за неделю?»\n• «Кто мне должен?»'
+            : ''),
       ].join('\n\n'),
       buttons: [
         [

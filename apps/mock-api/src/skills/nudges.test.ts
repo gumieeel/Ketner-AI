@@ -19,7 +19,12 @@ import { DealStore } from './deal-store.js';
 import { moved, newDeal, type Deal } from './deals.js';
 import { NudgeStore } from './nudge-store.js';
 import { acceptableNudge, nudgeUserMessage, type NudgeInput } from './nudge-writer.js';
-import { callName, nudgeOf, nudgeTemplate, pickNudges, whyText, type NudgeFacts } from './nudge.js';
+import { nudgeOf, nudgeTemplate, pickNudges, whyText, type NudgeFacts } from './nudge.js';
+import { DebtCommands } from './debt-commands.js';
+import { DebtStore } from './debt-store.js';
+import { LedgerStore } from './ledger-store.js';
+import { OutgoingStore } from './outgoing-store.js';
+import { callName } from './words.js';
 import { Nudges, businessCalendar } from './nudges.js';
 
 /** Кому предлагаем написать, что уходит клиенту и когда не уходит ничего. Модель — подделка. */
@@ -239,6 +244,7 @@ async function open(t: TestContext) {
         if (state.delivery === 'sent') sent.push(text);
         return state.delivery;
       },
+      debts: () => debts,
       allowed: async () => state.allowed,
       canNotify: () => true,
       send: async (_userId, message) => {
@@ -248,6 +254,31 @@ async function open(t: TestContext) {
       link: (path) => [{ text: 'Открыть в Ketner', url: `https://example.com${path}` }],
       now: () => clock.now,
     });
+  const ledger = new LedgerStore(sql.runner, () => clock.now);
+  const outgoing = new OutgoingStore(sql.runner, 'ключ', () => clock.now);
+  const debts: DebtCommands = new DebtCommands({
+    enabledFor: () => state.open,
+    store: () => new DebtStore(sql.runner),
+    ledger: () => ledger,
+    deals: () => deals,
+    nudges,
+    link: () => [],
+  });
+  /** Готовый счёт со сроком. */
+  const invoice = async (dealId: string | null, amount: number, dueOn: string | null) => {
+    const { id } = await outgoing.add('u-a', {
+      kind: 'invoice',
+      dealId,
+      sourceKey: null,
+      customer: 'Марат',
+      lines: [],
+      body: 'Счёт',
+      amount,
+      currency: 'KZT',
+      words: [],
+    });
+    return (await outgoing.approve('u-a', id, { day: '2027-01-05', dueOn }))!;
+  };
   let count = 0;
   /** Сделка с разговором: последним три дня назад писал бизнес. */
   const chat = async (change: Partial<Deal> = {}, visitor = 'tg:1') => {
@@ -283,7 +314,25 @@ async function open(t: TestContext) {
          FROM ai_actions ORDER BY created_at, id`,
     )),
   ];
-  return { q, clock, deals, store, journal, state, inbox, sent, nudges, chat, say, press, actions };
+  return {
+    q,
+    clock,
+    deals,
+    store,
+    journal,
+    state,
+    inbox,
+    sent,
+    nudges,
+    chat,
+    say,
+    press,
+    actions,
+    debts,
+    ledger,
+    outgoing,
+    invoice,
+  };
 }
 
 test('утром — один раз; отправка по кнопке, второе нажатие ничего не шлёт', async (t) => {
@@ -511,4 +560,69 @@ test('владелец трижды не ответил — больше не п
     await h.journal().expireActions(10);
   }
   assert.deepEqual(await h.store.candidates('u-a'), []);
+});
+
+test('просроченная оплата утром: текст кода, без модели; раз в три дня', async (t) => {
+  const h = await open(t);
+  if (!h) return;
+  await h.chat({ customerName: 'Асель', amount: 900_000, currency: 'KZT' }, 'tg:2');
+  const item = await h.chat({ customerName: 'Марат', stage: 'agreed' });
+  await h.invoice(item.id, 45_000, '2027-01-10');
+  const bot = h.nudges();
+  assert.equal(await bot.sweep(), 2);
+  const message = h.inbox[0]!;
+  assert.match(message.html, /Не оплачено 45\s000\s₸, просрочено на 3 дня\./u);
+  assert.match(
+    message.html,
+    /Здравствуйте, Марат! Напоминаем об оплате: 45\s000\s₸ по счёту № 1, срок был 10 января\./u,
+  );
+  assert.equal(h.state.asked, 1, 'модель — только для второй сделки');
+  assert.equal((await h.press(bot, 's', message))!.html, '✅ Отправлено.');
+  assert.match(h.sent[0]!, /Если уже оплатили, напишите нам/);
+
+  const again = (await h.debts.button('u-a', ['r', item.id], TODAY))!;
+  assert.match(again.html, /Об оплате уже напоминали: сегодня/);
+  h.clock.now += 3 * DAY + HOUR;
+  const later = (await h.debts.button('u-a', ['r', item.id], '2027-01-16'))!;
+  assert.match(later.html, /Напоминаем об оплате/);
+});
+
+test('напоминание по кнопке: оплатили, сумма изменилась, новое заменяет прежнее, «не пишите»', async (t) => {
+  const h = await open(t);
+  if (!h) return;
+  const item = await h.chat({ customerName: 'Марат', stage: 'agreed' });
+  await h.invoice(item.id, 45_000, '2027-01-10');
+  const bot = h.nudges();
+  const remind = async () => (await h.debts.button('u-a', ['r', item.id], TODAY))!;
+  const pay = (amount: number, sourceKey: string) =>
+    h.ledger.add('u-a', {
+      kind: 'income',
+      amount,
+      currency: 'KZT',
+      category: 'sales',
+      note: null,
+      occurredOn: TODAY,
+      source: 'text',
+      sourceKey,
+      dealId: item.id,
+    });
+  const first = await remind();
+  const second = await remind();
+  assert.match((await h.press(bot, 's', first))!.html, /уже решено/, 'ждёт одно — последнее');
+  await pay(5_000, 'a');
+  assert.match((await h.press(bot, 's', second))!.html, /Сумма долга с тех пор изменилась/);
+  const third = await remind();
+  assert.match(third.html, /40\s000\s₸/u);
+  await pay(40_000, 'b');
+  assert.match((await h.press(bot, 's', third))!.html, /уже всё оплачено/);
+  assert.match((await remind()).html, /уже всё оплачено/);
+  assert.deepEqual(h.sent, []);
+
+  await h.invoice(item.id, 7_000, '2027-01-11');
+  await h.q(`UPDATE bot_conversations SET followups_opt_out_at = now()`);
+  assert.match((await remind()).html, /просил не писать/);
+  assert.equal(
+    (await h.debts.button('u-b', ['r', item.id], TODAY))!.html,
+    (await h.debts.button('u-b', ['o', 'dl'], TODAY))!.html,
+  );
 });

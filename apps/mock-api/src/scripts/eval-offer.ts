@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { CURRENCIES } from '../skills/money.js';
-import { callName } from '../skills/nudge.js';
+import { callName } from '../skills/words.js';
 import { OFFER_CAP_USD, writeOffer, type OfferDraft } from '../skills/offer-writer.js';
 import { plainIntro } from '../skills/offers.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';

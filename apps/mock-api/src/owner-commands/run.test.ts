@@ -105,6 +105,8 @@ async function setup(t: test.TestContext) {
     dealsOpen: false,
     ledgerOpen: false,
     ledger: [] as unknown[][],
+    debtsOpen: false,
+    debts: [] as unknown[][],
     /** Что расслышали; `null` — сбой распознавания. */
     heard: '' as string | null,
     heardTimes: 0,
@@ -171,6 +173,17 @@ async function setup(t: test.TestContext) {
         return { html: `список: ${note}`, buttons: [] };
       },
       send: async (_userId, token) => ({ html: `отправка ${token}`, buttons: [] }),
+    }),
+    debts: () => ({
+      open: () => state.debtsOpen,
+      list: async (...args) => {
+        state.debts.push(args);
+        return { html: 'Вам должны', buttons: [] };
+      },
+      button: async (...args) => {
+        state.debts.push(args);
+        return { html: 'карточка', buttons: [] };
+      },
     }),
     ledger: () => ({
       open: () => state.ledgerOpen,
@@ -619,4 +632,20 @@ test('«Скидка до 10%»: без модели, после кнопки и
 
   state.agents = [];
   assert.match((await commands.text('u-a', words))!.html, /Сначала создайте агента/);
+});
+
+test('«Кто мне должен?» — без модели, день — владельца; закрыто — как раньше', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  h.state.reply = '{"do":"unknown"}';
+  assert.match((await h.commands.text('u-a', 'Кто мне должен?'))!.html, /не умею/);
+  h.state.debtsOpen = true;
+  h.state.calls = 0;
+  assert.equal((await h.commands.text('u-a', 'Кто мне должен?'))!.html, 'Вам должны');
+  assert.equal(h.state.calls, 0);
+  const today = h.state.debts[0]![2];
+  assert.deepEqual(h.state.debts, [['u-a', 'Кто мне должен?', today]]);
+  assert.match(String(today), /^2026-12-2[45]$/);
+  assert.equal((await h.commands.button('u-a', 'cm:u:p:dl1:500'))!.html, 'карточка');
+  assert.deepEqual(h.state.debts[1], ['u-a', ['p', 'dl1', '500'], today]);
 });

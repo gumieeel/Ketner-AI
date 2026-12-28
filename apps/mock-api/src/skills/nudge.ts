@@ -6,6 +6,9 @@
 import type { Language } from '../types.js';
 import { isRefused } from './deal-reader.js';
 import { isClosed, type Deal } from './deals.js';
+import { dueText, type Debt } from './debts.js';
+import { moneyText } from './money.js';
+import { callName, units } from './words.js';
 
 export const NUDGES_PER_DAY = 5;
 /** Одному человеку — не чаще: и этим списком, и сценарием, и командой, и напоминанием. */
@@ -19,9 +22,10 @@ const DAY = 24 * HOUR;
 /**
  * `reply` — клиент написал, ответа нет; `new` — заявка, которой никто не занялся; `step` — наступил
  * день следующего шага; `silent` — после разговора или цены тишина; `agreed` — договорились, а записи
- * нет.
+ * нет; `debt` — срок оплаты прошёл (debts.ts), этот текст пишет код.
  */
-export type NudgeReason = 'reply' | 'new' | 'step' | 'silent' | 'agreed';
+export type NudgeReason = 'reply' | 'new' | 'step' | 'silent' | 'agreed' | 'debt';
+export type WrittenReason = Exclude<NudgeReason, 'debt'>;
 
 export interface NudgeFacts {
   deal: Deal;
@@ -29,6 +33,8 @@ export interface NudgeFacts {
   last: { from: 'customer' | 'business'; text: string; at: string } | null;
   /** Запись клиента: впереди или уже прошла. */
   booking: 'ahead' | 'past' | null;
+  /** Просроченная оплата. */
+  debt?: Debt | null;
 }
 
 export interface Nudge {
@@ -36,6 +42,7 @@ export interface Nudge {
   reason: NudgeReason;
   /** С какого времени ждём, тишина или просрочен шаг. */
   since: string;
+  debt?: Debt;
 }
 
 /** «Спасибо», «ок»: ответа не ждут. */
@@ -51,7 +58,7 @@ const isClosing = (text: string) =>
 
 /** Почему написать стоит сегодня; `null` — незачем. `today` — день бизнеса. */
 export function nudgeOf(
-  { deal, last, booking }: NudgeFacts,
+  { deal, last, booking, debt = null }: NudgeFacts,
   today: string,
   now: number,
 ): Nudge | null {
@@ -63,6 +70,9 @@ export function nudgeOf(
     // Меньше часа — разговор ещё идёт; больше двух недель — отвечать уже поздно.
     if (age(last.at) < HOUR) return null;
     if (age(last.at) <= 14 * DAY) return pick('reply', last.at);
+  }
+  if (debt && debt.overdue > 0) {
+    return { ...pick('debt', `${debt.dueOn}T00:00:00.000Z`), debt };
   }
   if (booking === 'ahead') return null;
   if (deal.nextStepOn !== null) {
@@ -85,13 +95,13 @@ export function nudgeOf(
   return silent >= (deal.stage === 'offered' ? 2 : 3) * DAY ? pick('silent', since) : null;
 }
 
-/** До пяти на сегодня: сначала кто ждёт ответа, затем по сумме. Один человек — одна строка. */
+/** До пяти на сегодня: сначала кто ждёт ответа, затем кто не заплатил в срок, остальные — по сумме. Один человек — одна строка. */
 export function pickNudges(
   facts: ReadonlyArray<NudgeFacts & { visitorId?: string | null }>,
   today: string,
   now: number,
 ): Nudge[] {
-  const waiting = (item: Nudge) => (item.reason === 'reply' ? 0 : 1);
+  const waiting = ({ reason }: Nudge) => (reason === 'reply' ? 0 : reason === 'debt' ? 1 : 2);
   const people = new Set<string>();
   return facts
     .flatMap((item) => {
@@ -115,12 +125,6 @@ export function pickNudges(
     .map(({ nudge }) => nudge);
 }
 
-const plural = new Intl.PluralRules('ru');
-const units = (count: number, forms: readonly [string, string, string]) => {
-  const rule = plural.select(count);
-  return `${count} ${forms[rule === 'one' ? 0 : rule === 'few' ? 1 : 2]}`;
-};
-
 /** «3 дня», «5 часов». */
 export function waited(since: string, now: number): string {
   const ms = Math.max(now - Date.parse(since), HOUR);
@@ -130,7 +134,7 @@ export function waited(since: string, now: number): string {
 }
 
 /** Почему сделка в списке — владельцу; следующий шаг ещё не экранирован. */
-export function whyText({ deal, reason, since }: Nudge, today: string, now: number): string {
+export function whyText({ deal, reason, since, debt }: Nudge, today: string, now: number): string {
   const time = waited(since, now);
   switch (reason) {
     case 'reply':
@@ -141,6 +145,10 @@ export function whyText({ deal, reason, since }: Nudge, today: string, now: numb
       return deal.nextStepOn === today
         ? `На сегодня: ${deal.nextStep}`
         : `Срок прошёл ${deal.nextStepOn!.split('-').reverse().slice(0, 2).join('.')}: ${deal.nextStep}`;
+    case 'debt':
+      return debt
+        ? `Не оплачено ${moneyText(debt.overdue, debt.currency)}, ${dueText(debt, today)}.`
+        : 'Не оплачено.';
     case 'agreed':
       return `Договорились, но записи нет. Тишина ${time}.`;
     case 'silent':
@@ -150,13 +158,7 @@ export function whyText({ deal, reason, since }: Nudge, today: string, now: numb
   }
 }
 
-/** Имя, которым можно обратиться: «Марат», а не «🔥Shop24». */
-export function callName(name: string | null): string | null {
-  const first = name?.trim().split(/\s+/u)[0] ?? '';
-  return /^\p{Lu}[\p{Ll}-]{1,20}$/u.test(first) ? first : null;
-}
-
-const TEMPLATE: Record<Language, Record<NudgeReason, string>> = {
+const TEMPLATE: Record<Language, Record<WrittenReason, string>> = {
   ru: {
     reply: 'Извините, что не ответили сразу. Ваш вопрос ещё актуален? Напишите, и мы поможем.',
     new: 'Получили вашу заявку. Подскажите, когда вам удобно обсудить детали?',
@@ -174,7 +176,7 @@ const TEMPLATE: Record<Language, Record<NudgeReason, string>> = {
 };
 
 /** Текст без модели: ни цен, ни обещаний. */
-export function nudgeTemplate(reason: NudgeReason, name: string | null, language: Language) {
+export function nudgeTemplate(reason: WrittenReason, name: string | null, language: Language) {
   const hello = language === 'en' ? 'Hello' : 'Здравствуйте';
   const who = callName(name);
   return `${who ? `${hello}, ${who}!` : `${hello}!`} ${TEMPLATE[language][reason]}`;

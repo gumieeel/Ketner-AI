@@ -33,6 +33,7 @@ import { LedgerStore } from '../skills/ledger-store.js';
 import { BusinessFileStore } from '../skills/file-store.js';
 import { OutgoingStore } from '../skills/outgoing-store.js';
 import { PaperStore } from '../skills/paper-store.js';
+import { DebtStore } from '../skills/debt-store.js';
 import { NudgeStore } from '../skills/nudge-store.js';
 import { FormHookStore } from '../scenarios/form-hooks.js';
 import { ScenarioStore } from '../scenarios/store.js';
@@ -145,6 +146,8 @@ export interface DiscoveryStores {
   exports?: ExportStore;
   /** «Кому написать сегодня». Только в Postgres. */
   nudges?: NudgeStore;
+  /** «Кто должен»: из сделок, счетов и приходов. Только в Postgres. */
+  debts?: DebtStore;
   /** Подключения к системам записи бизнеса — таблица 0032. Только в Postgres. */
   bookingConnections?: BookingConnectionStore;
   /** Записи агента в этих системах — таблица 0032. Только в Postgres. */
@@ -184,6 +187,7 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
     facts: new FactStore(runner),
     deals,
     nudges: new NudgeStore(runner, deals),
+    debts: new DebtStore(runner),
     dealCrm: new CrmStore(runner),
     ledger: new LedgerStore(runner),
     papers: new PaperStore(runner),
