@@ -11,6 +11,7 @@
 import { Router, type Request, type Response } from 'express';
 import { sendError } from '../middleware/errors.js';
 import { RateLimiter, clientIp } from '../middleware/rate-limit.js';
+import { DOCUMENTS } from '../skills/document-kinds.js';
 import { documentPdf, printedOffer } from '../skills/offer-pdf.js';
 import { LINES_MARK, lineTotal, offerTotal } from '../skills/offers.js';
 import type { Outgoing, OutgoingStore } from '../skills/outgoing-store.js';
@@ -42,7 +43,7 @@ export function createSharedDocumentsRouter(deps: SharedDocumentsDeps): Router {
     }
     const store = deps.store();
     const offer = await store?.byLink(String(request.params.secret));
-    if (!store || !offer || offer.kind !== 'offer' || !deps.enabledFor(offer.userId)) {
+    if (!store || !offer || !deps.enabledFor(offer.userId)) {
       sendError(response, 404, 'not_found', 'Ссылка больше не открывается.');
       return null;
     }
@@ -81,7 +82,7 @@ export function createSharedDocumentsRouter(deps: SharedDocumentsDeps): Router {
     const found = await find(request, response, files);
     if (!found) return;
     const file = await documentPdf(found.printed);
-    const name = `KP-${found.offer.number.replace(/[^\w-]/gu, '')}.pdf`;
+    const name = `${DOCUMENTS[found.offer.kind].file}-${found.offer.number.replace(/[^\w-]/gu, '')}.pdf`;
     response.type('application/pdf');
     response.setHeader('Content-Disposition', `attachment; filename="${name}"`);
     response.send(file);

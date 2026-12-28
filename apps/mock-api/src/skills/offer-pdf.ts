@@ -6,15 +6,9 @@
 import { createRequire } from 'node:module';
 import PDFDocument from 'pdfkit';
 import { moneyText } from './money.js';
+import { DOCUMENTS } from './document-kinds.js';
 import { shiftDay } from './ledger.js';
-import {
-  LINES_MARK,
-  OFFER_DAYS,
-  lineTotal,
-  offerTotal,
-  qtyText,
-  type OfferLine,
-} from './offers.js';
+import { LINES_MARK, lineTotal, offerTotal, qtyText, type OfferLine } from './offers.js';
 import type { BusinessCard, Outgoing } from './outgoing-store.js';
 
 const resolve = createRequire(import.meta.url).resolve;
@@ -43,17 +37,20 @@ const longDay = (day: string) =>
     new Date(`${day}T00:00:00Z`),
   );
 
-/** Готовое КП так, как его видит клиент: и в PDF, и по ссылке. */
+/** Готовый документ так, как его видит клиент: и в PDF, и по ссылке. */
 export function printedOffer(offer: Outgoing, business: BusinessCard): PrintedDocument {
-  const day = offer.dueOn && longDay(shiftDay(offer.dueOn, -OFFER_DAYS));
+  const kind = DOCUMENTS[offer.kind];
+  // У КП, готовых до появления поля, день считается от срока.
+  const from = offer.day ?? (offer.dueOn && shiftDay(offer.dueOn, -(kind.days ?? 0)));
+  const day = from && longDay(from);
   return {
     business,
-    title: `Коммерческое предложение № ${offer.number}${day ? ` от ${day}` : ''}`,
+    title: `${kind.title} № ${offer.number}${day ? ` от ${day}` : ''}`,
     customer: offer.customer,
     body: offer.body,
     lines: offer.lines,
     currency: offer.currency ?? 'KZT',
-    footer: offer.dueOn ? `Предложение действует до ${longDay(offer.dueOn)}` : null,
+    footer: offer.dueOn ? kind.footer.replace('%', longDay(offer.dueOn)) : null,
   };
 }
 

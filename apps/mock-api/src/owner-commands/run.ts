@@ -380,7 +380,7 @@ export class OwnerCommands {
         : found.by === 'deals'
           ? await this.deal(userId, this.deps.deals!(), found.command)
           : found.by === 'offer'
-            ? await this.deps.offers!().make(userId, found.words, key)
+            ? await this.deps.offers!().make(userId, found.words, key, found.kind)
             : await this.run(userId, found.command, saved, agents);
     return reply ?? this.menu(CANNOT, userId);
   }
@@ -526,7 +526,9 @@ export class OwnerCommands {
         escapeHtml(lead),
         '• «Сколько заявок сегодня?»\n• «Кто записан на завтра?»\n• «Что ждёт меня?»\n• «Выключи заявки с сайта»\n• «Напиши всем, кто не пришёл»\n• «Запомни: парковка бесплатная»' +
           (deals ? '\n• «Покажи сделки»\n• «Сделка Марата: договорились»' : '') +
-          (offers ? '\n• «Сделай КП для Марата»\n• «Скидка до 10% от 50 000»' : '') +
+          (offers
+            ? '\n• «Сделай КП для Марата»\n• «Выстави счёт Марату»\n• «Скидка до 10% от 50 000»'
+            : '') +
           (ledger ? '\n• «Потратил 15 000 на материалы»\n• «Сколько заработали за неделю?»' : ''),
       ].join('\n\n'),
       buttons: [
