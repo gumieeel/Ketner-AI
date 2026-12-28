@@ -87,6 +87,7 @@ import {
 } from '../builder/owner-takeover.js';
 import { buildInbox } from '../builder/inbox.js';
 import { factReader } from '../knowledge/facts.js';
+import { skillsEnabledFor } from '../skills/switch.js';
 import type { BusinessFollowups } from '../telegram/business-followups.js';
 import { followupAnswer } from '../telegram/followup-notice.js';
 import { BuilderService, CHAT_HISTORY, type BuilderCaller } from '../builder/service.js';
@@ -343,6 +344,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       facts: factReader(() => stores()?.facts ?? null),
       ...(deps.scenarios ? { scenarios: deps.scenarios } : {}),
       ...(deps.learn ? { learn: deps.learn } : {}),
+      discounts: skillsEnabledFor,
       ...(deps.onConversationDeleted ? { onConversationDeleted: deps.onConversationDeleted } : {}),
       ...(ready.counters && (deps.mailer || deps.ownerTelegram)
         ? {

@@ -80,6 +80,19 @@ export const draftCustomerText = {
       'Ответ проверяет сотрудник, пришлём сюда.',
       'A team member is checking the reply. We will send it here.',
     ),
+  /** Скидку больше предела агент сам не обещает; в личном чате пишет сам владелец. */
+  discount: (language: Language, personal: boolean) =>
+    personal
+      ? text(
+          language,
+          'Про скидку уточним и ответим здесь.',
+          'We will check about the discount and reply here.',
+        )
+      : text(
+          language,
+          'Про скидку уточню у руководителя, ответ пришлём сюда.',
+          'I will check the discount with the manager. We will send the answer here.',
+        ),
   /** Срок вышел или «Черновик» выключен, пока клиент ждал: предложение оставить контакт. */
   expired: (language: Language) =>
     text(
@@ -102,6 +115,8 @@ export function draftOwnerText(input: {
   question: string;
   content: string;
   minutes: number;
+  /** Почему ответ ждёт, хотя «Черновик» выключен (простой текст). */
+  reason?: string | undefined;
   outcome?: string;
 }): string {
   const head = `📝 <b>Черновик ответа — «${escapeHtml(input.botName)}»</b>`;
@@ -109,7 +124,9 @@ export function draftOwnerText(input: {
   const hint = input.outcome
     ? `<b>${escapeHtml(input.outcome)}</b>`
     : `Без решения за ${input.minutes} мин клиенту предложат оставить контакт.`;
-  const label = 'Черновик ответа:';
+  const label = [...(input.reason ? [escapeHtml(input.reason)] : []), 'Черновик ответа:'].join(
+    '\n\n',
+  );
   // Лимит Telegram считается по тексту после разбора HTML: сущность — один символ.
   const fixed = [head, question, label, hint]
     .map((line) => line.replace(/<[^>]+>/g, '').replace(/&#\d+;/g, '_'))
@@ -157,11 +174,15 @@ export function draftRefusal(reason: 'not_found' | 'expired' | 'decided', draft?
 }
 
 /** Письмо владельцу без Telegram (простой текст: письмо экранирует сам отправитель). */
-export function draftEmailText(botName: string, link: string): { subject: string; text: string } {
+export function draftEmailText(
+  botName: string,
+  link: string,
+  reason = 'Включён «Черновик»: без вас клиенту ничего не уйдёт.',
+): { subject: string; text: string } {
   return {
     subject: `Ответ агента «${botName}» ждёт проверки`,
     text: [
-      `Агент «${botName}» подготовил ответ клиенту. Включён «Черновик»: без вас клиенту ничего не уйдёт.`,
+      `Агент «${botName}» подготовил ответ клиенту. ${reason}`,
       'Отправьте или исправьте ответ в «Диалогах» кабинета:',
       link,
       'Подключите Telegram в настройках — черновики будут приходить туда с кнопками.',

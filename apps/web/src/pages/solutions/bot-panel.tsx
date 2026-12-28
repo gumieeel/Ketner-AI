@@ -35,6 +35,7 @@ import {
   type BotOverview,
   type BotReplyDraftView,
   type BotSettings,
+  type BotSettingsPatch,
   type ConversationChannel,
   type ConversationTakeover,
   type SolutionDetails,
@@ -51,6 +52,7 @@ import { BotLinkAndQr, BotSiteInstall } from './bot-install';
 import { BotPreviewChat } from './bot-preview-chat';
 import { BookingSection } from './booking-section';
 import { ConversationTakeoverPanel, DeliveryNote } from './conversation-takeover';
+import { DiscountSection } from './discount-section';
 import { DraftCard, DraftModeSection } from './draft-review';
 import { EmptyState } from './empty-state';
 import { GoogleSheetCard } from './google-sheet-card';
@@ -106,7 +108,7 @@ export function BotPanel({
   );
   // Разговор удалён — заявки из него тоже: список заявок и счётчики загружаются заново.
   const [leadsVersion, setLeadsVersion] = useState(0);
-  const save = async (patch: Partial<BotSettings>) => {
+  const save = async (patch: BotSettingsPatch) => {
     setOverview(await saveBot(id, patch));
   };
 
@@ -812,7 +814,7 @@ function ConversationsSection({
   /** Сколько ещё вопросов можно добавить в «Проверку агента». */
   casesLeft: number;
   onAddCase: (input: string, criteria: string[]) => Promise<void>;
-  onSave: (patch: Partial<BotSettings>) => Promise<void>;
+  onSave: (patch: BotSettingsPatch) => Promise<void>;
   onDeleted: () => void;
 }) {
   const { t, language } = useTranslation();
@@ -934,6 +936,9 @@ function ConversationsSection({
       lead={t('builder.bot.conversations.lead')}
     >
       <DraftModeSection solutionId={id} settings={overview.settings} onSave={onSave} />
+      {overview.discountOpen ? (
+        <DiscountSection solutionId={id} settings={overview.settings} onSave={onSave} />
+      ) : null}
       {error ? (
         <div className="mt-4">
           <ErrorNotice error={error} redirect={`/solutions/${id}`} />

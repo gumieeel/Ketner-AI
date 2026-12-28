@@ -241,6 +241,8 @@ npm run eval:discovery -- --configs luna-low --out <папка>
   прогонять при правке `scenarios/build.ts`, словаря или формата сценария. Один прогон шумит на 1–3
   примера: ветку с main сравнивать по трём;
 - вопросы сценария в ответе агента: разговоры `scenario-ask-*` в `eval:agent` (поле `questions`);
+- возражения и предел скидки: разговоры `discount-*` и `objection-*` в `eval:agent` (поле `discount`; `null` —
+  скидок владелец не разрешал);
 - факты владельца в ответе агента: разговоры `fact-newer-price`, `fact-only-there`, `fact-rule-saturday`,
   `fact-other-data-kept`, `fact-unknown-stays-unknown` (поле `facts`);
 - узнать у клиента: `npm run eval:ask`; оценивает код, судьи нет; прогонять при

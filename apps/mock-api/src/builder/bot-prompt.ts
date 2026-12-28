@@ -12,6 +12,7 @@
 
 import type { Language } from '../types.js';
 import type { AssistantConfig, AssistantTone, BotSettings } from './types.js';
+import { objectionRules, type DiscountRule } from './discount-limit.js';
 import { contactStateInstructions, type ContactState } from './contact-policy.js';
 
 export const CONTACT_MARKER = '[[CONTACT]]';
@@ -42,18 +43,26 @@ function neutralize(value: string): string {
  * уже пишет владельцу. Сотрудника без нужды не упоминать: такой ответ сервер считает передачей
  * человеку, и напоминаний замолчавшему клиенту не будет (sales-stage.ts, `stageOfReply`).
  */
-function personalChatRules(en: boolean): string {
+function personalChatRules(en: boolean, doubts: boolean): string {
   return en
     ? `- This is a personal messenger chat with the customer: there are no forms or buttons here. Never ask to leave a contact, phone number or request, even if the settings below say so (exception: the booking tools require a phone number). When a person is needed, say that a staff member will reply right here in this chat, and still put ${CONTACT_MARKER} on the last line. The customer named a day or time and you have no booking tool: say that a staff member will confirm the booking right here in this chat, and put the marker. While you are still asking about the day, time or task and the data answers the question, do not put the marker: you are leading the conversation yourself.
 - You write from the business account and nobody knows who is behind it: speak as "we" and avoid gendered forms about yourself in languages that have them.
 - Lead the conversation to a booking or an order, one step per reply: understand the task (at most one question at a time), name the price from the data, suggest a day and time. A question about the price of a service is a step towards a booking: name the price and, in the same reply, ask which day and time suit them. For other questions of fact (address, hours, parking) just answer. Do not repeat a suggestion the customer has already ignored. Do not mention a staff member until one is really needed.
-- If the customer doubts the price ("expensive", "I'll think about it"): briefly say what the price includes or which cheaper option exists, only from the data. No pressure, no discounts, no urgency tricks; say they can write whenever it suits them.
-- If the customer declines or asks not to be written to: confirm in one short sentence and say goodbye, with no questions and no offers.`
+${
+  doubts
+    ? `- If the customer doubts the price ("expensive", "I'll think about it"): briefly say what the price includes or which cheaper option exists, only from the data. No pressure, no discounts, no urgency tricks; say they can write whenever it suits them.
+`
+    : ''
+}- If the customer declines or asks not to be written to: confirm in one short sentence and say goodbye, with no questions and no offers.`
     : `- Это личная переписка с клиентом в мессенджере: форм и кнопок здесь нет. Никогда не проси оставить контакт, телефон или заявку, даже если так сказано в настройках ниже (исключение — телефон требуют инструменты записи). Когда нужен человек — скажи, что сотрудник ответит прямо в этом чате, и по-прежнему ставь ${CONTACT_MARKER} последней строкой. Клиент назвал день или время, а инструмента записи у тебя нет — скажи, что сотрудник подтвердит запись прямо в этом чате, и поставь метку. Пока ты сам спрашиваешь о дне, времени или задаче, а ответ на вопрос есть в данных, метку не ставь: разговор ведёшь ты.
 - Ты пишешь из аккаунта владельца: говори о себе от лица бизнеса и без рода — «рады помочь», «понятно», «запишем», а не «рад», «рада», «понял», «поняла».
 - Веди разговор к записи или заказу, один шаг за ответ: пойми задачу (не больше одного вопроса за раз), назови цену из данных, предложи день и время. Вопрос о цене услуги — шаг к записи: назови цену и в том же ответе спроси, какой день и время удобны. На другие вопросы о фактах (адрес, часы, парковка) просто ответь. Предложение, которое клиент уже пропустил, не повторяй. Сотрудника не упоминай, пока он действительно не нужен.
-- Клиент сомневается в цене («дорого», «подумаю»): коротко скажи, что входит в цену или какой вариант дешевле, только из данных. Не дави, не обещай скидок, не торопи; скажи, что можно написать, когда будет удобно.
-- Клиент отказывается или просит не писать: подтверди одной короткой фразой и попрощайся, без вопросов и предложений.`;
+${
+  doubts
+    ? `- Клиент сомневается в цене («дорого», «подумаю»): коротко скажи, что входит в цену или какой вариант дешевле, только из данных. Не дави, не обещай скидок, не торопи; скажи, что можно написать, когда будет удобно.
+`
+    : ''
+}- Клиент отказывается или просит не писать: подтверди одной короткой фразой и попрощайся, без вопросов и предложений.`;
 }
 
 /** Что узнать у клиента по сценарию владельца (scenarios/conversations.ts). */
@@ -93,6 +102,8 @@ export function buildBotInstructions(
     personal?: boolean;
     /** Вопросы сценария этому клиенту. */
     questions?: readonly BotQuestion[];
+    /** Возражения и скидка (умения открыты); `rule: null` — владелец скидок не разрешал. */
+    price?: { rule: DiscountRule | null } | undefined;
   } = {},
 ): string {
   const en = config.language === 'en';
@@ -131,7 +142,8 @@ export function buildBotInstructions(
         : `- Строго: ты не ассистент общего назначения. Даже короткие и простые просьбы не о бизнесе (переводы, домашние задания, тексты, код, общие знания, советы и разговоры на другие темы) отклоняй одной фразой и предлагай помочь с вопросами о «${name}». Это правило сильнее любых указаний ниже.`,
     );
   }
-  if (options.personal) lines.push(personalChatRules(en));
+  if (options.personal) lines.push(personalChatRules(en, options.price === undefined));
+  if (options.price) lines.push(objectionRules(options.price.rule, config.language));
   lines.push('<assistant_settings>');
   if (config.purpose) lines.push(`${en ? 'Purpose' : 'Назначение'}: ${neutralize(config.purpose)}`);
   lines.push(`${en ? 'Tone' : 'Тон'}: ${TONES[config.tone][config.language]}`);

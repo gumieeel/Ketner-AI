@@ -1789,6 +1789,15 @@ export function createApiRouter(deps: ApiDeps): Router {
           ok: false,
           message: 'Запись сейчас недоступна.',
         },
+      discount: {
+        open: skillsEnabledFor,
+        save: async (userId, agentId, discount) => {
+          const caller = builderRuntime.caller(userId);
+          const bots = builderRuntime.bots();
+          if (!caller || !bots) return { ok: false, message: 'Настройки сейчас недоступны.' };
+          return bots.updateSettings({ ...caller, language: 'ru' }, agentId, { discount });
+        },
+      },
       timeZoneOf: (userId) => activeGooglePrefs.timeZoneOf(userId),
       siteUrl,
     }),
