@@ -16,6 +16,7 @@ import {
   type OwnerChange,
 } from './deals.js';
 import { CURRENCIES, DEFAULT_CURRENCY, type Currency } from './money.js';
+import type { SalesRow } from './sales-totals.js';
 import type { AskTurn } from '../scenarios/ask.js';
 import { newDraftId } from '../builder/draft-mode.js';
 
@@ -56,6 +57,9 @@ const FIELDS = [
   ['closed_at', 'closedAt', 'timestamptz'],
 ] as const satisfies ReadonlyArray<readonly [string, keyof Deal, string]>;
 const EDITABLE = FIELDS.slice(7);
+
+/** Столько сделок хватит малому бизнесу; больше — теряются самые старые, а не случайные. */
+const SALES_ROWS = 10_000;
 
 /** День — строкой: драйвер превратил бы его в полночь по часам сервера. */
 export const DEAL_COLUMNS = [
@@ -209,6 +213,38 @@ export class DealStore {
         amount: Number(row.amount ?? 0),
       })),
     };
+  }
+
+  /** Сделки для итогов: заявки и оплаты этих дней по часам бизнеса. «Не сделки» в итогах нет. */
+  async salesRows(
+    userId: string,
+    { from, to }: { from: string; to: string },
+    timeZone: string,
+  ): Promise<SalesRow[]> {
+    const rows = await this.sql.query<Row>(
+      `SELECT source, stage, reached, lost_reason, amount, currency,
+              to_char(created_at AT TIME ZONE $4, 'YYYY-MM-DD') AS created_on,
+              to_char(won_at AT TIME ZONE $4, 'YYYY-MM-DD') AS won_on
+         FROM (SELECT *, CASE WHEN stage = 'won' THEN closed_at END AS won_at
+                 FROM deals WHERE user_id = $1 AND lost_reason IS DISTINCT FROM 'not_a_deal') d
+        WHERE (created_at AT TIME ZONE $4)::date BETWEEN $2::date AND $3::date
+           OR (won_at AT TIME ZONE $4)::date BETWEEN $2::date AND $3::date
+        ORDER BY created_at DESC
+        LIMIT ${SALES_ROWS}`,
+      [userId, from, to, timeZone],
+    );
+    return rows.map((row) => ({
+      source: row.source as SalesRow['source'],
+      stage: row.stage as DealStage,
+      reached: (typeof row.reached === 'string'
+        ? JSON.parse(row.reached)
+        : row.reached) as SalesRow['reached'],
+      lostReason: (row.lost_reason as SalesRow['lostReason']) ?? null,
+      amount: row.amount === null ? null : Number(row.amount),
+      currency: (row.currency as string | null) ?? null,
+      createdOn: String(row.created_on),
+      wonOn: (row.won_on as string | null) ?? null,
+    }));
   }
 
   /** Когда сделка дошла до каждого этапа. `ai` — этап двигал ИИ: так записано в журнале. */

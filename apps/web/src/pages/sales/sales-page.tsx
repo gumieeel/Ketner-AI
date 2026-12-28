@@ -11,6 +11,7 @@ import { BuilderGate, Page } from '@/pages/solutions/shared';
 import { CrmCard } from './crm-card';
 import { ExportCard } from './export-card';
 import { ReviewsCard } from './reviews-card';
+import { TotalsCard } from './totals-card';
 import { WinbackCard } from './winback-card';
 import { DealWindow } from './deal-window';
 import { dayName, money, today } from './format';
@@ -207,6 +208,7 @@ function Sales() {
         </p>
       ) : null}
 
+      <TotalsCard board={board} />
       <CrmCard />
       <WinbackCard digest={board.digest} />
       <ReviewsCard />

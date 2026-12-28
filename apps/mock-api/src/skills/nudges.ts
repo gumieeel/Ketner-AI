@@ -28,7 +28,7 @@ import { dealLine } from './deal-commands.js';
 import type { DealStore } from './deal-store.js';
 import { isClosed, type Deal } from './deals.js';
 import { askedSum, reminderText, type Debt } from './debts.js';
-import { dayOf, dayText } from './ledger.js';
+import { dayOf, dayText, shiftDay } from './ledger.js';
 import type { NudgeCandidate, NudgeDraft, NudgeStore } from './nudge-store.js';
 import {
   NUDGES_PER_DAY,
@@ -98,6 +98,8 @@ export interface NudgesDeps {
     all: (userId: string, today: string) => Promise<Debt[]>;
     of: (userId: string, dealId: string, today: string) => Promise<Debt | null>;
   };
+  /** Итоги прошлой недели (sales-totals.ts); `null` — рассказывать не о чем. */
+  weekly?: (userId: string) => Promise<CommandReply | null>;
   /** Не кончились ли действия месяца (scenarios/limits.ts). */
   allowed: (userId: string) => Promise<boolean>;
   canNotify: (userId: string) => boolean;
@@ -182,9 +184,11 @@ export class Nudges {
           if (!today || lastDigestOn === today) continue;
           if (!days.includes(new Date(`${today}T00:00:00Z`).getUTCDay())) continue;
           if (!(await store.claimDay(userId, today))) continue;
+          const totals = await this.weekTotals(userId, lastDigestOn, today);
           const result = await this.morning(store, userId, today, timeZone);
           sent += result.sent;
-          if (result.sent === 0 && result.failed > 0) await store.releaseDay(userId, today);
+          if (!totals && result.sent === 0 && result.failed > 0)
+            await store.releaseDay(userId, today);
         } catch (error) {
           console.error(`[skills] утренний список не собран: ${errorName(error)}`);
         }
@@ -193,6 +197,21 @@ export class Nudges {
       this.busy = false;
     }
     return sent;
+  }
+
+  /** С первым списком недели — итоги прошлой. Первый в жизни список приходит без них. */
+  private async weekTotals(userId: string, before: string | null, today: string) {
+    const day = new Date(`${today}T00:00:00Z`);
+    const monday = shiftDay(today, -((day.getUTCDay() + 6) % 7));
+    if (!this.deps.weekly || before === null || before >= monday) return false;
+    try {
+      const message = await this.deps.weekly(userId);
+      if (message) await this.deps.send(userId, message);
+      return message !== null;
+    } catch (error) {
+      console.error(`[skills] итоги недели не отправлены: ${errorName(error)}`);
+      return false;
+    }
   }
 
   private async morning(store: NudgeStore, userId: string, today: string, timeZone: string) {

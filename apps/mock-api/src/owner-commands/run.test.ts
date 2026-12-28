@@ -107,6 +107,7 @@ async function setup(t: test.TestContext) {
     ledger: [] as unknown[][],
     debtsOpen: false,
     reviewsOpen: false,
+    salesOpen: false,
     debts: [] as unknown[][],
     /** Что расслышали; `null` — сбой распознавания. */
     heard: '' as string | null,
@@ -179,6 +180,10 @@ async function setup(t: test.TestContext) {
       open: () => state.reviewsOpen,
       propose: async () => ({ html: 'спросить', buttons: [] }),
       button: async (_userId, value) => ({ html: `отзывы ${value}`, buttons: [] }),
+    }),
+    sales: () => ({
+      open: () => state.salesOpen,
+      show: async (_userId, period) => ({ html: `итоги ${period}`, buttons: [] }),
     }),
     debts: () => ({
       open: () => state.debtsOpen,
@@ -663,4 +668,16 @@ test('«Спроси клиентов, как всё прошло» — без �
   assert.equal((await h.commands.text('u-a', 'Спроси клиентов, как всё прошло'))!.html, 'спросить');
   assert.equal(h.state.calls, 0);
   assert.equal((await h.commands.button('u-a', 'cm:h:ask'))!.html, 'отзывы ask');
+});
+
+test('«Итоги продаж за прошлый месяц» — без модели; кнопка периода — туда же', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  h.state.salesOpen = true;
+  assert.equal(
+    (await h.commands.text('u-a', 'Итоги продаж за прошлый месяц'))!.html,
+    'итоги last_month',
+  );
+  assert.equal(h.state.calls, 0);
+  assert.equal((await h.commands.button('u-a', 'cm:t:week'))!.html, 'итоги week');
 });
