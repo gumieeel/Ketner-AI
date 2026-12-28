@@ -4269,8 +4269,6 @@ export const en: Record<TranslationKey, string> = {
   'winback.offer': 'Offer',
   'winback.remove': 'Remove',
   'winback.add': 'Add a pair of services',
-  'winback.consent':
-    'My customers have agreed to receive offers from me. In many countries such messages count as advertising and cannot be sent without consent.',
   'winback.enable': 'Turn on',
   'winback.save': 'Save',
   'reviews.title': 'Reviews',

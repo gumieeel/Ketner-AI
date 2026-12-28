@@ -18,7 +18,7 @@ const PEOPLE = 2_000;
 /** Разговор был на этой неделе — человек и так на связи; ему недавно писали — тоже рано. */
 const QUIET_DAYS = 7;
 
-const OFF: WinbackSettings = { enabled: false, days: WINBACK_DAYS, pairs: [], consentAt: null };
+const OFF: WinbackSettings = { enabled: false, days: WINBACK_DAYS, pairs: [] };
 
 export class WinbackStore {
   constructor(
@@ -38,14 +38,8 @@ export class WinbackStore {
     return row?.winback ? { ...OFF, ...(JSON.parse(row.winback) as WinbackSettings) } : OFF;
   }
 
-  /** Согласие клиентов владелец подтверждает при каждом включении: здесь — когда. */
-  async save(
-    userId: string,
-    { enabled, days, pairs }: Omit<WinbackSettings, 'consentAt'>,
-  ): Promise<WinbackSettings> {
-    const before = await this.settings(userId);
-    const consentAt = enabled ? (before.consentAt ?? this.at()) : null;
-    const settings: WinbackSettings = { enabled, days, pairs, consentAt };
+  async save(userId: string, { enabled, days, pairs }: WinbackSettings): Promise<WinbackSettings> {
+    const settings: WinbackSettings = { enabled, days, pairs };
     await this.sql.query(
       `INSERT INTO business_profiles (user_id, settings)
        VALUES ($1, jsonb_build_object('winback', $2::text::jsonb))
