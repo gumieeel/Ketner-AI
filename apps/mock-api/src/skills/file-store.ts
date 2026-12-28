@@ -91,10 +91,32 @@ export class BusinessFileStore {
     return rows.length > 0;
   }
 
-  async texts(userId: string): Promise<FileText[]> {
+  /** Отвечать ли по документу клиентам; `null` — такого документа нет. */
+  async setForCustomers(userId: string, id: string, open: boolean): Promise<BusinessFile | null> {
+    const [row] = await this.sql.query<Row>(
+      `UPDATE business_files SET for_customers = $3, updated_at = now()
+        WHERE id = $1 AND user_id = $2 RETURNING ${COLUMNS}`,
+      [id, userId, open],
+    );
+    return row ? toFile(row) : null;
+  }
+
+  /** Названия документов, открытых клиентам. */
+  async openNames(userId: string): Promise<string[]> {
     const rows = await this.sql.query<Row>(
-      `SELECT name, sections FROM business_files WHERE user_id = $1 ORDER BY created_at DESC, id`,
+      `SELECT name FROM business_files WHERE user_id = $1 AND for_customers
+        ORDER BY created_at DESC, id`,
       [userId],
+    );
+    return rows.map(({ name }) => String(name));
+  }
+
+  /** `forCustomers` — только открытые клиентам. */
+  async texts(userId: string, { forCustomers = false } = {}): Promise<FileText[]> {
+    const rows = await this.sql.query<Row>(
+      `SELECT name, sections FROM business_files
+        WHERE user_id = $1 AND (for_customers OR NOT $2::boolean) ORDER BY created_at DESC, id`,
+      [userId, forCustomers],
     );
     return rows.map(({ name, sections }) => ({
       name: String(name),

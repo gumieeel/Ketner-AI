@@ -34,10 +34,15 @@ function stubServer(first: TemplateList, closed = false, documents: OwnerDocumen
     if (closed) return json(503, { error: { code: 'feature_unavailable', message: '' } });
     if (key === 'GET /business-files') return json(200, { files });
     if (key === 'POST /business-files') {
-      const file = { id: 'fl1', name: body.name, createdAt: '2027-01-13T10:00:00.000Z' };
+      const createdAt = '2027-01-13T10:00:00.000Z';
+      const file = { id: 'fl1', name: body.name, forCustomers: false, createdAt };
       const duplicate = files.length > 0;
       if (!duplicate) files = [file];
       return json(duplicate ? 200 : 201, { file, duplicate });
+    }
+    if (key === 'PATCH /business-files/fl1') {
+      files = [{ ...files[0]!, forCustomers: body.forCustomers }];
+      return json(200, { file: files[0] });
     }
     if (key === 'DELETE /business-files/fl1') {
       files = [];
@@ -227,6 +232,14 @@ describe('Документы', () => {
     expect(items).toHaveTextContent('Регламент.txtдобавлен 13 янв');
     pick('Копия.txt');
     expect(await screen.findByText('Такой документ уже есть.')).toBeInTheDocument();
+    const open = within(items).getByRole('checkbox', {
+      name: 'Отвечать по нему клиентам: Регламент.txt',
+    });
+    expect(open).not.toBeChecked();
+    fireEvent.click(open);
+    await waitFor(() => expect(open).toBeChecked());
+    expect(calls.find(({ key }) => key.startsWith('PATCH'))!.body).toEqual({ forCustomers: true });
+    await waitFor(() => expect(open).toBeEnabled());
     fireEvent.click(within(items).getByRole('button', { name: 'Убрать: Регламент.txt' }));
     await waitFor(() => expect(screen.queryByText('Регламент.txt')).toBeNull());
   });

@@ -61,6 +61,7 @@ async function setup(
     name?: string;
     reply?: string;
     discounts?: boolean;
+    found?: string[];
   } = {},
 ) {
   let clock = START;
@@ -102,6 +103,9 @@ async function setup(
     balanceUsd: () => 1,
     owner: (id) => (id === OWNER.userId ? OWNER : null),
     ...(options.discounts === undefined ? {} : { discounts: () => options.discounts! }),
+    ...(options.found
+      ? { files: async () => ({ names: ['Прайс'], search: async () => options.found! }) }
+      : {}),
     learn: async (edit) => {
       learned.push(edit);
       throw new Error('ответ клиенту от этого не зависит');
@@ -552,6 +556,21 @@ test('скидка больше предела: клиенту «уточню»,
   const preview = await service.preview(CALLER, 'bot-1', [{ role: 'user', content: 'Дорого' }]);
   assert.ok(preview.ok);
   assert.match(preview.content, /^Про скидку уточню/, 'проба показывает то, что увидит клиент');
+});
+
+test('скидка из документа владельца — разрешена, и ответ видит найденное', async () => {
+  const found = ['[Прайс] Скидка 25% на второй визит.'];
+  const { service, owner, requests } = await setup({
+    reply: 'На второй визит скидка 25%.',
+    discounts: true,
+    found,
+  });
+  await service.updateSettings(CALLER, 'bot-1', { draftMode: { enabled: false, minutes: 15 } });
+  const sent = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Скидки есть?' });
+  assert.ok(sent.ok);
+  assert.equal(sent.message?.content, 'На второй визит скидка 25%.');
+  assert.equal(owner.length, 0);
+  assert.ok(JSON.stringify(requests[0]).includes('Скидка 25% на второй визит'));
 });
 
 test('личный чат: клиенту — «уточним», черновик ждёт владельца', async () => {

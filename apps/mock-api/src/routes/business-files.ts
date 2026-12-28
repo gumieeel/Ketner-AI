@@ -3,6 +3,7 @@
  *
  *   GET    /api/business-files      — список без текста и сколько места занято
  *   POST   /api/business-files      — извлечённый браузером текст `{ name, format, sizeBytes, sections }`
+ *   PATCH  /api/business-files/:id  — `{ forCustomers }`: отвечать ли по нему клиентам
  *   DELETE /api/business-files/:id  — убрать документ
  *
  * Только вошедшему, которому открыты умения. Владелец — в каждом запросе к базе.
@@ -15,6 +16,7 @@ import {
   type RequestHandler,
   type Response,
 } from 'express';
+import { z } from 'zod';
 import { buildMaterial, extractedDocumentSchema } from '../builder/tools/materials.js';
 import { requireAuth } from '../middleware/auth.js';
 import { sendError } from '../middleware/errors.js';
@@ -22,6 +24,7 @@ import { RateLimiter } from '../middleware/rate-limit.js';
 import { FILES_CHARS, FILES_MAX, type BusinessFileStore } from '../skills/file-store.js';
 
 export const FILE_EDITS_PER_MINUTE = 20;
+const patchSchema = z.strictObject({ forCustomers: z.boolean() });
 
 export interface BusinessFilesDeps {
   enabledFor: (userId: string) => boolean;
@@ -100,6 +103,21 @@ export function createBusinessFilesRouter(deps: BusinessFilesDeps): Router {
       response
         .status(result.status === 'created' ? 201 : 200)
         .json({ file: result.file, duplicate: result.status === 'duplicate' });
+    }),
+  );
+
+  router.patch(
+    `${base}/:id`,
+    on(async (userId, store, request, response) => {
+      const body = patchSchema.safeParse(request.body);
+      if (!body.success) return sendError(response, 400, 'invalid_request', 'Проверьте запрос.');
+      const file = await store.setForCustomers(
+        userId,
+        String(request.params.id),
+        body.data.forCustomers,
+      );
+      if (!file) return sendError(response, 404, 'not_found', 'Такого документа уже нет.');
+      response.json({ file });
     }),
   );
 

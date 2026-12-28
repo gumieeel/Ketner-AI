@@ -66,6 +66,8 @@ export interface DocumentPatch {
 export interface BusinessFile {
   id: string;
   name: string;
+  /** Агенты отвечают по нему клиентам. */
+  forCustomers: boolean;
   createdAt: string;
 }
 export interface BusinessFiles {
@@ -107,6 +109,11 @@ export const filesApi = {
   list: () => callApi<BusinessFiles>('/business-files'),
   add: (document: ExtractedDocument) =>
     callApi<{ file: BusinessFile; duplicate: boolean }>('/business-files', send('POST', document)),
+  open: (id: string, forCustomers: boolean) =>
+    callApi<{ file: BusinessFile }>(
+      `/business-files/${encodeURIComponent(id)}`,
+      send('PATCH', { forCustomers }),
+    ),
   remove: (id: string) =>
     callApi<{ ok: true }>(`/business-files/${encodeURIComponent(id)}`, send('DELETE')),
 };

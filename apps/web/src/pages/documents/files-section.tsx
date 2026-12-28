@@ -14,7 +14,8 @@ import { useTranslation } from '@/i18n';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { dayName } from '@/pages/sales/format';
 
-/** Прайс, регламент, договор: по ним бот отвечает владельцу (docs/SKILLS_V4.md, 4.4). */
+/** Прайс, регламент, договор: по ним бот отвечает владельцу, по отмеченным — агенты клиентам
+ * (docs/SKILLS_V4.md, 4.4). */
 export function FilesSection() {
   const { t, language } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
@@ -84,6 +85,23 @@ export function FilesSection() {
                     day: dayName(file.createdAt.slice(0, 10), language),
                   })}
                 </span>
+                <label className="mt-1 flex min-h-6 w-fit items-center gap-2 text-[14px] leading-6 text-text">
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 accent-[var(--accent)]"
+                    checked={file.forCustomers}
+                    disabled={busy !== null}
+                    aria-label={`${t('documents.files.open')}: ${file.name}`}
+                    onChange={(event) => {
+                      const open = event.target.checked;
+                      void run(`open:${file.id}`, async () => {
+                        await filesApi.open(file.id, open);
+                        await load();
+                      });
+                    }}
+                  />
+                  {t('documents.files.open')}
+                </label>
               </span>
               <Button
                 size="sm"

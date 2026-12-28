@@ -16,6 +16,7 @@ import type { FollowupTurn } from './followup-writer.js';
 import type { PersonalVerdict } from './personal-check.js';
 import { randomUUID } from 'node:crypto';
 import { withFacts, type FactSourceOf, type KnownFact } from '../knowledge/facts.js';
+import { withFound, type CustomerFiles } from '../skills/customer-files.js';
 import type { OwnerEdit } from '../knowledge/learn.js';
 import type { ScenarioConversations } from '../scenarios/conversations.js';
 import { withNoTraining } from '../ai/no-training.js';
@@ -186,6 +187,8 @@ export interface BotServiceDeps {
   onLeadCreated?: (lead: BotLead) => Promise<void>;
   /** Факты, подтверждённые владельцем (knowledge/facts.ts); не бросает. */
   facts?: FactSourceOf;
+  /** Документы, которые владелец открыл клиентам (skills/customer-files.ts); не бросает. */
+  files?: (ownerId: string) => Promise<CustomerFiles | null>;
   /** Владелец исправил черновик или ответил сам: что запомнить (knowledge/learn.ts); не бросает. */
   learn?: (edit: OwnerEdit) => Promise<void>;
   /** Сценарии в разговоре; вызовы не бросают. */
@@ -293,6 +296,8 @@ export function draftView(draft: BotReplyDraft) {
 /** Ответ модели в общем виде: у прежнего пути `offerContact` нет, у платформы — признак эскалации. */
 type BotAnswer = Awaited<ReturnType<BuilderService['answer']>> & {
   facts?: readonly KnownFact[];
+  /** Что агент нашёл в документах владельца. */
+  found?: readonly string[];
   offerContact?: boolean;
   /** Путь платформы: offer_contact с причиной `unknown_answer` — ответа нет в данных владельца. */
   noAnswer?: boolean;
@@ -1256,6 +1261,18 @@ export class BotService {
     questions: readonly BotQuestion[] = [],
   ): Promise<BotAnswer> {
     const facts = (await this.deps.facts?.(solution.ownerId, solution.id)) ?? [];
+    const open = (await this.deps.files?.(solution.ownerId)) ?? null;
+    const found: string[] = [];
+    const files = open && {
+      ...open,
+      search: async (query: string) => {
+        const pieces = await open.search(query);
+        found.push(...pieces);
+        return pieces;
+      },
+    };
+    const question = messages.findLast(({ role }) => role === 'user')?.content ?? '';
+    const ready = (await files?.search(question)) ?? [];
     const price = this.deps.discounts?.(solution.ownerId)
       ? { rule: solution.bot?.discount ?? null }
       : undefined;
@@ -1269,6 +1286,7 @@ export class BotService {
           config,
           bot: solution.bot,
           ...(facts.length > 0 ? { facts } : {}),
+          ...(files ? { files: { ...files, ready } } : {}),
           gatewayConversationId,
           ...trigger,
           messages,
@@ -1284,7 +1302,7 @@ export class BotService {
           ...(worker ? { worker } : {}),
         });
         // Путь платформы сам закрывает исполнение (в том числе принятое каналом).
-        return { ...answer, facts, journaled: true };
+        return { ...answer, facts, found, journaled: true };
       } catch (error) {
         if (!(error instanceof PlatformUnavailableError)) throw error;
         console.error(`[bot] путь платформы недоступен, ответ прежним путём: ${error.message}`);
@@ -1302,12 +1320,17 @@ export class BotService {
         caller,
         null,
         gatewayConversationId,
-        buildBotInstructions(withFacts(config, facts), solution.bot!, contactState, {
-          strictTopic,
-          personal,
-          questions,
-          price,
-        }),
+        buildBotInstructions(
+          withFacts(withFound(config, ready), facts),
+          solution.bot!,
+          contactState,
+          {
+            strictTopic,
+            personal,
+            questions,
+            price,
+          },
+        ),
         messages,
         {
           solutionId: solution.id,
@@ -1321,14 +1344,14 @@ export class BotService {
       if (executionId)
         await this.finishLegacyExecution(executionId, caller.userId, answer, funding);
     }
-    return { ...answer, facts, journaled: executionId !== null };
+    return { ...answer, facts, found, journaled: executionId !== null };
   }
 
   /** Обещает ли ответ скидку, которой владелец не разрешал; закрыто или нет — `null`. */
   private breachIn(
     solution: Solution,
     config: AssistantConfig,
-    { facts = [] }: BotAnswer,
+    { facts = [], found = [] }: BotAnswer,
     dialog: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>,
     reply: string,
   ): DiscountBreach | null {
@@ -1341,6 +1364,7 @@ export class BotService {
       ...bot.corrections.map(({ answer }) => answer),
       ...(bot.worker?.services ?? []).map(({ name, price }) => `${name} ${price ?? ''}`),
       ...facts.map(({ text: known }) => known),
+      ...found,
     ];
     return discountBreach(reply, {
       rule: bot.discount ?? null,

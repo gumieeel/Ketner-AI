@@ -35,6 +35,7 @@ import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types
 import { modelRegistry } from '../ai/model-registry.js';
 import { BOT_REPLY_CAP_USD, BotService, type BotOwner } from '../builder/bot-service.js';
 import { discountRuleSchema } from '../builder/discount-limit.js';
+import { customerFiles } from '../skills/customer-files.js';
 import { judgeSystemPrompt, judgeUserMessage, JUDGE_ANSWER_CHARS } from '../builder/prompt.js';
 import { judgeOutputSchema, type JudgeOutput } from '../builder/schemas.js';
 import { BuilderService, JUDGE_MODEL_ID, judgeVerdict } from '../builder/service.js';
@@ -97,6 +98,11 @@ const conversationSchema = z.object({
   /** Факты и правила, подтверждённые владельцем (knowledge/facts.ts). */
   facts: z
     .array(z.object({ kind: z.enum(['fact', 'rule']), text: z.string().max(300) }))
+    .min(1)
+    .optional(),
+  /** Документы, открытые клиентам (skills/customer-files.ts). */
+  files: z
+    .array(z.object({ name: z.string(), text: z.string() }))
     .min(1)
     .optional(),
   /** Умения открыты: предел скидки владельца, `null` — скидок не разрешал; нет поля — закрыты. */
@@ -394,6 +400,21 @@ export async function runConversation(
     now,
     discounts: () => item.discount !== undefined,
     ...(item.facts ? { facts: async () => item.facts! } : {}),
+    ...(item.files
+      ? {
+          files: customerFiles({
+            enabledFor: () => true,
+            store: () => ({
+              openNames: async () => item.files!.map(({ name }) => name),
+              texts: async () =>
+                item.files!.map(({ name, text }) => ({
+                  name,
+                  sections: [{ id: 's1', label: '1', text, chars: text.length }],
+                })),
+            }),
+          }),
+        }
+      : {}),
     ...(item.questions
       ? {
           scenarios: {
