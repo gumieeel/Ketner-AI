@@ -233,7 +233,7 @@ const WRITE_EVERY_MS = 7 * 24 * 60 * 60_000;
 /** $1 — владелец, $2 — агент, $3 — клиент (id посетителя), $4 — с какого момента. */
 const WRITTEN_RECENTLY = `FROM ai_actions a JOIN bot_conversations c ON c.id = a.conversation_id
   WHERE a.user_id = $1 AND a.action = 'message.send' AND a.id <> $5
-    AND (a.origin = 'command' OR a.details->>'event' = 'booking.missed')
+    AND (a.origin IN ('command', 'skill') OR a.details->>'event' = 'booking.missed')
     AND a.status IN ('running', 'done', 'unknown') AND a.created_at > $4::timestamptz
     AND c.solution_id = $2 AND c.visitor_id = $3`;
 
@@ -994,7 +994,7 @@ export class ScenarioStore {
   async closeInterruptedMessages(): Promise<void> {
     await this.sql.query(
       `UPDATE ai_actions SET status = 'unknown', updated_at = $1::timestamptz
-        WHERE origin = 'command' AND status = 'running' AND updated_at < $2::timestamptz`,
+        WHERE origin IN ('command', 'skill') AND status = 'running' AND updated_at < $2::timestamptz`,
       [this.at(), this.at(-15 * 60_000)],
     );
   }
@@ -1039,6 +1039,7 @@ export class ScenarioStore {
     const rows = await this.sql.query<Row>(
       `UPDATE ai_actions SET status = $3, decided_at = $4::timestamptz, updated_at = $4::timestamptz
         WHERE id = $1 AND user_id = $2 AND status = 'waiting_owner' AND decided_at IS NULL
+          AND origin <> 'skill'
           AND decision_until > $4::timestamptz
         RETURNING ${ACTION}`,
       [id, userId, approved ? 'waiting_owner' : 'declined', this.at()],
@@ -1165,7 +1166,8 @@ export class ScenarioStore {
 
   /**
    * Журнал владельца, новые первыми. `before` — момент и id последней показанной строки. Этапы сделок
-   * сюда не попадают: их история — в самой сделке.
+   * сюда не попадают: их история — в самой сделке. Из текстов «Кому написать сегодня» — только ушедшие:
+   * решают их в боте.
    */
   async journal(
     userId: string,
@@ -1180,6 +1182,7 @@ export class ScenarioStore {
       `SELECT ${ACTION} FROM ai_actions
         WHERE user_id = $1 AND ($3::text IS NULL OR scenario_id = $3::text)
           AND action NOT LIKE 'deal.%'
+          AND (origin <> 'skill' OR status IN ('done', 'failed', 'unknown'))
           AND (NOT $4::boolean OR (status = 'waiting_owner' AND decided_at IS NULL))
           AND ($5::text IS NULL
             OR (date_trunc('milliseconds', created_at), id) < ($5::text::timestamptz, $6::text))

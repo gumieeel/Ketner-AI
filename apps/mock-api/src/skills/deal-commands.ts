@@ -74,7 +74,8 @@ export function findDeals(deals: readonly Deal[], who: string): Deal[] {
   return exact.length > 0 ? exact : match((word, have) => have.startsWith(stem(word)));
 }
 
-function line(deal: Deal, max = 60): string {
+/** «Марат — ремонт ванной, 450 000 ₸», уже экранировано. */
+export function dealLine(deal: Deal, max = 60): string {
   const name = deal.customerName ? `${safe(deal.customerName, 40)} — ` : '';
   const sum =
     deal.amount !== null && deal.currency ? `, ${moneyText(deal.amount, deal.currency)}` : '';
@@ -138,7 +139,8 @@ export class DealCommands {
         .sort((a, b) => due(a) - due(b))
         .slice(0, LINES)
         .map(
-          (deal) => `• ${line(deal)}${stage ? '' : ` (${STAGE_NAME[deal.stage].toLowerCase()})`}`,
+          (deal) =>
+            `• ${dealLine(deal)}${stage ? '' : ` (${STAGE_NAME[deal.stage].toLowerCase()})`}`,
         );
       const more = shown.length - lines.length;
       return {
@@ -185,7 +187,7 @@ export class DealCommands {
       };
       await store.create(deal);
       return {
-        html: `✅ Новая сделка: ${line(deal, 160)}`,
+        html: `✅ Новая сделка: ${dealLine(deal, 160)}`,
         buttons: rows(
           [{ text: 'Убрать', callback_data: `${DEAL_BUTTON}drop:${deal.id}` }],
           this.deps.link('/sales'),
@@ -232,7 +234,7 @@ export class DealCommands {
         const sum =
           input.amount === null ? only : ownerEdited(only, { amount: input.amount }, at, currency);
         return {
-          html: `${line(sum, 160)}\n\nОтметить оплаченной?`,
+          html: `${dealLine(sum, 160)}\n\nОтметить оплаченной?`,
           buttons: [[{ text: '✅ Оплачено', callback_data: press('won', only.id, input.amount) }]],
         };
       }
@@ -292,7 +294,7 @@ export class DealCommands {
       : [];
     const arrow = same || stageRank(stage) > stageRank(deal.stage) ? '✅' : '↩️';
     return {
-      html: `${arrow} ${line(next, 160)}: ${STAGE_NAME[stage].toLowerCase()}.${noReason ? '\n\nПочему?' : ''}`,
+      html: `${arrow} ${dealLine(next, 160)}: ${STAGE_NAME[stage].toLowerCase()}.${noReason ? '\n\nПочему?' : ''}`,
       buttons: rows(...reasons, undo),
     };
   }

@@ -1931,6 +1931,46 @@ test('поручения: только свои слова привязанно�
   assert.match(last(), /Всё управление — в кабинете/);
 });
 
+test('кнопка просит текст: вопрос с force_reply, ответ на него — не поручение', async (t) => {
+  const h = await harness();
+  t.after(() => h.server.close());
+  const { buyer } = await h.linkedBuyer(7984);
+  const seen: unknown[][] = [];
+  h.bot.attachOwnerCommands({
+    text: async (...args) => {
+      seen.push(['text', ...args]);
+      return { html: 'Поручение', buttons: [] };
+    },
+    button: async () => ({ html: 'Ваш текст?', buttons: [], ask: 'ac1' }),
+    asked: async (...args) => {
+      seen.push(['asked', ...args]);
+    },
+    answered: async (...args) => {
+      seen.push(['answered', ...args]);
+      return args[1] === 41 ? { html: 'Ушло', buttons: [] } : null;
+    },
+  });
+  await h.callback(7984, 'cm:g:e:ac1');
+  assert.match(JSON.stringify(h.bot.last('sendMessage')!.body.reply_markup), /force_reply/);
+  assert.deepEqual(seen.shift()!.slice(0, 3), ['asked', buyer.user.id, 'ac1']);
+  const reply = (to: number) =>
+    h.send({
+      message: {
+        message_id: 50,
+        date: 0,
+        chat: { id: 7984, type: 'private' },
+        from: { id: 7984, first_name: 'Ivan' },
+        text: 'Свой текст',
+        reply_to_message: { message_id: to, text: 'Ваш текст?' },
+      },
+    });
+  await reply(41);
+  assert.deepEqual(seen, [['answered', buyer.user.id, 41, 'Свой текст']]);
+  assert.equal(h.bot.last('sendMessage')!.body.text, 'Ушло');
+  await reply(40);
+  assert.equal(h.bot.last('sendMessage')!.body.text, 'Поручение');
+});
+
 test('«Черновик»: кнопки в боте Ketner, «Исправить» — ответом на вопрос бота, решает только владелец', async (t) => {
   const h = await harness();
   t.after(() => h.server.close());

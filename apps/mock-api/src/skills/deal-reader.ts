@@ -61,9 +61,13 @@ export interface DealReadInput {
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+/** «2027-01-13, Wednesday». */
+export const dayWithWeekday = (day: string) =>
+  `${day}, ${WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]}`;
+
 export function dealUserMessage({ today, purpose, turns }: DealReadInput): string {
   return [
-    `Today: ${today}, ${WEEKDAYS[new Date(`${today}T00:00:00Z`).getUTCDay()]}`,
+    `Today: ${dayWithWeekday(today)}`,
     `The business: ${asData(clip(purpose, PURPOSE_CHARS)) || '—'}`,
     '<chat>',
     ...turns
@@ -182,6 +186,10 @@ const REFUSED_STEP: Record<Language, string> = {
   ru: 'Клиент отказался. Закрыть сделку?',
   en: 'The customer declined. Close the deal?',
 };
+
+/** Клиент отказался, владелец ещё не закрыл: писать ему не предлагаем. */
+export const isRefused = (deal: Pick<Deal, 'nextStep'>) =>
+  deal.nextStep === REFUSED_STEP.ru || deal.nextStep === REFUSED_STEP.en;
 
 /**
  * Сделка после чтения: новая или та же с новыми полями. Этап только вперёд и не дальше «Договорились»; то,

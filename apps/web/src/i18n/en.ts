@@ -4139,6 +4139,9 @@ export const en: Record<TranslationKey, string> = {
   'sales.about':
     'First we sort requests and conversations from the last 30 days, then new ones. When a conversation goes quiet, AI reads it and notes what the customer needs, the amount and the next step. You can correct anything: AI does not change your edits.',
   'sales.enable': 'Turn on',
+  'sales.digest': 'Every morning, tell me in Telegram who to write to',
+  'sales.digestHint':
+    'On working days at 9:00, up to five deals with a ready message. Nothing goes to a customer until you press Send.',
   'sales.disable': 'Turn off Sales',
   'sales.sorting': 'Sorting the last 30 days. It usually takes up to two minutes.',
   'sales.empty':

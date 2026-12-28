@@ -32,6 +32,7 @@ function stubServer(options: { closed?: boolean; board?: Partial<Board>; refuse?
   const calls: Array<{ key: string; body: unknown }> = [];
   const board: Board = {
     enabled: true,
+    digest: true,
     currency: 'KZT',
     ready: true,
     deals: [deal()],
@@ -54,7 +55,7 @@ function stubServer(options: { closed?: boolean; board?: Partial<Board>; refuse?
       case 'GET /deals':
         return json(200, board);
       case 'PUT /deals/settings':
-        board.enabled = body?.enabled === true;
+        Object.assign(board, body);
         return json(200, board);
       case 'GET /deals/dl1':
         return json(200, {
@@ -112,6 +113,16 @@ describe('Продажи', () => {
     expect(bodyOf('PUT /deals/settings')).toEqual({ enabled: true });
     fireEvent.click(await button('Выключить «Продажи»'));
     expect(await button('Включить')).toBeInTheDocument();
+  });
+
+  it('утренний список выключается одной галочкой', async () => {
+    const { bodyOf } = stubServer();
+    renderRoute('/sales');
+    const box = await screen.findByRole('checkbox', { name: /Утром присылать в Telegram/ });
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    await waitFor(() => expect(box).not.toBeChecked());
+    expect(bodyOf('PUT /deals/settings')).toEqual({ digest: false });
   });
 
   it('доска: сделка в своей колонке, сумма от сервера, чужой текст — обычный текст', async () => {

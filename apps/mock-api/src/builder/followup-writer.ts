@@ -88,18 +88,37 @@ const MARKUP = /https?:|www\.|t\.me|@|[<>[\]{}*_`#]|\.(ru|com|kz|org|net)(?!\p{L
 const GREETING =
   /^(здравствуйте|добрый\s+(день|вечер)|доброе\s+утро|привет|hello|hi|hey|good\s+(morning|afternoon|evening))(?!\p{L})[\s,!.—-]*/iu;
 
+/** «Ваш вопрос о гарантии», «спрашивали про скидку»: о чём речь, а не обещание. */
+const MENTION =
+  /(?<!\p{L})(вопрос\p{L}*|спрашивал\p{L}*|интересовал\p{L}*)\s+(об?|про|по|насч[её]т)\s+\p{L}+/giu;
+
+/**
+ * Обещания, спешка, «вы записаны», ссылки, чужой язык: такого клиенту не пишем. `promised` — для
+ * текста, который прочтёт владелец: выгоду, уже названную бизнесом («доставка бесплатная от 20 000»),
+ * повторить можно, вопрос клиента о ней — упомянуть.
+ */
+export function unfitForCustomer(text: string, language: Language, promised?: string): boolean {
+  const offers = (promised === undefined ? text : text.replace(MENTION, ' ')).match(
+    new RegExp(PROMISE, 'giu'),
+  );
+  const known = promised?.toLowerCase() ?? '';
+  if (offers?.some((word) => !known.includes(word.toLowerCase()))) return true;
+  if (BOOKED.test(text) || GENDERED.test(text) || MARKUP.test(text)) {
+    return true;
+  }
+  // «Сотрудник ответит» — обещание за человека.
+  if (handsOverInText(text)) return true;
+  const cyrillic = text.match(/\p{Script=Cyrillic}/gu)?.length ?? 0;
+  const latin = text.match(/\p{Script=Latin}/gu)?.length ?? 0;
+  return language === 'en' ? cyrillic > 0 : cyrillic <= latin;
+}
+
 /** Фраза модели, которую можно отправить клиенту, или `null`. */
 export function acceptableLine(raw: string, language: Language): string | null {
   const text = raw.trim().replace(/\s+/gu, ' ').replace(GREETING, '').trim();
   if (text.length < 10 || text.length > FOLLOWUP_LINE_MAX) return null;
   if (/\p{N}|\p{Sc}/u.test(text)) return null;
-  if (PROMISE.test(text) || BOOKED.test(text) || GENDERED.test(text) || MARKUP.test(text))
-    return null;
-  // «Сотрудник ответит» — обещание за человека.
-  if (handsOverInText(text)) return null;
-  const cyrillic = text.match(/\p{Script=Cyrillic}/gu)?.length ?? 0;
-  const latin = text.match(/\p{Script=Latin}/gu)?.length ?? 0;
-  if (language === 'en' ? cyrillic > 0 : cyrillic <= latin) return null;
+  if (unfitForCustomer(text, language)) return null;
   const line = text.charAt(0).toLocaleUpperCase(language) + text.slice(1);
   return /[.!?…]$/u.test(line) ? line : `${line}.`;
 }

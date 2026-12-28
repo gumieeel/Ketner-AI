@@ -58,9 +58,9 @@ function Sales() {
       </Page>
     );
   }
-  const enable = (enabled: boolean) => {
+  const save = (input: Parameters<typeof dealsApi.settings>[0]) => {
     setBusy(true);
-    void take(() => dealsApi.settings({ enabled })).finally(() => setBusy(false));
+    void take(() => dealsApi.settings(input)).finally(() => setBusy(false));
   };
   const notice = error ? (
     <div className="mt-6">
@@ -75,7 +75,11 @@ function Sales() {
         {board ? (
           <>
             <p className="mt-4 text-[15px] leading-6 text-muted">{t('sales.about')}</p>
-            <Button className="mt-6 self-start" loading={busy} onClick={() => enable(true)}>
+            <Button
+              className="mt-6 self-start"
+              loading={busy}
+              onClick={() => save({ enabled: true })}
+            >
               {t('sales.enable')}
             </Button>
           </>
@@ -199,12 +203,25 @@ function Sales() {
         </p>
       ) : null}
 
-      <p className="mt-8 text-[13px] leading-5 text-muted">
+      <label className="mt-8 flex items-start gap-3">
+        <input
+          type="checkbox"
+          className="mt-1 size-4 accent-[var(--accent)]"
+          checked={board.digest}
+          disabled={busy}
+          onChange={(event) => save({ digest: event.target.checked })}
+        />
+        <span className="flex flex-col gap-1">
+          <span className="text-[15px] text-text">{t('sales.digest')}</span>
+          <span className="text-[13px] leading-5 text-muted">{t('sales.digestHint')}</span>
+        </span>
+      </label>
+      <p className="mt-4 text-[13px] leading-5 text-muted">
         {t('sales.closedNote')}{' '}
         <button
           type="button"
           disabled={busy}
-          onClick={() => enable(false)}
+          onClick={() => save({ enabled: false })}
           className="underline underline-offset-4 hover:text-text"
         >
           {t('sales.disable')}

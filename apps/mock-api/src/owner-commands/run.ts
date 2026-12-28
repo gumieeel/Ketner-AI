@@ -21,6 +21,7 @@ import { RateLimiter } from '../middleware/rate-limit.js';
 import type { EnableResult } from '../scenarios/enable.js';
 import type { Scenario, ScenarioStore } from '../scenarios/store.js';
 import type { DealCommands } from '../skills/deal-commands.js';
+import type { Nudges } from '../skills/nudges.js';
 import { parseSkill, type SkillCommand } from '../skills/skill-parse.js';
 import { PERIODS, parseCommand, type OwnerCommand, type Period } from './parse.js';
 import type { NoShowMessages } from './no-shows.js';
@@ -44,11 +45,15 @@ interface PendingChange {
   until: number;
 }
 
-export type CommandButton = { text: string } & ({ callback_data: string } | { url: string });
+export type CommandButton = { text: string } & (
+  { callback_data: string } | { url: string } | { copy_text: { text: string } }
+);
 /** `html` уже экранирован. */
 export interface CommandReply {
   html: string;
   buttons: CommandButton[][];
+  /** Ждём текст ответом на это сообщение; номер вопроса вернётся в `asked` вместе с этим id. */
+  ask?: string;
 }
 
 export interface OwnerCommandsDeps {
@@ -73,6 +78,8 @@ export interface OwnerCommandsDeps {
   /** «Напиши всем, кто не пришёл» (no-shows.ts). */
   noShows?: () => Pick<NoShowMessages, 'propose' | 'send'>;
   /** Сделки (skills/deal-commands.ts). */
+  /** «Кому написать сегодня» (skills/nudges.ts). */
+  nudges?: () => Pick<Nudges, 'button' | 'asked' | 'edited'>;
   deals?: () => Pick<DealCommands, 'open' | 'list' | 'add' | 'move' | 'button'>;
   siteUrl: () => string;
   now?: () => number;
@@ -170,17 +177,31 @@ export class OwnerCommands {
     return this.run(userId, parsed.command, saved, agents);
   }
 
+  /** Вопрос с `ask` ушёл владельцу под этим номером. */
+  async asked(userId: string, ask: string, messageId: number): Promise<void> {
+    await this.deps.nudges?.().asked(userId, ask, messageId);
+  }
+
+  /** Ответ владельца на сообщение бота; `null` — оно ни о чём не спрашивало. */
+  async answered(userId: string, messageId: number, text: string): Promise<CommandReply | null> {
+    return (await this.deps.nudges?.().edited(userId, messageId, text)) ?? null;
+  }
+
   /** Кнопка: данные — от бота, а право — по владельцу сценария. */
   async button(userId: string, data: string): Promise<CommandReply | null> {
+    const [, action, value = '', ...rest] = data.split(':');
+    // У «Продаж» свой выключатель: сценарии могут быть закрыты.
+    if (action === 'd') return (await this.deps.deals?.().button(userId, [value, ...rest])) ?? null;
+    if (action === 'g') {
+      return (await this.deps.nudges?.().button(userId, [value, ...rest])) ?? null;
+    }
     const scenarios = this.deps.scenarios();
     if (!this.deps.enabledFor(userId) || !scenarios) return null;
-    const [, action, value = '', ...rest] = data.split(':');
     const period = PERIODS.find((item) => item === value);
     if (action === 'l' && period) return this.leads(userId, period);
     if (action === 'b' && period) return this.bookings(userId, period);
     if (action === 'w') return this.waiting(userId);
     if (action === 's') return this.apply(userId, value);
-    if (action === 'd') return (await this.deps.deals?.().button(userId, [value, ...rest])) ?? null;
     if (action === 'm') return (await this.deps.noShows?.().send(userId, value)) ?? null;
     if (action === 'n' || action === 'c' || action === 'a') {
       return (await this.deps.visits?.().button(userId, action, value)) ?? null;

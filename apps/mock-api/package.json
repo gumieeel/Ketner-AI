@@ -26,6 +26,7 @@
     "eval:followup": "tsx src/scripts/eval-followup.ts",
     "eval:ask": "tsx src/scripts/eval-ask.ts",
     "eval:deals": "tsx src/scripts/eval-deals.ts",
+    "eval:nudge": "tsx src/scripts/eval-nudge.ts",
     "eval:learn": "tsx src/scripts/eval-learn.ts",
     "eval:first-reply": "tsx src/scripts/eval-first-reply.ts",
     "eval:mail": "tsx src/scripts/eval-mail.ts",

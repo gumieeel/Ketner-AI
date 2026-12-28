@@ -68,7 +68,7 @@ function solution(): Solution {
 
 async function setup(mode: 'draft' | 'auto' = 'auto') {
   const clock = { now: NOW };
-  const switches = { enabled: true, auto: true };
+  const switches = { enabled: true, auto: true, listed: false };
   const store = new MemoryBuilderStore();
   const item = solution();
   await store.createSolution(
@@ -127,6 +127,7 @@ async function setup(mode: 'draft' | 'auto' = 'auto') {
       notices.push(notice);
     },
     enabled: () => switches.enabled,
+    inMorningList: async () => switches.listed,
     autoEnabled: () => switches.auto,
     timeZoneOf: () => TZ,
     now: () => clock.now,
@@ -265,6 +266,27 @@ test('«Сам»: шаг 1 уходит один раз и виден в раз�
   );
   assert.ok(h.notices[0]!.html.includes(h.step(2).content!));
   assert.match(h.notices[0]!.html, /tg:\/\/user\?id=777.*Сколько стоит стрижка\?/);
+});
+
+test('утренний список «Кому написать сегодня» забирает шаги 2 и 3, первый остаётся', async () => {
+  const h = await setup();
+  h.switches.listed = true;
+  await h.customer('Сколько стоит стрижка?');
+  await h.agent();
+  assert.deepEqual(h.list(), ['1:bot:scheduled']);
+  await h.after(22 * HOUR);
+  assert.equal(h.sent.length, 1);
+
+  // Список включили, когда шаги уже ждали: владелец не получает об одном клиенте два сообщения.
+  const later = await setup();
+  await later.customer('Сколько стоит стрижка?');
+  await later.agent();
+  await later.after(22 * HOUR);
+  later.switches.listed = true;
+  await later.after(3 * DAY);
+  await later.after(7 * DAY);
+  assert.deepEqual(later.list(), ['1:bot:sent', '2:owner:disabled', '3:owner:disabled']);
+  assert.deepEqual(later.notices, []);
 });
 
 test('1e-3b: фраза модели — внутри шаблона; один вызов на шаг; сбой модели — шаблон в срок', async () => {
