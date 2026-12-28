@@ -106,7 +106,7 @@ export interface CacheStats {
 /** Ответ целый: поток дошёл до конца, ошибки провайдера в нём нет. */
 const complete = (text: string) =>
   (text.includes('data: [DONE]') || /^\s*\{/.test(text)) &&
-  text.includes('"choices"') &&
+  (text.includes('"choices"') || /"text":\s*"/.test(text)) &&
   !/"error":\s*[{"]/.test(text) &&
   !/"finish_reason":\s*"error"/.test(text);
 
@@ -123,7 +123,10 @@ export function cachedModelFetch(options: {
   const inner = options.inner ?? globalThis.fetch;
   return async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
-    if (!url.endsWith('/chat/completions') || typeof init?.body !== 'string') {
+    if (
+      !/\/(chat\/completions|audio\/transcriptions)$/.test(url) ||
+      typeof init?.body !== 'string'
+    ) {
       return inner(input, init);
     }
     const key = createHash('sha256').update(`${url}\n${init.body}`).digest('hex');

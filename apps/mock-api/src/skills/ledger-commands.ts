@@ -60,17 +60,22 @@ export class LedgerCommands {
     return this.deps.enabledFor(userId) && this.deps.store() !== null;
   }
 
+  async currencyOf(userId: string): Promise<string> {
+    return (await this.deps.deals()!.settings(userId)).currency;
+  }
+
   /** `key` — номер сообщения: Telegram прислал его ещё раз — второй записи нет. */
   async run(
     userId: string,
     command: LedgerCommand,
     today: string,
     key: string | null,
+    source: 'text' | 'voice' = 'text',
   ): Promise<CommandReply | null> {
     if (!this.open(userId)) return null;
     switch (command.do) {
       case 'entries':
-        return this.record(userId, command.entries, today, key);
+        return this.record(userId, command.entries, today, key, source);
       case 'totals':
         return command.file
           ? this.file(userId, command.period, command.category ?? command.kind, today)
@@ -95,6 +100,7 @@ export class LedgerCommands {
     entries: readonly NewEntry[],
     today: string,
     key: string | null,
+    source: 'text' | 'voice',
   ): Promise<CommandReply> {
     const store = this.deps.store()!;
     const deals = this.deps.deals();
@@ -111,7 +117,7 @@ export class LedgerCommands {
       const saved = await store.add(userId, {
         ...fields,
         currency: currency ?? settings.currency,
-        source: 'text',
+        source,
         sourceKey: key && `${key}:${at + 1}`,
         dealId: deal?.id ?? null,
       });
