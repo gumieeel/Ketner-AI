@@ -19,12 +19,13 @@ import {
   COMMAND_CAP_USD,
   COMMAND_CHARS,
   PERIODS,
-  parseCommand,
   type CommandContext,
   type OwnerCommand,
 } from '../owner-commands/parse.js';
+import { routeCommand } from '../owner-commands/route.js';
 import { DEAL_STAGES } from '../skills/deals.js';
-import { SKILL_CAP_USD, parseSkill, type SkillCommand } from '../skills/skill-parse.js';
+import { LEDGER_CAP_USD } from '../skills/ledger-parse.js';
+import { SKILL_CAP_USD, type SkillCommand } from '../skills/skill-parse.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
 import { SpendGuard, startEval } from './eval-run.js';
 
@@ -143,34 +144,29 @@ export async function runCommandCase(
 ): Promise<CommandEvalResult> {
   const id = `eval-commands-${item.id}`;
   const base = { id: item.id, split: item.split };
-  const cap = COMMAND_CAP_USD + SKILL_CAP_USD;
+  const cap = COMMAND_CAP_USD + SKILL_CAP_USD + LEDGER_CAP_USD;
   if (!guard.reserve(cap)) return { ...base, misses: ['лимит расходов'] };
   let spent = 0;
   try {
-    const result = await parseCommand({
+    // Как в боте, когда умения открыты.
+    const found = await routeCommand({
       gateway,
       caller: { userId: id, plan: 'free', isVip: false, anonymous: false },
       taskId: id,
       message: item.message,
       context: COMMAND_CONTEXT,
+      ledger: '2027-01-13',
+      deals: true,
     });
-    spent = result.costUsd;
-    if (!result.ok) return { ...base, misses: [`сбой: ${result.code}`] };
-    if (result.command.do !== 'unknown') {
-      return { ...base, misses: commandMisses(item, result.command) };
+    spent = found.costUsd;
+    if (!found.ok) return { ...base, misses: [`сбой: ${found.code}`] };
+    if (found.by === 'ledger') {
+      // Сами записи проверяет eval:ledger.
+      const { do: command } = found.command;
+      const right = command === item.expect.do;
+      return { ...base, misses: right ? [] : [`${command} вместо ${item.expect.do}`] };
     }
-    // Как в боте, когда умения открыты: не поняли — второй разбор.
-    const skill = await parseSkill({
-      gateway,
-      caller: { userId: id, plan: 'free', isVip: false, anonymous: false },
-      taskId: `${id}-skill`,
-      message: item.message,
-    });
-    spent += skill.costUsd;
-    return {
-      ...base,
-      misses: skill.ok ? commandMisses(item, skill.command) : [`сбой: ${skill.code}`],
-    };
+    return { ...base, misses: commandMisses(item, found.command) };
   } finally {
     guard.settle(cap, spent, 'command');
   }

@@ -1,7 +1,7 @@
 /**
  * Поручения владельца (docs/CORE_V3.md, раздел 5.1): выполняет команду и отвечает сообщением бота
  * Ketner. Числа и имена — из базы, модель их не пишет. Читать и ставить на паузу можно сразу, включить
- * и запомнить — после нажатия кнопки. Сделки — skills/deal-commands.ts. Всё — по аккаунту, привязанному к чату.
+ * и запомнить — после нажатия кнопки. Сделки и деньги — skills/*-commands.ts. Всё — по аккаунту, привязанному к чату.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -21,9 +21,12 @@ import { RateLimiter } from '../middleware/rate-limit.js';
 import type { EnableResult } from '../scenarios/enable.js';
 import type { Scenario, ScenarioStore } from '../scenarios/store.js';
 import type { DealCommands } from '../skills/deal-commands.js';
+import { dayOf } from '../skills/ledger.js';
+import type { LedgerCommands } from '../skills/ledger-commands.js';
 import type { Nudges } from '../skills/nudges.js';
-import { parseSkill, type SkillCommand } from '../skills/skill-parse.js';
-import { PERIODS, parseCommand, type OwnerCommand, type Period } from './parse.js';
+import type { SkillCommand } from '../skills/skill-parse.js';
+import { PERIODS, type OwnerCommand, type Period } from './parse.js';
+import { routeCommand } from './route.js';
 import type { NoShowMessages } from './no-shows.js';
 import type { VisitMarks } from './visits.js';
 import { planChange, type SettingsChange } from './settings.js';
@@ -77,10 +80,12 @@ export interface OwnerCommandsDeps {
   visits?: () => Pick<VisitMarks, 'button'>;
   /** «Напиши всем, кто не пришёл» (no-shows.ts). */
   noShows?: () => Pick<NoShowMessages, 'propose' | 'send'>;
-  /** Сделки (skills/deal-commands.ts). */
   /** «Кому написать сегодня» (skills/nudges.ts). */
   nudges?: () => Pick<Nudges, 'button' | 'asked' | 'edited'>;
+  /** Сделки (skills/deal-commands.ts). */
   deals?: () => Pick<DealCommands, 'open' | 'list' | 'add' | 'move' | 'button'>;
+  /** Доходы и расходы (skills/ledger-commands.ts). */
+  ledger?: () => Pick<LedgerCommands, 'open' | 'run' | 'button'>;
   siteUrl: () => string;
   now?: () => number;
 }
@@ -139,8 +144,15 @@ export class OwnerCommands {
     this.calls = new RateLimiter(24 * 60 * 60_000, COMMANDS_PER_DAY, this.now);
   }
 
-  /** `null` — поручения этому аккаунту не открыты: бот отвечает как раньше. */
-  async text(userId: string, message: string): Promise<CommandReply | null> {
+  /**
+   * `null` — поручения этому аккаунту не открыты: бот отвечает как раньше. `key` — номер сообщения:
+   * по нему повтор от Telegram не записывает деньги второй раз.
+   */
+  async text(
+    userId: string,
+    message: string,
+    key: string | null = null,
+  ): Promise<CommandReply | null> {
     const { gateway, callerOf } = this.deps;
     const scenarios = this.deps.scenarios();
     const solutions = this.deps.solutions();
@@ -151,30 +163,31 @@ export class OwnerCommands {
       return this.menu('Сегодня поручений уже много. Кнопки ниже работают, а текстом — завтра.');
     }
     const [saved, agents] = await Promise.all([scenarios.list(userId), this.agents(userId)]);
-    const parsed = await parseCommand({
+    const deals = this.deps.deals?.();
+    const ledger = this.deps.ledger?.();
+    const today = this.today(userId, agents);
+    const found = await routeCommand({
       gateway,
       caller,
       taskId: `command-${randomUUID()}`,
       message,
       context: { scenarios: saved.map(({ name }) => name), agents: agents.map(({ name }) => name) },
+      ledger: ledger?.open(userId) ? today : null,
+      deals: deals?.open(userId) ?? false,
     });
-    if (!parsed.ok) {
-      console.warn(`[commands] поручение не разобрано (${parsed.code})`);
+    for (const code of [...found.failed, ...(found.ok ? [] : [found.code])]) {
+      console.warn(`[commands] поручение не разобрано (${code})`);
+    }
+    if (!found.ok) {
       return this.menu('Не получилось разобрать. Напишите ещё раз или выберите:');
     }
-    const deals = this.deps.deals?.();
-    if (parsed.command.do === 'unknown' && deals?.open(userId)) {
-      const skill = await parseSkill({
-        gateway,
-        caller,
-        taskId: `command-${randomUUID()}`,
-        message,
-      });
-      if (!skill.ok) console.warn(`[commands] поручение не разобрано (${skill.code})`);
-      const reply = skill.ok ? await this.deal(userId, deals, skill.command) : null;
-      if (reply) return reply;
-    }
-    return this.run(userId, parsed.command, saved, agents);
+    const reply =
+      found.by === 'ledger'
+        ? await ledger!.run(userId, found.command, today, key)
+        : found.by === 'deals'
+          ? await this.deal(userId, deals!, found.command)
+          : await this.run(userId, found.command, saved, agents);
+    return reply ?? this.menu(CANNOT, userId);
   }
 
   /** Вопрос с `ask` ушёл владельцу под этим номером. */
@@ -192,6 +205,10 @@ export class OwnerCommands {
     const [, action, value = '', ...rest] = data.split(':');
     // У «Продаж» свой выключатель: сценарии могут быть закрыты.
     if (action === 'd') return (await this.deps.deals?.().button(userId, [value, ...rest])) ?? null;
+    if (action === 'k') {
+      const today = this.today(userId, await this.agents(userId));
+      return (await this.deps.ledger?.().button(userId, [value, ...rest], today)) ?? null;
+    }
     if (action === 'g') {
       return (await this.deps.nudges?.().button(userId, [value, ...rest])) ?? null;
     }
@@ -266,14 +283,21 @@ export class OwnerCommands {
     return siteLink(this.deps.siteUrl(), path);
   }
 
-  /** `userId` — добавить примеры о сделках, если «Продажи» открыты. */
+  /** Сегодня по часам владельца, `2027-01-13`. */
+  private today(userId: string, agents: readonly Solution[]): string {
+    return dayOf(this.now(), this.zone(userId, agents));
+  }
+
+  /** `userId` — добавить примеры об умениях, если они открыты. */
   private menu(lead: string, userId?: string): CommandReply {
     const deals = userId !== undefined && this.deps.deals?.().open(userId);
+    const ledger = userId !== undefined && this.deps.ledger?.().open(userId);
     return {
       html: [
         escapeHtml(lead),
         '• «Сколько заявок сегодня?»\n• «Кто записан на завтра?»\n• «Что ждёт меня?»\n• «Выключи заявки с сайта»\n• «Напиши всем, кто не пришёл»\n• «Запомни: парковка бесплатная»' +
-          (deals ? '\n• «Покажи сделки»\n• «Сделка Марата: договорились»' : ''),
+          (deals ? '\n• «Покажи сделки»\n• «Сделка Марата: договорились»' : '') +
+          (ledger ? '\n• «Потратил 15 000 на материалы»\n• «Сколько заработали за неделю?»' : ''),
       ].join('\n\n'),
       buttons: [
         [

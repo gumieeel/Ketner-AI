@@ -284,8 +284,8 @@ function DealCard({ deal, onOpen }: { deal: Deal; onOpen: () => void }) {
   );
 }
 
-/** Вход с «Моих автоматизаций»: пока «Продажи» не открыты аккаунту — ничего. */
-export function SalesLink() {
+/** Вход с «Моих автоматизаций»: пока умения не открыты аккаунту — ничего. */
+export function SkillLinks() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -296,12 +296,17 @@ export function SalesLink() {
   }, []);
   if (!open) return null;
   return (
-    <Link
-      to="/sales"
-      className="mt-6 block rounded-2xl border border-stroke bg-surface px-4 py-3 hover:border-stroke-strong hover:bg-surface-2 sm:px-5"
-    >
-      <span className="text-[16px] font-medium text-text">{t('sales.title')}</span>
-      <span className="mt-1 block text-[14px] leading-6 text-muted">{t('sales.link')}</span>
-    </Link>
+    <div className="mt-6 grid gap-3 sm:grid-cols-2">
+      {(['sales', 'money'] as const).map((skill) => (
+        <Link
+          key={skill}
+          to={`/${skill}`}
+          className="block rounded-2xl border border-stroke bg-surface px-4 py-3 hover:border-stroke-strong hover:bg-surface-2 sm:px-5"
+        >
+          <span className="text-[16px] font-medium text-text">{t(`${skill}.title`)}</span>
+          <span className="mt-1 block text-[14px] leading-6 text-muted">{t(`${skill}.link`)}</span>
+        </Link>
+      ))}
+    </div>
   );
 }

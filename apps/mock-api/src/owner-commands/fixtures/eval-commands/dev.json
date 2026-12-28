@@ -340,10 +340,7 @@
     "id": "deal-paid",
     "message": "Ержан оплатил за проводку 300 тысяч",
     "expect": {
-      "do": "deal_move",
-      "customer": ".*Ержан.*",
-      "stage": "won",
-      "amount": 300000
+      "do": "entries"
     }
   },
   {
@@ -458,7 +455,7 @@
     "id": "edge-money",
     "message": "сколько мы заработали за месяц?",
     "expect": {
-      "do": "unknown"
+      "do": "totals"
     }
   },
   {

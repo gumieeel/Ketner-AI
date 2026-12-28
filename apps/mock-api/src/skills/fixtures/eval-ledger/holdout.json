@@ -1,0 +1,155 @@
+[
+  {
+    "id": "h-packaging",
+    "message": "взяли коробки и ленты на 11 700",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 11700,
+          "category": "materials",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "h-two-days",
+    "message": "позавчера заправил машину, 9500",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 9500,
+          "category": "transport",
+          "on": "2027-01-11"
+        }
+      ]
+    }
+  },
+  {
+    "id": "h-utility",
+    "message": "Коммуналка за салон 31 000",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 31000,
+          "category": "rent",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "h-customer",
+    "message": "Айгерим перевела 75 000 за торт",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "income",
+          "amount": 75000,
+          "category": "sales",
+          "on": "2027-01-13",
+          "customer": "Айгерим"
+        }
+      ]
+    }
+  },
+  {
+    "id": "h-pair",
+    "message": "Оплатил программисту 90 000 и хостинг 6 000",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 90000,
+          "category": "salary",
+          "on": "2027-01-13"
+        },
+        {
+          "kind": "expense",
+          "amount": 6000,
+          "category": "services",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "h-million",
+    "message": "Клиент оплатил 1,2 млн за кухню",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "income",
+          "amount": 1200000,
+          "category": "sales",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "h-kz",
+    "message": "Кеше таксиге 1800 төледім",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 1800,
+          "category": "transport",
+          "on": "2027-01-12"
+        }
+      ]
+    }
+  },
+  {
+    "id": "h-last-week",
+    "message": "сколько пришло на прошлой неделе",
+    "expect": {
+      "do": "totals",
+      "period": "last_week",
+      "kind": "income",
+      "category": null
+    }
+  },
+  {
+    "id": "h-salary",
+    "message": "Сколько ушло на зарплаты в ноябре?",
+    "expect": {
+      "do": "totals",
+      "period": "2026-11",
+      "kind": "expense",
+      "category": "salary"
+    }
+  },
+  {
+    "id": "h-quote",
+    "message": "Предложил Лене кухню за 900 000, думает",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "h-tax",
+    "message": "Как меньше платить налогов на упрощёнке?",
+    "expect": {
+      "do": "tax"
+    }
+  },
+  {
+    "id": "h-service",
+    "message": "Добавь услугу укладка за 3 000",
+    "expect": {
+      "do": "unknown"
+    }
+  }
+]
