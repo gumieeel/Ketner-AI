@@ -136,7 +136,7 @@ import { ScenarioSchedule } from '../scenarios/schedule.js';
 import { replyComposer } from '../scenarios/first-reply.js';
 import { NoShowMessages } from '../owner-commands/no-shows.js';
 import { VisitMarks } from '../owner-commands/visits.js';
-import { OwnerCommands } from '../owner-commands/run.js';
+import { OwnerCommands, siteLink } from '../owner-commands/run.js';
 import { buildInbox } from '../builder/inbox.js';
 import type { SavedScenariosDeps } from './scenarios-saved.js';
 import { FormIntake } from '../scenarios/form-intake.js';
@@ -148,6 +148,7 @@ import { createScenarioRuntime, startScenarioSweep } from '../scenarios/runtime.
 import { scenariosEnabledFor, scenariosMode } from '../scenarios/switch.js';
 import { DealSync, startSkillsSweep } from '../skills/deal-sync.js';
 import { isToolConfig } from '../builder/types.js';
+import { DealCommands } from '../skills/deal-commands.js';
 import { DealReading } from '../skills/deal-reading.js';
 import { skillsEnabledFor } from '../skills/switch.js';
 import { createTelegramBusinessRouter } from './telegram-business.js';
@@ -1624,6 +1625,11 @@ export function createApiRouter(deps: ApiDeps): Router {
     limitOf: (userId) =>
       activeScenarioLimit(activeAccountTiers.tierOf(userId), { enforced: tierEnforced() }),
   };
+  const dealCommands = new DealCommands({
+    enabledFor: skillsEnabledFor,
+    store: () => platformStores()?.deals ?? null,
+    link: (path) => siteLink(siteUrl(), path),
+  });
   // Поручения владельца в боте Ketner (docs/CORE_V3.md, раздел 5).
   (deps.botService ?? telegramBotService).attachOwnerCommands(
     new OwnerCommands({
@@ -1642,6 +1648,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       inbox: inboxOf,
       visits: () => marks,
       noShows: () => noShows,
+      deals: () => dealCommands,
       saveBooking: async (userId, agentId, body) =>
         (await builderRuntime.worker()?.save(userId, agentId, body, 'ru')) ?? {
           ok: false,

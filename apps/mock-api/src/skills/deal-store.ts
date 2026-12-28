@@ -5,7 +5,16 @@
 
 import type { SqlRunner } from '../code/postgres-driver.js';
 import { dealEvents } from './deal-events.js';
-import { DEAL_STAGES, contactKey, type Deal, type DealEvent, type DealStage } from './deals.js';
+import {
+  DEAL_STAGES,
+  contactKey,
+  isClosed,
+  ownerEdited,
+  type Deal,
+  type DealEvent,
+  type DealStage,
+  type OwnerChange,
+} from './deals.js';
 import { CURRENCIES, DEFAULT_CURRENCY, type Currency } from './money.js';
 import type { AskTurn } from '../scenarios/ask.js';
 import { newDraftId } from '../builder/draft-mode.js';
@@ -208,7 +217,7 @@ export class DealStore {
   }
 
   /** В разговоре закрытой сделки уже открыта другая. */
-  async hasNewer(deal: Deal): Promise<boolean> {
+  private async hasNewer(deal: Deal): Promise<boolean> {
     if (deal.conversationId === null) return false;
     const rows = await this.sql.query(
       `SELECT 1 FROM deals
@@ -367,6 +376,30 @@ export class DealStore {
         this.at(),
       ],
     );
+  }
+
+  /** Правка владельца: этап, сумма, слова. `version` — та, что он видел; из бота её нет. */
+  async edit(
+    userId: string,
+    id: string,
+    change: OwnerChange,
+    version?: number,
+  ): Promise<
+    { ok: true; deal: Deal } | { ok: false; why: 'missing' | 'changed' | 'chat_has_deal' }
+  > {
+    const { currency } = await this.settings(userId);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const deal = await this.get(userId, id);
+      if (!deal) return { ok: false, why: 'missing' };
+      if (version !== undefined && deal.version !== version) return { ok: false, why: 'changed' };
+      const next = ownerEdited(deal, change, this.at(), currency);
+      // В одном разговоре — одна открытая сделка: вернуть старую рядом с новой нельзя.
+      if (isClosed(deal.stage) && !isClosed(next.stage) && (await this.hasNewer(deal))) {
+        return { ok: false, why: 'chat_has_deal' };
+      }
+      if (await this.save(next)) return { ok: true, deal: { ...next, version: deal.version + 1 } };
+    }
+    return { ok: false, why: 'changed' };
   }
 
   /** `false` — такая сделка уже есть: тот же ключ или открытая в этом разговоре. */

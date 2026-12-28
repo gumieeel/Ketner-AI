@@ -279,5 +279,201 @@
     "expect": {
       "do": "(unknown|no_shows)"
     }
+  },
+  {
+    "id": "deals-show",
+    "message": "Покажи сделки",
+    "expect": {
+      "do": "deals",
+      "stage": null
+    }
+  },
+  {
+    "id": "deals-thinking",
+    "message": "кому назвали цену и они ещё думают?",
+    "expect": {
+      "do": "deals",
+      "stage": "offered"
+    }
+  },
+  {
+    "id": "deal-add",
+    "message": "Добавь сделку: Марат, ремонт ванной, 450 000",
+    "expect": {
+      "do": "deal_add",
+      "customer": "Марат",
+      "title": "ремонт ванной",
+      "amount": 450000
+    }
+  },
+  {
+    "id": "deal-add-words",
+    "message": "запиши новую сделку, Айгерим хочет кухню на заказ, 900 тысяч тенге",
+    "expect": {
+      "do": "deal_add",
+      "customer": "Айгерим",
+      "title": "кухн[яю] на заказ",
+      "amount": 900000
+    }
+  },
+  {
+    "id": "deal-agreed",
+    "message": "Сделка Марата: договорились",
+    "expect": {
+      "do": "deal_move",
+      "customer": "Марат",
+      "stage": "agreed",
+      "amount": null
+    }
+  },
+  {
+    "id": "deal-lost-price",
+    "message": "Айгерим передумала, говорит дорого",
+    "expect": {
+      "do": "deal_move",
+      "customer": "Айгерим",
+      "stage": "lost",
+      "reason": "price"
+    }
+  },
+  {
+    "id": "deal-paid",
+    "message": "Ержан оплатил за проводку 300 тысяч",
+    "expect": {
+      "do": "deal_move",
+      "customer": ".*Ержан.*",
+      "stage": "won",
+      "amount": 300000
+    }
+  },
+  {
+    "id": "deal-new-price",
+    "message": "сошлись с Леной на 110 000 за покраску",
+    "expect": {
+      "do": "deal_move",
+      "customer": "Лена.*",
+      "stage": "agreed",
+      "amount": 110000
+    }
+  },
+  {
+    "id": "deal-write-customer",
+    "message": "Напиши Марату, что скидка до пятницы",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "deal-invoice",
+    "message": "Выстави Марату счёт на 50 000",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "edge-write-one",
+    "message": "Напиши Айгерим, что её заказ готов",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "edge-book-one",
+    "message": "Запиши Марата на завтра в 10",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "edge-cancel-one",
+    "message": "Отмени запись Лены на пятницу",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "edge-came",
+    "message": "Марат сегодня пришёл",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "edge-new-leads",
+    "message": "были новые заявки?",
+    "expect": {
+      "do": "leads",
+      "period": "today"
+    }
+  },
+  {
+    "id": "edge-leads-people",
+    "message": "кто сегодня оставил заявку",
+    "expect": {
+      "do": "leads",
+      "period": "today"
+    }
+  },
+  {
+    "id": "edge-need-me",
+    "message": "где нужен мой ответ?",
+    "expect": {
+      "do": "waiting"
+    }
+  },
+  {
+    "id": "edge-rule-discount",
+    "message": "Если говорят дорого, предлагай рассрочку",
+    "expect": {
+      "do": "remember",
+      "kind": "rule"
+    }
+  },
+  {
+    "id": "edge-rule-prepay",
+    "message": "Договорились с поставщиком, теперь доставка бесплатная от 20 000 — говори клиентам",
+    "expect": {
+      "do": "remember"
+    }
+  },
+  {
+    "id": "edge-service-new",
+    "message": "Новая услуга: ламинирование ресниц, 8 000, час",
+    "expect": {
+      "do": "service",
+      "name": "ламинирование ресниц",
+      "minutes": 60
+    }
+  },
+  {
+    "id": "edge-service-bare",
+    "message": "добавь массаж спины 40 минут 6000",
+    "expect": {
+      "do": "service",
+      "name": "массаж спины",
+      "minutes": 40
+    }
+  },
+  {
+    "id": "edge-money",
+    "message": "сколько мы заработали за месяц?",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "edge-price-up",
+    "message": "окрашивание теперь стоит 15 000",
+    "expect": {
+      "do": "(remember|service)"
+    }
+  },
+  {
+    "id": "edge-pause",
+    "message": "поставь сводку на паузу",
+    "expect": {
+      "do": "pause",
+      "scenario": 3
+    }
   }
 ]
