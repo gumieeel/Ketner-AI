@@ -15,7 +15,7 @@ import type { DealStore } from './deal-store.js';
 import { dealText, isClosed, newDeal, stageRank, type Deal } from './deals.js';
 import { shiftDay } from './ledger.js';
 import { currencyIn, moneyText } from './money.js';
-import { documentPdf } from './offer-pdf.js';
+import { documentPdf, printedOffer } from './offer-pdf.js';
 import { OFFER_PRICES, OFFER_TURNS, OFFER_WORDS_MAX, writeOffer } from './offer-writer.js';
 import {
   LINES_MARK,
@@ -26,7 +26,12 @@ import {
   offerTotal,
   type PriceItem,
 } from './offers.js';
-import type { BusinessCard, Outgoing, OutgoingStore } from './outgoing-store.js';
+import {
+  LINK_DAYS,
+  type BusinessCard,
+  type Outgoing,
+  type OutgoingStore,
+} from './outgoing-store.js';
 
 export const OFFERS_PER_DAY = 40;
 const CHOICES = 5;
@@ -49,6 +54,8 @@ export interface OfferCommandsDeps {
   factsOf: (userId: string, agentId: string | null) => Promise<BusinessFacts>;
   gateway: Pick<AIGateway, 'stream'>;
   callerOf: (userId: string) => TaskCaller | null;
+  /** Адрес страницы сайта: `/d/<секрет>`. */
+  url: (path: string) => string;
   now?: () => number;
 }
 
@@ -64,11 +71,6 @@ const GONE = plain('Такого КП уже нет. Напишите ещё р�
 const FAILED = plain('Не получилось собрать КП. Попробуйте ещё раз чуть позже.');
 const safe = (value: string, max: number) => escapeHtml(dealText(value, max) ?? '');
 const press = (what: string, id: string) => `${OFFER_BUTTON}${what}:${id}`;
-
-const longDay = (day: string) =>
-  new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' }).format(
-    new Date(`${day}T00:00:00Z`),
-  );
 
 /** Первая строка — название, остальное — контакты и реквизиты. */
 export function businessIn(message: string): BusinessCard | null {
@@ -261,6 +263,11 @@ export class OfferCommands {
         hint: 'Что исправить',
       };
     }
+    if ((what === 'r' || what === 'l') && offer.status === 'approved') {
+      const store = this.deps.store()!;
+      const next = await (what === 'r' ? store.closeLink(userId, id) : store.openLink(userId, id));
+      return next ? this.sent(next) : GONE;
+    }
     if (what === 'x' && offer.status === 'draft') {
       await this.deps.store()!.cancel(userId, id);
       return plain('Убрал.');
@@ -293,34 +300,45 @@ export class OfferCommands {
     if (offer.status === 'draft') {
       const next = await store.approve(offer.userId, offer.id, shiftDay(today, OFFER_DAYS));
       if (!next) return this.show(offer);
-      ready = next;
+      ready = (await store.openLink(offer.userId, offer.id)) ?? next;
       await this.toDeal(ready).catch((error: unknown) =>
         // Документ уже готов: из-за сделки его не теряем.
         console.error(`[skills] КП ${offer.id}: сделка не изменена: ${nameOf(error)}`),
       );
     }
-    const content = await this.pdf(ready, business, today);
     return {
-      html: `✅ КП № ${safe(ready.number, 40)}${ready.customer ? ` · ${safe(ready.customer, 80)}` : ''} — ${moneyText(ready.amount!, ready.currency!)}. Проверьте и отправьте клиенту.`,
-      buttons: [[{ text: '✏️ Исправить', callback_data: press('e', ready.id) }]],
+      ...this.sent(ready),
       file: {
         name: `KP-${ready.number.replace(/[^\w-]/gu, '')}.pdf`,
-        content,
+        content: await documentPdf(printedOffer(ready, business)),
         type: 'application/pdf',
       },
     };
   }
 
-  private pdf(offer: Outgoing, business: BusinessCard, today: string): Promise<Buffer> {
-    return documentPdf({
-      business,
-      title: `Коммерческое предложение № ${offer.number} от ${longDay(offer.dueOn ? shiftDay(offer.dueOn, -OFFER_DAYS) : today)}`,
-      customer: offer.customer,
-      body: offer.body,
-      lines: offer.lines,
-      currency: offer.currency ?? 'KZT',
-      footer: offer.dueOn ? `Предложение действует до ${longDay(offer.dueOn)}` : null,
-    });
+  /** Готовое КП: что с ним делать дальше. */
+  private sent(offer: Outgoing): CommandReply {
+    const url = offer.link && this.deps.url(`/d/${offer.link}`);
+    const edit: CommandButton = { text: '✏️ Исправить', callback_data: press('e', offer.id) };
+    return {
+      html: [
+        `✅ КП № ${safe(offer.number, 40)}${offer.customer ? ` · ${safe(offer.customer, 80)}` : ''} — ${moneyText(offer.amount!, offer.currency!)}. Проверьте и отправьте клиенту: файл или ссылку.`,
+        url ? `Ссылка открывается ${LINK_DAYS} дней:\n${escapeHtml(url)}` : 'Ссылка закрыта.',
+      ].join('\n\n'),
+      buttons: url
+        ? [
+            [{ text: 'Скопировать ссылку', copy_text: { text: url } }],
+            [edit, { text: 'Отозвать ссылку', callback_data: press('r', offer.id) }],
+          ]
+        : [[edit, { text: 'Новая ссылка', callback_data: press('l', offer.id) }]],
+    };
+  }
+
+  /** Клиент открыл ссылку: что написать владельцу. */
+  opened(offer: Outgoing): CommandReply {
+    return plain(
+      `👀 Клиент открыл КП № ${safe(offer.number, 40)}${offer.customer ? ` · ${safe(offer.customer, 80)}` : ''}.`,
+    );
   }
 
   /** Предложение сделано: сделка — «Предложили» с этой суммой. Дальше ушедшую не трогаем. */

@@ -424,7 +424,9 @@ export function createApp(overrides: Partial<AppDeps> = {}): Express {
     const kind = classifyPath(request.path);
     // Страница бота для клиентов открывается у посетителей бизнеса и на чужих сайтах: рекламный
     // тег Ketner там не загружается.
-    const botPage = EMBEDDABLE_PAGE.test(request.path);
+    // У страницы документа секрет — в адресе: тег отправил бы его в Google.
+    const documentPage = request.path.startsWith('/d/');
+    const botPage = documentPage || EMBEDDABLE_PAGE.test(request.path);
     const pagePath = request.path.replace(/\/+$/, '') || '/';
     // Английская версия правовых страниц (`?lang=en`) — свой вариант разметки, если он собран.
     const language =
@@ -462,7 +464,10 @@ export function createApp(overrides: Partial<AppDeps> = {}): Express {
       .type('text/html; charset=utf-8')
       .setHeader('Cache-Control', 'public, max-age=0');
     // Копия сайта на адресе Render не должна попасть в выдачу рядом с ketner.org.
-    if (isNonCanonicalHost(request.headers.host)) response.setHeader('X-Robots-Tag', 'noindex');
+    if (documentPage || isNonCanonicalHost(request.headers.host)) {
+      response.setHeader('X-Robots-Tag', 'noindex');
+    }
+    if (documentPage) response.setHeader('Referrer-Policy', 'no-referrer');
     response.send(html);
   };
 

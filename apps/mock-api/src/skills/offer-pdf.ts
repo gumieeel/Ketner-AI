@@ -6,8 +6,16 @@
 import { createRequire } from 'node:module';
 import PDFDocument from 'pdfkit';
 import { moneyText } from './money.js';
-import { LINES_MARK, lineTotal, offerTotal, qtyText, type OfferLine } from './offers.js';
-import type { BusinessCard } from './outgoing-store.js';
+import { shiftDay } from './ledger.js';
+import {
+  LINES_MARK,
+  OFFER_DAYS,
+  lineTotal,
+  offerTotal,
+  qtyText,
+  type OfferLine,
+} from './offers.js';
+import type { BusinessCard, Outgoing } from './outgoing-store.js';
 
 const resolve = createRequire(import.meta.url).resolve;
 const FONTS = {
@@ -28,6 +36,25 @@ export interface PrintedDocument {
   currency: string;
   /** «Действует до 11 января 2027 г.» */
   footer: string | null;
+}
+
+const longDay = (day: string) =>
+  new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' }).format(
+    new Date(`${day}T00:00:00Z`),
+  );
+
+/** Готовое КП так, как его видит клиент: и в PDF, и по ссылке. */
+export function printedOffer(offer: Outgoing, business: BusinessCard): PrintedDocument {
+  const day = offer.dueOn && longDay(shiftDay(offer.dueOn, -OFFER_DAYS));
+  return {
+    business,
+    title: `Коммерческое предложение № ${offer.number}${day ? ` от ${day}` : ''}`,
+    customer: offer.customer,
+    body: offer.body,
+    lines: offer.lines,
+    currency: offer.currency ?? 'KZT',
+    footer: offer.dueOn ? `Предложение действует до ${longDay(offer.dueOn)}` : null,
+  };
 }
 
 export async function documentPdf(input: PrintedDocument): Promise<Buffer> {

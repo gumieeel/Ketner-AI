@@ -25,7 +25,7 @@ import {
   priceNumber,
   type OfferLine,
 } from './offers.js';
-import { OutgoingStore } from './outgoing-store.js';
+import { LINK_DAYS, OutgoingStore } from './outgoing-store.js';
 
 /** КП: цены и суммы кодом, черновик и поправки в боте, PDF. База настоящая, модели нет. */
 
@@ -269,7 +269,7 @@ async function setup(t: TestContext) {
   t.after(() => sql.close());
   await runMigrations(sql.db, MIGRATIONS);
   const deals = new DealStore(sql.runner, () => NOW);
-  const store = new OutgoingStore(sql.runner, () => NOW);
+  const store = new OutgoingStore(sql.runner, 'test-key', () => state.now);
   const facts: BusinessFacts = {
     purpose: 'Окна',
     knowledge: '',
@@ -281,6 +281,7 @@ async function setup(t: TestContext) {
   };
   const state = {
     open: true,
+    now: NOW,
     facts,
     agentIds: [] as Array<string | null>,
     answer: { lines: [{ item: 1, title: 'Окно', qty: 3 }] } as Raw | 'broken',
@@ -304,6 +305,7 @@ async function setup(t: TestContext) {
     },
     gateway,
     callerOf: (userId) => ({ userId, plan: 'free', isVip: false, anonymous: false }),
+    url: (path) => `https://ketner.test${path}`,
     now: () => NOW,
   });
   const deal = async (user: string, name: string, stage: DealStage = 'talking') => {
@@ -486,6 +488,49 @@ test('без сделки: «Готово» заводит её, когда сд
   await make('tg:3');
   const after = (await h.deals.get('u-a', made!.id))!;
   assert.deepEqual([after.stage, after.amount], ['agreed', 40_000]);
+});
+
+test('ссылка: появляется после «Готово», отзывается, меняется и гаснет сама', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  await h.store.saveBusiness('u-a', { name: 'Окна', details: '' });
+  const secretIn = (reply: CommandReply) => /ketner\.test\/d\/([\w-]{43})/.exec(reply.html)?.[1];
+  const draft = (await h.offers.make('u-a', 'Сделай КП', 'tg:1'))!;
+  assert.equal(secretIn(draft), undefined, 'у черновика ссылки нет');
+  const { id } = (await h.store.bySource('u-a', 'tg:1'))!;
+  assert.equal(await h.store.openLink('u-a', id), null);
+
+  const ready = await h.press(draft, 'Готово');
+  const first = secretIn(ready)!;
+  assert.deepEqual(ready.buttons[0], [
+    { text: 'Скопировать ссылку', copy_text: { text: `https://ketner.test/d/${first}` } },
+  ]);
+  assert.equal((await h.store.byLink(first))!.id, id);
+  const stored = JSON.stringify(await h.sql.runner.query('SELECT * FROM outgoing_documents', []));
+  assert.ok(!stored.includes(first), 'в базе секрета нет');
+
+  assert.match((await h.press(ready, 'Отозвать', 'u-b')).html, /уже нет/);
+  assert.ok(await h.store.byLink(first), 'чужой не отзовёт');
+  const closed = await h.press(ready, 'Отозвать');
+  assert.match(closed.html, /Ссылка закрыта/);
+  assert.equal(await h.store.byLink(first), null);
+  assert.equal(secretIn((await h.offers.button('u-a', ['y', id], TODAY))!), undefined);
+  const second = secretIn(await h.press(closed, 'Новая ссылка'))!;
+  assert.notEqual(second, first);
+  assert.equal(await h.store.byLink(first), null);
+
+  assert.equal(await h.store.viewed('u-b', id), false);
+  assert.equal(await h.store.viewed('u-a', id), true);
+  assert.equal(await h.store.viewed('u-a', id), false, 'второе открытие — уже не новость');
+
+  h.state.now = NOW + LINK_DAYS * 86_400_000;
+  assert.equal(await h.store.byLink(second), null, 'срок вышел');
+  h.state.now = NOW;
+  await h.reply((await h.offers.button('u-a', ['e', id], TODAY))!, 'два окна');
+  assert.equal(await h.store.byLink(second), null, 'правка гасит ссылку');
+  for (const bad of ['', 'x', `${second}x`, "' OR 1=1 --"]) {
+    assert.equal(await h.store.byLink(bad), null);
+  }
 });
 
 test('сбой модели, предел в день, отмена, выключатель', async (t) => {

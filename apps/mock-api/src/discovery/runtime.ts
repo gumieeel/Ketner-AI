@@ -184,7 +184,7 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
     dealCrm: new CrmStore(runner),
     ledger: new LedgerStore(runner),
     papers: new PaperStore(runner),
-    outgoing: new OutgoingStore(runner),
+    outgoing: new OutgoingStore(runner, config.betterAuthSecret),
     exports: new ExportStore(runner),
     n8nDeliveries: new PostgresDeliveryJournal(runner, N8N_DELIVERY, transaction),
     ...(transaction

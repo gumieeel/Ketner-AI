@@ -209,6 +209,7 @@ import type { WaitlistStore } from '../discovery/waitlist.js';
 import { createBuilderRuntime, createSolutionsRouter } from './solutions.js';
 import { createDemoRouter } from './demo.js';
 import { createBotsRouter } from './bots.js';
+import { createSharedDocumentsRouter } from './shared-documents.js';
 import type { BuilderService } from '../builder/service.js';
 import { createCompareRouter } from './compare.js';
 import { createReviewRouter } from './review.js';
@@ -1623,7 +1624,20 @@ export function createApiRouter(deps: ApiDeps): Router {
     }),
     gateway: builderRuntime.gateway,
     callerOf: builderRuntime.caller,
+    url: (path) => `${siteUrl()}${path}`,
   });
+  // Документ по ссылке клиента: без входа, право — секрет в адресе.
+  router.use(
+    createSharedDocumentsRouter({
+      store: () => platformStores()?.outgoing ?? null,
+      enabledFor: skillsEnabledFor,
+      onViewed: async (offer) => {
+        const bot = deps.botService ?? telegramBotService;
+        if (!bot.canNotifyUser(offer.userId)) return;
+        await bot.sendOwnerQuestion(offer.userId, offerCommands.opened(offer));
+      },
+    }),
+  );
   const paperCommands = new PaperCommands({
     enabledFor: skillsEnabledFor,
     store: () => platformStores()?.papers ?? null,
