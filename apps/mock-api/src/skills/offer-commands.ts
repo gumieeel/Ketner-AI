@@ -1,6 +1,7 @@
 /**
- * КП в боте Ketner (docs/SKILLS_V4.md, 4.2): «Сделай КП для Марата» → черновик → поправки словами →
- * «Готово» → PDF. Клиенту сам ничего не отправляет: это делает владелец.
+ * КП, счёт и акт в боте Ketner (docs/SKILLS_V4.md, 4.2–4.3): «Сделай КП для Марата» → черновик →
+ * поправки словами → «Готово» → PDF и ссылка. Счёт и акт берут позиции из готового документа сделки, без
+ * модели. Клиенту Ketner сам ничего не отправляет: это делает владелец.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -13,13 +14,13 @@ import { Waiting } from '../owner-commands/waiting.js';
 import { OFFER_BUTTON, dealsNamed } from './deal-commands.js';
 import type { DealStore } from './deal-store.js';
 import { dealText, isClosed, newDeal, stageRank, type Deal } from './deals.js';
+import { DOCUMENTS, NEXT_DOCUMENT, canBePaid } from './document-kinds.js';
 import { shiftDay } from './ledger.js';
 import { currencyIn, moneyText } from './money.js';
 import { documentPdf, printedOffer } from './offer-pdf.js';
 import { OFFER_PRICES, OFFER_TURNS, OFFER_WORDS_MAX, writeOffer } from './offer-writer.js';
 import {
   LINES_MARK,
-  OFFER_DAYS,
   fittingPrices,
   lineText,
   offerBody,
@@ -30,6 +31,8 @@ import {
   LINK_DAYS,
   type BusinessCard,
   type Outgoing,
+  type OutgoingContent,
+  type OutgoingKind,
   type OutgoingStore,
 } from './outgoing-store.js';
 
@@ -63,12 +66,13 @@ interface PendingOffer {
   userId: string;
   words: string;
   key: string | null;
+  kind: OutgoingKind;
   deals: string[];
 }
 
 const plain = (html: string): CommandReply => ({ html, buttons: [] });
-const GONE = plain('Такого КП уже нет. Напишите ещё раз: «Сделай КП для…».');
-const FAILED = plain('Не получилось собрать КП. Попробуйте ещё раз чуть позже.');
+const GONE = plain('Такого документа уже нет. Напишите ещё раз: «Сделай КП для…».');
+const FAILED = plain('Не получилось собрать документ. Попробуйте ещё раз чуть позже.');
 const safe = (value: string, max: number) => escapeHtml(dealText(value, max) ?? '');
 const press = (what: string, id: string) => `${OFFER_BUTTON}${what}:${id}`;
 
@@ -99,18 +103,26 @@ export class OfferCommands {
   }
 
   /** `key` — номер сообщения: его повтор вернёт тот же черновик. */
-  async make(userId: string, words: string, key: string | null): Promise<CommandReply | null> {
+  async make(
+    userId: string,
+    words: string,
+    key: string | null,
+    kind: OutgoingKind = 'offer',
+  ): Promise<CommandReply | null> {
     if (!this.open(userId)) return null;
     const known = key ? await this.deps.store()!.bySource(userId, key) : null;
     if (known) return this.show(known);
     const { deals } = await this.deps.deals()!.board(userId);
-    const open = deals.filter(({ stage }) => !isClosed(stage));
+    // Счёт и акт бывают и после оплаты.
+    const open = deals.filter(({ stage }) =>
+      kind === 'offer' ? !isClosed(stage) : stage !== 'lost',
+    );
     const named = dealsNamed(open, words);
-    if (named.length < 2) return this.create(userId, words, key, named[0] ?? null);
+    if (named.length < 2) return this.create(userId, words, key, named[0] ?? null, kind);
     const shown = named.slice(0, CHOICES);
-    const token = this.waiting.keep({ userId, words, key, deals: shown.map(({ id }) => id) });
+    const token = this.waiting.keep({ userId, words, key, kind, deals: shown.map(({ id }) => id) });
     return {
-      html: 'Для какой сделки КП?',
+      html: `Для какой сделки ${kind === 'offer' ? 'КП' : DOCUMENTS[kind].short.toLowerCase()}?`,
       buttons: [
         ...shown.map(({ customerName, title }, at): CommandButton[] => [
           {
@@ -128,11 +140,15 @@ export class OfferCommands {
     words: string,
     key: string | null,
     deal: Deal | null,
+    kind: OutgoingKind,
   ): Promise<CommandReply> {
-    const written = await this.write(userId, [words], deal, null);
+    const ready = kind === 'offer' ? null : await this.fromDeal(userId, words, deal, kind);
+    const written = ready
+      ? { content: ready, notes: [] }
+      : await this.write(userId, [words], deal, null, kind);
     if ('html' in written) return written;
     const saved = await this.deps.store()!.add(userId, {
-      kind: 'offer',
+      kind,
       dealId: deal?.id ?? null,
       sourceKey: key,
       ...written.content,
@@ -140,12 +156,70 @@ export class OfferCommands {
     return this.show(saved, written.notes);
   }
 
+  /**
+   * Позиции счёта и акта — из последнего готового документа сделки или из неё самой. `null` — владелец
+   * назвал цены в просьбе или взять их неоткуда: читает модель.
+   */
+  private async fromDeal(
+    userId: string,
+    words: string,
+    deal: Deal | null,
+    kind: OutgoingKind,
+  ): Promise<OutgoingContent | null> {
+    if (!deal || /\d/u.test(words)) return null;
+    const before = await this.deps
+      .store()!
+      .ofDeal(userId, deal.id, kind === 'act' ? ['invoice', 'offer'] : ['offer']);
+    if (before) return this.copied(before, kind, words);
+    if (deal.amount === null || !(deal.amount > 0) || !deal.currency) return null;
+    const lines = [{ title: deal.title, qty: 1, unit: null, price: deal.amount, discount: 0 }];
+    return {
+      customer: deal.customerName,
+      lines,
+      body: DOCUMENTS[kind].body!,
+      amount: deal.amount,
+      currency: deal.currency,
+      words: [words],
+    };
+  }
+
+  private copied(from: Outgoing, kind: OutgoingKind, words: string): OutgoingContent {
+    return {
+      customer: from.customer,
+      lines: from.lines,
+      body: DOCUMENTS[kind].body!,
+      amount: from.amount,
+      currency: from.currency!,
+      words: [words],
+    };
+  }
+
+  /** «Выставить счёт» под готовым КП, «Сделать акт» — под счётом. */
+  private async next(from: Outgoing): Promise<CommandReply> {
+    const kind = NEXT_DOCUMENT[from.kind];
+    if (!kind) return plain('Кнопка устарела. Напишите ещё раз.');
+    const saved = await this.deps.store()!.add(from.userId, {
+      kind,
+      dealId: from.dealId,
+      // Двойное нажатие — тот же черновик; документ поправили — новый.
+      sourceKey: `from:${from.id}:${from.approvedAt}`,
+      ...this.copied(from, kind, `${DOCUMENTS[kind].short} из документа`),
+    });
+    return this.show(saved);
+  }
+
   /** Черновик от модели и что о нём сказать владельцу. */
-  private async write(userId: string, words: string[], deal: Deal | null, before: Outgoing | null) {
+  private async write(
+    userId: string,
+    words: string[],
+    deal: Deal | null,
+    before: Outgoing | null,
+    kind: OutgoingKind,
+  ) {
     const caller = this.deps.callerOf(userId);
     if (!caller) return FAILED;
     if (this.writes.hit(userId)) {
-      return plain('Сегодня КП уже много. Продолжим завтра.');
+      return plain('Сегодня документов уже много. Продолжим завтра.');
     }
     const deals = this.deps.deals()!;
     const [facts, turns, settings] = await Promise.all([
@@ -160,7 +234,9 @@ export class OfferCommands {
       caller,
       taskId: `offer-${randomUUID()}`,
       words,
-      deal: deal ?? (before?.customer ? { customerName: before.customer, title: 'КП' } : null),
+      deal:
+        deal ??
+        (before?.customer ? { customerName: before.customer, title: DOCUMENTS[kind].short } : null),
       prices: fittingPrices(facts.prices, about, OFFER_PRICES),
       purpose: facts.purpose,
       knowledge: facts.knowledge,
@@ -169,7 +245,7 @@ export class OfferCommands {
       draft: before?.lines ?? null,
     });
     if (!result.ok) {
-      console.warn(`[skills] КП не собрано (${result.code})`);
+      console.warn(`[skills] документ не собран (${result.code})`);
       return FAILED;
     }
     const { customer, lines, intro, leftOut, rough } = result.draft;
@@ -177,7 +253,7 @@ export class OfferCommands {
       content: {
         customer: dealText(customer, 200),
         lines,
-        body: offerBody(intro),
+        body: DOCUMENTS[kind].body ?? offerBody(intro),
         amount: offerTotal(lines),
         currency,
         words,
@@ -194,7 +270,11 @@ export class OfferCommands {
     };
   }
 
-  /** Черновик или готовое КП в сообщении. */
+  private name(offer: Outgoing): string {
+    return `${DOCUMENTS[offer.kind].short} № ${safe(offer.number, 40)}`;
+  }
+
+  /** Черновик или готовый документ в сообщении. */
   private show(offer: Outgoing, notes: readonly string[] = []): CommandReply {
     if (offer.status === 'cancelled') return GONE;
     const lines = offer.lines.map(
@@ -207,14 +287,15 @@ export class OfferCommands {
     const ready = offer.status === 'approved';
     return {
       html: [
-        `📄 <b>КП № ${safe(offer.number, 40)}</b>${offer.customer ? ` · ${safe(offer.customer, 80)}` : ''}`,
+        `📄 <b>${this.name(offer)}</b>${offer.customer ? ` · ${safe(offer.customer, 80)}` : ''}`,
         '',
         ...lines,
         ...(offer.amount !== null && offer.currency
           ? ['', `<b>Итого: ${moneyText(offer.amount, offer.currency)}</b>`]
           : []),
-        '',
-        `<i>${safe(offer.body.replace(LINES_MARK, ''), 300)}</i>`,
+        ...(DOCUMENTS[offer.kind].body === null
+          ? ['', `<i>${safe(offer.body.replace(LINES_MARK, ''), 300)}</i>`]
+          : []),
         ...(notes.length > 0 ? ['', ...notes] : []),
         ...(missing.length > 0
           ? ['', `Назовите цену: ${missing.map(({ title }) => `«${safe(title, 60)}»`).join(', ')}.`]
@@ -250,10 +331,14 @@ export class OfferCommands {
     if (what === 't') return this.chosen(userId, id, value);
     if (what === 'd') {
       const deal = await this.deps.deals()!.get(userId, id);
-      return deal ? this.create(userId, 'Сделай КП', null, deal) : plain('Такой сделки уже нет.');
+      return deal
+        ? this.create(userId, 'Сделай КП', null, deal, 'offer')
+        : plain('Такой сделки уже нет.');
     }
     const offer = await this.deps.store()!.get(userId, id);
-    if (!offer || offer.kind !== 'offer' || offer.status === 'cancelled') return GONE;
+    if (!offer || offer.status === 'cancelled') return GONE;
+    if (what === 'n' && offer.status === 'approved') return this.next(offer);
+    if (what === 'b') return this.askBusiness(offer);
     if (what === 'y') return this.approve(offer, today);
     if (what === 'e') {
       return {
@@ -282,74 +367,101 @@ export class OfferCommands {
     const deal = id ? await this.deps.deals()!.get(userId, id) : null;
     return id && !deal
       ? plain('Такой сделки уже нет.')
-      : this.create(userId, item.words, item.key, deal);
+      : this.create(userId, item.words, item.key, deal, item.kind);
   }
 
   private async approve(offer: Outgoing, today: string): Promise<CommandReply> {
     const store = this.deps.store()!;
     const business = await store.business(offer.userId);
-    if (!business) {
-      return {
-        html: 'Как назвать ваш бизнес в документе? Ответьте на это сообщение: первая строка — название, дальше — телефон и адрес. Запомню для следующих.',
-        buttons: [],
-        ask: `business:${offer.id}`,
-        hint: 'Название и телефон',
-      };
-    }
+    if (!business) return this.askBusiness(offer);
+    const kind = DOCUMENTS[offer.kind];
     let ready = offer;
     if (offer.status === 'draft') {
-      const next = await store.approve(offer.userId, offer.id, shiftDay(today, OFFER_DAYS));
+      const next = await store.approve(offer.userId, offer.id, {
+        day: today,
+        dueOn: kind.days === null ? null : shiftDay(today, kind.days),
+      });
       if (!next) return this.show(offer);
       ready = (await store.openLink(offer.userId, offer.id)) ?? next;
       await this.toDeal(ready).catch((error: unknown) =>
         // Документ уже готов: из-за сделки его не теряем.
-        console.error(`[skills] КП ${offer.id}: сделка не изменена: ${nameOf(error)}`),
+        console.error(`[skills] документ ${offer.id}: сделка не изменена: ${nameOf(error)}`),
       );
     }
     return {
-      ...this.sent(ready),
+      ...this.sent(ready, offer.kind === 'invoice' && !canBePaid(business.details)),
       file: {
-        name: `KP-${ready.number.replace(/[^\w-]/gu, '')}.pdf`,
+        name: `${kind.file}-${ready.number.replace(/[^\w-]/gu, '')}.pdf`,
         content: await documentPdf(printedOffer(ready, business)),
         type: 'application/pdf',
       },
     };
   }
 
-  /** Готовое КП: что с ним делать дальше. */
-  private sent(offer: Outgoing): CommandReply {
+  private askBusiness(offer: Outgoing): CommandReply {
+    const invoice = offer.kind === 'invoice';
+    return {
+      html: `Как назвать ваш бизнес в документе? Ответьте на это сообщение: первая строка — название, дальше — телефон, адрес${invoice ? ' и реквизиты: куда платить' : ''}. Запомню для следующих.`,
+      buttons: [],
+      ask: `business:${offer.id}`,
+      hint: invoice ? 'Название и реквизиты' : 'Название и телефон',
+    };
+  }
+
+  /** Готовый документ: что с ним делать дальше. */
+  private sent(offer: Outgoing, unpayable = false): CommandReply {
     const url = offer.link && this.deps.url(`/d/${offer.link}`);
     const edit: CommandButton = { text: '✏️ Исправить', callback_data: press('e', offer.id) };
+    const next = NEXT_DOCUMENT[offer.kind];
+    const more: CommandButton[][] = [
+      ...(unpayable
+        ? [[{ text: '✏️ Добавить реквизиты', callback_data: press('b', offer.id) }]]
+        : []),
+      ...(next
+        ? [
+            [
+              {
+                text: next === 'invoice' ? '📄 Выставить счёт' : '📄 Сделать акт',
+                callback_data: press('n', offer.id),
+              },
+            ],
+          ]
+        : []),
+    ];
     return {
       html: [
-        `✅ КП № ${safe(offer.number, 40)}${offer.customer ? ` · ${safe(offer.customer, 80)}` : ''} — ${moneyText(offer.amount!, offer.currency!)}. Проверьте и отправьте клиенту: файл или ссылку.`,
+        `✅ ${this.name(offer)}${offer.customer ? ` · ${safe(offer.customer, 80)}` : ''} — ${moneyText(offer.amount!, offer.currency!)}. Проверьте и отправьте клиенту: файл или ссылку.`,
         url ? `Ссылка открывается ${LINK_DAYS} дней:\n${escapeHtml(url)}` : 'Ссылка закрыта.',
+        ...(unpayable ? ['⚠️ Не видно, куда платить: в реквизитах нет счёта или карты.'] : []),
       ].join('\n\n'),
       buttons: url
         ? [
             [{ text: 'Скопировать ссылку', copy_text: { text: url } }],
             [edit, { text: 'Отозвать ссылку', callback_data: press('r', offer.id) }],
+            ...more,
           ]
-        : [[edit, { text: 'Новая ссылка', callback_data: press('l', offer.id) }]],
+        : [[edit, { text: 'Новая ссылка', callback_data: press('l', offer.id) }], ...more],
     };
   }
 
   /** Клиент открыл ссылку: что написать владельцу. */
   opened(offer: Outgoing): CommandReply {
     return plain(
-      `👀 Клиент открыл КП № ${safe(offer.number, 40)}${offer.customer ? ` · ${safe(offer.customer, 80)}` : ''}.`,
+      `👀 Клиент открыл: ${this.name(offer)}${offer.customer ? ` · ${safe(offer.customer, 80)}` : ''}.`,
     );
   }
 
-  /** Предложение сделано: сделка — «Предложили» с этой суммой. Дальше ушедшую не трогаем. */
+  /** Сделка — «Предложили» или «Договорились» с этой суммой. Дальше ушедшую не трогаем. */
   private async toDeal(offer: Outgoing): Promise<void> {
     const deals = this.deps.deals()!;
+    const { stage } = DOCUMENTS[offer.kind];
+    if (!stage) return;
     const { enabled } = await deals.settings(offer.userId);
     if (!enabled) return;
-    const change = { stage: 'offered', amount: offer.amount, currency: offer.currency! } as const;
+    const change = { stage, amount: offer.amount, currency: offer.currency! } as const;
     if (offer.dealId) {
       const deal = await deals.get(offer.userId, offer.dealId);
-      if (deal && stageRank(deal.stage) <= stageRank('offered')) {
+      if (deal && stageRank(deal.stage) <= stageRank(stage)) {
         await deals.edit(offer.userId, deal.id, change);
       }
       return;
@@ -366,7 +478,7 @@ export class OfferCommands {
         name: offer.customer,
         contact: null,
       },
-      'offered',
+      stage,
       'owner',
     );
     if (!(await deals.create({ ...blank, amount: offer.amount, currency: offer.currency }))) return;
@@ -411,7 +523,7 @@ export class OfferCommands {
       ...offer.words.slice(1).slice(-(OFFER_WORDS_MAX - 2)),
       message.trim().slice(0, 600),
     ];
-    const written = await this.write(userId, words, deal, offer);
+    const written = await this.write(userId, words, deal, offer, offer.kind);
     if ('html' in written) return written;
     const saved = await store.edit(userId, offer.id, written.content);
     return saved ? this.show(saved, written.notes) : GONE;

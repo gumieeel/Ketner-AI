@@ -63,7 +63,7 @@ async function setup(t: TestContext) {
       currency: 'KZT',
       words: ['Сделай КП для Марата, наценка 40%'],
     });
-    await store.approve('u-a', id, '2027-01-27');
+    await store.approve('u-a', id, { day: '2027-01-13', dueOn: '2027-01-27' });
     return (await store.openLink('u-a', id))!;
   };
   await store.saveBusiness('u-a', { name: 'Окна Плюс', details: '+7 700 000-00-00' });

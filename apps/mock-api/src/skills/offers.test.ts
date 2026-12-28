@@ -14,7 +14,8 @@ import { dealsNamed } from './deal-commands.js';
 import { DealStore } from './deal-store.js';
 import { newDeal, type DealStage } from './deals.js';
 import { OFFERS_PER_DAY, OfferCommands, businessIn, type BusinessFacts } from './offer-commands.js';
-import { documentPdf } from './offer-pdf.js';
+import { asksDocument, canBePaid } from './document-kinds.js';
+import { documentPdf, printedOffer } from './offer-pdf.js';
 import { offerSchema, offerUserMessage, type OfferInput } from './offer-writer.js';
 import {
   asksOffer,
@@ -443,8 +444,112 @@ test('две сделки с одним именем — выбор кнопко
   await h.store.linkDeal('u-a', wrong.id, second.id);
   assert.equal((await h.store.get('u-a', wrong.id))!.dealId, second.id);
   assert.equal(await h.store.edit('u-b', wrong.id, content), null);
-  assert.equal(await h.store.approve('u-b', wrong.id, TODAY), null);
+  assert.equal(await h.store.approve('u-b', wrong.id, { day: TODAY, dueOn: null }), null);
   assert.equal(await h.store.cancel('u-b', wrong.id), null);
+});
+
+test('счёт и акт: позиции из готового КП, без модели; сделка «Договорились»; реквизиты', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  await h.deals.saveSettings('u-a', { enabled: true });
+  await h.store.saveBusiness('u-a', { name: 'Окна Плюс', details: '+7 700 000-00-00' });
+  const deal = await h.deal('u-a', 'Марат');
+  h.state.answer = { lines: [{ item: 1, title: 'Окно', qty: 3 }] };
+  const offer = await h.press(
+    (await h.offers.make('u-a', 'Сделай КП для Марата', null))!,
+    'Готово',
+  );
+  assert.equal(h.state.asked.length, 1);
+
+  const draft = await h.press(offer, 'Выставить счёт');
+  assert.match(flat(draft.html), /Счёт № 1<\/b> · Марат\n\n1\. Окно — 3 шт × 45 000 ₸ = 135 000 ₸/);
+  assert.match((await h.press(offer, 'Выставить счёт')).html, /Счёт № 1</, 'второй раз — тот же');
+  // Ненужный счёт убрали — кнопка сделает новый, номер не повторится.
+  await h.press(draft, 'Не нужно');
+  const second = await h.press(offer, 'Выставить счёт');
+  assert.match(second.html, /Счёт № 2</);
+
+  const ready = await h.press(second, 'Готово');
+  assert.equal(ready.file!.name, 'Schet-2.pdf');
+  assert.match(ready.html, /Не видно, куда платить/);
+  const moved = (await h.deals.get('u-a', deal.id))!;
+  assert.deepEqual([moved.stage, moved.amount], ['agreed', 135_000]);
+  const paid = (await h.reply(
+    await h.press(ready, 'реквизиты'),
+    'Окна Плюс\nKZ12 3456 7890 1234 5678',
+  ))!;
+  assert.doesNotMatch(paid.html, /куда платить/);
+  const invoice = (await h.store.ofDeal('u-a', deal.id, ['invoice']))!;
+  assert.deepEqual([invoice.day, invoice.dueOn], [TODAY, '2027-01-18']);
+  const business = (await h.store.business('u-a'))!;
+  assert.equal(
+    flat(printedOffer(invoice, business).title),
+    'Счёт на оплату № 2 от 13 января 2027 г.',
+  );
+  assert.match(printedOffer(invoice, business).footer!, /^Оплатить до 18 января/);
+
+  // Акт словами: из счёта, даже когда сделка оплачена; этап не меняется.
+  await h.deals.edit('u-a', deal.id, { stage: 'won' });
+  const act = (await h.offers.make('u-a', 'Сделай акт Марату', 'tg:9', 'act'))!;
+  assert.match(flat(act.html), /Акт № 1<\/b>[^]*135 000 ₸/);
+  const signed = await h.press(act, 'Готово');
+  assert.equal(signed.file!.name, 'Akt-1.pdf');
+  assert.equal((await h.deals.get('u-a', deal.id))!.stage, 'won');
+  assert.equal(printedOffer((await h.store.bySource('u-a', 'tg:9'))!, business).footer, null);
+  assert.equal(h.state.asked.length, 1, 'модель звали только для КП');
+  for (const what of ['n', 'b', 'y']) {
+    assert.match((await h.offers.button('u-b', [what, invoice.id], TODAY))!.html, /уже нет/);
+  }
+});
+
+test('счёт без КП: сумма сделки; цены в просьбе или сделки нет — читает модель', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  const deal = await h.deal('u-a', 'Марат');
+  await h.deals.edit('u-a', deal.id, { amount: 90_000, currency: 'KZT' });
+  const simple = (await h.offers.make('u-a', 'Выстави счёт Марату', null, 'invoice'))!;
+  assert.match(flat(simple.html), /1\. Три окна — 90 000 ₸\n\n<b>Итого: 90 000 ₸/);
+  assert.equal(h.state.asked.length, 0);
+  h.state.answer = { lines: [{ title: 'Монтаж', qty: 1, price: 20_000 }], customer: 'Марат' };
+  const words = 'Выстави счёт Марату: монтаж 20 000';
+  const named = (await h.offers.make('u-a', words, null, 'invoice'))!;
+  assert.match(flat(named.html), /Монтаж — 20 000 ₸/);
+  assert.doesNotMatch(named.html, /Здравствуйте/, 'вступления в счёте нет');
+  await h.offers.make('u-a', 'Выстави счёт Олегу', null, 'invoice');
+  assert.equal(h.state.asked.length, 2);
+});
+
+test('какой документ просят', () => {
+  const asked = {
+    offer: ['Сделай КП для Марата'],
+    invoice: [
+      'Выстави счёт Марату',
+      'выстави, пожалуйста, счет на 45 000 Асель',
+      'Нужен счёт для Руслана',
+      'Маратқа шот жаса',
+      'Create an invoice for John',
+    ],
+    act: ['Сделай акт Марату', 'Подготовь акт выполненных работ для Асель', 'Нужен акт для Олега'],
+  };
+  for (const [kind, list] of Object.entries(asked)) {
+    for (const message of list) assert.equal(asksDocument(message), kind, message);
+  }
+  for (const other of [
+    'Марат оплатил счёт 45 000',
+    'Пришёл счёт от поставщика на 30 000',
+    'Напомни выставить счёт Марату',
+    'Не выставляй счёт',
+    'Сделай счёт-фактуру Марату',
+    'Сделай акт сверки',
+    'Сделай рассылку по счетам',
+    'Сделай активную ссылку',
+    'Сколько счетов не оплачено',
+  ]) {
+    assert.equal(asksDocument(other), null, other);
+  }
+  assert.equal(canBePaid('Каспи +7 700 000-00-00'), true);
+  assert.equal(canBePaid('Карта 4400 1234 5678 9012'), true);
+  assert.equal(canBePaid('+7 700 000-00-00\nАлматы, ул. Примерная, 1'), false);
 });
 
 test('номера: у каждого свои, одновременные не повторяются', async (t) => {
@@ -582,7 +687,12 @@ test('поручение доходит до КП раньше денег и б�
   } as unknown as OwnerCommandsDeps);
   const words = 'Сделай КП Марату: 3 окна по 45 000';
   assert.equal((await commands.text('u-a', words, 'tg:5'))!.html, 'черновик');
-  assert.deepEqual(made, [['u-a', words, 'tg:5']]);
+  const invoice = 'Выстави счёт Марату на 45 000';
+  await commands.text('u-a', invoice, 'tg:6');
+  assert.deepEqual(made, [
+    ['u-a', words, 'tg:5', 'offer'],
+    ['u-a', invoice, 'tg:6', 'invoice'],
+  ]);
   assert.equal((await commands.button('u-a', 'cm:o:y:od1'))!.html, 'y/od1');
   assert.equal((await commands.answered('u-a', 7, 'скидка 5%'))!.html, 'поправил');
 });

@@ -26,6 +26,8 @@ export interface Outgoing {
   body: string;
   amount: number | null;
   currency: string | null;
+  /** Каким днём подписан готовый документ. */
+  day: string | null;
   dueOn: string | null;
   /** Просьба владельца и его поправки по порядку. */
   words: string[];
@@ -84,7 +86,12 @@ export class OutgoingStore {
   }
 
   private read(row: Row): Outgoing {
-    const details = row.details as { words?: string[]; asks?: OutgoingAsk; link?: string };
+    const details = row.details as {
+      words?: string[];
+      asks?: OutgoingAsk;
+      link?: string;
+      day?: string;
+    };
     const linkUntil = time(row.link_until);
     const alive = linkUntil !== null && Date.parse(linkUntil) > this.now();
     return {
@@ -99,6 +106,7 @@ export class OutgoingStore {
       body: String(row.body),
       amount: row.amount === null ? null : Number(row.amount),
       currency: text(row.currency),
+      day: details.day ?? null,
       dueOn: text(row.due_on),
       words: details.words ?? [],
       asks: details.asks ?? 'words',
@@ -167,6 +175,15 @@ export class OutgoingStore {
     return this.one('source_key = $2', [userId, sourceKey]);
   }
 
+  /** Последний готовый документ сделки из этих видов. */
+  ofDeal(userId: string, dealId: string, kinds: readonly OutgoingKind[]): Promise<Outgoing | null> {
+    return this.one(`deal_id = $2 AND status = 'approved' AND kind = ANY($3::text[])`, [
+      userId,
+      dealId,
+      kinds,
+    ]);
+  }
+
   /** Документ, о котором бот спросил этим сообщением. */
   byPrompt(userId: string, messageId: number): Promise<Outgoing | null> {
     return this.one(`details ->> 'prompt' = $2`, [userId, String(messageId)]);
@@ -215,14 +232,18 @@ export class OutgoingStore {
   }
 
   /** Владелец проверил. `null` — уже не черновик или сумма не посчитана. */
-  async approve(userId: string, id: string, dueOn: string): Promise<Outgoing | null> {
+  async approve(
+    userId: string,
+    id: string,
+    { day, dueOn }: { day: string; dueOn: string | null },
+  ): Promise<Outgoing | null> {
     const [row] = await this.sql.query<Row>(
       `UPDATE outgoing_documents
           SET status = 'approved', approved_at = $3::timestamptz, due_on = $4::date,
-              updated_at = $3::timestamptz
+              details = details || jsonb_build_object('day', $5::text), updated_at = $3::timestamptz
         WHERE user_id = $1 AND id = $2 AND status = 'draft' AND amount IS NOT NULL
         RETURNING ${COLUMNS}`,
-      [userId, id, this.at(), dueOn],
+      [userId, id, this.at(), dueOn, day],
     );
     return row ? this.read(row) : null;
   }
@@ -275,7 +296,8 @@ export class OutgoingStore {
   async cancel(userId: string, id: string): Promise<Outgoing | null> {
     const [row] = await this.sql.query<Row>(
       `UPDATE outgoing_documents
-          SET status = 'cancelled', link_hash = NULL, link_until = NULL, updated_at = $3::timestamptz
+          SET status = 'cancelled', link_hash = NULL, link_until = NULL, updated_at = $3::timestamptz,
+              source_key = CASE WHEN source_key LIKE 'from:%' THEN NULL ELSE source_key END
         WHERE user_id = $1 AND id = $2 RETURNING ${COLUMNS}`,
       [userId, id, this.at()],
     );
