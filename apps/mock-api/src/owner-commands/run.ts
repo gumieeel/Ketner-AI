@@ -23,6 +23,7 @@ import type { EnableResult } from '../scenarios/enable.js';
 import type { Scenario, ScenarioStore } from '../scenarios/store.js';
 import { STAGE_NAME, type DealCommands } from '../skills/deal-commands.js';
 import { dayOf, entryLine } from '../skills/ledger.js';
+import type { FileCommands } from '../skills/file-commands.js';
 import type { LedgerCommands } from '../skills/ledger-commands.js';
 import { moneyText } from '../skills/money.js';
 import type { Nudges } from '../skills/nudges.js';
@@ -128,6 +129,8 @@ export interface OwnerCommandsDeps {
   papers?: () => Pick<PaperCommands, 'open' | 'file' | 'button' | 'asked' | 'answered'>;
   /** КП (skills/offer-commands.ts). */
   offers?: () => Pick<OfferCommands, 'open' | 'make' | 'button' | 'asked' | 'answered'>;
+  /** Вопросы по документам бизнеса (skills/file-commands.ts). */
+  files?: () => Pick<FileCommands, 'open' | 'ask'>;
   /** Голос в текст (ai/speech.ts). */
   speech?: Speech;
   siteUrl: () => string;
@@ -262,7 +265,7 @@ export class OwnerCommands {
           buttons: [[{ text: '⏸ На паузу', callback_data: `cm:p:${paused.id}` }]],
         });
       }
-    } else if (found.by !== 'offer') {
+    } else if (found.by !== 'offer' && found.by !== 'files') {
       const plan = await this.planned(userId, found, agents);
       if (plan) {
         const token = this.heard.keep({ userId, found, key });
@@ -353,6 +356,7 @@ export class OwnerCommands {
       ledger: this.deps.ledger?.().open(userId) ? this.today(userId, agents) : null,
       deals: this.deps.deals?.().open(userId) ?? false,
       offers: this.deps.offers?.().open(userId) ?? false,
+      files: this.deps.files?.().open(userId) ?? false,
     });
     for (const code of [...found.failed, ...(found.ok ? [] : [found.code])]) {
       console.warn(`[commands] поручение не разобрано (${code})`);
@@ -381,7 +385,9 @@ export class OwnerCommands {
           ? await this.deal(userId, this.deps.deals!(), found.command)
           : found.by === 'offer'
             ? await this.deps.offers!().make(userId, found.words, key, found.kind)
-            : await this.run(userId, found.command, saved, agents);
+            : found.by === 'files'
+              ? await this.deps.files!().ask(userId, found.words, found.named)
+              : await this.run(userId, found.command, saved, agents);
     return reply ?? this.menu(CANNOT, userId);
   }
 

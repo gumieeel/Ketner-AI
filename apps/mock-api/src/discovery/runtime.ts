@@ -30,6 +30,7 @@ import { DealStore } from '../skills/deal-store.js';
 import { CrmStore } from '../skills/crm-store.js';
 import { ExportStore } from '../skills/export-store.js';
 import { LedgerStore } from '../skills/ledger-store.js';
+import { BusinessFileStore } from '../skills/file-store.js';
 import { OutgoingStore } from '../skills/outgoing-store.js';
 import { PaperStore } from '../skills/paper-store.js';
 import { NudgeStore } from '../skills/nudge-store.js';
@@ -138,6 +139,8 @@ export interface DiscoveryStores {
   ledger?: LedgerStore;
   papers?: PaperStore;
   outgoing?: OutgoingStore;
+  /** Документы бизнеса — таблица 0036. */
+  files?: BusinessFileStore;
   /** Листы умений в Google Таблице (docs/SKILLS_V4.md, 3.5). */
   exports?: ExportStore;
   /** «Кому написать сегодня». Только в Postgres. */
@@ -185,6 +188,7 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
     ledger: new LedgerStore(runner),
     papers: new PaperStore(runner),
     outgoing: new OutgoingStore(runner, config.betterAuthSecret),
+    files: new BusinessFileStore(runner),
     exports: new ExportStore(runner),
     n8nDeliveries: new PostgresDeliveryJournal(runner, N8N_DELIVERY, transaction),
     ...(transaction

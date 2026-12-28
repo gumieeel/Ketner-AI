@@ -130,6 +130,8 @@ import { createExportsRouter } from './exports.js';
 import { createLedgerRouter } from './ledger.js';
 import { createDocumentTemplatesRouter } from './document-templates.js';
 import { createDocumentsRouter } from './documents.js';
+import { createBusinessFilesRouter } from './business-files.js';
+import { FileCommands } from '../skills/file-commands.js';
 import { createPapersRouter } from './papers.js';
 import { createScenariosRouter } from './scenarios.js';
 import { ScenarioConversations } from '../scenarios/conversations.js';
@@ -1640,6 +1642,13 @@ export function createApiRouter(deps: ApiDeps): Router {
       },
     }),
   );
+  const fileCommands = new FileCommands({
+    enabledFor: skillsEnabledFor,
+    store: () => platformStores()?.files ?? null,
+    gateway: builderRuntime.gateway,
+    callerOf: builderRuntime.caller,
+    link: (path) => siteLink(siteUrl(), path),
+  });
   const paperCommands = new PaperCommands({
     enabledFor: skillsEnabledFor,
     store: () => platformStores()?.papers ?? null,
@@ -1784,6 +1793,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       ledger: () => ledgerCommands,
       papers: () => paperCommands,
       offers: () => offerCommands,
+      files: () => fileCommands,
       nudges: () => nudges,
       speech: createSpeech({ usage: activeUsageStore }),
       saveBooking: async (userId, agentId, body) =>
@@ -1855,6 +1865,12 @@ export function createApiRouter(deps: ApiDeps): Router {
       store: () => platformStores()?.outgoing ?? null,
       today: async (userId) => dayOf(Date.now(), await zoneOf(userId)),
       url: (path) => `${siteUrl()}${path}`,
+    }),
+  );
+  router.use(
+    createBusinessFilesRouter({
+      enabledFor: skillsEnabledFor,
+      store: () => platformStores()?.files ?? null,
     }),
   );
   router.use(

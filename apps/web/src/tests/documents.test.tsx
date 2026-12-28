@@ -1,7 +1,12 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuth } from '@/features/auth/auth-store';
-import { fieldNames, type OwnerDocument, type TemplateList } from '@/features/documents/api';
+import {
+  fieldNames,
+  type BusinessFile,
+  type OwnerDocument,
+  type TemplateList,
+} from '@/features/documents/api';
 import { setSiteFeatures } from '@/lib/features';
 import { renderRoute, resetAuth, resetPreferences } from './test-utils';
 
@@ -18,6 +23,7 @@ const list = (body: string | null = null): TemplateList => ({
 });
 
 function stubServer(first: TemplateList, closed = false, documents: OwnerDocument[] = []) {
+  let files: BusinessFile[] = [];
   const calls: Array<{ key: string; body: unknown }> = [];
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -26,6 +32,17 @@ function stubServer(first: TemplateList, closed = false, documents: OwnerDocumen
     const body = init.body ? JSON.parse(String(init.body)) : null;
     calls.push({ key, body });
     if (closed) return json(503, { error: { code: 'feature_unavailable', message: '' } });
+    if (key === 'GET /business-files') return json(200, { files });
+    if (key === 'POST /business-files') {
+      const file = { id: 'fl1', name: body.name, createdAt: '2027-01-13T10:00:00.000Z' };
+      const duplicate = files.length > 0;
+      if (!duplicate) files = [file];
+      return json(duplicate ? 200 : 201, { file, duplicate });
+    }
+    if (key === 'DELETE /business-files/fl1') {
+      files = [];
+      return json(200, { ok: true });
+    }
     if (key === 'GET /documents') return json(200, { documents });
     if (key === 'PATCH /documents/od1') {
       documents = [
@@ -187,6 +204,31 @@ describe('Документы', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Убрать' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByText(/Пока пусто/)).toBeInTheDocument();
+  });
+
+  it('документ для ответов: уходит текст по частям, повтор и чужой формат объясняем, убрать', async () => {
+    const calls = stubServer(list());
+    renderRoute('/documents');
+    await screen.findByRole('heading', { name: 'Документы для ответов' });
+    const input = screen.getByLabelText('Загрузить документ', { selector: 'input' });
+    const pick = (name: string) =>
+      fireEvent.change(input, { target: { files: [new File(['Возврат — 14 дней'], name)] } });
+    pick('Регламент.exe');
+    expect(await screen.findByText(/Этот формат не поддерживается/)).toBeInTheDocument();
+    pick('Регламент.txt');
+    expect(await screen.findByText('Готово. Можно спрашивать бота.')).toBeInTheDocument();
+    const sent = calls.find(({ key }) => key === 'POST /business-files')!.body;
+    expect(sent).toMatchObject({
+      name: 'Регламент.txt',
+      format: 'txt',
+      sections: [{ text: 'Возврат — 14 дней' }],
+    });
+    const items = screen.getByRole('list', { name: 'Документы для ответов' });
+    expect(items).toHaveTextContent('Регламент.txtдобавлен 13 янв');
+    pick('Копия.txt');
+    expect(await screen.findByText('Такой документ уже есть.')).toBeInTheDocument();
+    fireEvent.click(within(items).getByRole('button', { name: 'Убрать: Регламент.txt' }));
+    await waitFor(() => expect(screen.queryByText('Регламент.txt')).toBeNull());
   });
 
   it('реквизиты сохраняются; закрытая функция — понятно', async () => {

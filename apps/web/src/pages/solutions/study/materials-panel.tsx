@@ -22,8 +22,8 @@ import {
   MATERIAL_LIMITS,
   selectRange,
   type ExtractedDocument,
-  type ExtractFailure,
 } from '@/features/study/extract';
+import { EXTRACT_ERRORS } from '@/features/study/extract-errors';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { formatDateTime } from '@/lib/format-date';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
@@ -35,15 +35,6 @@ const UPLOAD_ERRORS: Record<string, TranslationKey> = {
   materials_limit: 'study.materials.error.limit',
   materials_storage_limit: 'study.materials.error.storage',
   invalid_material: 'study.materials.error.invalid',
-};
-
-const EXTRACT_ERRORS: Record<ExtractFailure, TranslationKey> = {
-  unsupported: 'study.materials.error.unsupported',
-  file_too_big: 'study.materials.error.fileTooBig',
-  unreadable: 'study.materials.error.unreadable',
-  encrypted: 'study.materials.error.encrypted',
-  too_many_pages: 'study.materials.error.tooManyPages',
-  no_text: 'study.materials.error.noText',
 };
 
 type Step =

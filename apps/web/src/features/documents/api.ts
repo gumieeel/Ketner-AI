@@ -1,5 +1,6 @@
 import { callApi } from '@/features/builder/api';
 import { downloadFile } from '@/features/exports/api';
+import type { ExtractedDocument } from '@/features/study/extract';
 
 /** Клиент своих документов (`/api/document-templates`, docs/SKILLS_V4.md, 4.3). */
 
@@ -61,6 +62,16 @@ export interface DocumentPatch {
   fields: Record<string, string>;
 }
 
+/** Документ бизнеса, по которому отвечает бот. */
+export interface BusinessFile {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+export interface BusinessFiles {
+  files: BusinessFile[];
+}
+
 const send = (method: string, body?: unknown): RequestInit => ({
   method,
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -90,6 +101,14 @@ export const outgoingApi = {
   pdf: (id: string) => downloadFile(at(id, '/pdf'), 'document.pdf'),
   openLink: (id: string) => callApi<One>(at(id, '/link'), send('POST')),
   closeLink: (id: string) => callApi<One>(at(id, '/link'), send('DELETE')),
+};
+
+export const filesApi = {
+  list: () => callApi<BusinessFiles>('/business-files'),
+  add: (document: ExtractedDocument) =>
+    callApi<{ file: BusinessFile; duplicate: boolean }>('/business-files', send('POST', document)),
+  remove: (id: string) =>
+    callApi<{ ok: true }>(`/business-files/${encodeURIComponent(id)}`, send('DELETE')),
 };
 
 /** Текст, где найденные места стали полями `{{…}}`. */
