@@ -11,6 +11,7 @@ import { BuilderGate, Page } from '@/pages/solutions/shared';
 import { CrmCard } from './crm-card';
 import { ExportCard } from './export-card';
 import { ReviewsCard } from './reviews-card';
+import { WinbackCard } from './winback-card';
 import { DealWindow } from './deal-window';
 import { dayName, money, today } from './format';
 
@@ -207,6 +208,7 @@ function Sales() {
       ) : null}
 
       <CrmCard />
+      <WinbackCard digest={board.digest} />
       <ReviewsCard />
       <ExportCard what="deals" />
       <label className="mt-8 flex items-start gap-3">

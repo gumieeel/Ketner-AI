@@ -36,6 +36,7 @@ import { PaperStore } from '../skills/paper-store.js';
 import { DebtStore } from '../skills/debt-store.js';
 import { ReviewStore } from '../skills/review-store.js';
 import { NudgeStore } from '../skills/nudge-store.js';
+import { WinbackStore } from '../skills/winback-store.js';
 import { FormHookStore } from '../scenarios/form-hooks.js';
 import { ScenarioStore } from '../scenarios/store.js';
 import { MemoryMailStore, PostgresMailStore, type MailStore } from '../mail/mail-store.js';
@@ -150,6 +151,8 @@ export interface DiscoveryStores {
   /** «Кто должен»: из сделок, счетов и приходов. Только в Postgres. */
   debts?: DebtStore;
   reviews?: ReviewStore;
+  /** Прошлые клиенты, которым можно предложить вернуться. Только в Postgres. */
+  winback?: WinbackStore;
   /** Подключения к системам записи бизнеса — таблица 0032. Только в Postgres. */
   bookingConnections?: BookingConnectionStore;
   /** Записи агента в этих системах — таблица 0032. Только в Postgres. */
@@ -191,6 +194,7 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
     nudges: new NudgeStore(runner, deals),
     debts: new DebtStore(runner),
     reviews: new ReviewStore(runner),
+    winback: new WinbackStore(runner),
     dealCrm: new CrmStore(runner),
     ledger: new LedgerStore(runner),
     papers: new PaperStore(runner),

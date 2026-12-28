@@ -4254,6 +4254,24 @@ export const en: Record<TranslationKey, string> = {
   'debts.amount': 'Amount received, {currency}',
   'debts.save': 'Record income',
   'debts.tooMuch': 'The amount must be above zero and at most {sum}.',
+  'winback.title': 'Bring past customers back',
+  'winback.lead':
+    'In the morning list the bot suggests up to three past customers a day with a ready text. You send each one yourself, no more than once a month per person.',
+  'winback.noDigest':
+    'The morning list is off. Turn it on at the bottom of the page, otherwise there will be no suggestions.',
+  'winback.days': 'Days since the last visit',
+  'winback.pairs': 'Offer another service afterwards',
+  'winback.pairsHint': 'Part of the name is enough: “haircut” also matches “Women’s haircut”.',
+  'winback.pair': 'Pair {n}',
+  'winback.after': 'After the service',
+  'winback.after.days': 'In days',
+  'winback.offer': 'Offer',
+  'winback.remove': 'Remove',
+  'winback.add': 'Add a pair of services',
+  'winback.consent':
+    'My customers have agreed to receive offers from me. In many countries such messages count as advertising and cannot be sent without consent.',
+  'winback.enable': 'Turn on',
+  'winback.save': 'Save',
   'reviews.title': 'Reviews',
   'reviews.lead':
     'Mark in the Ketner bot who came and press “Ask how it went”. You will see the reply right away. The bot gives the review link to everyone who replied: Google forbids asking only happy customers.',

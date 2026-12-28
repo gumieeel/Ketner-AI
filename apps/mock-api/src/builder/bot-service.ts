@@ -1471,6 +1471,12 @@ export class BotService {
       ...message,
     };
     await this.deps.store.addBotMessage(saved);
+    // «Не пишите» — в любом канале и кто бы сейчас ни отвечал: первыми больше не пишем.
+    if (saved.role === 'user' && asksNotToWrite(saved.content)) {
+      await this.noteSales(() =>
+        this.deps.store.optOutFollowups(solution.id, conversation.id, createdAt),
+      );
+    }
     return saved;
   }
 
