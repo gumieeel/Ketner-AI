@@ -27,6 +27,7 @@ function toPaper(row: Row): Paper {
     items?: PaperItem[];
     unsure?: PaperField[];
     category?: Category;
+    pdf?: boolean;
   };
   return {
     id: String(row.id),
@@ -35,6 +36,7 @@ function toPaper(row: Row): Paper {
     status: row.status as PaperStatus,
     source: row.source as Paper['source'],
     telegramFileId: text(row.telegram_file_id),
+    pdf: details.pdf ?? false,
     counterparty: text(row.counterparty),
     number: text(row.doc_number),
     docDate: text(row.doc_date),
@@ -54,6 +56,7 @@ export type PaperInput = PaperFields & {
   /** sha256 файла: тот же файл второй раз не читаем. */
   fileHash: string;
   telegramFileId: string | null;
+  pdf: boolean;
 };
 
 export interface PaperChange {
@@ -75,7 +78,7 @@ export class PaperStore {
 
   /** Тот же файл вернёт прежний документ. */
   async add(userId: string, input: PaperInput): Promise<Paper> {
-    const { items, unsure, category } = input;
+    const { items, unsure, category, pdf } = input;
     const [row] = await this.sql.query<Row>(
       `INSERT INTO incoming_documents (id, user_id, kind, status, source, file_hash,
          telegram_file_id, counterparty, doc_number, doc_date, due_on, amount, currency, details,
@@ -96,7 +99,7 @@ export class PaperStore {
         input.dueOn,
         input.amount,
         input.amount === null ? null : input.currency,
-        JSON.stringify({ items, unsure, category }),
+        JSON.stringify({ items, unsure, category, pdf }),
         this.at(),
       ],
     );
@@ -137,6 +140,39 @@ export class PaperStore {
       values,
     );
     return row ? toPaper(row) : null;
+  }
+
+  /** Срок оплаты завтра или сегодня, расхода нет, об этом сроке ещё не напоминали. */
+  async due(limit: number): Promise<Paper[]> {
+    const rows = await this.sql.query<Row>(
+      `SELECT ${COLUMNS} FROM incoming_documents d
+        WHERE status <> 'dismissed' AND details ->> 'reminded' IS DISTINCT FROM due_on::text
+          AND due_on BETWEEN $1::timestamptz::date - 1 AND $1::timestamptz::date + 2
+          AND created_at < $1::timestamptz - interval '12 hours'
+          AND NOT EXISTS (SELECT 1 FROM ledger_entries e WHERE e.user_id = d.user_id
+                           AND e.document_id = d.id AND e.voided_at IS NULL)
+        ORDER BY due_on, id LIMIT $2`,
+      [this.at(), limit],
+    );
+    return rows.map(toPaper);
+  }
+
+  /** `true` — напоминает этот вызов: отметка одна на срок, на всех серверах. */
+  async claimReminder({ userId, id, dueOn }: Paper): Promise<boolean> {
+    const rows = await this.sql.query(
+      `UPDATE incoming_documents SET details = details || jsonb_build_object('reminded', $3::text)
+        WHERE id = $2 AND user_id = $1 AND details ->> 'reminded' IS DISTINCT FROM $3
+        RETURNING id`,
+      [userId, id, dueOn],
+    );
+    return rows.length > 0;
+  }
+
+  async releaseReminder({ userId, id }: Paper): Promise<void> {
+    await this.sql.query(
+      `UPDATE incoming_documents SET details = details - 'reminded' WHERE id = $2 AND user_id = $1`,
+      [userId, id],
+    );
   }
 
   async asked(userId: string, id: string, messageId: number): Promise<void> {

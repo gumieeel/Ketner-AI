@@ -58,6 +58,8 @@ export interface CommandReply {
   buttons: CommandButton[][];
   /** Документ вместе с сообщением; текст тогда — подпись, до 1024 знаков. */
   file?: { name: string; content: string };
+  /** Файл, который уже был в этом чате: Telegram пришлёт его снова по номеру. */
+  resend?: { fileId: string; photo: boolean };
   /** Ждём текст ответом на это сообщение; номер вопроса вернётся в `asked` вместе с этим id. */
   ask?: string;
   /** Подсказка в поле ответа на `ask`. */
@@ -92,7 +94,7 @@ export interface OwnerCommandsDeps {
   /** Доходы и расходы (skills/ledger-commands.ts). */
   ledger?: () => Pick<LedgerCommands, 'open' | 'run' | 'button'>;
   /** Фото чеков и документов (skills/paper-commands.ts). */
-  papers?: () => Pick<PaperCommands, 'open' | 'photo' | 'button' | 'asked' | 'answered'>;
+  papers?: () => Pick<PaperCommands, 'open' | 'file' | 'button' | 'asked' | 'answered'>;
   siteUrl: () => string;
   now?: () => number;
 }
@@ -214,17 +216,17 @@ export class OwnerCommands {
     return papers.answered(userId, messageId, text, today);
   }
 
-  /** Читает ли бот фото этого владельца. */
+  /** Читает ли бот документы этого владельца. */
   papersOpen(userId: string): boolean {
     return this.deps.papers?.().open(userId) ?? false;
   }
 
-  async photo(
+  async paper(
     userId: string,
     file: { content: Buffer; fileId: string },
   ): Promise<CommandReply | null> {
     const today = this.today(userId, await this.agents(userId));
-    return (await this.deps.papers?.().photo(userId, file, today)) ?? null;
+    return (await this.deps.papers?.().file(userId, file, today)) ?? null;
   }
 
   /** Кнопка: данные — от бота, а право — по владельцу сценария. */

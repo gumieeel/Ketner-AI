@@ -15,7 +15,8 @@ import { LEDGER_AMOUNT_MAX, LEDGER_NOTE_MAX, entryLine, type LedgerEntry } from 
 import { entryButtons } from './ledger-commands.js';
 import type { LedgerStore } from './ledger-store.js';
 import { currencyIn, type Currency } from './money.js';
-import { readPaper } from './paper-reader.js';
+import { isPdf, pdfText } from './pdf-text.js';
+import { readPaper, type PaperSource } from './paper-reader.js';
 import type { PaperStore } from './paper-store.js';
 import { doubtLine, paperLine, type Paper } from './papers.js';
 
@@ -35,8 +36,14 @@ export interface PaperCommandsDeps {
 
 const plain = (html: string): CommandReply => ({ html, buttons: [] });
 const GONE = plain('Такого документа уже нет. Пришлите фото ещё раз.');
-const press = (what: string, id: string, value?: string) =>
+export const paperPress = (what: string, id: string, value?: string) =>
   `${PAPER_BUTTON}${what}:${id}${value === undefined ? '' : `:${value}`}`;
+const PDF_TROUBLE = {
+  scan: 'В этом PDF нет текста — это скан. Сфотографируйте страницу и пришлите как фото.',
+  encrypted: 'PDF закрыт паролем. Пришлите фото страницы или файл без пароля.',
+  unreadable: 'Не получилось открыть PDF. Пришлите фото страницы.',
+  busy: 'Сейчас читаю другие файлы. Пришлите этот ещё раз через минуту.',
+} as const;
 const isJpeg = (file: Buffer) => file[0] === 0xff && file[1] === 0xd8 && file[2] === 0xff;
 
 /** «8 450,50 тг» → сумма; «15 тыс.», два числа или ни одного — `null`: просим цифрами. */
@@ -65,8 +72,8 @@ export class PaperCommands {
     );
   }
 
-  /** Фото из чата владельца; `fileId` — чтобы потом прислать его снова. */
-  async photo(
+  /** Фото или PDF из чата владельца; `fileId` — чтобы потом прислать его снова. */
+  async file(
     userId: string,
     { content, fileId }: { content: Buffer; fileId: string },
     today: string,
@@ -74,7 +81,10 @@ export class PaperCommands {
     const store = this.deps.store();
     const caller = this.deps.callerOf(userId);
     if (!store || !caller || !this.open(userId)) return null;
-    if (!isJpeg(content)) return plain('Не получилось открыть фото. Пришлите его ещё раз.');
+    const pdf = isPdf(content);
+    if (!pdf && !isJpeg(content)) {
+      return plain('Не получилось открыть файл. Пришлите его ещё раз.');
+    }
     const fileHash = createHash('sha256').update(content).digest('hex');
     const known = await store.byHash(userId, fileHash);
     if (known) {
@@ -89,20 +99,30 @@ export class PaperCommands {
         'Сегодня документов уже много. Расход можно записать словами: «потратил 8 450».',
       );
     }
+    let source: PaperSource = {
+      images: [`data:image/jpeg;base64,${content.toString('base64')}`],
+    };
+    if (pdf) {
+      const found = await pdfText(content);
+      if (!found.ok) return plain(PDF_TROUBLE[found.reason]);
+      source = found;
+    }
     const read = await readPaper({
       gateway: this.deps.gateway,
       caller,
       taskId: `paper-${randomUUID()}`,
-      images: [`data:image/jpeg;base64,${content.toString('base64')}`],
+      source,
       today,
     });
     if (!read.ok) {
       console.warn(`[skills] документ не прочитан (${read.code})`);
-      return plain('Не получилось прочитать. Пришлите фото ещё раз чуть позже.');
+      return plain('Не получилось прочитать. Пришлите ещё раз чуть позже.');
     }
     if (!read.paper) {
       return plain(
-        'Не вижу здесь чека или документа. Сфотографируйте лист целиком, при хорошем свете — или запишите словами: «потратил 8 450 на материалы».',
+        pdf
+          ? 'Не похоже на чек, счёт, накладную, акт или договор. Записать расход можно словами: «потратил 8 450 на материалы».'
+          : 'Не вижу здесь чека или документа. Сфотографируйте лист целиком, при хорошем свете — или запишите словами: «потратил 8 450 на материалы».',
       );
     }
     const paper = await store.add(userId, {
@@ -111,12 +131,13 @@ export class PaperCommands {
       source: 'telegram',
       fileHash,
       telegramFileId: fileId,
+      pdf,
     });
     return this.show(userId, paper, today);
   }
 
   /** Поля документа и что с ним сделать. */
-  private async show(userId: string, paper: Paper, today: string): Promise<CommandReply> {
+  async show(userId: string, paper: Paper, today: string): Promise<CommandReply> {
     const line = paperLine(paper, today);
     const recorded = await this.recorded(userId, paper);
     if (recorded) {
@@ -144,20 +165,22 @@ export class PaperCommands {
         ...(spend && !entry ? ['', 'Сумму прочитать не удалось.'] : []),
       ].join('\n'),
       buttons: [
-        ...(entry ? [[{ text: '✅ Записать расход', callback_data: press('s', paper.id) }]] : []),
+        ...(entry
+          ? [[{ text: '✅ Записать расход', callback_data: paperPress('s', paper.id) }]]
+          : []),
         [
           ...(spend
             ? [
                 {
                   text: entry ? 'Другая сумма' : 'Указать сумму',
-                  callback_data: press('e', paper.id),
+                  callback_data: paperPress('e', paper.id),
                 },
               ]
             : []),
           ...(settings.enabled && !linked
-            ? [{ text: 'К сделке', callback_data: press('d', paper.id) }]
+            ? [{ text: 'К сделке', callback_data: paperPress('d', paper.id) }]
             : []),
-          { text: 'Не нужно', callback_data: press('x', paper.id) },
+          { text: 'Не нужно', callback_data: paperPress('x', paper.id) },
         ],
       ],
     };
@@ -200,6 +223,15 @@ export class PaperCommands {
       if (await this.recorded(userId, paper)) return this.show(userId, paper, today);
       return this.askAmount(paper, 'Ответьте на это сообщение верной суммой, например: 8 450');
     }
+    if (what === 'f') {
+      return paper.telegramFileId
+        ? {
+            html: paperLine(paper, today),
+            buttons: [],
+            resend: { fileId: paper.telegramFileId, photo: !paper.pdf },
+          }
+        : plain('Файла в Telegram нет: документ загружен в кабинете.');
+    }
     if (what === 'd') return this.chooseDeal(userId, paper);
     if (what === 't') {
       const deal = await this.deps.deals()?.get(userId, value);
@@ -214,7 +246,7 @@ export class PaperCommands {
       await store.edit(userId, id, { status: 'dismissed' });
       return {
         html: `Убрал: <s>${paperLine(paper, today)}</s>`,
-        buttons: [[{ text: '↩️ Вернуть', callback_data: press('r', id) }]],
+        buttons: [[{ text: '↩️ Вернуть', callback_data: paperPress('r', id) }]],
       };
     }
     if (what === 'r') {
@@ -255,7 +287,7 @@ export class PaperCommands {
     const buttons = open.map(({ id, customerName, title }): CommandButton[] => [
       {
         text: dealText([customerName, title].filter(Boolean).join(' — '), 55) ?? 'Сделка',
-        callback_data: press('t', paper.id, id),
+        callback_data: paperPress('t', paper.id, id),
       },
     ]);
     return { html: 'К какой сделке отнести?', buttons };

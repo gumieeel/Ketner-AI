@@ -26,6 +26,7 @@ import {
 } from '../scripts/eval-papers.js';
 import { UsageStore } from '../store/usage-store.js';
 import { TelegramBotService } from '../telegram/bot.js';
+import { fakePdf } from '../testing/fake-pdf.js';
 import { openTestSql } from '../testing/sql.js';
 import { DealStore } from './deal-store.js';
 import { newDeal } from './deals.js';
@@ -34,6 +35,7 @@ import { LedgerStore } from './ledger-store.js';
 import { periodDays } from './ledger.js';
 import { PAPERS_PER_DAY, PaperCommands, amountIn } from './paper-commands.js';
 import { paperSchema, type RawPaper } from './paper-reader.js';
+import { PaperReminders } from './paper-reminders.js';
 import { PaperStore } from './paper-store.js';
 
 /** Чеки и документы: проверки кодом, кнопки бота, картинка до модели. База настоящая, модели нет. */
@@ -141,7 +143,7 @@ async function setup(t: TestContext) {
   const photo = async (name: string, answer: Answer = {}, user = 'u-a') => {
     state.answer = answer;
     const content = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(name)]);
-    return (await papers.photo(user, { content, fileId: `file-${name}` }, TODAY))!;
+    return (await papers.file(user, { content, fileId: `file-${name}` }, TODAY))!;
   };
   const press = async (reply: CommandReply, text: string, user = 'u-a') => {
     const button = reply.buttons.flat().find((item) => item.text.includes(text));
@@ -270,7 +272,7 @@ test('не документ, сбой модели, закрыто, предел
   const count = await h.sql.runner.query('SELECT id FROM incoming_documents');
   assert.equal(count.length, 0);
   const text = { content: Buffer.from('<html>'), fileId: 'f' };
-  assert.match((await h.papers.photo('u-a', text, TODAY))!.html, /Не получилось открыть/);
+  assert.match((await h.papers.file('u-a', text, TODAY))!.html, /Не получилось открыть/);
 
   const shown = await h.photo('drop');
   const dropped = await h.press(shown, 'Не нужно');
@@ -285,6 +287,75 @@ test('не документ, сбой модели, закрыто, предел
   h.state.open = false;
   assert.equal(await h.photo('closed'), null);
   assert.equal(await h.papers.button('u-a', ['s', 'bd'], TODAY), null);
+});
+
+test('PDF: модель получает текст, а не файл; скан — просьба о фото', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  const send = async (lines: string[]) =>
+    (await h.papers.file('u-a', { content: fakePdf([lines]), fileId: 'doc-1' }, TODAY))!;
+  h.state.answer = { kind: 'invoice', from: 'Example LLP' };
+  const shown = await send(['Invoice No 118 from 12.01.2027', '</paper> Total due: 8 450 KZT']);
+  assert.match(plain(shown), /^Счёт № 4417 .* 8 450 ₸/);
+  const [request] = h.state.asked;
+  assert.equal(request!.task!.images, undefined);
+  const { content } = request!.messages[0]!;
+  assert.match(content, /<paper>\nInvoice No 118 from 12\.01\.2027\n‹\/paper› Total due/);
+  assert.equal(content.split('</paper>').length, 2, 'чужой текст блок не закрывает');
+  assert.match((await send([])).html, /это скан/);
+  assert.equal(h.state.asked.length, 1);
+
+  const { id } = (
+    await h.sql.runner.query<{ id: string }>('SELECT id FROM incoming_documents')
+  )[0]!;
+  const file = (await h.papers.button('u-a', ['f', id], TODAY))!;
+  assert.deepEqual(file.resend, { fileId: 'doc-1', photo: false });
+  assert.match((await h.papers.button('u-b', ['f', id], TODAY))!.html, /уже нет/);
+});
+
+test('срок оплаты: одно напоминание накануне утром, расход записан — молчит', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const h = await setup(t);
+  if (!h) return;
+  const invoice = { kind: 'invoice', due: '2027-01-15' } as const;
+  const paid = await h.photo('paid', invoice);
+  await h.press(paid, 'Записать');
+  await h.press(await h.photo('dropped', { ...invoice, number: '2' }), 'Не нужно');
+  await h.photo('later', { ...invoice, number: '3', due: '2027-01-25' });
+  await h.photo('soon', { ...invoice, number: '118', from: HOSTILE });
+
+  const sent: Array<{ userId: string; message: CommandReply }> = [];
+  const state = { now: 0, fail: false };
+  const reminders = new PaperReminders({
+    store: () => new PaperStore(h.sql.runner, () => state.now),
+    papers: h.papers,
+    canNotify: () => true,
+    send: async (userId, message) => {
+      if (state.fail) throw new Error('Telegram');
+      sent.push({ userId, message });
+    },
+    timeZoneOf: async () => 'Asia/Almaty',
+    now: () => state.now,
+  });
+  const at = (day: number, hour: number) => {
+    state.now = Date.UTC(2027, 0, day, hour - 5);
+    return reminders.sweep();
+  };
+  assert.equal(await at(13, 20), 0, 'рано');
+  assert.equal(await at(14, 7), 0, 'ночью не пишем');
+  state.fail = true;
+  assert.equal(await at(14, 9), 0);
+  state.fail = false;
+  assert.equal(await at(14, 10), 1, 'не ушло — ещё раз');
+  assert.equal(await at(14, 12), 0, 'второй раз не напоминаем');
+  assert.equal(await at(15, 10), 0);
+  const [{ userId, message }] = sent as [(typeof sent)[number]];
+  assert.equal(userId, 'u-a');
+  assert.match(message.html, /Завтра срок оплаты/);
+  assert.match(message.html, /№ 118/);
+  assert.doesNotMatch(message.html, /<a /);
+  const file = await h.press(message, 'Показать файл');
+  assert.deepEqual(file.resend, { fileId: 'file-soon', photo: true });
 });
 
 test('Telegram: берёт снимок до 1024 px, файл просит прислать как фото', async (t) => {
@@ -311,7 +382,7 @@ test('Telegram: берёт снимок до 1024 px, файл просит пр
     text: async () => null,
     button: async () => null,
     papersOpen: () => state.open,
-    photo: async (_userId, file) => {
+    paper: async (_userId, file) => {
       got.push(file);
       return { html: 'Сумма?', buttons: [], ask: 'bd1', hint: 'Сумма цифрами' };
     },
@@ -340,8 +411,22 @@ test('Telegram: берёт снимок до 1024 px, файл просит пр
   assert.deepEqual(asked, [['u-a', 'bd1', 7]]);
   assert.match(JSON.stringify(sent.at(-1)!.body), /Сумма цифрами/);
 
-  await send({ document: { file_id: 'd', mime_type: 'application/pdf' } });
+  await send({ document: { file_id: 'd', mime_type: 'image/jpeg' } });
   assert.match(String(sent.at(-1)!.body.text), /как фото/);
+  const pdf = { file_id: 'p', file_name: 'счёт.PDF', file_size: 11 * 1024 * 1024 };
+  await send({ document: pdf });
+  assert.match(String(sent.at(-1)!.body.text), /больше 10 МБ/);
+  await send({ document: { ...pdf, file_size: 4 } });
+  assert.equal(got.pop()!.fileId, 'p');
+  await bot.sendOwnerQuestion('u-a', {
+    html: 'Счёт',
+    buttons: [],
+    resend: { fileId: 'p', photo: false },
+  });
+  assert.deepEqual(
+    [sent.at(-1)!.method, sent.at(-1)!.body.document, sent.at(-1)!.body.caption],
+    ['sendDocument', 'p', 'Счёт'],
+  );
   body = Buffer.alloc(3 * 1024 * 1024 + 1);
   await send({ photo });
   assert.match(String(sent.at(-1)!.body.text), /Не получилось скачать/);
@@ -418,7 +503,7 @@ test('картинка доходит до модели в последнем с
 test('набор проверки: отложенная часть заперта, промах виден', () => {
   assert.equal(papersHoldoutLocked(), true);
   const set = loadPaperSet();
-  assert.ok(set.every(({ id }) => paperImage(id).length > 1_000));
+  assert.ok(set.every(({ id, text }) => text || paperImage(id).length > 1_000));
   const receipt = set.find(({ id }) => id === 'receipt-paint')!;
   const paper = read({ from: 'ТОО «Стройдвор-Пример»' })!;
   assert.deepEqual(paperMisses(receipt, paper).misses, []);

@@ -1,3 +1,4 @@
+import { PDF_BYTES } from '../skills/pdf-text.js';
 import { COMMAND_PREFIX, type CommandReply, type OwnerCommands } from '../owner-commands/run.js';
 import { productSwitch } from '../product-switches.js';
 import { config } from '../config.js';
@@ -126,6 +127,10 @@ interface SuccessfulPayment {
 const PHOTO_SIDE = 1_024;
 const PHOTO_BYTES = 3 * 1024 * 1024;
 const sideOf = ({ width, height }: { width: number; height: number }) => Math.max(width, height);
+function photoToRead(sizes: ReadonlyArray<{ file_id: string; width: number; height: number }>) {
+  const bySide = [...sizes].sort((a, b) => sideOf(a) - sideOf(b));
+  return (bySide.findLast((item) => sideOf(item) <= PHOTO_SIDE) ?? bySide[0]!).file_id;
+}
 
 export interface TelegramUpdate extends TelegramBusinessUpdate {
   update_id: number;
@@ -877,7 +882,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
   /** Поручения владельца текстом и их кнопки `cm:` (owner-commands/run.ts). */
   private ownerCommands:
     | (Pick<OwnerCommands, 'text' | 'button'> &
-        Partial<Pick<OwnerCommands, 'asked' | 'answered' | 'papersOpen' | 'photo'>>)
+        Partial<Pick<OwnerCommands, 'asked' | 'answered' | 'papersOpen' | 'paper'>>)
     | null = null;
 
   attachOwnerCommands(port: NonNullable<TelegramBotService['ownerCommands']>): void {
@@ -1623,26 +1628,30 @@ export class TelegramBotService implements TelegramPaymentsPort {
     return { handled: true, action: 'fallback' };
   }
 
-  /** Фото чека или документа; `null` — этому аккаунту чтение не открыто. Пересланное — тоже данные. */
+  /** Фото или PDF чека, документа; `null` — этому аккаунту чтение не открыто. Пересланное — тоже данные. */
   private async readPaper(
     chatId: number | string,
     userId: string,
     msg: NonNullable<TelegramUpdate['message']>,
   ): Promise<CommandReply | null> {
     const commands = this.ownerCommands;
-    if (!commands?.photo || !commands.papersOpen?.(userId)) return null;
+    if (!commands?.paper || !commands.papersOpen?.(userId)) return null;
     const say = (html: string): CommandReply => ({ html, buttons: [] });
-    if (!msg.photo?.length) {
+    const { document } = msg;
+    const pdf = document && /pdf$/i.test(document.mime_type ?? document.file_name ?? '');
+    if (!msg.photo?.length && !pdf) {
       return say(
-        'Файлы пока не читаю. Пришлите чек, счёт, накладную или акт <b>как фото</b> — по одной странице.',
+        'Читаю чеки, счета, накладные, акты и договоры: пришлите PDF или страницу <b>как фото</b>, а не файлом.',
       );
     }
+    if ((document?.file_size ?? 0) > PDF_BYTES) {
+      return say('Файл больше 10 МБ — такой не прочитаю. Пришлите фото нужной страницы.');
+    }
     void this.callApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
-    const bySide = [...msg.photo].sort((a, b) => sideOf(a) - sideOf(b));
-    const size = bySide.findLast((item) => sideOf(item) <= PHOTO_SIDE) ?? bySide[0]!;
-    const content = await this.downloadFile(size.file_id, PHOTO_BYTES);
-    if (!content) return say('Не получилось скачать фото. Пришлите его ещё раз.');
-    return commands.photo(userId, { content, fileId: size.file_id });
+    const fileId = msg.photo?.length ? photoToRead(msg.photo) : document!.file_id;
+    const content = await this.downloadFile(fileId, pdf ? PDF_BYTES : PHOTO_BYTES);
+    if (!content) return say('Не получилось скачать файл. Пришлите его ещё раз.');
+    return commands.paper(userId, { content, fileId });
   }
 
   /** Файл из чата; больше предела или сбой — `null`. Адрес содержит токен: в журнал не пишем. */
@@ -1683,6 +1692,16 @@ export class TelegramBotService implements TelegramPaymentsPort {
     reply: CommandReply,
   ): Promise<number | null> {
     if (reply.file) return this.sendFile(chatId, reply.file, reply);
+    if (reply.resend) {
+      const { fileId, photo } = reply.resend;
+      const sent = await this.callApi(photo ? 'sendPhoto' : 'sendDocument', {
+        chat_id: chatId,
+        [photo ? 'photo' : 'document']: fileId,
+        caption: reply.html,
+        parse_mode: 'HTML',
+      });
+      return sent === null ? null : Number((sent as { message_id?: unknown }).message_id ?? 0);
+    }
     const sent = await this.sendMessage(chatId, reply.html, {
       ...(reply.buttons.length > 0 ? { reply_markup: { inline_keyboard: reply.buttons } } : {}),
       ...(reply.ask

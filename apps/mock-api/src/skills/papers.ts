@@ -65,6 +65,8 @@ export interface Paper extends PaperFields {
   status: PaperStatus;
   source: 'telegram' | 'web';
   telegramFileId: string | null;
+  /** В Telegram это файл, а не фото: присылают их по-разному. */
+  pdf: boolean;
   dealId: string | null;
   createdAt: string;
 }

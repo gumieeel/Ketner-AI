@@ -45,6 +45,8 @@ const caseSchema = z.strictObject({
       doubt: z.array(z.enum(PAPER_FIELDS)).optional(),
     }),
   ]),
+  /** Не картинка, а текст из PDF: строки листа как есть. */
+  text: z.literal(true).optional(),
   /** Из чего нарисован лист (fixtures/eval-papers/draw.mjs). */
   paper: z.strictObject({
     look: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
@@ -145,7 +147,9 @@ async function runPaperCase(
       gateway,
       caller: { userId: id, plan: 'free', isVip: false, anonymous: false },
       taskId: id,
-      images: [paperImage(item.id)],
+      source: item.text
+        ? { text: item.paper.rows.join('\n'), cut: false }
+        : { images: [paperImage(item.id)] },
       today: TODAY,
     });
     spent = read.costUsd;
