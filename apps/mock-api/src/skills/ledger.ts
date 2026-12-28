@@ -101,6 +101,13 @@ export const NAMED_PERIODS = [
 export type LedgerPeriod = (typeof NAMED_PERIODS)[number] | `${number}-${number}`;
 
 /** Дни включительно. */
+/** Период из адреса или кнопки; `null` — такого нет. */
+export function readPeriod(value: unknown): LedgerPeriod | null {
+  if (typeof value !== 'string') return null;
+  const known = (NAMED_PERIODS as readonly string[]).includes(value);
+  return known || /^20\d{2}-(0[1-9]|1[0-2])$/u.test(value) ? (value as LedgerPeriod) : null;
+}
+
 export interface DayRange {
   from: string;
   to: string;

@@ -135,14 +135,17 @@ export class LedgerStore {
     userId: string,
     { from, to }: DayRange,
     limit = LEDGER_LIST,
+    /** Отменённые — тоже. */
+    voided = true,
   ): Promise<Array<LedgerEntry & { deal: string | null }>> {
     const rows = await this.sql.query<Row>(
       `SELECT ${COLUMNS}, (SELECT concat_ws(' — ', d.customer_name, d.title) FROM deals d
                 WHERE d.id = ledger_entries.deal_id AND d.user_id = $1) AS deal
          FROM ledger_entries
         WHERE user_id = $1 AND occurred_on BETWEEN $2::date AND $3::date
+          AND (voided_at IS NULL OR $5::boolean)
         ORDER BY ledger_entries.occurred_on DESC, ledger_entries.created_at DESC, id LIMIT $4`,
-      [userId, from, to, limit],
+      [userId, from, to, limit, voided],
     );
     return rows.map((row) => ({ ...toEntry(row), deal: text(row.deal) }));
   }

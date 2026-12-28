@@ -33,11 +33,14 @@ export function scenarioTabId(scenarioId: string): number {
   return (createHash('sha256').update(scenarioId).digest().readUInt32BE(0) % 0x7ffffffe) + 1;
 }
 
-export interface ScenarioTab {
+/** Открытая таблица владельца. */
+export interface SheetAccess {
   accessToken: string;
   spreadsheetId: string;
-  scenarioId: string;
   fetchImpl?: typeof fetch;
+}
+export interface ScenarioTab extends SheetAccess {
+  scenarioId: string;
 }
 
 export interface ScenarioRow {
@@ -52,8 +55,8 @@ export interface ScenarioRow {
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-async function request(
-  tab: ScenarioTab,
+export async function request(
+  tab: SheetAccess,
   path: string,
   body?: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
@@ -79,14 +82,27 @@ async function request(
   return (await response.json().catch(() => ({}))) as Record<string, unknown>;
 }
 
-/** Листы таблицы: id и название. */
-async function tabs(tab: ScenarioTab): Promise<Array<{ id: number; title: string }>> {
-  const body = await request(tab, '?fields=sheets.properties(sheetId,title)');
+interface SheetProperties {
+  sheetId?: unknown;
+  title?: unknown;
+  gridProperties?: { rowCount?: unknown; columnCount?: unknown };
+}
+
+/** Листы таблицы: id, название и размер. */
+export async function sheetsOf(
+  tab: SheetAccess,
+): Promise<Array<{ id: number; title: string; rows: number; columns: number }>> {
+  const body = await request(
+    tab,
+    '?fields=sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))',
+  );
   const sheets = Array.isArray(body.sheets) ? body.sheets : [];
-  return sheets.map((sheet: { properties?: { sheetId?: unknown; title?: unknown } }) => ({
+  return sheets.map(({ properties }: { properties?: SheetProperties }) => ({
     // У первого листа Google опускает нулевой id.
-    id: Number(sheet.properties?.sheetId ?? 0),
-    title: String(sheet.properties?.title ?? ''),
+    id: Number(properties?.sheetId ?? 0),
+    title: String(properties?.title ?? ''),
+    rows: Number(properties?.gridProperties?.rowCount ?? 0),
+    columns: Number(properties?.gridProperties?.columnCount ?? 0),
   }));
 }
 
@@ -106,7 +122,7 @@ async function read(tab: ScenarioTab, range: Record<string, number> = {}): Promi
   );
 }
 
-const cellData = (value: SheetCell | undefined, bold = false) => {
+export const cellData = (value: SheetCell | undefined, bold = false) => {
   if (value === undefined || value === '') return {};
   const entered =
     typeof value === 'number'
@@ -160,12 +176,18 @@ function appendRequests(sheetId: number, header: readonly SheetCell[], row: Scen
 }
 
 /** Название нового листа: занятое получает номер. */
-function freeTitle(wanted: string, taken: readonly string[]): string {
+export function freeTitle(wanted: string, taken: readonly string[]): string {
   const base = wanted.trim().slice(0, TITLE_CHARS) || 'Ketner';
   let title = base;
   for (let n = 2; taken.some((item) => same(item, title)); n += 1) title = `${base} (${n})`;
   return title;
 }
+
+export const addSheet = (
+  sheetId: number,
+  title: string,
+  gridProperties: { rowCount: number; columnCount: number; frozenRowCount: number },
+) => ({ addSheet: { properties: { sheetId, title, gridProperties } } });
 
 /** Номер строки с этим действием (с нуля); `-1` — нет. */
 async function rowOf(tab: ScenarioTab, header: readonly SheetCell[], id: string): Promise<number> {
@@ -193,7 +215,7 @@ export type WriteOutcome =
  */
 export async function writeScenarioRow(tab: ScenarioTab, row: ScenarioRow): Promise<WriteOutcome> {
   const sheetId = scenarioTabId(tab.scenarioId);
-  const existing = await tabs(tab);
+  const existing = await sheetsOf(tab);
   const creating = !existing.some((item) => item.id === sheetId);
   let requests: Array<Record<string, unknown>>;
   if (!creating) {
@@ -206,15 +228,7 @@ export async function writeScenarioRow(tab: ScenarioTab, row: ScenarioRow): Prom
       existing.map((item) => item.title),
     );
     requests = [
-      {
-        addSheet: {
-          properties: {
-            sheetId,
-            title,
-            gridProperties: { rowCount: 1_000, columnCount: COLUMN_COUNT, frozenRowCount: 1 },
-          },
-        },
-      },
+      addSheet(sheetId, title, { rowCount: 1_000, columnCount: COLUMN_COUNT, frozenRowCount: 1 }),
       ...appendRequests(sheetId, [], row),
     ];
   }
@@ -225,7 +239,11 @@ export async function writeScenarioRow(tab: ScenarioTab, row: ScenarioRow): Prom
     const code = error instanceof GoogleSheetsError ? error.code : 'unavailable';
     if (code === 'unavailable' || code === 'http_5xx') return 'unknown';
     // Две первые заявки разом: лист уже создала другая, теперь строка просто добавится.
-    if (creating && code === 'http_4xx' && (await tabs(tab)).some((item) => item.id === sheetId)) {
+    if (
+      creating &&
+      code === 'http_4xx' &&
+      (await sheetsOf(tab)).some((item) => item.id === sheetId)
+    ) {
       return writeScenarioRow(tab, row);
     }
     throw error;
@@ -235,7 +253,7 @@ export async function writeScenarioRow(tab: ScenarioTab, row: ScenarioRow): Prom
 /** Есть ли на листе строка этого действия. Нет листа — нет и строки. */
 export async function hasScenarioRow(tab: ScenarioTab, id: string): Promise<boolean> {
   const sheetId = scenarioTabId(tab.scenarioId);
-  if (!(await tabs(tab)).some((item) => item.id === sheetId)) return false;
+  if (!(await sheetsOf(tab)).some((item) => item.id === sheetId)) return false;
   const [header = []] = await read(tab, { startRowIndex: 0, endRowIndex: 1 });
   return (await rowOf(tab, header, id)) !== -1;
 }
@@ -255,7 +273,7 @@ export async function removeScenarioRow(
   row: Pick<ScenarioRow, 'columns' | 'cells' | 'id'>,
 ): Promise<RemoveOutcome> {
   const sheetId = scenarioTabId(tab.scenarioId);
-  if (!(await tabs(tab)).some((item) => item.id === sheetId)) return 'gone';
+  if (!(await sheetsOf(tab)).some((item) => item.id === sheetId)) return 'gone';
   const [header = []] = await read(tab, { startRowIndex: 0, endRowIndex: 1 });
   const index = await rowOf(tab, header, row.id);
   if (index === -1) return 'gone';

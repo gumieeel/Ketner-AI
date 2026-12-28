@@ -129,7 +129,10 @@ test('ответ модели: сумма и день — только из фр
     period: 'last_month',
     kind: 'expense',
     category: 'ads',
+    file: false,
   });
+  const asked = ledgerSchema('Пришли расходы за декабрь файлом', TODAY).parse({ do: 'totals' });
+  assert.equal('file' in asked && asked.file, true);
   assert.equal(
     ledgerSchema('?', TODAY).safeParse({ do: 'totals', period: '2027-13' }).success,
     false,
@@ -147,7 +150,7 @@ test('о деньгах ли фраза', () => {
 
 test('набор eval:ledger цел, сверка видит чужую сумму', () => {
   const set = loadLedgerSet();
-  assert.deepEqual([set.filter(({ split }) => split === 'dev').length, set.length], [35, 47]);
+  assert.deepEqual([set.filter(({ split }) => split === 'dev').length, set.length], [37, 49]);
   assert.ok(ledgerHoldoutLocked());
   const item = set.find(({ id }) => id === 'materials')!;
   const entry: NewEntry = {

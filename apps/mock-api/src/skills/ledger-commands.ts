@@ -8,6 +8,7 @@ import type { CommandButton, CommandReply } from '../owner-commands/run.js';
 import { DEAL_BUTTON, dealLine, findDeals } from './deal-commands.js';
 import type { DealStore } from './deal-store.js';
 import { dealText, isClosed, type Deal } from './deals.js';
+import { EXPORT_ROWS, csvOf, fileName, ledgerTable } from './export.js';
 import {
   CATEGORIES,
   CATEGORY_NAME,
@@ -17,9 +18,11 @@ import {
   entryLine,
   kindOf,
   periodDays,
+  readPeriod,
   totalsOf,
   type CategorySum,
   type LedgerEntry,
+  type LedgerPeriod,
 } from './ledger.js';
 import type { LedgerCommand, NewEntry } from './ledger-parse.js';
 import type { LedgerStore } from './ledger-store.js';
@@ -61,7 +64,9 @@ export class LedgerCommands {
       case 'entries':
         return this.record(userId, command.entries, today, key);
       case 'totals':
-        return this.totals(userId, command, today);
+        return command.file
+          ? this.file(userId, command.period, command.category ?? command.kind, today)
+          : this.totals(userId, command, today);
       case 'tax':
         return {
           html: 'Налоги Ketner не считает и советов по ним не даёт — это к бухгалтеру. Могу показать приход и расход за период: «сколько заработали в декабре».',
@@ -135,7 +140,7 @@ export class LedgerCommands {
 
   private async totals(
     userId: string,
-    { period, kind, category }: Extract<LedgerCommand, { do: 'totals' }>,
+    { period, kind, category }: Omit<Extract<LedgerCommand, { do: 'totals' }>, 'file'>,
     today: string,
   ): Promise<CommandReply> {
     const store = this.deps.store()!;
@@ -196,7 +201,40 @@ export class LedgerCommands {
         ...blocks,
         ...(kind ? [] : ['Разница — приход минус расход по вашим записям, это не налоговый учёт.']),
       ].join('\n\n'),
-      buttons: link,
+      buttons: rows(
+        [{ text: 'Скачать файлом', callback_data: press('d', period, category ?? kind ?? '') }],
+        this.deps.link('/money'),
+      ),
+    };
+  }
+
+  /** Записи за период файлом; `only` — вид или категория, пусто — всё. */
+  private async file(
+    userId: string,
+    period: LedgerPeriod,
+    only: string | null,
+    today: string,
+  ): Promise<CommandReply> {
+    const range = periodDays(period, today);
+    if (!range) return { html: 'Этот месяц ещё не начался.', buttons: [] };
+    const all = await this.deps.store()!.list(userId, range, EXPORT_ROWS, false);
+    const entries = only
+      ? all.filter(({ kind, category }) => kind === only || category === only)
+      : all;
+    if (entries.length === 0) {
+      return { html: `Записей ${range.title} нет — файл был бы пустым.`, buttons: [] };
+    }
+    const cut =
+      all.length === EXPORT_ROWS
+        ? ` Поместились последние ${EXPORT_ROWS}, возьмите период короче.`
+        : '';
+    return {
+      html: `Записи ${range.title}: ${entries.length}.${cut}`,
+      buttons: [],
+      file: {
+        name: fileName('ledger', range.from, range.to),
+        content: csvOf(ledgerTable(entries)),
+      },
     };
   }
 
@@ -208,6 +246,10 @@ export class LedgerCommands {
   ): Promise<CommandReply | null> {
     const store = this.deps.store();
     if (!store || !this.deps.enabledFor(userId)) return null;
+    if (what === 'd') {
+      const period = readPeriod(id);
+      return period ? this.file(userId, period, value || null, today) : OUTDATED;
+    }
     const entry = await store.get(userId, id);
     if (!entry) return OUTDATED;
     if (what === 'x' || what === 'r') {

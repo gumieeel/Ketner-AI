@@ -53,6 +53,8 @@ export type LedgerCommand =
       period: LedgerPeriod;
       kind: LedgerKind | null;
       category: Category | null;
+      /** Просят файл, а не сообщение. */
+      file: boolean;
     }
   /** Вопрос о налогах: Ketner их не считает. */
   | { do: 'tax' }
@@ -65,7 +67,7 @@ export function ledgerSystemPrompt(): string {
 
 COMMANDS ("do"):
 - "entries" — the owner reports money that was ALREADY received or spent ("потратил 15 000 на материалы", "оплатили заказ Иванова 40 000", "вчера такси 2300 и обед 4000"). A bare note of what and how much ("интернет 12 500", "подписка $10") is an expense. One item in "entries" for each sum, up to ${ENTRIES_MAX}.
-- "totals" — the owner asks how much was earned or spent, or to show income, expenses or profit. "period"; "kind" is "income" or "expense" if they ask only what came in or only what was spent, otherwise null ("сколько заработали" and "какая прибыль" are null); "category" if they ask about one category, otherwise null.
+- "totals" — the owner asks how much was earned or spent, or to show income, expenses or profit, or to send these records as a file ("выгрузи деньги за месяц в excel"). "period"; "kind" is "income" or "expense" if they ask only what came in or only what was spent, otherwise null ("сколько заработали" and "какая прибыль" are null); "category" if they ask about one category, otherwise null.
 - "tax" — a question about taxes: how much to pay, how to count or reduce them, what to file.
 - "unknown" — everything else: a price of a service or a product, a plan or a promise to pay later, a debt, a deal or a quote without a payment, an invoice to issue, a message to a customer, a payment without a sum, small talk, or you are not sure.
 
@@ -120,6 +122,7 @@ function plainPeriod(period: string, today: string): LedgerPeriod {
   return (period === before ? 'last_month' : period) as LedgerPeriod;
 }
 
+const FILE_WORDS = /файл|выгруз|csv|excel|эксел|xls|\bfile/iu;
 const digitsOf = (value: string) => value.match(/\d+/gu) ?? [];
 
 export const ledgerSchema = (message: string, today: string) =>
@@ -134,6 +137,7 @@ export const ledgerSchema = (message: string, today: string) =>
         period: plainPeriod(raw.period ?? 'month', today),
         kind: raw.category ? kindOf(raw.category) : raw.kind,
         category: raw.category,
+        file: FILE_WORDS.test(message),
       };
     }
     if (raw.do !== 'entries') return { do: raw.do };
@@ -216,7 +220,7 @@ export async function parseLedger(input: {
 }
 
 const MONEY_WORDS =
-  /потра[тч]|трат[аы]|расход|доход|приход|прибыл|выручк|заработ|оплат|заплат|купил|закуп|ушл[ои]|получил|налог|аренд|зарплат|касс|spen[dt]|paid|earn|income|expense|profit|revenue|tax|жұмса|төле|табыс|шығын|сатып|салық/iu;
+  /потра[тч]|трат[аы]|расход|доход|приход|прибыл|выручк|заработ|оплат|заплат|купил|закуп|ушл[ои]|получил|налог|аренд|зарплат|касс|деньг|денег|spen[dt]|paid|earn|income|expense|profit|revenue|tax|жұмса|төле|табыс|шығын|сатып|салық/iu;
 /** О деньгах ли фраза: их разбор спрашиваем первым. Ошибиться не страшно — спросим и общий. */
 export const aboutMoney = (message: string): boolean =>
   !/сделк|запомни|remember/iu.test(message) && (MONEY_WORDS.test(message) || /\d/u.test(message));
