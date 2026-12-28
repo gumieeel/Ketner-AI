@@ -20,11 +20,11 @@ export interface SheetExport {
 }
 
 /** Файл под входом: обычная ссылка не передала бы сессию. */
-async function download(path: string, fallback: string): Promise<void> {
+export async function downloadFile(path: string, fallback: string): Promise<void> {
   const token = getAuthToken();
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}/exports/${path}`, {
+    response = await fetch(`${API_BASE}${path}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       credentials: 'include',
     });
@@ -53,11 +53,12 @@ async function download(path: string, fallback: string): Promise<void> {
 
 export const exportsApi = {
   ledger: (period: string, language: string) =>
-    download(
-      `ledger.csv?period=${encodeURIComponent(period)}&lang=${language}`,
+    downloadFile(
+      `/exports/ledger.csv?period=${encodeURIComponent(period)}&lang=${language}`,
       'ketner-dengi.csv',
     ),
-  deals: (language: string) => download(`deals.csv?lang=${language}`, 'ketner-sdelki.csv'),
+  deals: (language: string) =>
+    downloadFile(`/exports/deals.csv?lang=${language}`, 'ketner-sdelki.csv'),
   sheet: () => callApi<SheetExport>('/exports/sheet'),
   switchSheet: (enabled: boolean) =>
     callApi<SheetExport>('/exports/sheet', { method: 'PUT', body: JSON.stringify({ enabled }) }),

@@ -11,8 +11,7 @@
 import { Router, type Request, type Response } from 'express';
 import { sendError } from '../middleware/errors.js';
 import { RateLimiter, clientIp } from '../middleware/rate-limit.js';
-import { DOCUMENTS } from '../skills/document-kinds.js';
-import { documentPdf, printedOffer } from '../skills/offer-pdf.js';
+import { documentFileName, documentPdf, printedOffer } from '../skills/offer-pdf.js';
 import { LINES_MARK, lineTotal, offerTotal } from '../skills/offers.js';
 import type { Outgoing, OutgoingStore } from '../skills/outgoing-store.js';
 
@@ -83,9 +82,11 @@ export function createSharedDocumentsRouter(deps: SharedDocumentsDeps): Router {
     const found = await find(request, response, files);
     if (!found) return;
     const file = await documentPdf(found.printed);
-    const name = `${DOCUMENTS[found.offer.kind].file}-${found.offer.number.replace(/[^\w-]/gu, '')}.pdf`;
     response.type('application/pdf');
-    response.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+    response.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${documentFileName(found.offer)}"`,
+    );
     response.send(file);
   });
 

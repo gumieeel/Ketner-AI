@@ -24,7 +24,7 @@ import {
 import { DOCUMENTS, NEXT_DOCUMENT, canBePaid } from './document-kinds.js';
 import { shiftDay } from './ledger.js';
 import { currencyIn, moneyText } from './money.js';
-import { documentPdf, printedOffer } from './offer-pdf.js';
+import { documentFileName, documentPdf, printedOffer } from './offer-pdf.js';
 import { OFFER_PRICES, OFFER_TURNS, OFFER_WORDS_MAX, writeOffer } from './offer-writer.js';
 import {
   LINES_MARK,
@@ -436,34 +436,48 @@ export class OfferCommands {
   }
 
   private async approve(offer: Outgoing, today: string): Promise<CommandReply> {
-    const store = this.deps.store()!;
-    const business = await store.business(offer.userId);
-    if (!business || (offer.own && needsDetails(offer.body, business))) {
-      return this.askBusiness(offer);
+    const done = await this.finish(offer, today);
+    if ('needs' in done) {
+      return done.needs === 'business'
+        ? this.askBusiness(offer)
+        : // Пока владелец смотрел, документ могли поправить в кабинете.
+          this.show((await this.deps.store()!.get(offer.userId, offer.id)) ?? offer);
     }
-    if (offer.own && missingFields(offer).length > 0) return this.show(offer);
-    const kind = DOCUMENTS[offer.kind];
-    let ready = offer;
-    if (offer.status === 'draft') {
-      const next = await store.approve(offer.userId, offer.id, {
-        day: today,
-        dueOn: kind.days === null ? null : shiftDay(today, kind.days),
-      });
-      if (!next) return this.show(offer);
-      ready = (await store.openLink(offer.userId, offer.id)) ?? next;
-      await this.toDeal(ready).catch((error: unknown) =>
-        // Документ уже готов: из-за сделки его не теряем.
-        console.error(`[skills] документ ${offer.id}: сделка не изменена: ${nameOf(error)}`),
-      );
-    }
+    const { ready, business } = done;
     return {
       ...this.sent(ready, offer.kind === 'invoice' && !canBePaid(business.details)),
       file: {
-        name: `${kind.file}-${ready.number.replace(/[^\w-]/gu, '')}.pdf`,
+        name: documentFileName(ready),
         content: await documentPdf(printedOffer(ready, business)),
         type: 'application/pdf',
       },
     };
+  }
+
+  /** «Готово» — в боте и в кабинете: день, срок, ссылка, этап сделки. `needs` — чего не хватает. */
+  async finish(
+    offer: Outgoing,
+    today: string,
+  ): Promise<{ ready: Outgoing; business: BusinessCard } | { needs: 'business' | 'fields' }> {
+    const store = this.deps.store()!;
+    const business = await store.business(offer.userId);
+    if (!business || (offer.own && needsDetails(offer.body, business))) {
+      return { needs: 'business' };
+    }
+    if (offer.own && missingFields(offer).length > 0) return { needs: 'fields' };
+    if (offer.status !== 'draft') return { ready: offer, business };
+    const { days } = DOCUMENTS[offer.kind];
+    const next = await store.approve(offer.userId, offer.id, {
+      day: today,
+      dueOn: days === null ? null : shiftDay(today, days),
+    });
+    if (!next) return { needs: 'fields' };
+    const ready = (await store.openLink(offer.userId, offer.id)) ?? next;
+    await this.toDeal(ready).catch((error: unknown) =>
+      // Документ уже готов: из-за сделки его не теряем.
+      console.error(`[skills] документ ${offer.id}: сделка не изменена: ${nameOf(error)}`),
+    );
+    return { ready, business };
   }
 
   private askBusiness(offer: Outgoing): CommandReply {

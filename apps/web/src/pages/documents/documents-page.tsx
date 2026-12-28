@@ -14,6 +14,7 @@ import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { Labelled } from '@/pages/money/entry-window';
 import { areaClass } from '@/pages/sales/format';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
+import { OutgoingList } from './outgoing-list';
 import { TemplateWindow } from './template-window';
 
 /** «Документы» (docs/SKILLS_V4.md, 4.3): реквизиты и свои тексты договора, счёта и акта. */
@@ -59,6 +60,7 @@ function Documents() {
         )
       ) : (
         <>
+          <OutgoingList />
           <BusinessForm card={list.business} onSaved={setList} />
           <section aria-labelledby="templates-title" className="mt-10">
             <h2 id="templates-title" className="text-[17px] font-medium text-text">

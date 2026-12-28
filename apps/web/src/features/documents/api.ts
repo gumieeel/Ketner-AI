@@ -1,4 +1,5 @@
 import { callApi } from '@/features/builder/api';
+import { downloadFile } from '@/features/exports/api';
 
 /** Клиент своих документов (`/api/document-templates`, docs/SKILLS_V4.md, 4.3). */
 
@@ -26,6 +27,40 @@ export interface FoundField {
   field: string;
 }
 
+export interface DocumentLine {
+  title: string;
+  qty: number;
+  unit: string | null;
+  price: number | null;
+  /** Скидка на позицию, %. */
+  discount: number;
+}
+/** КП, счёт, акт или договор для клиента. */
+export interface OwnerDocument {
+  id: string;
+  kind: TemplateKind | 'offer';
+  number: string;
+  customer: string | null;
+  ready: boolean;
+  lines: Array<DocumentLine & { total: number | null }>;
+  amount: number | null;
+  currency: string;
+  day: string | null;
+  dueOn: string | null;
+  /** Текст — из шаблона владельца. */
+  own: boolean;
+  fields: Array<{ key: string; name: string; value: string }>;
+  link: string | null;
+  linkUntil: string | null;
+  viewedAt: string | null;
+  createdAt: string;
+}
+export interface DocumentPatch {
+  customer: string;
+  lines: DocumentLine[];
+  fields: Record<string, string>;
+}
+
 const send = (method: string, body?: unknown): RequestInit => ({
   method,
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -43,6 +78,18 @@ export const documentsApi = {
   drop: (kind: TemplateKind) =>
     callApi<TemplateList>(`/document-templates/${kind}`, send('DELETE')),
   business: (card: BusinessCard) => callApi<TemplateList>('/business-card', send('PUT', card)),
+};
+
+type One = { document: OwnerDocument };
+const at = (id: string, path = '') => `/documents/${encodeURIComponent(id)}${path}`;
+export const outgoingApi = {
+  list: () => callApi<{ documents: OwnerDocument[] }>('/documents'),
+  edit: (id: string, patch: DocumentPatch) => callApi<One>(at(id), send('PATCH', patch)),
+  remove: (id: string) => callApi<{ ok: true }>(at(id), send('DELETE')),
+  approve: (id: string) => callApi<One>(at(id, '/approve'), send('POST')),
+  pdf: (id: string) => downloadFile(at(id, '/pdf'), 'document.pdf'),
+  openLink: (id: string) => callApi<One>(at(id, '/link'), send('POST')),
+  closeLink: (id: string) => callApi<One>(at(id, '/link'), send('DELETE')),
 };
 
 /** Текст, где найденные места стали полями `{{…}}`. */
