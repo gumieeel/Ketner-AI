@@ -14,11 +14,13 @@ const PROBLEMS: Record<string, TranslationKey> = {
   not_found: 'export.problem.missing',
 };
 
-/** «Выгрузка» под «Продажами» и «Деньгами»: файл и листы в Google Таблице. */
-export function ExportCard({ what, period = '' }: { what: 'ledger' | 'deals'; period?: string }) {
+const PAGES = { ledger: '/money', deals: '/sales', stock: '/stock' } as const;
+
+/** «Выгрузка» под «Продажами», «Деньгами» и «Остатками»: файл и листы в Google Таблице. */
+export function ExportCard({ what, period = '' }: { what: keyof typeof PAGES; period?: string }) {
   const { t, language } = useTranslation();
   const file = () =>
-    what === 'ledger' ? exportsApi.ledger(period, language) : exportsApi.deals(language);
+    what === 'ledger' ? exportsApi.ledger(period, language) : exportsApi[what](language);
   const [sheet, setSheet] = useState<SheetExport | null>(null);
   const [busy, setBusy] = useState<'file' | 'sheet' | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -116,9 +118,7 @@ export function ExportCard({ what, period = '' }: { what: 'ledger' | 'deals'; pe
           )}
         </div>
       ) : null}
-      {error ? (
-        <ErrorNotice error={error} redirect={what === 'ledger' ? '/money' : '/sales'} />
-      ) : null}
+      {error ? <ErrorNotice error={error} redirect={PAGES[what]} /> : null}
     </section>
   );
 }

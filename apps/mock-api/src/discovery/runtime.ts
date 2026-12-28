@@ -30,6 +30,7 @@ import { DealStore } from '../skills/deal-store.js';
 import { CrmStore } from '../skills/crm-store.js';
 import { ExportStore } from '../skills/export-store.js';
 import { LedgerStore } from '../skills/ledger-store.js';
+import { StockStore } from '../skills/stock-store.js';
 import { BusinessFileStore } from '../skills/file-store.js';
 import { OutgoingStore } from '../skills/outgoing-store.js';
 import { PaperStore } from '../skills/paper-store.js';
@@ -140,6 +141,7 @@ export interface DiscoveryStores {
   deals?: DealStore;
   dealCrm?: CrmStore;
   ledger?: LedgerStore;
+  stock?: StockStore;
   papers?: PaperStore;
   outgoing?: OutgoingStore;
   /** Документы бизнеса — таблица 0036. */
@@ -197,6 +199,7 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
     winback: new WinbackStore(runner),
     dealCrm: new CrmStore(runner),
     ledger: new LedgerStore(runner),
+    stock: new StockStore(runner),
     papers: new PaperStore(runner),
     outgoing: new OutgoingStore(runner, config.betterAuthSecret),
     files: new BusinessFileStore(runner),

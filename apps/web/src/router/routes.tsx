@@ -104,6 +104,11 @@ const appRoutes: RouteObject[] = [
         lazy: lazyPage(() => import('@/pages/money/money-page'), 'MoneyPage'),
       },
       {
+        // «Остатки» (docs/SKILLS_V4.md, 3.4): товары и сколько осталось.
+        path: 'stock',
+        lazy: lazyPage(() => import('@/pages/stock/stock-page'), 'StockPage'),
+      },
+      {
         // «Документы» (docs/SKILLS_V4.md, 4.3): реквизиты и свои тексты.
         path: 'documents',
         lazy: lazyPage(() => import('@/pages/documents/documents-page'), 'DocumentsPage'),

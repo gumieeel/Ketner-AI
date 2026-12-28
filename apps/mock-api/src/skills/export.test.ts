@@ -16,6 +16,7 @@ import { csvOf, dealsTable, ledgerTable, type Table } from './export.js';
 import { ExportStore } from './export-store.js';
 import { LedgerCommands } from './ledger-commands.js';
 import { LedgerStore } from './ledger-store.js';
+import { StockStore } from './stock-store.js';
 import { SheetExport } from './sheet-export.js';
 
 /** Выгрузка: файл и листы. База настоящая, Google — в памяти. */
@@ -115,6 +116,7 @@ async function setup(t: TestContext) {
   const clock = () => state.now;
   const deals = new DealStore(sql.runner, clock);
   const ledger = new LedgerStore(sql.runner, clock);
+  const stock = new StockStore(sql.runner, clock);
   const store = new ExportStore(sql.runner, clock);
   const make = () =>
     new SheetExport({
@@ -122,6 +124,7 @@ async function setup(t: TestContext) {
       store: () => store,
       deals: () => deals,
       ledger: () => ledger,
+      stock: () => stock,
       sheets: {
         available: () => true,
         withSheet: async (_userId, run) =>
@@ -147,7 +150,7 @@ async function setup(t: TestContext) {
       ...more,
     });
   const rows = (key: Table['key']) => google.tabs.get(tableTabId(key))?.rows.slice(2) ?? null;
-  return { sql, google, state, deals, ledger, store, make, add, rows };
+  return { sql, google, state, deals, ledger, stock, store, make, add, rows };
 }
 
 const customer = (userId: string, title: string) =>
@@ -192,6 +195,7 @@ test('обновление раз в сутки: только у включив�
     'ни чужих, ни убранных',
   );
   assert.equal(h.rows('deals'), null, '«Продажи» выключены — листа нет');
+  assert.equal(h.rows('stock'), null, 'товаров не заводили — листа нет');
   assert.deepEqual(await h.store.settings('u-a'), {
     enabled: true,
     at: new Date(NOW).toISOString(),
@@ -200,6 +204,10 @@ test('обновление раз в сутки: только у включив�
 
   h.state.now = NOW + DAY;
   await h.deals.saveSettings('u-a', { enabled: true });
+  const wax = (await h.stock.add('u-a', '=Воск', 'kg'))!;
+  await h.stock.move('u-a', { itemId: wax.id, quantity: 1.5, reason: 'in', sourceKey: null });
+  await h.stock.edit('u-a', wax.id, { lowAt: 2 });
+  await h.stock.add('u-b', 'Чужой', 'pcs');
   // Доступ отозван: сам не пройдёт, до завтра не повторяем.
   h.state.failure = 'reconnect_required';
   assert.equal(await h.make().sweep(), 0);
@@ -213,6 +221,16 @@ test('обновление раз в сутки: только у включив�
     'Марат',
     '+7 700 000 00 01',
   ]);
+  assert.deepEqual(h.rows('stock'), [["'=Воск", 1.5, 'кг', 2, 'да']]);
+  // Убрали последний товар — на листе его тоже нет.
+  await h.stock.edit('u-a', wax.id, { archived: true });
+  assert.equal(await h.make().run('u-a'), null);
+  assert.ok(
+    h
+      .rows('stock')!
+      .flat()
+      .every((cell) => cell === ''),
+  );
 
   h.state.now = NOW + 3 * DAY;
   await h.store.save('u-a', { enabled: false });
@@ -268,6 +286,7 @@ test('кабинет: файлы и лист — только своё, с пр�
       enabledFor: () => h.state.open,
       ledger: () => h.ledger,
       deals: () => h.deals,
+      stock: () => h.stock,
       sheet: h.make(),
       timeZoneOf: async () => 'Asia/Almaty',
       now: () => h.state.now,
@@ -298,6 +317,12 @@ test('кабинет: файлы и лист — только своё, с пр�
   assert.equal((await (await call('ledger.csv', {}, 'u-b')).text()).trim().split('\n').length, 1);
   assert.match(await (await call('deals.csv')).text(), /Договорились;Ванная;Марат/);
   assert.doesNotMatch(await (await call('deals.csv', {}, 'u-b')).text(), /Марат/);
+
+  await h.stock.add('u-a', 'Маска', 'pcs');
+  const stock = await call('stock.csv');
+  assert.match(stock.headers.get('content-disposition')!, /ketner-ostatki-2027-01-13\.csv/);
+  assert.match(await stock.text(), /Маска;0;шт\.;;/);
+  assert.doesNotMatch(await (await call('stock.csv', {}, 'u-b')).text(), /Маска/);
 
   const put = (body: object) => call('sheet', { method: 'PUT', body: JSON.stringify(body) });
   assert.equal((await put({ enabled: 'yes' })).status, 400);

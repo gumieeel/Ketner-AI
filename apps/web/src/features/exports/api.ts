@@ -59,6 +59,8 @@ export const exportsApi = {
     ),
   deals: (language: string) =>
     downloadFile(`/exports/deals.csv?lang=${language}`, 'ketner-sdelki.csv'),
+  stock: (language: string) =>
+    downloadFile(`/exports/stock.csv?lang=${language}`, 'ketner-ostatki.csv'),
   sheet: () => callApi<SheetExport>('/exports/sheet'),
   switchSheet: (enabled: boolean) =>
     callApi<SheetExport>('/exports/sheet', { method: 'PUT', body: JSON.stringify({ enabled }) }),

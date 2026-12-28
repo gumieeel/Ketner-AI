@@ -305,7 +305,7 @@ export function SkillLinks() {
   if (!open) return null;
   return (
     <div className="mt-6 grid gap-3 sm:grid-cols-2">
-      {(['sales', 'money'] as const).map((skill) => (
+      {(['sales', 'money', 'stock'] as const).map((skill) => (
         <Link
           key={skill}
           to={`/${skill}`}

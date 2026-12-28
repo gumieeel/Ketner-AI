@@ -131,6 +131,7 @@ import { createDebtsRouter } from './debts.js';
 import { createReviewsRouter } from './reviews.js';
 import { createWinbackRouter } from './winback.js';
 import { createLedgerRouter } from './ledger.js';
+import { createStockRouter } from './stock.js';
 import { createDocumentTemplatesRouter } from './document-templates.js';
 import { createDocumentsRouter } from './documents.js';
 import { createBusinessFilesRouter } from './business-files.js';
@@ -159,6 +160,7 @@ import { createScenarioRuntime, startScenarioSweep } from '../scenarios/runtime.
 import { scenariosEnabledFor, scenariosMode } from '../scenarios/switch.js';
 import type { DealDeps } from '../scenarios/crm-deal.js';
 import { crmLink } from '../skills/crm-link.js';
+import { StockCommands } from '../skills/stock-commands.js';
 import { SalesSummary } from '../skills/sales-totals.js';
 import { CrmSetup } from '../skills/crm-setup.js';
 import { CrmSync } from '../skills/crm-sync.js';
@@ -1654,6 +1656,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     store: () => platformStores()?.exports ?? null,
     deals: () => platformStores()?.deals ?? null,
     ledger: () => platformStores()?.ledger ?? null,
+    stock: () => platformStores()?.stock ?? null,
     sheets: sheetsDelivery,
     connection: (userId) => activeGoogleStore.get(userId),
     ...(deps.googleFetch ? { fetchImpl: deps.googleFetch } : {}),
@@ -1815,6 +1818,10 @@ export function createApiRouter(deps: ApiDeps): Router {
     deals: () => platformStores()?.deals ?? null,
     link: (path) => siteLink(siteUrl(), path),
   });
+  const stockCommands = new StockCommands({
+    enabledFor: skillsEnabledFor,
+    store: () => platformStores()?.stock ?? null,
+  });
   // Поручения владельца в боте Ketner (docs/CORE_V3.md, раздел 5).
   (deps.botService ?? telegramBotService).attachOwnerCommands(
     new OwnerCommands({
@@ -1841,6 +1848,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       debts: () => debtCommands,
       reviews: () => visitReviews,
       sales: () => salesSummary,
+      stock: () => stockCommands,
       nudges: () => nudges,
       speech: createSpeech({ usage: activeUsageStore }),
       saveBooking: async (userId, agentId, body) =>
@@ -1895,6 +1903,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       enabledFor: skillsEnabledFor,
       ledger: () => platformStores()?.ledger ?? null,
       deals: () => platformStores()?.deals ?? null,
+      stock: () => platformStores()?.stock ?? null,
       sheet: sheetExport,
       timeZoneOf: zoneOf,
     }),
@@ -1915,6 +1924,12 @@ export function createApiRouter(deps: ApiDeps): Router {
     createDebtsRouter({
       debts: debtCommands,
       today: async (userId) => dayOf(Date.now(), await zoneOf(userId)),
+    }),
+  );
+  router.use(
+    createStockRouter({
+      enabledFor: skillsEnabledFor,
+      store: () => platformStores()?.stock ?? null,
     }),
   );
   router.use(

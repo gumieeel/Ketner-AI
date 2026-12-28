@@ -1,0 +1,148 @@
+[
+  {
+    "id": "h-came-dye",
+    "message": "Привезли 15 чёрных красок",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 3,
+          "what": "in",
+          "quantity": 15
+        }
+      ]
+    }
+  },
+  {
+    "id": "h-sold-gloves",
+    "message": "продано 2 упаковки перчаток",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 4,
+          "what": "sold",
+          "quantity": 2,
+          "unit": "pack"
+        }
+      ]
+    }
+  },
+  {
+    "id": "h-left-two",
+    "message": "масок осталось 7, кофе 3 кг",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 8,
+          "what": "left",
+          "quantity": 7
+        },
+        {
+          "item": 5,
+          "what": "left",
+          "quantity": 3,
+          "unit": "kg"
+        }
+      ]
+    }
+  },
+  {
+    "id": "h-new",
+    "message": "Завезли 40 свечей",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": null,
+          "what": "in",
+          "quantity": 40,
+          "name": "свеч"
+        }
+      ]
+    }
+  },
+  {
+    "id": "h-used",
+    "message": "На клиентов ушло 2 чёрные краски",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 3,
+          "what": "used",
+          "quantity": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "h-sold-sum",
+    "message": "продали 4 маски, заплатили 16 000",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 8,
+          "what": "sold",
+          "quantity": 4
+        }
+      ],
+      "money": true
+    }
+  },
+  {
+    "id": "h-gone",
+    "message": "массажное масло кончилось",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 6,
+          "what": "left",
+          "quantity": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "h-rent",
+    "message": "Осталось оплатить аренду 120 000",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "h-sold-car",
+    "message": "продали прицеп за 300 000",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "h-lead",
+    "message": "Пришло 3 заявки с сайта?",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "h-warn-gloves",
+    "message": "дай знать, если перчаток будет меньше 3 упаковок",
+    "expect": {
+      "do": "limit",
+      "item": 4,
+      "quantity": 3,
+      "unit": "pack"
+    }
+  },
+  {
+    "id": "h-one-mask",
+    "message": "сколько у нас масок для волос?",
+    "expect": {
+      "do": "balance",
+      "items": [8]
+    }
+  }
+]

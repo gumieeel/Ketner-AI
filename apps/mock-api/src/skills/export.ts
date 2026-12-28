@@ -6,13 +6,14 @@
 import { neutralizeFormula } from '../google/sheets.js';
 import { STAGE_NAME } from './deal-commands.js';
 import type { Deal, LostReason } from './deals.js';
+import { UNIT_NAME, isLow, type StockItem } from './stock.js';
 import { CATEGORY_NAME, KIND_NAME, dayOf, type LedgerEntry } from './ledger.js';
 
 /** Дни — строками `2027-01-14`; в Google Таблице они станут датами. */
 export type Cell = string | number | null;
 
 export interface Table {
-  key: 'deals' | 'ledger';
+  key: 'deals' | 'ledger' | 'stock';
   title: string;
   columns: ReadonlyArray<{ title: string; day?: true }>;
   rows: readonly Cell[][];
@@ -101,6 +102,26 @@ export function dealsTable(deals: readonly Deal[], timeZone: string, cut = false
   };
 }
 
+export const stockTable = (items: readonly StockItem[]): Table => ({
+  key: 'stock',
+  title: 'Остатки',
+  columns: [
+    { title: 'Товар' },
+    { title: 'Осталось' },
+    { title: 'Единица' },
+    { title: 'Предупредить при' },
+    { title: 'Мало' },
+  ],
+  rows: items.map((item) => [
+    item.name,
+    item.left,
+    UNIT_NAME[item.unit],
+    item.lowAt,
+    isLow(item) ? 'да' : null,
+  ]),
+  cut: false,
+});
+
 /**
  * CSV для Excel: UTF-8 с BOM. В русских настройках Excel делит колонки по «;», а дробную часть
  * отделяет запятой — с «,» весь файл лёг бы в одну колонку. Английскому — «,» и точка.
@@ -117,6 +138,11 @@ export function csvOf({ columns, rows }: Pick<Table, 'columns' | 'rows'>, englis
   return `\ufeff${lines.map((line) => line.map(cell).join(separator)).join('\r\n')}\r\n`;
 }
 
+const FILE_NAME: Record<Table['key'], string> = {
+  ledger: 'dengi',
+  deals: 'sdelki',
+  stock: 'ostatki',
+};
 /** Имя файла: `ketner-dengi-2026-12-01_2026-12-31.csv`. */
 export const fileName = (key: Table['key'], ...days: readonly string[]) =>
-  `ketner-${key === 'ledger' ? 'dengi' : 'sdelki'}-${days.join('_')}.csv`;
+  `ketner-${FILE_NAME[key]}-${days.join('_')}.csv`;
