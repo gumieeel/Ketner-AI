@@ -129,6 +129,7 @@ import { createDealsRouter } from './deals.js';
 import { createExportsRouter } from './exports.js';
 import { createDebtsRouter } from './debts.js';
 import { createReviewsRouter } from './reviews.js';
+import { createWinbackRouter } from './winback.js';
 import { createLedgerRouter } from './ledger.js';
 import { createDocumentTemplatesRouter } from './document-templates.js';
 import { createDocumentsRouter } from './documents.js';
@@ -1592,6 +1593,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     enabledFor: skillsEnabledFor,
     deals: () => platformStores()?.deals ?? null,
     nudges: () => platformStores()?.nudges ?? null,
+    winback: () => platformStores()?.winback ?? null,
     journal: scenarios.store,
     solutions: () => platformStores()?.builder ?? null,
     gateway: builderRuntime.gateway,
@@ -1885,6 +1887,12 @@ export function createApiRouter(deps: ApiDeps): Router {
       deals: () => platformStores()?.deals ?? null,
       sheet: sheetExport,
       timeZoneOf: zoneOf,
+    }),
+  );
+  router.use(
+    createWinbackRouter({
+      enabledFor: skillsEnabledFor,
+      store: () => platformStores()?.winback ?? null,
     }),
   );
   router.use(

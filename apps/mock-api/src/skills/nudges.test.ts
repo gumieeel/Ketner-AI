@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import { PostgresBuilderStore } from '../builder/store.js';
+import { PostgresBookingStore } from '../builder/worker/store.js';
 import { runMigrations } from '../db/migrate.js';
 import { MIGRATIONS } from '../db/migration-list.js';
 import type { CommandReply } from '../owner-commands/run.js';
@@ -26,6 +27,7 @@ import { LedgerStore } from './ledger-store.js';
 import { OutgoingStore } from './outgoing-store.js';
 import { callName } from './words.js';
 import { Nudges, businessCalendar } from './nudges.js';
+import { WinbackStore } from './winback-store.js';
 
 /** Кому предлагаем написать, что уходит клиенту и когда не уходит ничего. Модель — подделка. */
 
@@ -200,6 +202,7 @@ async function open(t: TestContext) {
   const store = new NudgeStore(sql.runner, deals, () => clock.now);
   const scenarios = new ScenarioStore(sql.runner, () => clock.now);
   const journal = () => scenarios;
+  const winback = new WinbackStore(sql.runner, () => clock.now);
   await deals.saveSettings('u-a', { enabled: true });
   const state = {
     open: true,
@@ -217,6 +220,7 @@ async function open(t: TestContext) {
       enabledFor: () => state.open,
       deals: () => deals,
       nudges: () => store,
+      winback: () => winback,
       journal,
       solutions: () => new PostgresBuilderStore(sql.runner),
       gateway: {
@@ -300,6 +304,24 @@ async function open(t: TestContext) {
        VALUES ($1, $2, 'sol-a', 'u-a', $3, $4, 'complete', $5::timestamptz)`,
       [`m${(count += 1)}`, id, role, content, at],
     );
+  /** Прошедший визит без открытой сделки. */
+  const visit = async (days: number, visitor: string, name = 'Марат', contact = 'в чате') => {
+    const id = `c-${(count += 1)}`;
+    const booking = `bk${String(count).padStart(24, '0')}`;
+    await q(
+      `INSERT INTO bot_conversations (id, solution_id, user_id, visitor_id, created_at, updated_at)
+       VALUES ($1, 'sol-a', 'u-a', $2, $3::timestamptz, $3::timestamptz)`,
+      [id, visitor, ago(days * DAY)],
+    );
+    await q(
+      `INSERT INTO agent_bookings (id, user_id, solution_id, conversation_id, channel, service_key,
+         service_name, starts_at, ends_at, customer_name, customer_contact, status, confirmed_by)
+       VALUES ($1, 'u-a', 'sol-a', $2, 'telegram', 'cut', 'Стрижка', $3::timestamptz,
+         $3::timestamptz + interval '1 hour', $4, $5, 'confirmed', 'auto')`,
+      [booking, id, ago(days * DAY + HOUR), name, contact],
+    );
+    return { id, booking };
+  };
   const press = (bot: Nudges, letter: string, message = inbox.at(-1)!, userId = 'u-a') => {
     const button = message.buttons
       .flat()
@@ -316,6 +338,8 @@ async function open(t: TestContext) {
   ];
   return {
     q,
+    runner: sql.runner,
+    db: sql.db,
     clock,
     deals,
     store,
@@ -325,6 +349,8 @@ async function open(t: TestContext) {
     sent,
     nudges,
     chat,
+    visit,
+    winback,
     say,
     press,
     actions,
@@ -625,4 +651,93 @@ test('напоминание по кнопке: оплатили, сумма и�
     (await h.debts.button('u-b', ['r', item.id], TODAY))!.html,
     (await h.debts.button('u-b', ['o', 'dl'], TODAY))!.html,
   );
+});
+
+test('прошлые клиенты: выключено — никому; до трёх в день, каждому отдельно, не чаще раза в месяц', async (t) => {
+  const h = await open(t);
+  if (!h) return;
+  const first = await h.visit(46, 'tg:1', '<b>Марат</b>');
+  for (const [index, days] of [47, 48, 49].entries()) await h.visit(days, `tg:${index + 2}`);
+  assert.equal(await h.nudges().sweep(), 0, 'по умолчанию выключено');
+
+  h.clock.now += DAY;
+  await h.winback.save('u-a', { enabled: true, days: 45, pairs: [] });
+  const bot = h.nudges();
+  assert.equal(await bot.sweep(), 3);
+  const [message] = h.inbox;
+  assert.match(message!.html, /Давно не был: последний раз .*, 47 дней назад\./);
+  assert.ok(!message!.html.includes('<b>Марат'), 'имя экранировано');
+  assert.deepEqual(h.sent, [], 'без нажатия не уходит ничего');
+  assert.equal(h.state.asked, 0, 'текст пишет код');
+  assert.match((await h.press(bot, 's', message, 'u-b'))!.html, /устарело/, 'чужое');
+  assert.equal((await h.press(bot, 's', message))!.html, '✅ Отправлено.');
+  assert.match((await h.press(bot, 's', message))!.html, /уже решено/);
+  assert.equal(h.sent.length, 1);
+  assert.match(h.sent[0]!, /ответьте «не пишите»/);
+  assert.match((await h.press(bot, 'l', h.inbox[1]))!.html, /месяц/);
+
+  h.clock.now += DAY;
+  assert.equal(await h.nudges().sweep(), 1, 'остался четвёртый');
+  h.clock.now += 4 * DAY;
+  assert.equal(await h.nudges().sweep(), 0, 'решённым и пропущенным — через месяц');
+
+  // Владелец удалил запись клиента — и текст с его именем тоже.
+  const bookings = new PostgresBookingStore(h.runner, (run) => h.db.transaction(run));
+  assert.ok((await bookings.deleteByOwner('u-a', 'sol-a', first.booking, h.clock.now)).ok);
+  assert.equal(
+    (await h.q(`SELECT 1 FROM ai_actions WHERE details::text LIKE '%Марат</b>%'`)).length,
+    0,
+  );
+});
+
+test('прошлые клиенты, кому не пишем: просил, записан, идёт сделка, разговор на неделе, не пришёл', async (t) => {
+  const h = await open(t);
+  if (!h) return;
+  await h.winback.save('u-a', { enabled: true, days: 45, pairs: [] });
+  const free = async () =>
+    (await h.winback.people('u-a')).filter(({ blocked }) => !blocked).map((item) => item.visitorId);
+  const past = await h.visit(60, 'tg:1');
+  assert.deepEqual(await free(), ['tg:1']);
+  assert.deepEqual(await h.winback.people('u-b'), []);
+  const blocks = async (sql: string, undo: string) => {
+    await h.q(sql);
+    assert.deepEqual(await free(), [], sql);
+    await h.q(undo);
+    assert.deepEqual(await free(), ['tg:1'], undo);
+  };
+  await blocks(
+    `UPDATE bot_conversations SET followups_opt_out_at = now()`,
+    `UPDATE bot_conversations SET followups_opt_out_at = NULL`,
+  );
+  await blocks(
+    `UPDATE bot_conversations SET updated_at = '${ago(2 * DAY)}'`,
+    `UPDATE bot_conversations SET updated_at = '${ago(60 * DAY)}'`,
+  );
+  await blocks(
+    `UPDATE agent_bookings SET visit_outcome = 'no_show', visit_outcome_at = now()`,
+    `UPDATE agent_bookings SET visit_outcome = NULL, visit_outcome_at = NULL`,
+  );
+  // Новая запись того же человека — в другом разговоре.
+  const next = await h.visit(-3, 'tg:1');
+  assert.deepEqual(await free(), []);
+  await h.q(`DELETE FROM agent_bookings WHERE id = '${next.booking}'`);
+  await h.q(`DELETE FROM bot_conversations WHERE id = '${next.id}'`);
+  const item = deal({ stage: 'offered', agentId: 'sol-a', conversationId: past.id });
+  assert.ok(await h.deals.create(item));
+  assert.deepEqual(await free(), [], 'идёт сделка');
+  await h.q(`UPDATE deals SET stage = 'agreed'`);
+  assert.deepEqual(await free(), ['tg:1'], 'договорились, визит прошёл');
+
+  await h.q(`DELETE FROM deals`);
+
+  // Страница: без телефона писать некуда, с телефоном — владелец пишет сам.
+  await h.q(`UPDATE bot_conversations SET visitor_id = 'v_1'`);
+  h.clock.now += DAY;
+  assert.equal(await h.nudges().sweep(), 0);
+  await h.q(`UPDATE agent_bookings SET customer_contact = '+7 700 111 22 33'`);
+  h.clock.now += DAY;
+  const bot = h.nudges();
+  assert.equal(await bot.sweep(), 1);
+  assert.match(JSON.stringify(h.inbox[0]!.buttons), /wa\.me/);
+  assert.match((await h.press(bot, 'w'))!.html, /Отмечено\. Месяц/);
 });

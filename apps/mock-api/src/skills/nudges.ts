@@ -39,6 +39,15 @@ import {
   type Nudge,
 } from './nudge.js';
 import { NUDGE_TURNS, writeNudge } from './nudge-writer.js';
+import type { WinbackStore } from './winback-store.js';
+import {
+  WINBACK_PER_DAY,
+  isWinback,
+  pickWinbacks,
+  winbackText,
+  winbackWhy,
+  type Winback,
+} from './winback.js';
 
 export const NUDGE_BUTTON = 'cm:g:';
 export const NUDGE_HOUR = 9;
@@ -63,6 +72,8 @@ export interface NudgesDeps {
   enabledFor: (userId: string) => boolean;
   deals: () => Pick<DealStore, 'get' | 'edit' | 'snooze' | 'settings' | 'turns'> | null;
   nudges: () => NudgeStore | null;
+  /** Прошлые клиенты (winback.ts); нет — только открытые сделки. */
+  winback?: () => Pick<WinbackStore, 'settings' | 'people'> | null;
   journal: () => Pick<ScenarioStore, 'settleAction'> | null;
   solutions: () => Pick<BuilderStore, 'getConversation' | 'addBotMessage'> | null;
   gateway: Pick<AIGateway, 'stream'>;
@@ -116,6 +127,9 @@ export function businessCalendar(
   return { timeZone: ownerZone ?? bookingTimeZone(null), days: [1, 2, 3, 4, 5] };
 }
 
+/** Кому пишем: клиент сделки или прошлый клиент. */
+type Recipient = Pick<Deal, 'userId' | 'agentId' | 'conversationId' | 'customerContact'>;
+
 /** О какой сумме текст: изменилась — старый не отправляем. */
 const sumKey = (debt: Debt) => `${askedSum(debt)} ${debt.currency}`;
 const byHandButtons = (contact: string | null, text: string): CommandButton[][] => {
@@ -168,7 +182,7 @@ export class Nudges {
           if (!today || lastDigestOn === today) continue;
           if (!days.includes(new Date(`${today}T00:00:00Z`).getUTCDay())) continue;
           if (!(await store.claimDay(userId, today))) continue;
-          const result = await this.morning(store, userId, today);
+          const result = await this.morning(store, userId, today, timeZone);
           sent += result.sent;
           if (result.sent === 0 && result.failed > 0) await store.releaseDay(userId, today);
         } catch (error) {
@@ -181,7 +195,7 @@ export class Nudges {
     return sent;
   }
 
-  private async morning(store: NudgeStore, userId: string, today: string) {
+  private async morning(store: NudgeStore, userId: string, today: string, timeZone: string) {
     const found = await store.candidates(userId);
     const debts = found.length > 0 ? ((await this.deps.debts?.().all(userId, today)) ?? []) : [];
     const candidates = found.map((item) => ({
@@ -195,8 +209,7 @@ export class Nudges {
       let draft: NudgeDraft | null = null;
       try {
         const conversation = await this.conversation(nudge.deal);
-        // Разговор ведёт сам владелец.
-        if (conversation && humanReplying(conversation, new Date(this.now()))) continue;
+        if (conversation && this.busyWith(conversation)) continue;
         const reach = await this.reach(nudge.deal, conversation);
         if (SILENT.has(reach)) continue;
         const text = await this.write(userId, nudge, candidate, today);
@@ -207,7 +220,11 @@ export class Nudges {
           ...(nudge.debt ? { sum: sumKey(nudge.debt) } : {}),
         });
         const why = whyText(nudge, today, this.now());
-        await this.deps.send(userId, this.message(nudge.deal, draft, reach, conversation, why));
+        const line = dealLine(nudge.deal);
+        await this.deps.send(
+          userId,
+          this.message(line, nudge.deal, draft, reach, conversation, why),
+        );
         sent += 1;
       } catch (error) {
         failed += 1;
@@ -215,7 +232,69 @@ export class Nudges {
         if (draft) await store.drop(userId, draft.id).catch(() => undefined);
       }
     }
+    // Открытые сделки важнее: прошлые клиенты — на оставшиеся места.
+    const past = await this.pastCustomers(
+      store,
+      userId,
+      timeZone,
+      Math.min(WINBACK_PER_DAY, NUDGES_PER_DAY - sent - failed),
+    ).catch((error: unknown) => {
+      console.error(`[skills] прошлые клиенты не собраны: ${errorName(error)}`);
+      return { sent: 0, failed: 0 };
+    });
+    return { sent: sent + past.sent, failed: failed + past.failed };
+  }
+
+  /** «Давно не был» и «после услуги — другая»: до трёх, каждому — своё сообщение с кнопками. */
+  private async pastCustomers(store: NudgeStore, userId: string, timeZone: string, places: number) {
+    let [sent, failed] = [0, 0];
+    const winback = this.deps.winback?.();
+    if (!winback || places <= 0) return { sent, failed };
+    const settings = await winback.settings(userId);
+    if (!settings.enabled) return { sent, failed };
+    const now = this.now();
+    for (const item of pickWinbacks(await winback.people(userId), settings, now)) {
+      if (sent + failed >= places) break;
+      const { person } = item;
+      const to: Recipient = {
+        userId,
+        agentId: person.agentId,
+        conversationId: person.conversationId,
+        customerContact: person.contact,
+      };
+      let draft: NudgeDraft | null = null;
+      try {
+        const conversation = await this.conversation(to);
+        if (!conversation || this.busyWith(conversation)) continue;
+        const reach = await this.reach(to, conversation);
+        if (SILENT.has(reach)) continue;
+        // Клиент страницы без телефона: написать некуда.
+        if (reach === 'web' && chatLinks(person.contact, '').length === 0) continue;
+        const text = winbackText(item, timeZone, await this.languageOf(userId, item));
+        draft = await store.proposeWinback(userId, item, text);
+        const line = escapeHtml(person.name ?? 'Клиент');
+        const why = winbackWhy(item, timeZone, now);
+        await this.deps.send(userId, this.message(line, to, draft, reach, conversation, why));
+        sent += 1;
+      } catch (error) {
+        failed += 1;
+        console.error(`[skills] прошлый клиент не предложен: ${errorName(error)}`);
+        if (draft) await store.drop(userId, draft.id).catch(() => undefined);
+      }
+    }
     return { sent, failed };
+  }
+
+  /** Разговор ведёт сам владелец. */
+  private busyWith = (conversation: BotConversation) =>
+    humanReplying(conversation, new Date(this.now()));
+
+  private async languageOf(userId: string, { person }: Winback): Promise<Language> {
+    const turns =
+      (await this.deps.deals()?.turns(userId, person.conversationId, NUDGE_TURNS)) ?? [];
+    const agent = await this.deps.agentOf(userId, person.agentId);
+    const said = turns.filter(({ role }) => role === 'customer').at(-1)?.text;
+    return followupLanguage(said ?? '', agent?.language ?? 'ru');
   }
 
   private async write(
@@ -278,13 +357,15 @@ export class Nudges {
     const text = await this.write(userId, nudge, { last: null }, today);
     await store.replaceDebt(userId, deal.id);
     const draft = await store.propose(userId, { deal, reason: 'debt', text, sum: sumKey(debt) });
-    return this.message(deal, draft, reach, conversation, null);
+    return this.message(dealLine(deal), deal, draft, reach, conversation, null);
   }
 
   // ─── Сообщение владельцу ────────────────────────────────────────────────────
 
+  /** `line` — кто и о чём, уже экранировано. */
   private message(
-    deal: Deal,
+    line: string,
+    to: Recipient,
     { id, text }: Pick<NudgeDraft, 'id' | 'text'>,
     reach: string,
     conversation: BotConversation | null,
@@ -297,7 +378,7 @@ export class Nudges {
     const chat = /^tgb:(\d{1,20})$/u.exec(conversation?.visitorId ?? '')?.[1];
     const byHand = reach !== 'can_send';
     const html = [
-      `<b>${dealLine(deal)}</b>${why ? `\n${escapeHtml(why)}` : ''}`,
+      `<b>${line}</b>${why ? `\n${escapeHtml(why)}` : ''}`,
       `<code>${escapeHtml(text)}</code>`,
       ...(byHand
         ? [
@@ -316,24 +397,27 @@ export class Nudges {
       : this.deps.link('/sales');
     const later = act('l', 'Не сейчас');
     const buttons: CommandButton[][] = byHand
-      ? [...byHandButtons(deal.customerContact, text), [act('w', '✅ Написал'), later]]
+      ? [...byHandButtons(to.customerContact, text), [act('w', '✅ Написал'), later]]
       : [[act('s', '✉️ Отправить'), act('e', '✏️ Исправить')], [later]];
     return { html, buttons: [...buttons, open].filter((row) => row.length > 0) };
   }
 
-  private async conversation(deal: Deal): Promise<BotConversation | null> {
-    if (!deal.conversationId || !deal.agentId) return null;
-    const found = await this.deps.solutions()?.getConversation(deal.agentId, deal.conversationId);
-    return found?.ownerId === deal.userId ? found : null;
+  private async conversation(to: Recipient): Promise<BotConversation | null> {
+    if (!to.conversationId || !to.agentId) return null;
+    const found = await this.deps.solutions()?.getConversation(to.agentId, to.conversationId);
+    return found?.ownerId === to.userId ? found : null;
   }
 
   /** `can_send` или почему нельзя. */
-  private async reach(deal: Deal, conversation: BotConversation | null): Promise<string> {
+  private async reach(
+    { agentId }: Recipient,
+    conversation: BotConversation | null,
+  ): Promise<string> {
     if (!conversation) return 'no_conversation';
     if (conversation.followupsOptOutAt) return 'stopped';
     const channel = channelOf(conversation.visitorId);
     if (!channel) return 'web';
-    return this.deps.customers(channel, deal.agentId!, conversation.visitorId, '', { check: true });
+    return this.deps.customers(channel, agentId!, conversation.visitorId, '', { check: true });
   }
 
   // ─── Решение владельца ──────────────────────────────────────────────────────
@@ -344,7 +428,7 @@ export class Nudges {
     const deals = this.deps.deals();
     if (!store || !deals || !this.deps.enabledFor(userId)) return null;
     const draft = await store.waiting(userId, id);
-    if (!draft?.dealId) return plain(GONE);
+    if (!draft || (!draft.dealId && !isWinback(draft.reason))) return plain(GONE);
     if (action === 's') return this.deliver(userId, draft, draft.text);
     if (action === 'e') {
       return {
@@ -355,11 +439,13 @@ export class Nudges {
     }
     if (action === 'l') {
       if (!(await store.decide(userId, id, 'declined'))) return plain(GONE);
+      if (!draft.dealId) return plain('Хорошо, месяц об этом клиенте не напоминаю.');
       await deals.snooze(userId, draft.dealId, new Date(this.now() + SNOOZE_DAYS * DAY));
       return plain('Хорошо, напомню через неделю.');
     }
     if (action === 'w') {
       if (!(await store.decide(userId, id, 'done'))) return plain(GONE);
+      if (!draft.dealId) return plain('✅ Отмечено. Месяц об этом клиенте не напоминаю.');
       await this.started(userId, draft.dealId);
       return plain('✅ Отмечено. Три дня об этом клиенте не напоминаю.');
     }
@@ -390,12 +476,21 @@ export class Nudges {
     const store = this.deps.nudges()!;
     const journal = this.deps.journal();
     const deal = draft.dealId ? await this.deps.deals()!.get(userId, draft.dealId) : null;
-    const conversation = deal ? await this.conversation(deal) : null;
-    if (!journal || !deal || isClosed(deal.stage) || !conversation) {
+    const past: Recipient | null = isWinback(draft.reason)
+      ? {
+          userId,
+          agentId: draft.agentId,
+          conversationId: draft.conversationId,
+          customerContact: null,
+        }
+      : null;
+    const to = past ?? (deal && !isClosed(deal.stage) ? deal : null);
+    const conversation = to ? await this.conversation(to) : null;
+    if (!journal || !to || !conversation) {
       await store.decide(userId, draft.id, 'declined');
       return plain('Сделка уже закрыта или разговора больше нет. Клиенту ничего не ушло.');
     }
-    if (draft.reason === 'debt') {
+    if (draft.reason === 'debt' && deal) {
       const { timeZone } = await this.deps.calendarOf(userId);
       const debt = await this.deps.debts?.().of(userId, deal.id, dayOf(this.now(), timeZone));
       const asked = debt ? sumKey(debt) : null;
@@ -423,26 +518,21 @@ export class Nudges {
         ].filter((row) => row.length > 0),
       };
     }
-    const reach = await this.reach(deal, conversation);
+    const reach = await this.reach(to, conversation);
     if (SILENT.has(reach)) {
       await store.decide(userId, draft.id, 'declined');
       return plain('Клиент просил не писать или закрыл чат. Ничего не отправляю.');
     }
     if (reach !== 'can_send') {
-      return this.message(deal, { id: draft.id, text }, reach, conversation, null);
+      const line = deal ? dealLine(deal) : 'Прошлый клиент';
+      return this.message(line, to, { id: draft.id, text }, reach, conversation, null);
     }
     if (!(await this.deps.allowed(userId))) {
       return plain('Действия этого месяца закончились. Скопируйте текст и отправьте сами.');
     }
     if (!(await store.decide(userId, draft.id, 'running', text))) return plain(GONE);
     const result = await this.deps
-      .customers(
-        channelOf(conversation.visitorId)!,
-        deal.agentId!,
-        conversation.visitorId,
-        text,
-        {},
-      )
+      .customers(channelOf(conversation.visitorId)!, to.agentId!, conversation.visitorId, text, {})
       .catch(() => 'error');
     const status = result === 'sent' ? 'done' : NOT_SENT.has(result) ? 'failed' : 'unknown';
     await journal.settleAction(
@@ -467,7 +557,7 @@ export class Nudges {
       status: 'complete',
       createdAt: new Date(this.now()).toISOString(),
     });
-    await this.started(userId, deal.id);
+    if (deal) await this.started(userId, deal.id);
     return plain('✅ Отправлено.');
   }
 

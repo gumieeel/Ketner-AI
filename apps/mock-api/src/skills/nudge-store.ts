@@ -9,6 +9,7 @@ import type { SqlRunner } from '../code/postgres-driver.js';
 import type { DealStore } from './deal-store.js';
 import type { Deal } from './deals.js';
 import { NUDGE_EVERY_DAYS, type NudgeFacts, type NudgeReason } from './nudge.js';
+import type { Winback, WinbackReason } from './winback.js';
 
 type Row = Record<string, unknown>;
 const DAY = 24 * 60 * 60_000;
@@ -19,8 +20,10 @@ const IGNORED_MAX = 3;
 export interface NudgeDraft {
   id: string;
   dealId: string | null;
+  agentId: string | null;
+  conversationId: string | null;
   text: string;
-  reason: NudgeReason;
+  reason: NudgeReason | WinbackReason;
   /** О какой сумме напоминание об оплате: «45000 KZT». */
   sum: string | null;
   createdAt: string;
@@ -35,13 +38,16 @@ export type NudgeCandidate = NudgeFacts & { visitorId: string | null };
 
 const WAITING = `user_id = $1 AND origin = 'skill' AND action = 'message.send'
   AND status = 'waiting_owner' AND decided_at IS NULL AND decision_until > $2::timestamptz`;
+const DRAFT = 'id, deal_id, agent_id, conversation_id, details, created_at';
 const toDraft = (row: Row): NudgeDraft => {
   const details = row.details as { text?: unknown; why?: unknown; sum?: unknown };
   return {
     id: String(row.id),
     dealId: (row.deal_id as string | null) ?? null,
+    agentId: (row.agent_id as string | null) ?? null,
+    conversationId: (row.conversation_id as string | null) ?? null,
     text: String(details.text ?? ''),
-    reason: details.why as NudgeReason,
+    reason: details.why as NudgeDraft['reason'],
     sum: typeof details.sum === 'string' ? details.sum : null,
     createdAt: new Date(row.created_at as string).toISOString(),
   };
@@ -179,7 +185,7 @@ export class NudgeStore {
        SELECT $3, $1, d.agent_id, d.conversation_id, d.id, 'skill', 'message.send', 'waiting_owner',
               $5::text::jsonb, $6::timestamptz, $2::timestamptz, $2::timestamptz
          FROM deals d WHERE d.id = $4 AND d.user_id = $1
-       RETURNING id, deal_id, details, created_at`,
+       RETURNING ${DRAFT}`,
       [
         userId,
         this.at(),
@@ -195,6 +201,38 @@ export class NudgeStore {
       ],
     );
     if (!row) throw new Error('сделки уже нет');
+    return toDraft(row);
+  }
+
+  /** Предложение прошлому клиенту (winback.ts): сделки у него может и не быть. */
+  async proposeWinback(
+    userId: string,
+    { person, visit, reason }: Pick<Winback, 'person' | 'visit' | 'reason'>,
+    text: string,
+  ): Promise<NudgeDraft> {
+    const [row] = await this.sql.query<Row>(
+      `INSERT INTO ai_actions (id, user_id, agent_id, conversation_id, origin, action, status,
+         details, decision_until, created_at, updated_at)
+       SELECT $3, $1, c.solution_id, c.id, 'skill', 'message.send', 'waiting_owner',
+              $5::text::jsonb, $6::timestamptz, $2::timestamptz, $2::timestamptz
+         FROM bot_conversations c WHERE c.id = $4 AND c.user_id = $1
+       RETURNING ${DRAFT}`,
+      [
+        userId,
+        this.at(),
+        `ac${newDraftId().slice(2)}`,
+        person.conversationId,
+        JSON.stringify({
+          text,
+          why: reason,
+          ...(person.name ? { to: person.name } : {}),
+          // Владелец удалит запись — сотрётся и этот текст (builder/worker/store.ts).
+          ...(visit.booking ? { booking: visit.booking } : {}),
+        }),
+        this.at(NUDGE_TTL_MS),
+      ],
+    );
+    if (!row) throw new Error('разговора уже нет');
     return toDraft(row);
   }
 
@@ -232,7 +270,7 @@ export class NudgeStore {
   /** Ждёт ли ещё решения; чужое, решённое или старое — `null`. */
   async waiting(userId: string, id: string): Promise<NudgeDraft | null> {
     const [row] = await this.sql.query<Row>(
-      `SELECT id, deal_id, details, created_at FROM ai_actions WHERE id = $3 AND ${WAITING}`,
+      `SELECT ${DRAFT} FROM ai_actions WHERE id = $3 AND ${WAITING}`,
       [userId, this.at(), id],
     );
     return row ? toDraft(row) : null;
@@ -249,7 +287,7 @@ export class NudgeStore {
 
   async byPrompt(userId: string, messageId: number): Promise<NudgeDraft | 'decided' | null> {
     const [row] = await this.sql.query<Row>(
-      `SELECT id, deal_id, details, created_at,
+      `SELECT ${DRAFT},
               (status = 'waiting_owner' AND decided_at IS NULL
                 AND decision_until > $2::timestamptz) AS open
          FROM ai_actions
