@@ -1,0 +1,256 @@
+/**
+ * Сделки и настройки бизнеса в Postgres (docs/SKILLS_V4.md, 2.1 и 7; таблицы 0033). Владелец — в
+ * каждом запросе. Откуда берутся события — `deal-events.ts`, что из них следует — `deals.ts`.
+ */
+
+import type { SqlRunner } from '../code/postgres-driver.js';
+import { dealEvents } from './deal-events.js';
+import { contactKey, type Deal, type DealEvent } from './deals.js';
+
+type Row = Record<string, unknown>;
+const time = (value: unknown) =>
+  value === null || value === undefined ? null : new Date(value as string).toISOString();
+
+/** Колонка, поле сделки и тип параметра. */
+const FIELDS = [
+  ['id', 'id', 'text'],
+  ['user_id', 'userId', 'text'],
+  ['source', 'source', 'text'],
+  ['source_key', 'sourceKey', 'text'],
+  ['created_at', 'createdAt', 'timestamptz'],
+  // Дальше — то, что правка может изменить.
+  ['agent_id', 'agentId', 'text'],
+  ['conversation_id', 'conversationId', 'text'],
+  ['title', 'title', 'text'],
+  ['customer_name', 'customerName', 'text'],
+  ['customer_contact', 'customerContact', 'text'],
+  ['contact_key', 'contactKey', 'text'],
+  ['stage', 'stage', 'text'],
+  ['stage_by', 'stageBy', 'text'],
+  ['stage_at', 'stageAt', 'timestamptz'],
+  ['reached', 'reached', 'text::jsonb'],
+  ['amount', 'amount', 'numeric'],
+  ['currency', 'currency', 'text'],
+  ['owner_fields', 'ownerFields', 'text::text[]'],
+  ['next_step', 'nextStep', 'text'],
+  ['next_step_on', 'nextStepOn', 'date'],
+  ['lost_reason', 'lostReason', 'text'],
+  ['read_until', 'readUntil', 'timestamptz'],
+  ['snoozed_until', 'snoozedUntil', 'timestamptz'],
+  ['crm', 'crm', 'text'],
+  ['crm_ref', 'crmRef', 'text'],
+  ['updated_at', 'updatedAt', 'timestamptz'],
+  ['closed_at', 'closedAt', 'timestamptz'],
+] as const satisfies ReadonlyArray<readonly [string, keyof Deal, string]>;
+const EDITABLE = FIELDS.slice(5);
+
+/** День — строкой: драйвер превратил бы его в полночь по часам сервера. */
+const SELECT = [
+  ...FIELDS.map(([column, , type]) =>
+    type === 'date' ? `to_char(${column}, 'YYYY-MM-DD') AS ${column}` : column,
+  ),
+  'version',
+].join(', ');
+
+const param = (deal: Deal, field: keyof Deal): unknown => {
+  const value = deal[field];
+  if (field === 'ownerFields') return `{${deal.ownerFields.join(',')}}`;
+  return field === 'reached' ? JSON.stringify(value) : value;
+};
+
+function toDeal(row: Row): Deal {
+  const entries = FIELDS.map(([column, field, type]) => {
+    const value = row[column] ?? null;
+    if (type === 'timestamptz') return [field, time(value)];
+    return [field, type === 'numeric' && value !== null ? Number(value) : value];
+  });
+  return { ...Object.fromEntries(entries), version: Number(row.version) } as Deal;
+}
+
+/** Список для `IN`: драйверы передают массивы по-разному, JSON — одинаково. */
+const list = (items: ReadonlyArray<string | null>) =>
+  JSON.stringify([...new Set(items.filter((item) => item !== null))]);
+const inList = (index: number) => `IN (SELECT jsonb_array_elements_text($${index}::text::jsonb))`;
+
+/** Сколько хранятся имя и контакт клиента в закрытой сделке. */
+export const CONTACT_KEEP_MONTHS = 12;
+/** Столько дней без движения — «не ответил». */
+export const SILENT_DAYS = 30;
+
+export interface SalesAccount {
+  userId: string;
+  /** До какого времени события уже разложены; `null` — ещё ни разу. */
+  syncedUntil: string | null;
+}
+
+export class DealStore {
+  constructor(
+    private readonly sql: SqlRunner,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  private at(): string {
+    return new Date(this.now()).toISOString();
+  }
+
+  /** Владелец включил или выключил «Продажи». */
+  async enableSales(userId: string, enabled: boolean): Promise<void> {
+    await this.sql.query(
+      `INSERT INTO business_profiles (user_id, settings)
+       VALUES ($1, jsonb_build_object('sales', jsonb_build_object('enabled', $2::boolean)))
+       ON CONFLICT (user_id) DO UPDATE
+          SET settings = business_profiles.settings || jsonb_build_object('sales',
+                COALESCE(business_profiles.settings -> 'sales', '{}'::jsonb)
+                || jsonb_build_object('enabled', $2::boolean)),
+              updated_at = $3::timestamptz`,
+      [userId, enabled, this.at()],
+    );
+  }
+
+  async salesEnabled(userId: string): Promise<boolean> {
+    const [row] = await this.sql.query<Row>(
+      `SELECT settings #>> '{sales,enabled}' AS enabled FROM business_profiles WHERE user_id = $1`,
+      [userId],
+    );
+    return row?.enabled === 'true';
+  }
+
+  /** У кого «Продажи» включены; давно не обойдённые — первыми. */
+  async salesAccounts(limit: number): Promise<SalesAccount[]> {
+    const rows = await this.sql.query<Row>(
+      `SELECT user_id, synced_until FROM business_profiles
+        WHERE settings #>> '{sales,enabled}' = 'true'
+        ORDER BY synced_until NULLS FIRST LIMIT $1`,
+      [limit],
+    );
+    return rows.map((row) => ({
+      userId: String(row.user_id),
+      syncedUntil: time(row.synced_until),
+    }));
+  }
+
+  /** Всё до этого времени разложено. Назад отметка не едет: второй сервер мог уйти вперёд. */
+  async synced(userId: string, until: string): Promise<void> {
+    await this.sql.query(
+      `UPDATE business_profiles SET synced_until = GREATEST(synced_until, $2::timestamptz)
+        WHERE user_id = $1`,
+      [userId, until],
+    );
+  }
+
+  async get(userId: string, id: string): Promise<Deal | null> {
+    const [row] = await this.sql.query<Row>(
+      `SELECT ${SELECT} FROM deals WHERE id = $2 AND user_id = $1`,
+      [userId, id],
+    );
+    return row ? toDeal(row) : null;
+  }
+
+  /** Что случилось с `from` по `to` (deal-events.ts). */
+  events(userId: string, from: string, to: string): Promise<DealEvent[]> {
+    return dealEvents(this.sql, userId, from, to);
+  }
+
+  /** Сделки тех же разговоров и ключей, что у событий; у писем — и сделки с того же адреса. */
+  async related(
+    userId: string,
+    events: ReadonlyArray<Pick<DealEvent, 'kind' | 'conversationId' | 'sourceKey' | 'contact'>>,
+  ): Promise<Deal[]> {
+    const rows = await this.sql.query<Row>(
+      `SELECT ${SELECT} FROM deals
+        WHERE user_id = $1
+          AND (conversation_id ${inList(2)} OR source_key ${inList(3)}
+            OR (source = 'mail' AND contact_key ${inList(4)}))
+        ORDER BY created_at, id`,
+      [
+        userId,
+        list(events.map((event) => event.conversationId)),
+        list(events.map((event) => event.sourceKey)),
+        list(events.map((event) => (event.kind === 'letter' ? contactKey(event.contact) : null))),
+      ],
+    );
+    return rows.map(toDeal);
+  }
+
+  /** `false` — такая сделка уже есть: тот же ключ или открытая в этом разговоре. */
+  async create(deal: Deal): Promise<boolean> {
+    const rows = await this.sql.query(
+      `INSERT INTO deals (${FIELDS.map(([column]) => column).join(', ')})
+       VALUES (${FIELDS.map(([, , type], index) => `$${index + 1}::${type}`).join(', ')})
+       ON CONFLICT DO NOTHING RETURNING id`,
+      FIELDS.map(([, field]) => param(deal, field)),
+    );
+    return rows.length > 0;
+  }
+
+  /** `false` — сделку тем временем изменили или удалили: решать нужно заново. */
+  async save(deal: Deal): Promise<boolean> {
+    const next = { ...deal, updatedAt: this.at() };
+    const rows = await this.sql.query(
+      `UPDATE deals SET ${EDITABLE.map(
+        ([column, , type], index) => `${column} = $${index + 4}::${type}`,
+      ).join(', ')}, version = version + 1
+        WHERE id = $1 AND user_id = $2 AND version = $3
+        RETURNING id`,
+      [deal.id, deal.userId, deal.version, ...EDITABLE.map(([, field]) => param(next, field))],
+    );
+    return rows.length > 0;
+  }
+
+  /**
+   * Заявка с формы продолжилась в чате (номер подтвердил мессенджер, scenarios/conversations.ts):
+   * сделка переезжает в этот разговор, если открытой там ещё нет.
+   */
+  async joinChats(userId: string, from: string, to: string): Promise<void> {
+    await this.sql.query(
+      `UPDATE deals d SET conversation_id = r.conversation_id, version = d.version + 1,
+              updated_at = $4::timestamptz
+         FROM (SELECT DISTINCT ON (conversation_id) conversation_id, event_key FROM scenario_runs
+                WHERE user_id = $1 AND event_key LIKE 'form:%' AND conversation_id IS NOT NULL
+                  AND updated_at >= $2::timestamptz AND updated_at <= $3::timestamptz
+                ORDER BY conversation_id, created_at DESC) r
+        WHERE d.user_id = $1 AND d.source_key = r.event_key
+          AND d.conversation_id IS NULL AND d.closed_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM deals o
+                           WHERE o.conversation_id = r.conversation_id AND o.closed_at IS NULL)`,
+      [userId, from, to, this.at()],
+    );
+  }
+
+  /**
+   * 30 дней тишины после разговора или цены — «не ответил». Новую заявку и договорённость так не
+   * закрываем: там молчит не клиент. Дата следующего шага и «не сейчас» тишину продлевают.
+   */
+  async closeSilent(userId: string): Promise<number> {
+    const rows = await this.sql.query(
+      `UPDATE deals d SET stage = 'lost', stage_by = 'code', stage_at = $2::timestamptz,
+              closed_at = $2::timestamptz, updated_at = $2::timestamptz, lost_reason = 'no_reply',
+              reached = d.reached || jsonb_build_object('lost', $4::text), version = d.version + 1
+        WHERE d.user_id = $1 AND d.stage IN ('talking', 'offered')
+          AND GREATEST(d.stage_at, d.updated_at, d.snoozed_until, d.next_step_on::timestamptz,
+                (SELECT c.updated_at FROM bot_conversations c WHERE c.id = d.conversation_id))
+              < $2::timestamptz - make_interval(days => $3)
+        RETURNING d.id`,
+      [userId, this.at(), SILENT_DAYS, this.at()],
+    );
+    return rows.length;
+  }
+
+  /**
+   * Через 12 месяцев после закрытия стираем всё, что говорит о человеке: имя, контакт, слова в
+   * названии и следующем шаге, связь с разговором. Этапы и сумма остаются для отчётов.
+   */
+  async purge(): Promise<number> {
+    const rows = await this.sql.query(
+      `UPDATE deals SET customer_name = NULL, customer_contact = NULL, contact_key = NULL,
+              title = 'Закрытая сделка', next_step = NULL, next_step_on = NULL,
+              conversation_id = NULL, version = version + 1, updated_at = $1::timestamptz
+        WHERE closed_at < $1::timestamptz - make_interval(months => $2)
+          AND (customer_name IS NOT NULL OR customer_contact IS NOT NULL
+            OR conversation_id IS NOT NULL OR title <> 'Закрытая сделка')
+        RETURNING id`,
+      [this.at(), CONTACT_KEEP_MONTHS],
+    );
+    return rows.length;
+  }
+}

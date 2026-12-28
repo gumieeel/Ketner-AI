@@ -26,6 +26,7 @@ import { config } from '../config.js';
 import { BookingConnectionStore } from '../booking-systems/store.js';
 import { VisitStore } from '../booking-systems/visit-store.js';
 import { FactStore } from '../knowledge/facts.js';
+import { DealStore } from '../skills/deal-store.js';
 import { FormHookStore } from '../scenarios/form-hooks.js';
 import { ScenarioStore } from '../scenarios/store.js';
 import { MemoryMailStore, PostgresMailStore, type MailStore } from '../mail/mail-store.js';
@@ -125,6 +126,8 @@ export interface DiscoveryStores {
   formHooks?: FormHookStore;
   /** «Что знает агент» — таблица 0030. Только в Postgres. */
   facts?: FactStore;
+  /** Сделки и настройки бизнеса — таблицы 0033. Только в Postgres. */
+  deals?: DealStore;
   /** Подключения к системам записи бизнеса — таблица 0032. Только в Postgres. */
   bookingConnections?: BookingConnectionStore;
   /** Записи агента в этих системах — таблица 0032. Только в Postgres. */
@@ -161,6 +164,7 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
     scenarios: new ScenarioStore(runner),
     formHooks: new FormHookStore(runner),
     facts: new FactStore(runner),
+    deals: new DealStore(runner),
     n8nDeliveries: new PostgresDeliveryJournal(runner, N8N_DELIVERY, transaction),
     ...(transaction
       ? {
