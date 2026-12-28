@@ -4232,9 +4232,10 @@ export const en: Record<TranslationKey, string> = {
   'documents.link.close': 'Close the link',
   'documents.files': 'Documents to answer from',
   'documents.files.lead':
-    'Upload a price list, rules or a contract and ask the Ketner bot: “What do our rules say about refunds?” It answers and shows the place in the document. Customers do not see these documents.',
+    'Upload a price list, rules or a contract and ask the Ketner bot: “What do our rules say about refunds?” It answers and shows the place in the document. Your agents answer customers only from the documents you tick.',
   'documents.files.add': 'Upload a document',
   'documents.files.added': 'added {day}',
+  'documents.files.open': 'Answer customers from it',
   'documents.files.note.added': 'Done. You can ask the bot now.',
   'documents.files.note.duplicate': 'This document is already here.',
   'documents.files.note.partial': 'Done, but pages that are images could not be read.',

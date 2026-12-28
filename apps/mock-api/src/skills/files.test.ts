@@ -3,6 +3,7 @@ import test from 'node:test';
 import { buildMaterial } from '../builder/tools/materials.js';
 import { runMigrations } from '../db/migrate.js';
 import { MIGRATIONS } from '../db/migration-list.js';
+import { customerFiles } from './customer-files.js';
 import { asksDocument } from './document-kinds.js';
 import { filesSchema } from './file-answer.js';
 import { FileCommands, asksFiles } from './file-commands.js';
@@ -165,7 +166,16 @@ test('хранилище: повтор, пределы, чужое не видн
   const { id, forCustomers } = (await store.list('u-a'))[0]!;
   assert.equal(forCustomers, false);
   assert.equal(await store.remove('u-b', id), false);
-  for (let at = 1; at < FILES_MAX; at += 1) await store.add('u-a', built(`Текст ${at}`));
+  await store.add('u-a', built('Закупка стрижки 2 000'));
+  assert.deepEqual(await store.texts('u-a', { forCustomers: true }), []);
+  assert.equal(await store.setForCustomers('u-b', id, true), null);
+  assert.equal((await store.setForCustomers('u-a', id, true))?.forCustomers, true);
+  const shown = await store.texts('u-a', { forCustomers: true });
+  assert.deepEqual(
+    shown.map(({ sections }) => sections[0]?.text),
+    ['Стрижка 5 000'],
+  );
+  for (let at = 2; at < FILES_MAX; at += 1) await store.add('u-a', built(`Текст ${at}`));
   assert.equal((await store.add('u-a', built('Ещё один'))).status, 'full');
   assert.equal(await store.remove('u-a', id), true);
   assert.equal((await store.add('u-a', built('Ещё один'))).status, 'created');
@@ -173,4 +183,31 @@ test('хранилище: повтор, пределы, чужое не видн
   for (let at = 0; at < 5; at += 1) await store.add('u-c', built(`${at}${'я'.repeat(199_000)}`));
   assert.equal((await store.add('u-c', built('ж'.repeat(10_000)))).status, 'full');
   assert.equal((await store.list('u-c')).length, 5);
+});
+
+test('клиентам: только открытые документы, закрытый аккаунт и сбой базы — молча без них', async () => {
+  let names: string[] = [];
+  let broken = false;
+  const of = customerFiles({
+    enabledFor: (userId) => userId === 'u-a',
+    store: () => ({
+      openNames: async () => names,
+      texts: async (_userId, { forCustomers = false } = {}) => {
+        assert.equal(forCustomers, true);
+        if (broken) throw new Error('нет базы');
+        return [file('Регламент.docx', RULES)];
+      },
+    }),
+  });
+  assert.equal(await of('u-a'), null);
+  names = ['Регламент.docx'];
+  assert.equal(await of('u-b'), null);
+  const files = (await of('u-a'))!;
+  assert.match(
+    (await files.search('возврат возможен?'))[0]!,
+    /^\[Регламент\.docx\] Возврат товара/,
+  );
+  assert.deepEqual(await files.search('привет'), []);
+  broken = true;
+  assert.deepEqual(await files.search('возврат'), []);
 });

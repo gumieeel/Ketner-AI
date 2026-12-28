@@ -809,3 +809,31 @@ test('личный чат: правила по-английски и до нас
     buildBotInstructions(config, bot),
   );
 });
+
+test('документы для клиентов: найденное — в промпте и в поиске; без документов промпт прежний', async () => {
+  const plain = setup([answer('Ок.')]);
+  await plain.runtime.answer(input());
+  const before = plain.calls[0]!.messages[0]!.content as string;
+  assert.doesNotMatch(before, /документах владельца/);
+
+  const env = setup([
+    () => ({ content: '', toolCalls: [toolCall('knowledge_search', '{"query":"гарантия"}')] }),
+    answer('Гарантия — год.'),
+  ]);
+  const asked: string[] = [];
+  const files = {
+    names: ['Правила «<b>» .docx'],
+    ready: ['[Правила] Самовывоз бесплатный.'],
+    search: async (query: string) => {
+      asked.push(query);
+      return ['[Правила] Гарантия — 1 год.'];
+    },
+  };
+  await env.runtime.answer(input({ files }));
+  const system = env.calls[0]!.messages[0]!.content as string;
+  assert.match(system, /Самовывоз бесплатный/);
+  assert.match(system, /документах владельца: «Правила b \.docx»/);
+  assert.deepEqual(asked, ['гарантия']);
+  const tool = env.calls[1]!.messages.at(-1);
+  assert.ok(tool?.role === 'tool' && tool.content.includes('Гарантия — 1 год'));
+});

@@ -68,6 +68,14 @@ test('документы бизнеса по HTTP: загрузка, повто�
   assert.equal(JSON.stringify(list.body).includes('14 дней'), false);
   assert.equal((list.body.files as unknown[]).length, 1);
   assert.deepEqual((await call('u-b', 'GET')).body.files, []);
+  const open = { forCustomers: true };
+  assert.equal((await call('u-b', 'PATCH', `/${id}`, open)).status, 404);
+  assert.equal((await call('u-a', 'PATCH', `/${id}`, { forCustomers: 'да' })).status, 400);
+  assert.deepEqual(await store.openNames('u-a'), []);
+  const opened = await call('u-a', 'PATCH', `/${id}`, open);
+  assert.equal((opened.body.file as { forCustomers: boolean }).forCustomers, true);
+  assert.deepEqual(await store.openNames('u-a'), ['Регламент.docx']);
+  assert.deepEqual(await store.openNames('u-b'), []);
   assert.equal((await call('u-b', 'DELETE', `/${id}`)).status, 404);
   assert.equal((await call('u-a', 'DELETE', `/${id}`)).status, 200);
 
