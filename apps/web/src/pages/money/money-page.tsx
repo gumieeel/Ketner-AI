@@ -18,6 +18,7 @@ import { dayName, money, selectClass, today } from '@/pages/sales/format';
 import { ExportCard } from '@/pages/sales/export-card';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
 import { EntryWindow } from './entry-window';
+import { PapersCard } from './papers-card';
 
 const PERIODS = ['week', 'month', 'last_month', 'year', 'last_year'] as const;
 /** Месяцы до прошлого, `2026-11`: столько отдельных строк в списке. */
@@ -217,6 +218,8 @@ function Money() {
               ) : null}
             </>
           )}
+
+          <PapersCard onSpent={() => void load(period)} />
 
           <label className="mt-8 flex max-w-xs flex-col gap-1.5">
             <span className="text-[13px] font-medium text-text">{t('money.currency')}</span>

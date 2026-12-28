@@ -207,6 +207,11 @@ export function acceptsMaterialBody(method: string, path: string): boolean {
   return method === 'POST' && MATERIAL_ROUTE.test(path);
 }
 
+/** Документ из кабинета: до пяти страниц по 1024 px (routes/papers.ts). */
+const PAPER_BODY_LIMIT = '6mb';
+export const acceptsPaperBody = (method: string, path: string): boolean =>
+  method === 'POST' && path === '/api/papers';
+
 const defaultDeps: AppDeps = {
   store: conversationStore,
   userStore,
@@ -354,12 +359,15 @@ export function createApp(overrides: Partial<AppDeps> = {}): Express {
   const largeJson = express.json({ limit: LARGE_BODY_LIMIT, verify: keepRawBody });
   const defaultJson = express.json({ limit: DEFAULT_BODY_LIMIT, verify: keepRawBody });
   const materialJson = express.json({ limit: MATERIAL_BODY_LIMIT });
+  const paperJson = express.json({ limit: PAPER_BODY_LIMIT });
   app.use((request, response, next) =>
     (acceptsLargeBody(request.method, request.path)
       ? largeJson
       : acceptsMaterialBody(request.method, request.path)
         ? materialJson
-        : defaultJson)(request, response, next),
+        : acceptsPaperBody(request.method, request.path)
+          ? paperJson
+          : defaultJson)(request, response, next),
   );
   app.use(express.urlencoded({ extended: true, limit: DEFAULT_BODY_LIMIT }));
 

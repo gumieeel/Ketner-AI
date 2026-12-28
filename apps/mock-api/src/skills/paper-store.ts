@@ -59,12 +59,26 @@ export type PaperInput = PaperFields & {
   pdf: boolean;
 };
 
+/** Документ для списка в кабинете. */
+export interface ListedPaper extends Paper {
+  /** Чья это сделка — словами. */
+  deal: string | null;
+  /** По документу есть запись о расходе. */
+  recorded: boolean;
+}
+export const PAPER_LIST = 50;
+
+const ENTRY = `EXISTS (SELECT 1 FROM ledger_entries e WHERE e.user_id = incoming_documents.user_id
+  AND e.document_id = incoming_documents.id AND e.voided_at IS NULL)`;
+
 export interface PaperChange {
   status?: PaperStatus;
   /** Сумма от владельца: сомнений в ней больше нет. */
   amount?: { value: number; currency: string };
   dealId?: string;
 }
+
+export type PaperFill = Omit<PaperFields, 'items' | 'unsure'>;
 
 export class PaperStore {
   constructor(
@@ -127,8 +141,7 @@ export class PaperStore {
     return this.one(
       `id <> $2 AND amount = $3::numeric AND currency = $4 AND doc_date = $5::date
          AND ($6::text IS NULL OR doc_number IS NULL OR doc_number = $6)
-         AND EXISTS (SELECT 1 FROM ledger_entries e WHERE e.user_id = $1
-                      AND e.document_id = incoming_documents.id AND e.voided_at IS NULL)`,
+         AND ${ENTRY}`,
       [userId, paper.id, paper.amount, paper.currency, paper.docDate, paper.number],
     );
   }
@@ -142,15 +155,60 @@ export class PaperStore {
     return row ? toPaper(row) : null;
   }
 
+  /** Последние документы, без убранных; с `id` — один, какой бы он ни был. */
+  async list(userId: string, id?: string): Promise<ListedPaper[]> {
+    const rows = await this.sql.query<Row>(
+      `SELECT ${COLUMNS}, ${ENTRY} AS recorded,
+          (SELECT concat_ws(' — ', customer_name, title) FROM deals
+            WHERE deals.id = deal_id AND deals.user_id = $1) AS deal
+         FROM incoming_documents WHERE user_id = $1
+          AND CASE WHEN $2::text IS NULL THEN status <> 'dismissed' ELSE id = $2 END
+        ORDER BY created_at DESC, id LIMIT ${PAPER_LIST}`,
+      [userId, id ?? null],
+    );
+    return rows.map((row) => ({
+      ...toPaper(row),
+      deal: text(row.deal) || null,
+      recorded: row.recorded === true,
+    }));
+  }
+
+  /**
+   * Поля, которые владелец сверил с листом: сомнений больше нет. По документу уже есть запись — не
+   * меняем (`false`): иначе документ и деньги разошлись бы.
+   */
+  async fill(userId: string, id: string, fields: PaperFill): Promise<boolean> {
+    const rows = await this.sql.query(
+      `UPDATE incoming_documents SET kind = $3, counterparty = $4, doc_number = $5,
+          doc_date = $6::date, due_on = $7::date, amount = $8::numeric, currency = $9,
+          details = details || jsonb_build_object('unsure', '[]'::jsonb, 'category', $10::text),
+          updated_at = $11::timestamptz
+        WHERE user_id = $1 AND id = $2 AND NOT ${ENTRY} RETURNING id`,
+      [
+        userId,
+        id,
+        fields.kind,
+        fields.counterparty,
+        fields.number,
+        fields.docDate,
+        fields.dueOn,
+        fields.amount,
+        fields.amount === null ? null : fields.currency,
+        fields.category,
+        this.at(),
+      ],
+    );
+    return rows.length > 0;
+  }
+
   /** Срок оплаты завтра или сегодня, расхода нет, об этом сроке ещё не напоминали. */
   async due(limit: number): Promise<Paper[]> {
     const rows = await this.sql.query<Row>(
-      `SELECT ${COLUMNS} FROM incoming_documents d
+      `SELECT ${COLUMNS} FROM incoming_documents
         WHERE status <> 'dismissed' AND details ->> 'reminded' IS DISTINCT FROM due_on::text
           AND due_on BETWEEN $1::timestamptz::date - 1 AND $1::timestamptz::date + 2
           AND created_at < $1::timestamptz - interval '12 hours'
-          AND NOT EXISTS (SELECT 1 FROM ledger_entries e WHERE e.user_id = d.user_id
-                           AND e.document_id = d.id AND e.voided_at IS NULL)
+          AND NOT ${ENTRY}
         ORDER BY due_on, id LIMIT $2`,
       [this.at(), limit],
     );
