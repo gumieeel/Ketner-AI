@@ -246,6 +246,8 @@ npm run eval:discovery -- --configs luna-low --out <папка>
 - узнать у клиента: `npm run eval:ask`; оценивает код, судьи нет; прогонять при
   правке `scenarios/ask.ts`. Шаг «решить» — тот же скрипт с `--set decide`, при правке
   `scenarios/decide.ts`;
+- чтение сделки: `npm run eval:deals`; оценивает код, судьи нет; прогонять при правке
+  `skills/deal-reader.ts`. Порог: этап 90%, выдуманных сумм 0;
 - ИИ учится на правках: `npm run eval:learn`; оценивает код, судьи нет; прогонять при
   правке `knowledge/learn.ts`. Половина набора — то, что запоминать нельзя;
 - поручения владельца: `npm run eval:commands`; оценивает код, судьи нет; прогонять

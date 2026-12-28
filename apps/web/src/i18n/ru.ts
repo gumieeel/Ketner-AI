@@ -1047,6 +1047,7 @@ export const ru = {
   'admin.health.spend.canary': 'Канарейка',
   'admin.health.spend.mail': 'Почта',
   'admin.health.spend.scenarios': 'Сценарии и поручения',
+  'admin.health.spend.skills': 'Умения: продажи',
   'admin.health.spend.setup': 'Настройка и проверка агентов',
   'admin.health.spend.chat': 'Чат аккаунтов',
   'admin.health.spend.other': 'Остальное: код, картинки, проверка ответов',

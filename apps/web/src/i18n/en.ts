@@ -1049,6 +1049,7 @@ export const en: Record<TranslationKey, string> = {
   'admin.health.spend.canary': 'Canary',
   'admin.health.spend.mail': 'Mail',
   'admin.health.spend.scenarios': 'Scenarios and owner commands',
+  'admin.health.spend.skills': 'Skills: sales',
   'admin.health.spend.setup': 'Agent setup and checks',
   'admin.health.spend.chat': 'Account chat',
   'admin.health.spend.other': 'Other: code, images, answer reviews',

@@ -5,7 +5,10 @@
 
 import type { SqlRunner } from '../code/postgres-driver.js';
 import { dealEvents } from './deal-events.js';
-import { contactKey, type Deal, type DealEvent } from './deals.js';
+import { contactKey, type Deal, type DealEvent, type DealStage } from './deals.js';
+import { CURRENCIES, DEFAULT_CURRENCY, type Currency } from './money.js';
+import type { AskTurn } from '../scenarios/ask.js';
+import { newDraftId } from '../builder/draft-mode.js';
 
 type Row = Record<string, unknown>;
 const time = (value: unknown) =>
@@ -83,6 +86,19 @@ export interface SalesAccount {
   syncedUntil: string | null;
 }
 
+/** Разговор, который затих и ещё не прочитан. */
+export interface QuietChat {
+  id: string;
+  agentId: string;
+  visitorId: string;
+  /** Последнее сообщение и последнее от клиента. */
+  lastAt: string;
+  askedAt: string;
+  /** Сколько знаков написал клиент. */
+  said: number;
+  dealId: string | null;
+}
+
 export class DealStore {
   constructor(
     private readonly sql: SqlRunner,
@@ -113,6 +129,15 @@ export class DealStore {
       [userId],
     );
     return row?.enabled === 'true';
+  }
+
+  /** Валюта бизнеса из настроек. */
+  async currency(userId: string): Promise<Currency> {
+    const [row] = await this.sql.query<Row>(
+      `SELECT settings ->> 'currency' AS currency FROM business_profiles WHERE user_id = $1`,
+      [userId],
+    );
+    return CURRENCIES.find((code) => code === row?.currency) ?? DEFAULT_CURRENCY;
   }
 
   /** У кого «Продажи» включены; давно не обойдённые — первыми. */
@@ -170,6 +195,100 @@ export class DealStore {
       ],
     );
     return rows.map(toDeal);
+  }
+
+  /**
+   * Затихшие разговоры, где после прошлого чтения что-то написали. Не читаем, где владелец сказал
+   * «не сделка» и где сделка закрыта позже последних слов клиента.
+   */
+  async quietChats(
+    userId: string,
+    since: string,
+    quiet: string,
+    limit: number,
+  ): Promise<QuietChat[]> {
+    const rows = await this.sql.query<Row>(
+      `SELECT c.id, c.solution_id, c.visitor_id, m.last_at, m.asked_at, m.said,
+              (SELECT d.id FROM deals d WHERE d.conversation_id = c.id AND d.closed_at IS NULL)
+              AS deal_id
+         FROM bot_conversations c
+         CROSS JOIN LATERAL (
+           SELECT max(created_at) AS last_at,
+                  max(created_at) FILTER (WHERE role = 'user') AS asked_at,
+                  sum(char_length(content)) FILTER (WHERE role = 'user') AS said
+             FROM bot_messages WHERE conversation_id = c.id) m
+        WHERE c.user_id = $1 AND c.updated_at > $2::timestamptz AND c.updated_at <= $3::timestamptz
+          AND c.solution_id IN (SELECT id FROM solutions WHERE user_id = $1)
+          AND m.asked_at IS NOT NULL AND m.last_at <= $3::timestamptz
+          AND NOT EXISTS (
+            SELECT 1 FROM deals d WHERE d.conversation_id = c.id
+               AND (d.read_until >= m.last_at OR d.lost_reason = 'not_a_deal'
+                 OR d.closed_at >= m.asked_at))
+        ORDER BY c.updated_at LIMIT $4`,
+      [userId, since, quiet, limit],
+    );
+    return rows.map((row) => ({
+      id: String(row.id),
+      agentId: String(row.solution_id),
+      visitorId: String(row.visitor_id),
+      lastAt: time(row.last_at)!,
+      askedAt: time(row.asked_at)!,
+      said: Number(row.said),
+      dealId: row.deal_id === null ? null : String(row.deal_id),
+    }));
+  }
+
+  /** Последние реплики разговора по порядку. */
+  async turns(userId: string, conversationId: string, limit: number): Promise<AskTurn[]> {
+    const rows = await this.sql.query<Row>(
+      `SELECT role, content FROM (
+         SELECT role, content, created_at FROM bot_messages
+          WHERE conversation_id = $2 AND user_id = $1 AND status = 'complete'
+          ORDER BY created_at DESC LIMIT $3) last
+        ORDER BY created_at`,
+      [userId, conversationId, limit],
+    );
+    return rows.map((row) => ({
+      role: row.role === 'user' ? 'customer' : 'business',
+      text: String(row.content),
+    }));
+  }
+
+  /** Открытая сделка разговора; `closed` — закрыта уже после этих слов клиента, новую не начинаем. */
+  async ofChat(
+    userId: string,
+    conversationId: string,
+    askedAt: string,
+  ): Promise<Deal | 'closed' | null> {
+    const deals = await this.related(userId, [
+      { kind: 'message', conversationId, sourceKey: null, contact: null },
+    ]);
+    const open = deals.find((deal) => deal.closedAt === null);
+    if (open) return open;
+    const over = deals.some(
+      (deal) =>
+        deal.lostReason === 'not_a_deal' || Date.parse(deal.closedAt!) >= Date.parse(askedAt),
+    );
+    return over ? 'closed' : null;
+  }
+
+  /** Строка журнала «что сделал ИИ»: завёл сделку или сдвинул этап. */
+  async log(deal: Deal, { from }: { from: DealStage | null }): Promise<void> {
+    await this.sql.query(
+      `INSERT INTO ai_actions (id, user_id, agent_id, conversation_id, deal_id, origin, action,
+         status, details, created_at, updated_at)
+       SELECT $1, $2, d.agent_id, d.conversation_id, d.id, 'skill', $4, 'done', $5::text::jsonb,
+              $6::timestamptz, $6::timestamptz
+         FROM deals d WHERE d.id = $3 AND d.user_id = $2`,
+      [
+        `ac${newDraftId().slice(2)}`,
+        deal.userId,
+        deal.id,
+        from === null ? 'deal.create' : 'deal.move',
+        JSON.stringify({ title: deal.title, name: deal.customerName, from, to: deal.stage }),
+        this.at(),
+      ],
+    );
   }
 
   /** `false` — такая сделка уже есть: тот же ключ или открытая в этом разговоре. */

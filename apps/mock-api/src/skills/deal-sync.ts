@@ -126,7 +126,10 @@ export class DealSync {
 
 let timer: NodeJS.Timeout | null = null;
 
-export function startSkillsSweep(sync: Pick<DealSync, 'sweep'>, intervalMs = SKILLS_SWEEP_MS) {
+export function startSkillsSweep(
+  sync: { sweep: () => Promise<unknown> },
+  intervalMs = SKILLS_SWEEP_MS,
+) {
   if (timer) return;
   timer = setInterval(() => {
     sync.sweep().catch((error: unknown) => {

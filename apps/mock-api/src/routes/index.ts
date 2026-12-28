@@ -146,6 +146,8 @@ import { actionAllowance, activeScenarioLimit, monthlyActionLimit } from '../sce
 import { createScenarioRuntime, startScenarioSweep } from '../scenarios/runtime.js';
 import { scenariosEnabledFor, scenariosMode } from '../scenarios/switch.js';
 import { DealSync, startSkillsSweep } from '../skills/deal-sync.js';
+import { isToolConfig } from '../builder/types.js';
+import { DealReading } from '../skills/deal-reading.js';
 import { skillsEnabledFor } from '../skills/switch.js';
 import { createTelegramBusinessRouter } from './telegram-business.js';
 import { notifyBrokenChannel } from '../telegram-channel/notices.js';
@@ -1510,7 +1512,33 @@ export function createApiRouter(deps: ApiDeps): Router {
     store: () => platformStores()?.deals ?? null,
     enabledFor: skillsEnabledFor,
   });
-  startSkillsSweep(deals);
+  // Чего код не видит — читает дешёвая модель, когда разговор затих.
+  const dealReading = new DealReading({
+    store: () => platformStores()?.deals ?? null,
+    claims: () => platformStores()?.counters ?? null,
+    gateway: builderRuntime.gateway,
+    callerOf: builderRuntime.caller,
+    enabledFor: skillsEnabledFor,
+    agentOf: async (userId, agentId) => {
+      const builder = platformStores()?.builder;
+      const agent = await builder?.getSolution(userId, agentId);
+      if (!builder || !agent) return null;
+      const number = agent.activeVersion ?? agent.currentVersion;
+      const config = (await builder.getVersion(userId, agentId, number))?.config;
+      return {
+        purpose: config && !isToolConfig(config) ? config.purpose : agent.name,
+        language: await customerLanguage(userId, agentId),
+      };
+    },
+    timeZoneOf: async (userId, agentId) =>
+      bookingTimeZone(await platformStores()?.builder.getSolution(userId, agentId)),
+  });
+  startSkillsSweep({
+    sweep: async () => {
+      await deals.sweep();
+      await dealReading.sweep();
+    },
+  });
   conversations = new ScenarioConversations({
     store: scenarios.store,
     runner: scenarios.runner,
