@@ -1533,10 +1533,11 @@ export class PostgresBookingStore implements BookingStore {
           `WITH ${forgetEvents(`VALUES ('booking:' || $2::text), ('visit:' || $2::text), ('missed:' || $2::text)`)}`,
           [userId, id],
         );
-        // Сообщение «вы не пришли» по команде владельца: имя и текст тоже о клиенте.
+        // «Вы не пришли», «Как всё прошло?», «Давно не виделись»: имя и текст тоже о клиенте.
         await tx.query(
-          `UPDATE ai_actions SET details = '{}'::jsonb, updated_at = now()
-            WHERE user_id = $1 AND origin = 'command' AND details->>'booking' = $2`,
+          `UPDATE ai_actions SET details = '{}'::jsonb, updated_at = now(),
+                  status = CASE WHEN status = 'waiting_owner' THEN 'expired' ELSE status END
+            WHERE user_id = $1 AND origin IN ('command', 'skill') AND details->>'booking' = $2`,
           [userId, id],
         );
         await tx.query(`DELETE FROM agent_bookings WHERE id = $1 AND user_id = $2`, [id, userId]);

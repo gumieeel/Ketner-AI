@@ -28,6 +28,7 @@
     "eval:deals": "tsx src/scripts/eval-deals.ts",
     "eval:nudge": "tsx src/scripts/eval-nudge.ts",
     "eval:ledger": "tsx src/scripts/eval-ledger.ts",
+    "eval:stock": "tsx src/scripts/eval-stock.ts",
     "eval:papers": "tsx src/scripts/eval-papers.ts",
     "eval:offer": "tsx src/scripts/eval-offer.ts",
     "eval:files": "tsx src/scripts/eval-files.ts",

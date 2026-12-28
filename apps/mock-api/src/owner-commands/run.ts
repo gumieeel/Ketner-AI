@@ -34,6 +34,8 @@ import type { SkillCommand } from '../skills/skill-parse.js';
 import { PERIODS, type OwnerCommand, type Period } from './parse.js';
 import { routeCommand, type RoutedCommand } from './route.js';
 import type { Reviews } from '../skills/reviews.js';
+import type { StockCommands } from '../skills/stock-commands.js';
+import type { SalesSummary } from '../skills/sales-totals.js';
 import type { VisitMessages } from './visit-messages.js';
 import type { VisitMarks } from './visits.js';
 import { discountIn, discountText, type DiscountRule } from '../builder/discount-limit.js';
@@ -68,8 +70,8 @@ interface Understood {
 /** Расслышанное поручение: ждёт «да», потому что в голосе «пятнадцать» и «пятьдесят» путаются. */
 interface PendingVoice {
   userId: string;
-  /** Только деньги и сделки: у остального свои кнопки. */
-  found: Extract<RoutedCommand, { by: 'ledger' | 'deals' }>;
+  /** Только деньги, сделки и остатки: у остального свои кнопки. */
+  found: Extract<RoutedCommand, { by: 'ledger' | 'deals' | 'stock' }>;
   /** Номер сообщения: двойное нажатие не запишет деньги дважды. */
   key: string;
 }
@@ -137,6 +139,10 @@ export interface OwnerCommandsDeps {
   debts?: () => Pick<DebtCommands, 'open' | 'list' | 'button'>;
   /** «Как всё прошло?» после визита (skills/reviews.ts). */
   reviews?: () => Pick<Reviews, 'open' | 'propose' | 'button'>;
+  /** Остатки (skills/stock-commands.ts). */
+  stock?: () => Pick<StockCommands, 'open' | 'items' | 'run' | 'planned' | 'button'>;
+  /** «Итоги продаж» (skills/sales-totals.ts). */
+  sales?: () => Pick<SalesSummary, 'open' | 'show'>;
   /** Голос в текст (ai/speech.ts). */
   speech?: Speech;
   siteUrl: () => string;
@@ -271,7 +277,7 @@ export class OwnerCommands {
           buttons: [[{ text: '⏸ На паузу', callback_data: `cm:p:${paused.id}` }]],
         });
       }
-    } else if (found.by === 'ledger' || found.by === 'deals') {
+    } else if (found.by === 'ledger' || found.by === 'deals' || found.by === 'stock') {
       const plan = await this.planned(userId, found, agents);
       if (plan) {
         const token = this.heard.keep({ userId, found, key });
@@ -280,7 +286,7 @@ export class OwnerCommands {
           buttons: [
             [
               {
-                text: found.by === 'ledger' ? '✅ Записать' : '✅ Выполнить',
+                text: found.by === 'deals' ? '✅ Выполнить' : '✅ Записать',
                 callback_data: `cm:v:y:${token}`,
               },
               { text: 'Не то', callback_data: `cm:v:n:${token}` },
@@ -315,6 +321,12 @@ export class OwnerCommands {
         (part): part is string => Boolean(part),
       );
       return `${title}\n${rest.map((part) => safe(part, 160)).join(' · ')}`;
+    }
+    if (found.by === 'stock') {
+      const plan = await this.deps.stock!().planned(userId, found.command);
+      const money =
+        found.money && (await this.planned(userId, { by: 'ledger', command: found.money }, agents));
+      return plan && [plan, ...(money ? [money.split('\n').slice(1).join('\n')] : [])].join('\n');
     }
     if (found.command.do !== 'entries') return null;
     const today = this.today(userId, agents);
@@ -365,6 +377,8 @@ export class OwnerCommands {
       files: this.deps.files?.().open(userId) ?? false,
       debts: this.deps.debts?.().open(userId) ?? false,
       reviews: this.deps.reviews?.().open(userId) ?? false,
+      sales: this.deps.sales?.().open(userId) ?? false,
+      stock: this.deps.stock?.().open(userId) ? () => this.deps.stock!().items(userId) : null,
     });
     for (const code of [...found.failed, ...(found.ok ? [] : [found.code])]) {
       console.warn(`[commands] поручение не разобрано (${code})`);
@@ -399,8 +413,29 @@ export class OwnerCommands {
                 ? await this.deps.debts!().list(userId, found.words, this.today(userId, agents))
                 : found.by === 'reviews'
                   ? await this.deps.reviews!().propose(userId)
-                  : await this.run(userId, found.command, saved, agents);
+                  : found.by === 'sales'
+                    ? await this.deps.sales!().show(userId, found.period)
+                    : found.by === 'stock'
+                      ? await this.goods(userId, found, this.today(userId, agents), key, source)
+                      : await this.run(userId, found.command, saved, agents);
     return reply ?? this.menu(CANNOT, userId);
+  }
+
+  /** Остатки, а если в той же фразе названа оплата — и деньги: одним ответом. */
+  private async goods(
+    userId: string,
+    { command, money }: Extract<RoutedCommand, { by: 'stock' }>,
+    today: string,
+    key: string | null,
+    source: 'text' | 'voice',
+  ): Promise<CommandReply | null> {
+    const moved = await this.deps.stock!().run(userId, command, key);
+    const paid = money && (await this.deps.ledger!().run(userId, money, today, key, source));
+    if (!moved || !paid) return moved ?? paid;
+    return {
+      html: `${moved.html}\n\n${paid.html}`,
+      buttons: [...moved.buttons, ...paid.buttons],
+    };
   }
 
   /** Вопрос с `ask` ушёл владельцу под этим номером. */
@@ -458,6 +493,8 @@ export class OwnerCommands {
       return (await this.deps.debts?.().button(userId, [value, ...rest], today)) ?? null;
     }
     if (action === 'h') return (await this.deps.reviews?.().button(userId, value)) ?? null;
+    if (action === 'j') return (await this.deps.stock?.().button(userId, [value, ...rest])) ?? null;
+    if (action === 't') return (await this.deps.sales?.().show(userId, value)) ?? null;
     if (action === 'v') return this.confirmed(userId, value, rest[0] ?? '');
     if (action === 'g') {
       return (await this.deps.nudges?.().button(userId, [value, ...rest])) ?? null;
@@ -544,6 +581,7 @@ export class OwnerCommands {
     const deals = userId !== undefined && this.deps.deals?.().open(userId);
     const ledger = userId !== undefined && this.deps.ledger?.().open(userId);
     const offers = userId !== undefined && this.deps.offers?.().open(userId);
+    const stock = userId !== undefined && this.deps.stock?.().open(userId);
     return {
       html: [
         escapeHtml(lead),
@@ -553,8 +591,9 @@ export class OwnerCommands {
             ? '\n• «Сделай КП для Марата»\n• «Выстави счёт Марату»\n• «Скидка до 10% от 50 000»'
             : '') +
           (ledger
-            ? '\n• «Потратил 15 000 на материалы»\n• «Сколько заработали за неделю?»\n• «Кто мне должен?»'
-            : ''),
+            ? '\n• «Потратил 15 000 на материалы»\n• «Сколько заработали за неделю?»\n• «Кто мне должен?»\n• «Итоги продаж за месяц»'
+            : '') +
+          (stock ? '\n• «Пришло 20 шампуней»\n• «Что осталось?»' : ''),
       ].join('\n\n'),
       buttons: [
         [

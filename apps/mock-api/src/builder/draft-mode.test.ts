@@ -615,3 +615,23 @@ test('ответ на «Как всё прошло?»: правила агент
     assert.equal(owner[0]!.html.includes(link), visit.first);
   }
 });
+
+test('«не пишите» запоминается и в обычном боте, и когда отвечает владелец', async () => {
+  const { service, store } = await setup();
+  const send = async (content: string, conversationId?: string) => {
+    const sent = await service.send('lisa-shop', {
+      visitorId: VISITOR,
+      content,
+      ...(conversationId ? { conversationId } : {}),
+    });
+    assert.ok(sent.ok);
+    return (await store.getConversation('bot-1', sent.conversationId))!;
+  };
+  const talk = await send('Сколько стоит стрижка?');
+  assert.ok(!talk.followupsOptOutAt);
+  assert.ok((await send('Спасибо, больше не пишите', talk.id)).followupsOptOutAt);
+
+  const other = await send('А завтра работаете?');
+  assert.ok((await service.takeOver(OWNER.userId, 'bot-1', other.id)).ok);
+  assert.ok((await send('Стоп', other.id)).followupsOptOutAt);
+});

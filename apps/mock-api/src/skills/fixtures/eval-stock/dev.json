@@ -1,0 +1,512 @@
+[
+  {
+    "id": "came-estel",
+    "message": "Пришло 20 шампуней Эстель",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 1,
+          "what": "in",
+          "quantity": 20
+        }
+      ]
+    }
+  },
+  {
+    "id": "sold-kapous",
+    "message": "продали 3 капуса",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 2,
+          "what": "sold",
+          "quantity": 3
+        }
+      ]
+    }
+  },
+  {
+    "id": "sold-unnamed",
+    "message": "Продали 3",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": null,
+          "what": "sold",
+          "quantity": 3
+        }
+      ]
+    }
+  },
+  {
+    "id": "left-dye",
+    "message": "чёрной краски осталось 5",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 3,
+          "what": "left",
+          "quantity": 5
+        }
+      ]
+    }
+  },
+  {
+    "id": "which-shampoo",
+    "message": "пришло 12 шампуней",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": null,
+          "what": "in",
+          "quantity": 12,
+          "name": "шампун"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gone-gloves",
+    "message": "Перчатки закончились",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 4,
+          "what": "left",
+          "quantity": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "used-oil",
+    "message": "израсходовали 300 мл массажного масла",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 6,
+          "what": "used",
+          "quantity": 300,
+          "unit": "ml"
+        }
+      ]
+    }
+  },
+  {
+    "id": "coffee-grams",
+    "message": "ушло 500 г кофе",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 5,
+          "what": "used",
+          "quantity": 500,
+          "unit": "g"
+        }
+      ]
+    }
+  },
+  {
+    "id": "tile-came",
+    "message": "привезли 14 квадратов белой плитки",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 7,
+          "what": "in",
+          "quantity": 14,
+          "unit": "m2"
+        }
+      ]
+    }
+  },
+  {
+    "id": "new-item",
+    "message": "Пришло 30 полотенец",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": null,
+          "what": "in",
+          "quantity": 30,
+          "name": "полотен"
+        }
+      ]
+    }
+  },
+  {
+    "id": "other-volume",
+    "message": "Привезли 6 шампуней Estel 250 мл",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": null,
+          "what": "in",
+          "quantity": 6,
+          "name": "шампун"
+        }
+      ]
+    }
+  },
+  {
+    "id": "two-lines",
+    "message": "Пришло 10 масок и 5 чёрных красок",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 8,
+          "what": "in",
+          "quantity": 10
+        },
+        {
+          "item": 3,
+          "what": "in",
+          "quantity": 5
+        }
+      ]
+    }
+  },
+  {
+    "id": "mixed",
+    "message": "продали 2 маски, а перчаток осталось 4 упаковки",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 8,
+          "what": "sold",
+          "quantity": 2
+        },
+        {
+          "item": 4,
+          "what": "left",
+          "quantity": 4,
+          "unit": "pack"
+        }
+      ]
+    }
+  },
+  {
+    "id": "word-two",
+    "message": "Продали два шампуня Estel",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 1,
+          "what": "sold",
+          "quantity": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "lost-mask",
+    "message": "списали 2 маски, вышел срок",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 8,
+          "what": "lost",
+          "quantity": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "broken",
+    "message": "Разбили одно массажное масло, списываем",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 6,
+          "what": "lost",
+          "quantity": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "sold-sum",
+    "message": "Продали 3 шампуня Estel за 9 000",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 1,
+          "what": "sold",
+          "quantity": 3
+        }
+      ],
+      "money": true
+    }
+  },
+  {
+    "id": "bought-sum",
+    "message": "Купил 10 масок для волос за 25 000",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 8,
+          "what": "in",
+          "quantity": 10
+        }
+      ],
+      "money": true
+    }
+  },
+  {
+    "id": "coffee-half",
+    "message": "кофе осталось 1,5 кг",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 5,
+          "what": "left",
+          "quantity": 1.5,
+          "unit": "kg"
+        }
+      ]
+    }
+  },
+  {
+    "id": "en-received",
+    "message": "Received 15 hair masks",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 8,
+          "what": "in",
+          "quantity": 15
+        }
+      ]
+    }
+  },
+  {
+    "id": "kk-came",
+    "message": "20 маска келді",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 8,
+          "what": "in",
+          "quantity": 20
+        }
+      ]
+    }
+  },
+  {
+    "id": "return",
+    "message": "клиент вернул 1 шампунь Kapous, положили обратно на склад",
+    "expect": {
+      "do": "moves",
+      "moves": [
+        {
+          "item": 2,
+          "what": "in",
+          "quantity": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "all",
+    "message": "что осталось?",
+    "expect": {
+      "do": "balance",
+      "items": []
+    }
+  },
+  {
+    "id": "store",
+    "message": "Покажи остатки на складе",
+    "expect": {
+      "do": "balance",
+      "items": []
+    }
+  },
+  {
+    "id": "one",
+    "message": "Сколько осталось чёрной краски?",
+    "expect": {
+      "do": "balance",
+      "items": [3]
+    }
+  },
+  {
+    "id": "low",
+    "message": "что заканчивается?",
+    "expect": {
+      "do": "balance",
+      "items": []
+    }
+  },
+  {
+    "id": "warn-mask",
+    "message": "предупреди, когда масок меньше 4",
+    "expect": {
+      "do": "limit",
+      "item": 8,
+      "quantity": 4
+    }
+  },
+  {
+    "id": "warn-coffee",
+    "message": "предупреждай, если кофе останется меньше 2 кг",
+    "expect": {
+      "do": "limit",
+      "item": 5,
+      "quantity": 2,
+      "unit": "kg"
+    }
+  },
+  {
+    "id": "mute",
+    "message": "больше не предупреждай про перчатки",
+    "expect": {
+      "do": "limit",
+      "item": 4,
+      "quantity": null
+    }
+  },
+  {
+    "id": "money-came",
+    "message": "пришло 40 000 от Марата",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "clients",
+    "message": "Сегодня пришло 5 клиентов",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "windows",
+    "message": "осталось 2 окна на завтра",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "sofa",
+    "message": "Продал диван за 45 000",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "order",
+    "message": "Надо заказать 20 шампуней",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "debt",
+    "message": "Марату осталось заплатить 15 000",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "price",
+    "message": "шампунь Estel теперь стоит 4 500",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "deal",
+    "message": "Марат оплатил, продали ему ремонт за 450 000",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "noshow",
+    "message": "Кто не пришёл сегодня?",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "one-moved",
+    "message": "А кофе у нас ещё есть?",
+    "expect": {
+      "do": "balance",
+      "items": [5]
+    }
+  },
+  {
+    "id": "warn-moved",
+    "message": "скажи мне, когда плитки останется 10 метров",
+    "expect": {
+      "do": "limit",
+      "item": 7,
+      "quantity": 10
+    }
+  },
+  {
+    "id": "money-for-job",
+    "message": "Пришло от Марата 120 000 за ванную",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "money-file",
+    "message": "Пришли расходы за декабрь файлом",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "visit",
+    "message": "Марат сегодня пришёл",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "spent-ads",
+    "message": "На рекламу ушло 20 000",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "spent-dye",
+    "message": "Потратил 15 000 на краску",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "discount",
+    "message": "Скидка на плитку до 10%",
+    "expect": {
+      "do": "unknown"
+    }
+  }
+]

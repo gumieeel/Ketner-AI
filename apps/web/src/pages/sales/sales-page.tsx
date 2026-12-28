@@ -11,6 +11,8 @@ import { BuilderGate, Page } from '@/pages/solutions/shared';
 import { CrmCard } from './crm-card';
 import { ExportCard } from './export-card';
 import { ReviewsCard } from './reviews-card';
+import { TotalsCard } from './totals-card';
+import { WinbackCard } from './winback-card';
 import { DealWindow } from './deal-window';
 import { dayName, money, today } from './format';
 
@@ -206,7 +208,9 @@ function Sales() {
         </p>
       ) : null}
 
+      <TotalsCard board={board} />
       <CrmCard />
+      <WinbackCard digest={board.digest} />
       <ReviewsCard />
       <ExportCard what="deals" />
       <label className="mt-8 flex items-start gap-3">
@@ -301,7 +305,7 @@ export function SkillLinks() {
   if (!open) return null;
   return (
     <div className="mt-6 grid gap-3 sm:grid-cols-2">
-      {(['sales', 'money'] as const).map((skill) => (
+      {(['sales', 'money', 'stock'] as const).map((skill) => (
         <Link
           key={skill}
           to={`/${skill}`}

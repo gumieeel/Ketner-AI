@@ -3,6 +3,7 @@
  *
  *   GET  /api/exports/ledger.csv?period=month&lang=ru — деньги за период
  *   GET  /api/exports/deals.csv?lang=ru               — сделки
+ *   GET  /api/exports/stock.csv?lang=ru               — остатки
  *   GET  /api/exports/sheet                           — обновляются ли листы, когда и что мешает
  *   PUT  /api/exports/sheet {enabled}                 — включить (листы обновятся сразу) или выключить
  *   POST /api/exports/sheet                           — обновить сейчас
@@ -22,9 +23,17 @@ import { requireAuth } from '../middleware/auth.js';
 import { sendError } from '../middleware/errors.js';
 import { RateLimiter } from '../middleware/rate-limit.js';
 import type { DealStore } from '../skills/deal-store.js';
-import { EXPORT_ROWS, csvOf, dealsTable, fileName, ledgerTable } from '../skills/export.js';
+import {
+  EXPORT_ROWS,
+  csvOf,
+  dealsTable,
+  fileName,
+  ledgerTable,
+  stockTable,
+} from '../skills/export.js';
 import type { LedgerStore } from '../skills/ledger-store.js';
 import { dayOf, periodDays, readPeriod } from '../skills/ledger.js';
+import type { StockStore } from '../skills/stock-store.js';
 import type { SheetExport } from '../skills/sheet-export.js';
 
 export const FILES_PER_MINUTE = 20;
@@ -34,6 +43,7 @@ export interface ExportsRouterDeps {
   enabledFor: (userId: string) => boolean;
   ledger: () => Pick<LedgerStore, 'list'> | null;
   deals: () => Pick<DealStore, 'all'> | null;
+  stock: () => Pick<StockStore, 'items'> | null;
   sheet: Pick<SheetExport, 'view' | 'run' | 'save'>;
   timeZoneOf: (userId: string) => Promise<string>;
   now?: () => number;
@@ -50,7 +60,7 @@ export function createExportsRouter(deps: ExportsRouterDeps): Router {
       sendError(response, 503, 'feature_unavailable', 'Выгрузка пока недоступна.', {
         feature: 'skills',
       });
-    } else if (!deps.ledger() || !deps.deals()) {
+    } else if (!deps.ledger() || !deps.deals() || !deps.stock()) {
       sendError(response, 503, 'exports_unavailable', 'Выгрузка сейчас недоступна.');
     } else next();
   });
@@ -95,6 +105,15 @@ export function createExportsRouter(deps: ExportsRouterDeps): Router {
       const found = await deps.deals()!.all(userId, EXPORT_ROWS);
       const name = fileName('deals', dayOf(now(), timeZone));
       send(response, name, csvOf(dealsTable(found, timeZone), english(request)));
+    }),
+  );
+
+  router.get(
+    '/exports/stock.csv',
+    on(files, async (userId, request, response) => {
+      const name = fileName('stock', dayOf(now(), await deps.timeZoneOf(userId)));
+      const items = await deps.stock()!.items(userId);
+      send(response, name, csvOf(stockTable(items), english(request)));
     }),
   );
 
