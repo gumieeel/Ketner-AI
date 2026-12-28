@@ -91,6 +91,7 @@ test('документ и PDF по ссылке; служебного в отв�
     total: 121_500,
     currency: 'KZT',
     footer: 'Предложение действует до 27 января 2027 г.',
+    own: false,
   });
   await h.get(offer.link!);
   assert.deepEqual(h.state.seen, [offer.id]);

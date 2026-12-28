@@ -66,6 +66,7 @@ export function createSharedDocumentsRouter(deps: SharedDocumentsDeps): Router {
       total: offerTotal(printed.lines),
       currency: printed.currency,
       footer: printed.footer,
+      own: printed.own,
     });
     if (offer.viewedAt || request.user?.id === offer.userId) return;
     // Клиент уже получил ответ: сбой уведомления его не касается.

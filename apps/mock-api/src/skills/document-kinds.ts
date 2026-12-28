@@ -1,6 +1,6 @@
 /**
  * КП, счёт, акт (docs/SKILLS_V4.md, 4.2–4.3): чем они отличаются в боте, в PDF и по ссылке. Тексты
- * счёта и акта — стандартные; договора без шаблона владельца нет.
+ * счёта и акта — стандартные или владельца; договора без его шаблона нет.
  */
 
 import type { DealStage } from './deals.js';
@@ -63,6 +63,11 @@ export const DOCUMENTS: Record<OutgoingKind, DocumentKind> = {
   },
 };
 
+export const longDay = (day: string) =>
+  new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' }).format(
+    new Date(`${day}T00:00:00Z`),
+  );
+
 /** Что делают из готового документа одной кнопкой. */
 export const NEXT_DOCUMENT: Partial<Record<OutgoingKind, OutgoingKind>> = {
   offer: 'invoice',
@@ -89,13 +94,15 @@ const INVOICE = asking(
   '(?:сч[её]т|шот|invoice)(?![-\\p{L}])(?!\\s*[-–]?\\s*фактур)(?!\\s+в\\s+банк)',
 );
 const ACT = asking('(?:акт|act)(?!\\p{L})(?!\\s+сверк)');
+const CONTRACT = asking('(?:договор|контракт|келісімшарт|contract|agreement)(?!\\p{L})');
 
 /** Какой документ просят сделать; `null` — фраза о другом. */
-export function asksDocument(message: string): 'offer' | 'invoice' | 'act' | null {
+export function asksDocument(message: string): OutgoingKind | null {
   if (asksOffer(message)) return 'offer';
   if (/(?<!\p{L})напомн/iu.test(message)) return null;
   if (INVOICE.test(message)) return 'invoice';
-  return ACT.test(message) ? 'act' : null;
+  if (ACT.test(message)) return 'act';
+  return CONTRACT.test(message) ? 'contract' : null;
 }
 
 /** Есть ли в реквизитах, куда платить: длинный номер счёта, IBAN или карта. */

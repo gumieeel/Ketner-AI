@@ -4160,6 +4160,48 @@ export const en: Record<TranslationKey, string> = {
   'export.problem.missing':
     'The spreadsheet is deleted or in the trash. Restore it or create a new one.',
   'export.problem.other': 'The last update failed. Ketner will try again on its own.',
+  'documents.title': 'Documents',
+  'documents.closed': 'Documents are not available yet.',
+  'documents.lead':
+    'Your details and wording for quotes, invoices, acts and contracts. Ask the Ketner bot for the document itself: “Make a contract for John”.',
+  'documents.business': 'Your business',
+  'documents.business.name': 'Name',
+  'documents.business.details': 'Phone, address and bank details',
+  'documents.business.example': '+7 700 000-00-00\n1 Example St, Almaty\nTax ID, account number',
+  'documents.saved': 'Saved',
+  'documents.templates': 'Your own documents',
+  'documents.templates.lead':
+    'Paste your document once, and Ketner will fill in the customer, the items and the total. The rest of the wording stays as it is.',
+  'documents.own': 'your text',
+  'documents.standard': 'standard text',
+  'documents.none': 'not added yet',
+  'documents.add': 'Add your own',
+  'documents.change': 'Edit',
+  'documents.note':
+    'Ketner does not check contracts from a legal point of view: ask a lawyer about that.',
+  'documents.how':
+    'A blank form or a contract with a past customer will do. “Find fields” shows what changes in it — check every one.',
+  'documents.upload': 'Upload a file',
+  'documents.upload.hint':
+    'DOCX, PDF or TXT. Only the text is kept: tables, fonts and the logo are not.',
+  'documents.text': 'Document text',
+  'documents.find': 'Find fields',
+  'documents.find.nothing': 'Found nothing that changes. Insert the fields yourself.',
+  'documents.find.cut':
+    'The document is long: only the beginning was read. Insert the fields at the end yourself.',
+  'documents.found': 'What becomes a field',
+  'documents.undo': 'Undo',
+  'documents.insert': 'Insert a field into the text',
+  'documents.asked': 'The bot will ask you for: {fields}.',
+  'documents.custom':
+    'For your own field use double brackets: {{site address}}. The bot will ask what to put there.',
+  'documents.reset': 'Back to standard',
+  'documents.problem.type': 'Use a DOCX, PDF or TXT file.',
+  'documents.problem.scan': 'The file has no text, only an image. Paste the text yourself.',
+  'documents.problem.locked':
+    'The file is password-protected. Upload it without a password or paste the text.',
+  'documents.problem.open': 'Could not open the file. Paste the text yourself.',
+  'documents.problem.long': 'The document is too long: up to 60,000 characters.',
   'papers.title': 'Receipts and documents',
   'papers.lead':
     'Upload a photo or PDF: a receipt, invoice, waybill, act or contract. AI reads the amount and due date, you check them. We do not keep the file itself.',

@@ -250,6 +250,7 @@ test('PDF: собирается с казахскими буквами, длин
       lines,
       currency: 'KZT',
       footer: 'Предложение действует до 27 января 2027 г.',
+      own: false,
     });
   const pages = (file: Buffer) => file.toString('latin1').match(/\/Type \/Page\b/g)!.length;
   const short = await pdf([line(), line({ discount: 10 })]);
@@ -530,6 +531,7 @@ test('какой документ просят', () => {
       'Create an invoice for John',
     ],
     act: ['Сделай акт Марату', 'Подготовь акт выполненных работ для Асель', 'Нужен акт для Олега'],
+    contract: ['Сделай договор Марату', 'Нужен договор для Асель', 'Маратқа келісімшарт жаса'],
   };
   for (const [kind, list] of Object.entries(asked)) {
     for (const message of list) assert.equal(asksDocument(message), kind, message);
@@ -539,6 +541,8 @@ test('какой документ просят', () => {
     'Пришёл счёт от поставщика на 30 000',
     'Напомни выставить счёт Марату',
     'Не выставляй счёт',
+    'Марат подписал договор',
+    'Договорились с Маратом на 450 000',
     'Сделай счёт-фактуру Марату',
     'Сделай акт сверки',
     'Сделай рассылку по счетам',

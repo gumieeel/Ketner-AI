@@ -27,12 +27,14 @@ interface SharedDocument {
   total: number | null;
   currency: string;
   footer: string | null;
+  /** Текст бизнеса целиком: шапка и подписи в нём уже есть. */
+  own: boolean;
 }
 
 type State = 'loading' | 'missing' | 'failed' | SharedDocument;
 
 /**
- * КП по ссылке `/d/<секрет>` (docs/SKILLS_V4.md, 4.2): его открывает клиент бизнеса, без входа. Меню
+ * Документ по ссылке `/d/<секрет>` (docs/SKILLS_V4.md, 4.2): его открывает клиент бизнеса, без входа. Меню
  * сайта и ссылок внутрь Ketner нет. Документ на русском, поэтому и подписи — на русском.
  */
 export function DocumentPage() {
@@ -76,8 +78,8 @@ export function DocumentPage() {
         </div>
       ) : state === 'missing' ? (
         <Notice title="Ссылка больше не открывается">
-          Её отозвали, срок вышел или предложение сейчас правят. Попросите новую ссылку у того, кто
-          её прислал.
+          Её отозвали, срок вышел или документ сейчас правят. Попросите новую ссылку у того, кто её
+          прислал.
         </Notice>
       ) : state === 'failed' ? (
         <Notice title="Не получилось открыть">
@@ -114,7 +116,7 @@ function Offer({ offer, pdf }: { offer: SharedDocument; pdf: string }) {
   const sum = (value: number | null) => (value === null ? '—' : money(value, offer.currency, 'ru'));
   return (
     <article className="mx-auto flex max-w-2xl flex-col gap-6 rounded-2xl border border-stroke bg-surface p-5 md:p-10">
-      <header className="flex flex-col gap-4">
+      <header className={offer.own ? 'sr-only' : 'flex flex-col gap-4'}>
         <div>
           <p className="font-semibold break-words">{offer.business.name}</p>
           {offer.business.details ? (
