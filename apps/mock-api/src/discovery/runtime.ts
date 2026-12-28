@@ -23,6 +23,11 @@ import {
   type FollowupStore,
 } from '../telegram/followup-store.js';
 import { config } from '../config.js';
+import { BookingConnectionStore } from '../booking-systems/store.js';
+import { VisitStore } from '../booking-systems/visit-store.js';
+import { FactStore } from '../knowledge/facts.js';
+import { FormHookStore } from '../scenarios/form-hooks.js';
+import { ScenarioStore } from '../scenarios/store.js';
 import { MemoryMailStore, PostgresMailStore, type MailStore } from '../mail/mail-store.js';
 import { MemoryBudgetStore, PostgresBudgetStore, type BudgetStore } from './budget.js';
 import {
@@ -114,6 +119,16 @@ export interface DiscoveryStores {
   followups?: FollowupStore;
   /** Почтовые ящики владельцев и письма — таблицы 0028. */
   mail?: MailStore;
+  /** Сценарии, запуски и журнал действий — таблицы 0029. Только в Postgres (scenarios/store.ts). */
+  scenarios?: ScenarioStore;
+  /** Адреса для заявок с форм — таблица 0029. Только в Postgres. */
+  formHooks?: FormHookStore;
+  /** «Что знает агент» — таблица 0030. Только в Postgres. */
+  facts?: FactStore;
+  /** Подключения к системам записи бизнеса — таблица 0032. Только в Postgres. */
+  bookingConnections?: BookingConnectionStore;
+  /** Записи агента в этих системах — таблица 0032. Только в Postgres. */
+  visits?: VisitStore;
 }
 
 let databaseExpected = false;
@@ -143,10 +158,19 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
     businessChats: new PostgresBusinessChatStore(runner),
     followups: new PostgresFollowupStore(runner),
     mail: new PostgresMailStore(runner, config.betterAuthSecret),
+    scenarios: new ScenarioStore(runner),
+    formHooks: new FormHookStore(runner),
+    facts: new FactStore(runner),
     n8nDeliveries: new PostgresDeliveryJournal(runner, N8N_DELIVERY, transaction),
     ...(transaction
       ? {
           bookings: new PostgresBookingStore(runner, transaction),
+          bookingConnections: new BookingConnectionStore(
+            runner,
+            transaction,
+            config.betterAuthSecret,
+          ),
+          visits: new VisitStore(runner, transaction, config.betterAuthSecret),
           bookingJournal: new PostgresDeliveryJournal(runner, BOOKING_SYNC),
           reminderJournal: new PostgresDeliveryJournal(runner, BOOKING_REMIND),
         }

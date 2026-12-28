@@ -105,6 +105,7 @@ function booking(id: string, extra: Partial<Booking>): Booking {
     calendarSynced: false,
     reminderStatus: 'none',
     remindAt: null,
+    visitOutcome: null,
     createdAt: at(-30),
     updatedAt: at(-30),
     ...extra,

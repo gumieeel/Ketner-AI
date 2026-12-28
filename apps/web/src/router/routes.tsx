@@ -94,6 +94,23 @@ const appRoutes: RouteObject[] = [
         lazy: lazyPage(() => import('@/pages/inbox/inbox-page'), 'InboxPage'),
       },
       {
+        // Сценарии (docs/CORE_V3.md, раздел 8): что ИИ делает сам, проба, включение.
+        path: 'scenarios',
+        lazy: lazyPage(() => import('@/pages/scenarios/scenarios-page'), 'ScenariosPage'),
+      },
+      {
+        path: 'scenarios/new',
+        lazy: lazyPage(() => import('@/pages/scenarios/new-scenario-page'), 'NewScenarioPage'),
+      },
+      {
+        path: 'scenarios/journal',
+        lazy: lazyPage(() => import('@/pages/scenarios/journal-page'), 'JournalPage'),
+      },
+      {
+        path: 'scenarios/:scenarioId',
+        lazy: lazyPage(() => import('@/pages/scenarios/scenario-page'), 'ScenarioPage'),
+      },
+      {
         // Мастер решения (docs/BUILDER_V1.md): шаг 1 из анализа или галереи, шаг 2 — настройка бота.
         path: 'solutions/new',
         lazy: lazyPage(
@@ -104,6 +121,11 @@ const appRoutes: RouteObject[] = [
       {
         path: 'solutions/:solutionId',
         lazy: lazyPage(() => import('@/pages/solutions/solution-page'), 'SolutionPage'),
+      },
+      {
+        // «Что знает агент» (docs/CORE_V3.md, раздел 4).
+        path: 'solutions/:solutionId/knowledge',
+        lazy: lazyPage(() => import('@/pages/solutions/knowledge-page'), 'KnowledgePage'),
       },
       {
         path: 'solutions/:solutionId/connections',

@@ -157,7 +157,7 @@ test('рецензент — модель другой компании; лим�
   // Все компании списка уже среди авторов: проверка всё равно возможна.
   const everyone = pickReviewers(
     'free',
-    ['ketner-mini', 'nemotron-ultra', 'north-mini-code'],
+    ['ketner-mini', 'nemotron-super', 'nemotron-lightning'],
     modelRegistry,
   );
   assert.ok(everyone.length > 0);

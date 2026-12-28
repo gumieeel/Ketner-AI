@@ -128,6 +128,30 @@ test('удаление аккаунта: ни решений, ни разгов�
     `INSERT INTO telegram_business_chats (connection_id, chat_id)
      VALUES ('bc-owner', 9201), ('bc-other', 9202)`,
   );
+  await q(
+    `INSERT INTO business_facts (id, user_id, agent_id, kind, text, status, source)
+     VALUES ($1, $2, 'sol-a', 'fact', 'Стрижка — 5000', 'proposed', 'manual'),
+            ($3, $4, 'sol-z', 'fact', 'Стрижка — 5000', 'proposed', 'manual')`,
+    ['bf' + '0'.repeat(24), OWNER, 'bf' + '1'.repeat(24), OTHER],
+  );
+  // Altegio (0032): подключение агента и номер записи в нём — у обоих владельцев.
+  for (const [digit, user, solution, booking] of [
+    ['0', OWNER, 'sol-a', '0'],
+    ['1', OTHER, 'sol-z', '2'],
+  ] as const) {
+    const connection = 'bc' + digit.repeat(24);
+    await q(
+      `INSERT INTO booking_connections (id, user_id, solution_id, system, location_id, key_enc, status)
+       VALUES ($1, $2, $3, 'altegio', 760920, 'v1.a.b.c', 'connected')`,
+      [connection, user, solution],
+    );
+    await q(
+      `INSERT INTO booking_external
+         (booking_id, user_id, solution_id, connection_id, state, record_id, record_code_enc)
+       VALUES ($1, $2, $3, $4, 'created', 11, 'v1.a.b.c')`,
+      [bk(booking), user, solution, connection],
+    );
+  }
   const widgets = new DocStore<WidgetInstall>('widget_installs');
   await attachDocStoreSql(sql.runner, widgets);
   const seen = { origin: 'https://salon.example.kz', firstSeenAt: 'x', lastSeenAt: 'x' };
@@ -148,6 +172,9 @@ test('удаление аккаунта: ни решений, ни разгов�
     'bot_messages',
     'bot_leads',
     'agent_bookings',
+    'booking_connections',
+    'booking_external',
+    'business_facts',
     'bot_reply_drafts',
     'telegram_business_connections',
   ];
@@ -165,6 +192,9 @@ test('удаление аккаунта: ни решений, ни разгов�
   assert.match(dry.text, /сообщения диалогов \(bot_messages\): 2/);
   assert.match(dry.text, /заявки \(bot_leads\): 2/);
   assert.match(dry.text, /записи клиентов \(agent_bookings\): 2/);
+  assert.match(dry.text, /подключения к системам записи \(booking_connections\): 1/);
+  assert.match(dry.text, /номера записей в системах бизнеса \(booking_external\): 1/);
+  assert.match(dry.text, /факты и правила агентов \(business_facts\): 1/);
   assert.match(dry.text, /черновики ответов \(bot_reply_drafts\): 1/);
   assert.match(dry.text, /подключения Telegram Business \(telegram_business_connections[^)]*\): 1/);
   assert.match(dry.text, /отметки виджета на сайтах \(ketner_docs: widget_installs\): 1/);

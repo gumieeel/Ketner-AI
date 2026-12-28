@@ -76,6 +76,14 @@ export interface AmocrmConnections {
   refresh(connectionId: string): Promise<RefreshResult>;
   /** Access-токен и адрес аккаунта для прямых запросов Ketner (воронки, сверка). */
   access(connectionId: string): { accessToken: string; host: string } | null;
+  /**
+   * Действующий токен аккаунта для прямых запросов. n8n здесь не нужен: новая пара уже сохранена в
+   * Ketner, даже если n8n её не принял. `renew` — прежний токен amoCRM отклонила.
+   */
+  direct(
+    userId: string,
+    renew?: boolean,
+  ): Promise<{ accessToken: string; host: string } | 'disconnected' | 'reconnect' | 'unavailable'>;
   /** Суточный обход: обновить пары старше 30 дней. Возвращает, сколько обновлено. */
   refreshStale(): Promise<number>;
   disconnect(userId: string, connectionId: string): Promise<IntegrationConnection | undefined>;
@@ -108,8 +116,7 @@ export function createAmocrmConnections(deps: AmocrmConnectionsDeps): AmocrmConn
       !connection ||
       connection.provider !== 'amocrm' ||
       connection.status === 'disconnected' ||
-      !settings ||
-      !n8n
+      !settings
     ) {
       return 'unavailable';
     }
@@ -149,6 +156,8 @@ export function createAmocrmConnections(deps: AmocrmConnectionsDeps): AmocrmConn
       );
       return broken(connectionId, 'storage_failed');
     }
+    // n8n не настроен: шаблонов нет, а сценарии ходят в amoCRM сами.
+    if (!n8n) return 'refreshed';
     try {
       await n8n.updateCredential(
         connection.n8nCredentialId!,
@@ -267,6 +276,23 @@ export function createAmocrmConnections(deps: AmocrmConnectionsDeps): AmocrmConn
       const tokens = deps.store.tokensOf(connectionId);
       if (!tokens?.host) return null;
       return { accessToken: tokens.accessToken, host: tokens.host };
+    },
+
+    async direct(userId, renew = false) {
+      const connection = deps.store.activeOf(userId, 'amocrm');
+      if (!connection) return 'disconnected';
+      if (connection.status !== 'connected') return 'reconnect';
+      const fresh = () => {
+        const tokens = deps.store.tokensOf(connection.id);
+        return tokens?.host && (tokens.expiresAt ?? 0) - now() > AMOCRM_TOKEN_MARGIN_MS
+          ? { accessToken: tokens.accessToken, host: tokens.host }
+          : null;
+      };
+      const before = fresh();
+      if (before && !renew) return before;
+      if ((await refresh(connection.id)) === 'reconnect_required') return 'reconnect';
+      const after = fresh();
+      return after && after.accessToken !== before?.accessToken ? after : 'unavailable';
     },
 
     async refreshStale() {

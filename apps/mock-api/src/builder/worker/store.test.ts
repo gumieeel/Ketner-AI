@@ -240,6 +240,38 @@ async function suite(name: string, open: (t: test.TestContext) => Promise<Harnes
     assert.equal((await h.store.unsynced(10)).length, 2);
   });
 
+  test(`${name}: отметка о визите — своя подтверждённая запись, которая уже началась`, async (t) => {
+    const h = await ready(t);
+    if (!h) return;
+    const made = await h.store.create(input(), rules());
+    assert.ok(made.ok);
+    if (!made.ok) return;
+    const { id } = made.booking;
+    assert.equal(made.booking.visitOutcome, null);
+    const [during, after] = [BASE + 60_000, BASE + 2 * HOUR];
+    const mark = (
+      now: number,
+      { user = 'u-w', agent = 'sol-w' as string | null } = {},
+      outcome: 'came' | 'no_show' | null = 'no_show',
+    ) => h.store.markVisit(user, agent, id, outcome, now);
+    assert.equal(await mark(BASE - 60_000), null, 'ещё не началась');
+    assert.equal(await mark(after, { user: 'u-x' }), null);
+    assert.equal(await mark(after, { agent: 'sol-x' }), null);
+    const open = async (userId?: string, to = after) =>
+      (await h.store.finishedVisits(BASE - HOUR, to, 10, userId)).map((visit) => visit.id);
+    assert.deepEqual(await open(undefined, during), [], 'ещё идёт');
+    assert.deepEqual(await open(), [id]);
+    assert.deepEqual(await open('u-x'), []);
+    assert.equal((await mark(during))?.visitOutcome, 'no_show');
+    assert.deepEqual(await open('u-w'), []);
+    assert.equal((await h.store.get('sol-w', id))?.visitOutcome, 'no_show');
+    assert.equal((await mark(after, { agent: null }, 'came'))?.visitOutcome, 'came');
+    assert.equal((await mark(after, {}, null))?.visitOutcome, null);
+    assert.deepEqual(await open('u-w'), [id]);
+    assert.equal((await h.store.cancel(made.booking))?.status, 'cancelled');
+    assert.equal(await mark(after), null, 'отменённую не отмечаем');
+  });
+
   test(`${name}: удаление владельцем — будущую подтверждённую сначала отменить`, async (t) => {
     const h = await ready(t);
     if (!h) return;

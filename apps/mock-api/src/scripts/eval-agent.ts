@@ -11,12 +11,12 @@
  * ревью.
  *
  * Предохранитель расходов — как у eval-discovery: перед каждым вызовом модели складываются
- * потраченное, потолки вызовов в работе и потолок этого вызова; превысит лимит (по умолчанию $1) —
+ * потраченное, потолки вызовов в работе и потолок этого вызова; превысит предел (`--max-usd`) —
  * вызов не делается и прогон останавливается.
  *
  *   OPENROUTER_API_KEY=... npm run eval:agent -- --out <папка>
  *   npm run eval:agent -- --dry                 # шаблонные ответы без моделей и без судьи
- *   флаги: --split dev|holdout|all  --cases id1,id2  --plan free  --limit-usd 1  --concurrency 2
+ *   флаги: --split dev|holdout|all  --cases id1,id2  --plan free  --max-usd 0.1  --concurrency 2
  *          --path legacy|platform  — путь ответа бота: прежний (builder.answer, по умолчанию) или
  *                                    путь платформы (builder/bot-agent.ts, журнал — в памяти)
  *          --baseline <прошлый eval-agent.json>  — что изменилось относительно прошлого прогона
@@ -25,13 +25,12 @@
  *                                                  «сгорают»: их переносят в dev.json (INTERNAL_EVALS, 2)
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { AIGateway } from '../ai/gateway.js';
+import type { AIGateway } from '../ai/gateway.js';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import { modelRegistry } from '../ai/model-registry.js';
 import { BOT_REPLY_CAP_USD, BotService, type BotOwner } from '../builder/bot-service.js';
@@ -40,18 +39,15 @@ import { judgeOutputSchema, type JudgeOutput } from '../builder/schemas.js';
 import { BuilderService, JUDGE_MODEL_ID, judgeVerdict } from '../builder/service.js';
 import { MemoryBuilderStore } from '../builder/store.js';
 import type { AssistantConfig, Solution } from '../builder/types.js';
-import { config } from '../config.js';
 import { callCost } from '../discovery/model-policy.js';
 import { runStructuredTask } from '../discovery/run-task.js';
 import { realModelName } from '../discovery/service.js';
 import { MemoryDiscoveryStore } from '../discovery/store.js';
 import { BotAgentRuntime } from '../builder/bot-agent.js';
 import { MemoryExecutionJournal } from '../platform/journal.js';
-import { UsageStore } from '../store/usage-store.js';
 import type { PlanId } from '../types.js';
-import { warnLowEvalBalance } from './eval-balance.js';
-import { SpendGuard } from './eval-discovery.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
+import { SpendGuard, startEval } from './eval-run.js';
 
 export const AGENT_FIXTURES = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -92,6 +88,16 @@ const conversationSchema = z.object({
   /** `personal` — личный Telegram владельца, режим «Сам»; нет поля — страница бота. */
   channel: z.literal('personal').optional(),
   turns: z.array(z.string().min(1).max(1000)).min(1).max(5),
+  /** Что агенту узнать по сценарию владельца (scenarios/ask.ts); одинаково на каждой реплике. */
+  questions: z
+    .array(z.object({ label: z.string(), options: z.array(z.string()).optional() }))
+    .min(1)
+    .optional(),
+  /** Факты и правила, подтверждённые владельцем (knowledge/facts.ts). */
+  facts: z
+    .array(z.object({ kind: z.enum(['fact', 'rule']), text: z.string().max(300) }))
+    .min(1)
+    .optional(),
   criteria: z.array(z.string().min(1).max(300)).min(1).max(5),
   /** Строгие условия к последнему ответу: регулярные выражения без учёта регистра. */
   expect: z
@@ -354,13 +360,18 @@ export async function runConversation(
     plan: PlanId;
     judge: boolean;
     path?: BotPath;
+    /** Инструменты записи (eval-booking.ts) — только на пути платформы. */
+    worker?: NonNullable<ConstructorParameters<typeof BotService>[0]['worker']>;
+    /** Сегодня у бизнеса. */
+    start?: number;
   },
 ): Promise<AgentResult> {
   const started = performance.now();
   const before = options.guard.spent;
   const store = new MemoryBuilderStore();
   const gateway = guarded(options.gateway, options.guard);
-  const now = () => new Date(START);
+  const start = options.start ?? START;
+  const now = () => new Date(start);
   const builder = new BuilderService({
     store,
     discovery: new MemoryDiscoveryStore(),
@@ -378,12 +389,28 @@ export async function runConversation(
     balanceUsd: () => 50,
     owner: (id) => (id === owner.userId ? owner : null),
     now,
+    ...(item.facts ? { facts: async () => item.facts! } : {}),
+    ...(item.questions
+      ? {
+          scenarios: {
+            before: async () =>
+              item.questions!.map((question, index) => ({
+                key: `q${index}`,
+                type: 'text' as const,
+                ...question,
+              })),
+            after: async () => undefined,
+            lead: async () => undefined,
+          },
+        }
+      : {}),
     ...(platform
       ? { platform: { enabled: () => true, answer: (input) => platform.answer(input) } }
       : {}),
+    ...(options.worker ? { worker: options.worker } : {}),
   });
   const config: AssistantConfig = { ...business, language: business.language };
-  const iso = new Date(START).toISOString();
+  const iso = new Date(start).toISOString();
   const solution: Solution = {
     id: `eval-${item.id}`,
     ownerId: owner.userId,
@@ -673,69 +700,31 @@ export function checkShownHoldout(
 
 // ─── Запуск ──────────────────────────────────────────────────────────────────
 
-function parseArgs(argv: string[]) {
-  const value = (name: string) => {
-    const index = argv.indexOf(`--${name}`);
-    return index >= 0 ? argv[index + 1] : undefined;
-  };
-  const split = value('split') ?? 'all';
-  if (!['dev', 'holdout', 'all'].includes(split)) throw new Error(`Неизвестная часть: ${split}`);
-  const path = value('path') ?? 'legacy';
+async function main() {
+  if (holdoutDigest() !== lockedHoldoutDigest()) {
+    console.error('Отложенная часть изменена, а holdout.lock — нет: смена набора — отдельным PR.');
+    process.exitCode = 2;
+    return;
+  }
+  const run = await startEval('agent', dryAgentGateway);
+  if (!run) return;
+  const path = run.value('path') ?? 'legacy';
   if (path !== 'legacy' && path !== 'platform') throw new Error(`Неизвестный путь: ${path}`);
-  return {
-    dry: argv.includes('--dry'),
-    showHoldout: shownHoldoutIds(argv),
-    out: value('out') ?? mkdtempSync(join(tmpdir(), 'ketner-eval-agent-')),
-    split: split as 'dev' | 'holdout' | 'all',
-    cases: value('cases')?.split(',') ?? null,
-    plan: (value('plan') ?? 'free') as PlanId,
-    baseline: value('baseline') ?? null,
-    limitUsd: Number(value('limit-usd') ?? 1),
-    concurrency: Math.max(1, Number(value('concurrency') ?? 2)),
+  const { gateway, guard } = run;
+  const args = {
+    dry: run.dry,
+    out: run.out,
+    showHoldout: shownHoldoutIds(process.argv.slice(2)),
+    plan: (run.value('plan') ?? 'free') as PlanId,
+    baseline: run.value('baseline') ?? null,
     path: path as BotPath,
   };
-}
-
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
-  if (!args.dry && !config.openRouterApiKey) {
-    console.error('Нужен OPENROUTER_API_KEY (или --dry для проверки прогона без моделей).');
-    process.exitCode = 2;
-    return;
-  }
-  if (!args.dry) await warnLowEvalBalance(config.openRouterBaseUrl, config.openRouterApiKey);
-  if (holdoutDigest() !== lockedHoldoutDigest()) {
-    console.error(
-      'Отложенная часть изменена, а holdout.lock — нет. Смена набора — отдельным PR с новым отпечатком.',
-    );
-    process.exitCode = 2;
-    return;
-  }
   const set = loadAgentEvalSet();
   checkShownHoldout(args.showHoldout, set.conversations);
   if (args.showHoldout.size) console.warn(burnedWarning([...args.showHoldout]));
-  const items = set.conversations.filter(
-    (item) =>
-      (args.split === 'all' || item.split === args.split) &&
-      (!args.cases || args.cases.includes(item.id)),
-  );
-  const gateway: Gateway = args.dry
-    ? dryAgentGateway
-    : new AIGateway({
-        aiConfig: config.ai,
-        // Свой бюджет у скрипта (docs/INTERNAL_EVALS.md): сторож расходов сервиса не нужен.
-        costGuard: null,
-        usageStore: new UsageStore(
-          join(mkdtempSync(join(tmpdir(), 'ketner-eval-agent-')), 'u.json'),
-        ),
-        useMockEngine: false,
-      });
-  const guard = new SpendGuard(args.limitUsd);
-  const results: AgentResult[] = [];
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length && !guard.stopped) {
-      const item = items[next++]!;
+  const results = await run.each(
+    run.pick(set.conversations),
+    async (item) => {
       const result = await runConversation(item, set.businesses[item.business]!, {
         gateway,
         guard,
@@ -743,16 +732,15 @@ async function main() {
         judge: !args.dry,
         path: args.path,
       });
-      results.push(result);
       const shown = hiddenHoldout(item, args.showHoldout) ? 'holdout' : item.id;
       console.log(
         `${shown.padEnd(28)} ${result.verdict.padEnd(5)} $${result.costUsd.toFixed(4)} | всего $${guard.spent.toFixed(4)}`,
       );
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(args.concurrency, items.length) }, worker));
-  const order = new Map(items.map((item, index) => [item.id, index]));
-  results.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+      return result;
+    },
+    (result) => result.verdict === 'pass',
+    2,
+  );
 
   const baseline =
     args.baseline && existsSync(args.baseline)

@@ -253,9 +253,14 @@ export async function callSolutions<T>(path: string, init: RequestInit = {}): Pr
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return callApi<T>(`/solutions${path}`, init);
+}
+
+/** Запрос к API от вошедшего пользователя; отказ — `DiscoveryApiError` с кодом. */
+export async function callApi<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}/solutions${path}`, {
+    response = await fetch(`${API_BASE}${path}`, {
       ...init,
       headers: headers(init.headers as Record<string, string> | undefined),
       credentials: 'include',
@@ -980,6 +985,8 @@ export interface WorkerView {
 export type BookingStatus =
   'confirmed' | 'awaiting_owner' | 'declined' | 'expired' | 'cancelled' | 'rescheduled';
 
+export type VisitOutcome = 'came' | 'no_show';
+
 export interface BookingView {
   id: string;
   conversationId: string | null;
@@ -1007,10 +1014,14 @@ export interface BookingView {
     | 'skipped_window'
     | 'failed';
   remindAt: string | null;
+  /** Отметка владельца о прошедшем визите. */
+  visitOutcome?: VisitOutcome | null;
   calendarSynced: boolean;
   conversationDeleted: boolean;
   /** Копия в Google: записана, идёт, не удалась; null — действия в Google нет. */
   calendar: 'synced' | 'pending' | 'failed' | null;
+  /** Запись — в системе бизнеса (Altegio), а не в календаре Ketner. */
+  external?: boolean;
   createdAt: string;
 }
 
@@ -1065,12 +1076,12 @@ export async function listBookings(id: string): Promise<BookingView[]> {
   return (await call<{ bookings: BookingView[] }>(`/${enc(id)}/bookings`)).bookings;
 }
 
-export async function cancelBooking(id: string, bookingId: string): Promise<BookingView> {
-  return (
-    await call<{ booking: BookingView }>(`/${enc(id)}/bookings/${enc(bookingId)}/cancel`, {
-      method: 'POST',
-    })
-  ).booking;
+/** `message` — что владельцу ещё сделать самому. */
+export async function cancelBooking(
+  id: string,
+  bookingId: string,
+): Promise<{ booking: BookingView; message?: string }> {
+  return call(`/${enc(id)}/bookings/${enc(bookingId)}/cancel`, { method: 'POST' });
 }
 
 /** Решение владельца по ожидающей записи, переносу или отмене. `message` — что сделано и сказано клиенту. */
@@ -1089,6 +1100,18 @@ export async function decideBooking(
     message: string;
   }>(`/${enc(id)}/bookings/${enc(bookingId)}/decision`, { method: 'POST', ...json({ decision }) });
   return { booking, outcome, message };
+}
+
+/** `null` — снять отметку. */
+export async function markVisit(
+  id: string,
+  bookingId: string,
+  outcome: VisitOutcome | null,
+): Promise<void> {
+  await call(`/${enc(id)}/bookings/${enc(bookingId)}/visit`, {
+    method: 'POST',
+    body: JSON.stringify({ outcome }),
+  });
 }
 
 export async function syncBooking(id: string, bookingId: string): Promise<BookingView> {
@@ -1143,6 +1166,8 @@ export type InboxItem =
       startsAt: string;
       endsAt: string;
       decideUntil: string;
+      /** Altegio не ответил: владелец смотрит, есть ли там запись. */
+      external?: boolean;
     })
   | (InboxBase & {
       /** Напоминание замолчавшему клиенту личного Telegram. */

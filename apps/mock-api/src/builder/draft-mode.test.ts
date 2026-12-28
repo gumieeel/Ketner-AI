@@ -12,6 +12,7 @@ import { BotService, type BotOwner } from './bot-service.js';
 import { DRAFT_ID, draftOwnerText } from './draft-mode.js';
 import { BuilderService, defaultConfig, type BuilderCaller } from './service.js';
 import { MemoryBuilderStore } from './store.js';
+import type { OwnerEdit } from '../knowledge/learn.js';
 import type { Solution } from './types.js';
 
 const START = Date.parse('2026-12-14T10:00:00.000Z');
@@ -87,12 +88,17 @@ async function setup(
   const owner: Array<{ userId: string; html: string; draftId: string; link: string }> = [];
   const closed: Array<{ chatId: number; messageId: number; html: string }> = [];
   const emails: Array<{ userId: string; subject: string; text: string }> = [];
+  const learned: OwnerEdit[] = [];
   let messageId = 100;
   const service = new BotService({
     store,
     builder,
     balanceUsd: () => 1,
     owner: (id) => (id === OWNER.userId ? OWNER : null),
+    learn: async (edit) => {
+      learned.push(edit);
+      throw new Error('ответ клиенту от этого не зависит');
+    },
     customers: async (channel, _solutionId, visitorId, text, extra) => {
       sent.push({ channel, visitorId, text, offerContact: extra?.offerContact === true });
       return options.delivery ?? 'sent';
@@ -132,6 +138,7 @@ async function setup(
     owner,
     closed,
     emails,
+    learned,
     advance: (ms: number) => {
       clock += ms;
     },
@@ -442,4 +449,54 @@ test('владелец без Telegram: письмо со ссылкой не ч
   assert.equal(emails.length, 2);
   // Черновики ждут в кабинете.
   assert.equal((await service.drafts(OWNER.userId, 'bot-1'))?.drafts.length, 3);
+});
+
+test('учимся на словах владельца: «Исправить» и свой ответ — да, «Отправить» — нет', async () => {
+  const { service, owner, learned, advance } = await setup({ reply: 'Стрижка — 4 500 ₸' });
+  const ask = async (content: string, conversationId?: string) => {
+    advance(MINUTE);
+    const sent = await service.send('lisa-shop', {
+      visitorId: VISITOR,
+      content,
+      ...(conversationId ? { conversationId } : {}),
+    });
+    assert.ok(sent.ok);
+    return sent.conversationId;
+  };
+  const conversationId = await ask('Сколько стоит стрижка?');
+  advance(MINUTE);
+  await service.decideDraft(OWNER.userId, owner[0]!.draftId, { kind: 'send' });
+  await ask('А завтра?', conversationId);
+  const { draftId } = owner[1]!;
+  const edited = await service.decideDraft(OWNER.userId, draftId, {
+    kind: 'edit',
+    content: 'Стрижка — 5 000 ₸',
+  });
+  assert.ok(edited.ok);
+  advance(MINUTE);
+  const reply = {
+    content: 'Парковка во дворе',
+    clientMessageId: '00000000-0000-4000-8000-000000000001',
+  };
+  for (let times = 0; times < 2; times += 1) {
+    assert.ok((await service.ownerReply(OWNER.userId, 'bot-1', conversationId, reply)).ok);
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+  const common = { userId: OWNER.userId, agentId: 'bot-1', question: 'А завтра?' };
+  assert.deepEqual(learned, [
+    {
+      ...common,
+      source: 'draft_edit',
+      ref: draftId,
+      draft: 'Стрижка — 4 500 ₸',
+      owner: 'Стрижка — 5 000 ₸',
+    },
+    {
+      ...common,
+      source: 'owner_reply',
+      ref: `own_${reply.clientMessageId}`,
+      draft: null,
+      owner: 'Парковка во дворе',
+    },
+  ]);
 });

@@ -13,11 +13,11 @@ import {
   lockedAnalysisHoldoutDigest,
   markdownReport,
   mentionsOf,
-  SpendGuard,
   violationsOf,
   type CaseResult,
   type EvalCase,
 } from './eval-discovery.js';
+import { SpendGuard } from './eval-run.js';
 
 const item = (patch: Partial<Opportunity>): Opportunity =>
   ({

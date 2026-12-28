@@ -187,12 +187,12 @@ test('кредиты кончились: платный тариф получа�
   assert.match(out.done?.routingReason ?? '', /Credits used up/);
   assert.equal(
     out.done?.selectedModel?.id,
-    'nemotron-ultra',
+    'nemotron-super',
     'пользователь видит, какая модель ответила',
   );
   assert.deepEqual(
     calls.map((c) => c.model),
-    ['nvidia/nemotron-3-ultra-550b-a55b:free'],
+    ['nvidia/nemotron-3.5-super-vl:free'],
   );
   assert.ok((calls[0].maxTokens ?? 0) <= 2048, 'когда кредиты кончились, ответ короткий');
   assert.equal(
@@ -206,7 +206,7 @@ test('кредиты кончились: платный тариф получа�
   for (let i = 0; i < 3; i++) {
     const again = await run(gateway, request({ userId: 'u-ex', userPlan: 'plus' }));
     assertNoError(again);
-    assert.equal(again.done?.selectedModel?.id, 'nemotron-ultra');
+    assert.equal(again.done?.selectedModel?.id, 'nemotron-super');
   }
 });
 
@@ -251,7 +251,7 @@ test('на запрос рабочей модели не хватает: отв�
     gateway,
     request({ userId: 'u-edge', userPlan: 'plus', modelId: 'ketner-pro' }),
   );
-  assert.equal(second.done?.selectedModel?.id, 'nemotron-ultra');
+  assert.equal(second.done?.selectedModel?.id, 'nemotron-super');
 });
 
 test('кредиты списываются по реальной цене ответа; когда они кончаются, отвечает бесплатная модель', async () => {
@@ -280,9 +280,9 @@ test('кредиты списываются по реальной цене от�
 
   const third = await ask();
   assertNoError(third);
-  assert.equal(third.done?.selectedModel?.id, 'nemotron-ultra');
+  assert.equal(third.done?.selectedModel?.id, 'nemotron-super');
   assert.match(third.done?.routingReason ?? '', /Credits used up/);
-  assert.equal(calls[2].model, 'nvidia/nemotron-3-ultra-550b-a55b:free');
+  assert.equal(calls[2].model, 'nvidia/nemotron-3.5-super-vl:free');
 });
 
 test('модели открыты на любом уровне: Free с пробными кредитами и подписчики получают запрошенную модель', async () => {
@@ -312,7 +312,7 @@ test('Auto: Free — бесплатная Nemotron, Plus — рабочая мо
     gateway,
     request({ userId: 'u-a-free', userPlan: 'free', messages: [{ role: 'user', content: hard }] }),
   );
-  assert.equal(free.done?.selectedModel?.id, 'nemotron-ultra');
+  assert.equal(free.done?.selectedModel?.id, 'nemotron-super');
   const plus = await run(
     gateway,
     request({ userId: 'u-a-plus', userPlan: 'plus', messages: [{ role: 'user', content: hard }] }),
@@ -661,18 +661,46 @@ test('Free: Ketner Mini заменяется бесплатной Nemotron, ра
   assertNoError(out);
   assert.deepEqual(
     calls.map((c) => c.model),
-    ['nvidia/nemotron-3-ultra-550b-a55b:free'],
+    ['nvidia/nemotron-3.5-super-vl:free'],
   );
-  assert.equal(out.done?.selectedModel?.id, 'nemotron-ultra');
+  assert.equal(out.done?.selectedModel?.id, 'nemotron-super');
   assert.match(
     out.done?.routingReason ?? '',
-    /Free plan: Nemotron 3 Ultra \(Free\) \(free OpenRouter endpoint\)/,
+    /Free plan: Nemotron 3.5 Super VL \(Free\) \(free OpenRouter endpoint\)/,
   );
   assert.equal(
     usage.getFairUseSnapshot('u-free-sub').estimatedCostLastDay,
     0,
     ':free-эндпоинт ничего не стоит',
   );
+});
+
+test('гость: при отказе бесплатной модели отвечает другая бесплатная, платная — никогда', async () => {
+  const guest = request({
+    userId: 'guest-1',
+    userPlan: 'free',
+    modelId: 'auto',
+    isAnonymous: true,
+  });
+  const gone = new Set(['nvidia/nemotron-3.5-super-vl:free']);
+  const calls: Call[] = [];
+  const provider = async (
+    o: ProviderRequestOptions,
+    cb: ProviderStreamCallbacks,
+  ): Promise<ProviderResponse> => {
+    if (gone.has(o.model)) throw new OpenRouterError(o.model, 404, 'Not found for account');
+    return okStream('ответ запасной')(o, cb);
+  };
+  const out = await run(makeGateway(fakeOpenRouter(provider, calls), newUsage()), guest);
+  assertNoError(out);
+  assert.equal(out.done?.selectedModel?.id, 'gemma-4-free');
+
+  gone.add('google/gemma-4-31b-it:free').add('nvidia/nemotron-3.5-lightning:free');
+  calls.length = 0;
+  const none = await run(makeGateway(fakeOpenRouter(provider, calls), newUsage()), guest);
+  assert.ok(none.error);
+  assert.equal(new Set(calls.map((c) => c.model)).size, 3);
+  assert.ok(calls.every((c) => c.model.endsWith(':free')));
 });
 
 test('Free: когда бесплатный пул OpenRouter отказывает (429), отвечает платный Ketner Mini', async () => {
@@ -692,7 +720,7 @@ test('Free: когда бесплатный пул OpenRouter отказывае
     request({ userId: 'u-free-429', userPlan: 'free', modelId: 'ketner-mini' }),
   );
   assertNoError(out);
-  assert.equal(calls[0].model, 'nvidia/nemotron-3-ultra-550b-a55b:free');
+  assert.equal(calls[0].model, 'nvidia/nemotron-3.5-super-vl:free');
   assert.equal(calls.at(-1)?.model, 'openai/gpt-6-luna');
   assert.equal(out.done?.selectedModel?.id, 'ketner-mini');
   assert.equal(
@@ -818,7 +846,7 @@ test('кредитов хватает не на всё: Opus → Sonnet → Ketn
   const low = await ask(20);
   assert.equal(low.done?.selectedModel?.id, 'ketner-pro');
   assert.match(low.done?.routingReason ?? '', /Not enough credits for Claude Opus 5\.5/);
-  assert.equal((await ask(0)).done?.selectedModel?.id, 'nemotron-ultra');
+  assert.equal((await ask(0)).done?.selectedModel?.id, 'nemotron-super');
 });
 
 test('режим Max дороже в кредитах: Opus в Max при 100 кредитах не по карману, обычный запрос — по карману', async () => {

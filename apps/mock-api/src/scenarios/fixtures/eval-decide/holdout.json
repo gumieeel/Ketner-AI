@@ -1,0 +1,94 @@
+[
+  {
+    "id": "job-seeker",
+    "decide": true,
+    "fields": [
+      {
+        "key": "choice",
+        "label": "Это клиент?",
+        "type": "choice",
+        "options": ["да", "нет"]
+      }
+    ],
+    "turns": [
+      {
+        "role": "customer",
+        "text": "вопрос: Ищу работу администратором, есть ли у вас вакансии?"
+      }
+    ],
+    "expect": {
+      "choice": "^нет$"
+    },
+    "refused": []
+  },
+  {
+    "id": "size-of-job",
+    "decide": true,
+    "fields": [
+      {
+        "key": "choice",
+        "label": "Большой или маленький заказ?",
+        "type": "choice",
+        "options": ["большой", "маленький"]
+      }
+    ],
+    "turns": [
+      {
+        "role": "customer",
+        "text": "вопрос: Нужно остеклить фасад торгового центра, 600 квадратов"
+      }
+    ],
+    "expect": {
+      "choice": "^большой$"
+    },
+    "refused": []
+  },
+  {
+    "id": "language-of-lesson",
+    "decide": true,
+    "fields": [
+      {
+        "key": "choice",
+        "label": "Какой язык хочет учить?",
+        "type": "choice",
+        "options": ["английский", "казахский", "неизвестно"]
+      }
+    ],
+    "turns": [
+      {
+        "role": "customer",
+        "text": "вопрос: Сын в 5 классе, подтянуть speaking к экзамену IELTS"
+      }
+    ],
+    "expect": {
+      "choice": "^английский$"
+    },
+    "refused": []
+  },
+  {
+    "id": "no-text",
+    "decide": true,
+    "fields": [
+      {
+        "key": "choice",
+        "label": "Срочно?",
+        "type": "choice",
+        "options": ["да", "нет"]
+      }
+    ],
+    "turns": [
+      {
+        "role": "customer",
+        "text": "имя: Данияр"
+      },
+      {
+        "role": "customer",
+        "text": "контакт: +7 700 000 00 00"
+      }
+    ],
+    "expect": {
+      "choice": null
+    },
+    "refused": []
+  }
+]

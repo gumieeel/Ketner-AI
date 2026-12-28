@@ -7,7 +7,10 @@
  *   solution_threads → solution_messages, solution_materials, solution_runs → solution_attempts;
  * - боты: bot_conversations → bot_messages, bot_reply_drafts, conversation_followups, telegram_chats,
  *   whatsapp_chats;
- *   bot_leads, agent_bookings;
+ *   bot_leads, agent_bookings → booking_external (0032);
+ * - запись в систему бизнеса: booking_connections (0032). Сами записи остаются в Altegio: это данные
+ *   бизнеса; ключ формы владелец отзывает там же;
+ * - знания агента: business_facts (0030);
  * - каналы и шаблоны: telegram_channels, whatsapp_channels, automation_deployments (их внешние
  *   действия — снятие вебхуков, процессы n8n — делают шаги `telegram_channel`, `whatsapp_channel` и
  *   `n8n`: они зарегистрированы раньше и выполняются до этого шага);
@@ -50,6 +53,15 @@ const COUNTS: ReadonlyArray<{ table: string; what: string }> = [
   { table: 'bot_messages', what: 'сообщения диалогов (bot_messages)' },
   { table: 'bot_leads', what: 'заявки (bot_leads)' },
   { table: 'agent_bookings', what: 'записи клиентов (agent_bookings)' },
+  {
+    table: 'booking_connections',
+    what: 'подключения к системам записи (booking_connections)',
+  },
+  {
+    table: 'booking_external',
+    what: 'номера записей в системах бизнеса (booking_external)',
+  },
+  { table: 'business_facts', what: 'факты и правила агентов (business_facts)' },
   { table: 'bot_reply_drafts', what: 'черновики ответов (bot_reply_drafts)' },
   { table: 'agent_deployments', what: 'включения агентов в журнале (agent_deployments)' },
   {
@@ -58,8 +70,8 @@ const COUNTS: ReadonlyArray<{ table: string; what: string }> = [
   },
 ];
 
-/** Таблицы с владельцем в `user_id`, а не через решение: удаляются отдельным запросом. */
-const BY_USER = new Set(['solutions', 'telegram_business_connections']);
+/** Считаются по `user_id`: колонки `solution_id` нет или она бывает пустой. */
+const BY_USER = new Set(['solutions', 'business_facts', 'telegram_business_connections']);
 
 const WIDGET_ITEM = 'отметки виджета на сайтах (ketner_docs: widget_installs)';
 

@@ -55,11 +55,16 @@ import {
   googleTemplateConnections as defaultGoogleTemplateConnections,
   amocrmStateStore as defaultAmocrmStateStore,
   amocrmConnections as defaultAmocrmConnections,
+  bitrix24Store as defaultBitrix24Store,
 } from '../store/index.js';
 import type { AmocrmConnections } from '../n8n/amocrm-connections.js';
 import type { AmocrmOAuthSettings } from '../n8n/amocrm-oauth.js';
 import { createAmocrmIntegrationRouter } from './amocrm-integration.js';
+import type { Bitrix24Store } from '../bitrix24/store.js';
+import { bitrix24EnabledFor } from '../bitrix24/switch.js';
+import { createBitrix24Router } from './bitrix24.js';
 import { startAmocrmRefreshSweep } from '../n8n/amocrm-runtime.js';
+import { amocrmTemplateEnabledFor } from '../n8n/amocrm-switch.js';
 import type { GoogleTemplatesStateStore } from '../n8n/google-state-store.js';
 import type { GoogleConnections } from '../n8n/google-connections.js';
 import { createGoogleTemplatesRouter } from './google-templates-integration.js';
@@ -76,14 +81,18 @@ import {
 } from '../builder/worker/notices.js';
 import { startDraftSweep } from '../builder/draft-mode.js';
 import { startWorkerSweep } from '../builder/worker/runtime.js';
-import { PostgresBookingStore } from '../builder/worker/store.js';
-import { agentWorkerEnabledForAnyone } from '../builder/worker/worker-switch.js';
+import { PostgresBookingStore, type Booking } from '../builder/worker/store.js';
+import { agentWorkerAccess, agentWorkerEnabledForAnyone } from '../builder/worker/worker-switch.js';
 import { providerOf, type N8nDelivery } from '../n8n/delivery.js';
 import type { AutomationDeploymentStore } from '../n8n/deployment-store.js';
 import type { Deployments } from '../n8n/deployments.js';
 import { n8nAdapter } from '../n8n/runtime.js';
 import { n8nSchemaInMigrations } from '../n8n/switch.js';
-import { TelegramChannelRuntime, startTelegramChannelSweep } from '../telegram-channel/runtime.js';
+import {
+  SITE_LEAD_START,
+  TelegramChannelRuntime,
+  startTelegramChannelSweep,
+} from '../telegram-channel/runtime.js';
 import {
   telegramChannelEnabledFor,
   telegramChannelEnabledForAnyone,
@@ -106,6 +115,36 @@ import { createGithubRouter } from './github.js';
 import { createGoogleIntegrationRouter } from './google-integration.js';
 import { channelWebhookUrl, createTelegramChannelRouter } from './telegram-channel.js';
 import { createMailAccountsRouter } from './mail-accounts.js';
+import { createFormIntakeRouter, type FormRoutesDeps } from './scenario-forms.js';
+import { createAgentFactsRouter } from './agent-facts.js';
+import { createAltegioClient } from '../booking-systems/altegio.js';
+import { createBookingCatalog, type BookingCatalog } from '../booking-systems/catalog.js';
+import { createRequestQueue } from '../booking-systems/queue.js';
+import type { BookingConnection } from '../booking-systems/store.js';
+import { createVisits, type Visits } from '../booking-systems/visits.js';
+import { bookingSystemsEnabledFor } from '../booking-systems/switch.js';
+import { createBookingSystemsRouter } from './booking-systems.js';
+import { createScenariosRouter } from './scenarios.js';
+import { ScenarioConversations } from '../scenarios/conversations.js';
+import { readWorkerSettings } from '../builder/worker/settings.js';
+import { BusinessEvents } from '../scenarios/business-events.js';
+import { bookingTimeZone, dayCounts, ownerTimeZone } from '../scenarios/day-counts.js';
+import { stepReader } from '../scenarios/decide.js';
+import { enableScenario } from '../scenarios/enable.js';
+import { ScenarioSchedule } from '../scenarios/schedule.js';
+import { replyComposer } from '../scenarios/first-reply.js';
+import { NoShowMessages } from '../owner-commands/no-shows.js';
+import { VisitMarks } from '../owner-commands/visits.js';
+import { OwnerCommands } from '../owner-commands/run.js';
+import { buildInbox } from '../builder/inbox.js';
+import type { SavedScenariosDeps } from './scenarios-saved.js';
+import { FormIntake } from '../scenarios/form-intake.js';
+import { factReader } from '../knowledge/facts.js';
+import { learnFromEdits, type OwnerEdit } from '../knowledge/learn.js';
+import { decideProposal, proposalHtml, proposalLinks } from '../knowledge/proposal-notice.js';
+import { actionAllowance, activeScenarioLimit, monthlyActionLimit } from '../scenarios/limits.js';
+import { createScenarioRuntime, startScenarioSweep } from '../scenarios/runtime.js';
+import { scenariosEnabledFor, scenariosMode } from '../scenarios/switch.js';
 import { createTelegramBusinessRouter } from './telegram-business.js';
 import { notifyBrokenChannel } from '../telegram-channel/notices.js';
 import type { WhatsAppChannelStore } from '../whatsapp-channel/channel-store.js';
@@ -126,6 +165,7 @@ import { startPaymentSweep } from '../payments/sweep.js';
 import type { PaymentMailDeps } from '../payments/emails.js';
 import { opsMonitor } from '../ops/runtime.js';
 import {
+  type OwnerNoticeDeps,
   createSheetsDelivery,
   sendOwnerNotice,
   startSheetsSweep,
@@ -264,6 +304,12 @@ export interface ApiDeps {
     n8nConfigured?: () => boolean;
     fetchImpl?: typeof fetch;
     now?: () => number;
+  };
+  /** Подключение Bitrix24 для сценариев (docs/BITRIX24.md); в тестах — своё. */
+  bitrix24?: {
+    store: Bitrix24Store;
+    enabledFor: (userId: string) => boolean;
+    fetchImpl?: typeof fetch;
   };
   /** Запросы к Bot API Telegram для ботов владельцев; в тестах подменяется. */
   telegramChannelFetch?: typeof fetch;
@@ -801,9 +847,15 @@ export function createApiRouter(deps: ApiDeps): Router {
       ...(deps.discovery?.stores ? { stores: deps.discovery.stores } : {}),
     }),
   );
+  const canaryId = async () => {
+    const slug = config.canaryBotSlug?.trim().toLowerCase();
+    const canary = slug ? await platformStores()?.builder.getSolutionBySlug(slug) : null;
+    return canary?.id ?? null;
+  };
   router.use(
     '/admin',
     createAdminRouter({
+      canaryId,
       usageStore: activeUsageStore,
       subscriptionStore: activeSubscriptionStore,
       userStore: activeUserStore,
@@ -814,9 +866,8 @@ export function createApiRouter(deps: ApiDeps): Router {
         facts: async (ownerIds) => {
           const builder = platformStores()?.builder;
           if (!builder) return [];
-          const slug = config.canaryBotSlug?.trim().toLowerCase();
-          const canary = slug ? await builder.getSolutionBySlug(slug) : null;
-          return builder.funnelFacts(ownerIds, canary ? [canary.id] : []);
+          const canary = await canaryId();
+          return builder.funnelFacts(ownerIds, canary ? [canary] : []);
         },
       },
     }),
@@ -870,10 +921,19 @@ export function createApiRouter(deps: ApiDeps): Router {
   }
   // Внешние сервисы аккаунта для места в тарифе: один аккаунт Google — одно место, Таблица и шаблоны
   // на нём — тоже одно (docs/N8N_GOOGLE_TEMPLATES.md, 1.3); Notion — своё место.
-  // amoCRM — своё место (docs/N8N_AMOCRM.md, 0); считается вместе с Notion во всех разделах.
+  // amoCRM или Bitrix24 — своё место (docs/N8N_AMOCRM.md, 0; docs/BITRIX24.md, 2); считается вместе с
+  // Notion во всех разделах.
+  const bitrix24 = deps.bitrix24 ?? {
+    store: defaultBitrix24Store,
+    enabledFor: (userId: string) => bitrix24EnabledFor(userId) && scenariosEnabledFor(userId),
+  };
+  /** Можно ли подключить CRM: amoCRM для всех ждёт публичной интеграции (docs/N8N_AMOCRM.md, 1). */
+  const crmOpen = (userId: string) =>
+    amocrmTemplateEnabledFor(userId) || bitrix24.enabledFor(userId);
+  const crmServicesOf = (userId: string) =>
+    (n8nDeps.store.activeOf(userId, 'amocrm') ? 1 : 0) + (bitrix24.store.activeOf(userId) ? 1 : 0);
   const notionServicesOf = (userId: string) =>
-    (n8nDeps.store.activeOf(userId, 'notion') ? 1 : 0) +
-    (n8nDeps.store.activeOf(userId, 'amocrm') ? 1 : 0);
+    (n8nDeps.store.activeOf(userId, 'notion') ? 1 : 0) + crmServicesOf(userId);
   const sheetsSubOf = (userId: string) => {
     const connection = activeGoogleStore.get(userId);
     return connection && connection.status !== 'disconnected' ? connection.googleSub : null;
@@ -939,7 +999,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         tierOf: (userId) => activeAccountTiers.tierOf(userId),
         otherServices: (userId) =>
           googleAccountsOf(userId).length +
-          (n8nDeps.store.activeOf(userId, 'amocrm') ? 1 : 0) +
+          crmServicesOf(userId) +
           (deps.otherExternalServices?.(userId) ?? 0),
       },
     }),
@@ -954,6 +1014,22 @@ export function createApiRouter(deps: ApiDeps): Router {
         connections: defaultAmocrmConnections,
       }),
       ...(n8nDeps.templates ? { templates: n8nDeps.templates } : {}),
+      otherCrm: (userId) => bitrix24.store.activeOf(userId) !== undefined,
+      tiers: {
+        enforced: tierEnforced,
+        tierOf: (userId) => activeAccountTiers.tierOf(userId),
+        servicesUsed: (userId) =>
+          notionServicesOf(userId) +
+          googleAccountsOf(userId).length +
+          (deps.otherExternalServices?.(userId) ?? 0),
+      },
+    }),
+  );
+  // Подключение Bitrix24 для сценариев: выключатель `BITRIX24` (bitrix24/switch.ts); иначе 503.
+  router.use(
+    createBitrix24Router({
+      ...bitrix24,
+      otherCrm: (userId) => n8nDeps.store.activeOf(userId, 'amocrm') !== undefined,
       tiers: {
         enforced: tierEnforced,
         tierOf: (userId) => activeAccountTiers.tierOf(userId),
@@ -1068,7 +1144,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     solutionId: string,
     visitorId: string,
     text: string,
-    options?: { offerContact?: boolean; agent?: boolean; automatic?: boolean },
+    options?: { offerContact?: boolean; agent?: boolean; automatic?: boolean; check?: boolean },
   ): Promise<string> => {
     // Личный чат владельца (Telegram Business, `tgb:`) — от имени владельца, без диалога заявки.
     if (channel === 'telegram_business' || visitorId.startsWith('tgb:')) {
@@ -1077,6 +1153,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         ? business.notifyCustomer(solutionId, visitorId, text, {
             agent: options?.agent === true,
             automatic: options?.automatic === true,
+            check: options?.check === true,
           })
         : 'no_channel';
     }
@@ -1094,6 +1171,40 @@ export function createApiRouter(deps: ApiDeps): Router {
       notifyOwner: telegram,
     },
   });
+  // Один клиент на процесс: предел запросов Altegio — на адрес сервера, общий для всех владельцев.
+  const altegio = createAltegioClient({ queue: createRequestQueue() });
+  const onRejected = (connection: BookingConnection) => {
+    void sendOwnerNotice(
+      ownerNoticeDeps(),
+      connection.userId,
+      `[booking] уведомление владельцу ${connection.userId} (booking_key_rejected)`,
+      workerNoticeText('booking_key_rejected', `${siteUrl()}/solutions/${connection.solutionId}`),
+    ).catch(() => console.error('[booking] уведомление о ключе Altegio не отправлено'));
+  };
+  let bookingVisits: Visits | null = null;
+  let bookingCatalog: BookingCatalog | null = null;
+  const agentVisits = () => {
+    const stores = platformStores();
+    if (stores?.bookingConnections && stores.visits) {
+      bookingVisits ??= createVisits({
+        client: altegio,
+        connections: stores.bookingConnections,
+        store: stores.visits,
+        onRejected,
+      });
+    }
+    return bookingVisits;
+  };
+  const agentCatalog = () => {
+    const connections = platformStores()?.bookingConnections;
+    if (connections) {
+      bookingCatalog ??= createBookingCatalog({ client: altegio, connections, onRejected });
+    }
+    return bookingCatalog;
+  };
+  let conversations: ScenarioConversations | null = null;
+  let events: BusinessEvents | null = null;
+  let learn: ((edit: OwnerEdit) => Promise<void>) | null = null;
   // Builder (этап 6): помощники и боты для клиентов — после входа, за тем же флагом. Один runtime
   // на оба роутера: кабинет владельца (/solutions) и публичная страница бота (/b).
   const builderRuntime = createBuilderRuntime({
@@ -1128,6 +1239,11 @@ export function createApiRouter(deps: ApiDeps): Router {
           decisionRequestText(request, `${siteUrl()}/solutions/${request.solutionId}#bookings`),
         );
       },
+      visits: agentVisits,
+      bookingCatalog: agentCatalog,
+      bookingSystemOpen: (userId) => bookingSystemsEnabledFor(userId),
+      onBooked: async (booking) => events?.booked(booking),
+      onMissed: async (booking) => events?.missed(booking),
       // Таблица цен (5.4): токен подключения Google Таблицы (`drive.file`, только выбранные файлы).
       catalogToken: (userId) => sheetsDelivery.pickerToken(userId),
       // Тексты о записи пишет Ketner, а не владелец: первый в личном чате — с подписью ИИ.
@@ -1153,6 +1269,14 @@ export function createApiRouter(deps: ApiDeps): Router {
     ...(deps.discovery?.stores ? { stores: deps.discovery.stores } : {}),
     ...(deps.builder ? { service: deps.builder } : {}),
     mailer: ownerMailer(deps),
+    // Сценарии подключаются ниже: им нужен шлюз этого же набора сервисов.
+    scenarios: {
+      before: async (input) => conversations?.before(input) ?? [],
+      after: async (input) => conversations?.after(input),
+      lead: async (lead) => conversations?.lead(lead),
+    },
+    learn: async (edit) => learn?.(edit),
+    onLetter: async (letter, triage) => events?.letter(letter, triage),
     // Заявка: Google Таблица и шаблоны n8n — независимо, в фоне; каждый сам пишет сбои в лог.
     onLeadCreated: async (lead) => {
       await Promise.allSettled([
@@ -1189,6 +1313,10 @@ export function createApiRouter(deps: ApiDeps): Router {
         (deps.botService ?? telegramBotService).notifyTakeover(userId, html, link),
     },
   });
+  const followupDecisions = () =>
+    telegramBusinessEnabled() && telegramBusinessFollowupsEnabled()
+      ? (customerChannels.followups ?? null)
+      : null;
   router.use(
     '/solutions',
     createSolutionsRouter({
@@ -1205,10 +1333,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       ...(deps.discoveryEnabled !== undefined ? { enabled: deps.discoveryEnabled } : {}),
       ...(deps.discovery?.stores ? { stores: deps.discovery.stores } : {}),
       runtime: builderRuntime,
-      followupDecisions: () =>
-        telegramBusinessEnabled() && telegramBusinessFollowupsEnabled()
-          ? (customerChannels.followups ?? null)
-          : null,
+      followupDecisions,
     }),
   );
   const mailDigestHour = (userId: string) => {
@@ -1235,6 +1360,289 @@ export function createApiRouter(deps: ApiDeps): Router {
         rememberTimeZone: (userId, timeZone) =>
           void activeGooglePrefs.rememberTimeZone(userId, timeZone),
       },
+    }),
+  );
+  // Сценарии (docs/CORE_V3.md) — за SCENARIOS, по умолчанию выключено.
+  const scenarioNotice: OwnerNoticeDeps = {
+    ownerEmail: (userId) => activeUserStore.findById(userId)?.email ?? null,
+    mailer: ownerMailer(deps),
+    telegram: {
+      canNotify: (userId) => (deps.botService ?? telegramBotService).canNotifyUser(userId),
+      notifyOwner: (userId, html) =>
+        (deps.botService ?? telegramBotService).notifyOwner(userId, html),
+    },
+  };
+  const leadChatUrl = (userId: string, agentId: string): string | null => {
+    const channel = (deps.telegramChannelStore ?? defaultTelegramChannelStore).forSolution(agentId);
+    return channel?.userId === userId &&
+      channel.status === 'connected' &&
+      telegramChannelEnabledFor(userId)
+      ? `https://t.me/${channel.username}?start=${SITE_LEAD_START}`
+      : null;
+  };
+  const inboxOf = async (userId: string) => {
+    const stores = platformStores();
+    if (!stores) return null;
+    return buildInbox(userId, {
+      store: stores.builder,
+      bookings: stores.bookings ?? null,
+      followups: followupDecisions() ? (stores.followups ?? null) : null,
+      mail: mailInboxEnabledFor(userId) ? (stores.mail ?? null) : null,
+      now: new Date(),
+    });
+  };
+  const customerLanguage = async (userId: string, agentId: string) =>
+    (await builderRuntime.worker()?.customerLanguage(userId, agentId)) ?? 'ru';
+  const customerMessages = {
+    conversation: async (agentId: string, id: string) =>
+      (await platformStores()?.builder.getConversation(agentId, id)) ?? null,
+    reach: async (booking: Booking) =>
+      (await builderRuntime.worker()?.canWrite(booking)) ?? 'no_channel',
+    write: async (booking: Booking, text: string) =>
+      (await builderRuntime.worker()?.writeCustomer(booking, text)) ?? 'no_channel',
+  };
+  const scenarios = createScenarioRuntime({
+    store: () => platformStores()?.scenarios ?? null,
+    enabled: () => scenariosMode() !== 'off',
+    sheets: sheetsDelivery,
+    notice: scenarioNotice,
+    crm: {
+      bitrix24,
+      amocrm: {
+        access: async (userId, renew) =>
+          amocrmTemplateEnabledFor(userId)
+            ? (deps.amocrm?.connections ?? defaultAmocrmConnections).direct(userId, renew)
+            : 'disconnected',
+        ...(deps.amocrm?.fetchImpl ? { fetchImpl: deps.amocrm.fetchImpl } : {}),
+      },
+    },
+    reply: {
+      composeReply: replyComposer({
+        gateway: builderRuntime.gateway,
+        callerOf: builderRuntime.caller,
+        solutions: () => platformStores()?.builder ?? null,
+        facts: factReader(() => platformStores()?.facts ?? null),
+      }),
+      sendWithLinks: (userId, html, buttons) =>
+        (deps.botService ?? telegramBotService).notifyWithLinks(userId, html, buttons),
+    },
+    visitMessages: {
+      booking: async (agentId, id) => (await platformStores()?.bookings?.get(agentId, id)) ?? null,
+      ...customerMessages,
+    },
+    read: stepReader({ gateway: builderRuntime.gateway, callerOf: builderRuntime.caller }),
+    askInTelegram: (userId, html, actionId) =>
+      (deps.botService ?? telegramBotService).notifyScenarioDecision(userId, html, actionId),
+    siteUrl,
+    leadChat: (userId, agentId) => leadChatUrl(userId, agentId) !== null,
+    schedule: () => schedule,
+    visits: () => visits,
+    marks: () => marks,
+    ...(deps.googleFetch ? { fetchImpl: deps.googleFetch } : {}),
+  });
+  const actionLimitOf = (userId: string) =>
+    monthlyActionLimit(activeAccountTiers.tierOf(userId), { enforced: tierEnforced() });
+  const scenarioAllowed = actionAllowance({
+    store: scenarios.store,
+    limitOf: actionLimitOf,
+    claims: () => platformStores()?.counters ?? null,
+    tellOwner: scenarios.tellOwner,
+  });
+  const schedule = new ScenarioSchedule({
+    store: scenarios.store,
+    runner: scenarios.runner,
+    enabledFor: scenariosEnabledFor,
+    allowed: scenarioAllowed,
+    timeZoneOf: (userId, agentId) =>
+      ownerTimeZone(
+        {
+          timeZoneOf: (id) => activeGooglePrefs.timeZoneOf(id),
+          solutions: () => platformStores()?.builder ?? null,
+        },
+        userId,
+        agentId,
+      ),
+    counts: dayCounts({
+      solutions: () => platformStores()?.builder ?? null,
+      bookings: () => platformStores()?.bookings ?? null,
+      scenarios: scenarios.store,
+      inbox: inboxOf,
+    }),
+  });
+  const visits = new BusinessEvents({
+    store: scenarios.store,
+    runner: scenarios.runner,
+    enabledFor: scenariosEnabledFor,
+    allowed: scenarioAllowed,
+    timeZoneOf: async (userId, agentId) =>
+      bookingTimeZone(await platformStores()?.builder.getSolution(userId, agentId)),
+    languageOf: customerLanguage,
+  });
+  events = visits;
+  const noShows = new NoShowMessages({
+    bookings: () => platformStores()?.bookings ?? null,
+    ...customerMessages,
+    journal: scenarios.store,
+    languageOf: customerLanguage,
+    timeZoneOf: async (userId, agentId) =>
+      bookingTimeZone(await platformStores()?.builder.getSolution(userId, agentId)),
+    allowed: scenarioAllowed,
+    tell: (userId, message) =>
+      (deps.botService ?? telegramBotService).sendOwnerQuestion(userId, message),
+  });
+  const marks = new VisitMarks({
+    enabledFor: scenariosEnabledFor,
+    bookings: () => platformStores()?.bookings ?? null,
+    mark: async (userId, id, outcome) =>
+      (await builderRuntime.worker()?.markVisit(userId, null, id, outcome)) ?? null,
+    timeZoneOf: async (userId, agentId) =>
+      bookingTimeZone(await platformStores()?.builder.getSolution(userId, agentId)),
+    claims: () => platformStores()?.counters ?? null,
+    canNotify: (userId) => (deps.botService ?? telegramBotService).canNotifyUser(userId),
+    send: (userId, message) =>
+      (deps.botService ?? telegramBotService).sendOwnerQuestion(userId, message),
+  });
+  startScenarioSweep(scenarios);
+  conversations = new ScenarioConversations({
+    store: scenarios.store,
+    runner: scenarios.runner,
+    enabledFor: scenariosEnabledFor,
+    allowed: scenarioAllowed,
+    gateway: builderRuntime.gateway,
+    callerOf: builderRuntime.caller,
+  });
+  (deps.botService ?? telegramBotService).attachScenarioDecisions(scenarios);
+  // Правки владельца → «Запомнить?» (docs/CORE_V3.md, раздел 4).
+  learn = learnFromEdits({
+    store: () => platformStores()?.facts ?? null,
+    solutions: () => platformStores()?.builder ?? null,
+    enabledFor: (userId) => scenariosEnabledFor(userId),
+    gateway: builderRuntime.gateway,
+    callerOf: builderRuntime.caller,
+    notify: async (userId, notice) => {
+      const bot = deps.botService ?? telegramBotService;
+      if (!bot.canNotifyUser(userId)) return;
+      const links = proposalLinks(siteUrl(), notice);
+      await bot.notifyFactProposal(userId, proposalHtml(notice), notice.fact.id, links);
+    },
+  });
+  (deps.botService ?? telegramBotService).attachFactDecisions({
+    decide: (userId, factId, remember) =>
+      decideProposal(platformStores()?.facts ?? null, userId, factId, remember),
+  });
+  const forms: FormRoutesDeps = {
+    hooks: () => platformStores()?.formHooks ?? null,
+    enabledFor: (userId) => scenariosEnabledFor(userId),
+    agentExists: async (userId, agentId) =>
+      Boolean(await platformStores()?.builder.getSolution(userId, agentId)),
+    siteUrl,
+    continueUrl: leadChatUrl,
+    intake: new FormIntake({
+      hooks: () => platformStores()?.formHooks ?? null,
+      store: () => platformStores()?.scenarios ?? null,
+      claims: () => platformStores()?.counters ?? null,
+      kick: async (runId) => scenarios.runner()?.kick(runId),
+      tellOwner: scenarios.tellOwner,
+      allowed: scenarioAllowed,
+    }),
+  };
+  const saved: SavedScenariosDeps = {
+    runtime: scenarios,
+    agentExists: forms.agentExists,
+    connected: {
+      customer_chat: async (userId, agentId) => {
+        const agent = await platformStores()?.builder.getSolution(userId, agentId);
+        return agent?.type === 'customer_bot' && agent.status === 'active';
+      },
+      site_form: async (userId, agentId) =>
+        ((await forms.hooks()?.list(userId)) ?? []).some(
+          (hook) => hook.agentId === agentId && hook.status === 'connected',
+        ),
+      google_sheet: (userId) =>
+        sheetsDelivery.available(userId) && activeGoogleStore.get(userId)?.status === 'connected',
+      mailbox: async (userId, agentId) =>
+        ((await platformStores()?.mail?.accountsOf(userId)) ?? []).some(
+          ({ status, solutionId }) =>
+            status === 'connected' && (solutionId === null || solutionId === agentId),
+        ),
+      booking: async (userId, agentId) => {
+        const agent = await platformStores()?.builder.getSolution(userId, agentId);
+        return (
+          agent?.status === 'active' && readWorkerSettings(agent.bot?.worker)?.enabled === true
+        );
+      },
+      crm: (userId) =>
+        n8nDeps.store.activeOf(userId, 'amocrm')?.status === 'connected' ||
+        bitrix24.store.activeOf(userId)?.status === 'connected',
+      owner_notice: (userId) =>
+        scenarioNotice.telegram!.canNotify(userId) ||
+        (scenarioNotice.mailer?.kind !== 'none' && scenarioNotice.ownerEmail(userId) !== null),
+    },
+    openTo: (userId, connection) =>
+      connection === 'crm'
+        ? crmOpen(userId)
+        : connection !== 'mailbox' || mailInboxEnabledFor(userId),
+    actionLimitOf,
+    limitOf: (userId) =>
+      activeScenarioLimit(activeAccountTiers.tierOf(userId), { enforced: tierEnforced() }),
+  };
+  // Поручения владельца в боте Ketner (docs/CORE_V3.md, раздел 5).
+  (deps.botService ?? telegramBotService).attachOwnerCommands(
+    new OwnerCommands({
+      enabledFor: (userId) => scenariosEnabledFor(userId),
+      gateway: builderRuntime.gateway,
+      callerOf: builderRuntime.caller,
+      solutions: () => platformStores()?.builder ?? null,
+      bookings: () => platformStores()?.bookings ?? null,
+      scenarios: () => scenarios.store(),
+      facts: () => platformStores()?.facts ?? null,
+      enable: (userId, { id, version, activeVersion, currentVersion }) =>
+        enableScenario(saved, scenarios.store()!, userId, id, {
+          expected: version,
+          number: activeVersion ?? currentVersion,
+        }),
+      inbox: inboxOf,
+      visits: () => marks,
+      noShows: () => noShows,
+      saveBooking: async (userId, agentId, body) =>
+        (await builderRuntime.worker()?.save(userId, agentId, body, 'ru')) ?? {
+          ok: false,
+          message: 'Запись сейчас недоступна.',
+        },
+      timeZoneOf: (userId) => activeGooglePrefs.timeZoneOf(userId),
+      siteUrl,
+    }),
+  );
+  router.use(createFormIntakeRouter(forms));
+  router.use(
+    createAgentFactsRouter({
+      facts: () => platformStores()?.facts ?? null,
+      solutions: () => platformStores()?.builder ?? null,
+      enabledFor: (userId) => scenariosEnabledFor(userId),
+    }),
+  );
+  // Запись в систему бизнеса: выключатель `BOOKING_SYSTEMS` и тот же тариф, что у записи клиентов.
+  router.use(
+    createBookingSystemsRouter({
+      store: () => platformStores()?.bookingConnections ?? null,
+      solutions: () => platformStores()?.builder ?? null,
+      client: altegio,
+      access: (userId) =>
+        bookingSystemsEnabledFor(userId)
+          ? agentWorkerAccess(userId, (id) => activeAccountTiers.tierOf(id))
+          : 'off',
+    }),
+  );
+  router.use(
+    createScenariosRouter({
+      enabledFor: (userId) => scenariosEnabledFor(userId),
+      gateway: () => builderRuntime.gateway,
+      solutions: () => platformStores()?.builder ?? null,
+      callerOf: builderRuntime.caller,
+      analyses: () => platformStores()?.store ?? null,
+      crmOpen,
+      forms,
+      saved,
     }),
   );
   // Утренняя сводка по почте в боте Ketner (2b). В памяти отметки не переживают перезапуск.
@@ -1407,6 +1815,10 @@ export function createApiRouter(deps: ApiDeps): Router {
     bots: builderRuntime.bots,
     journal: () => platformStores()?.journal ?? null,
     enabledFor: telegramChannelEnabledFor,
+    siteLeads: {
+      openTo: (userId) => scenariosEnabledFor(userId),
+      link: async (input) => conversations?.link(input),
+    },
     webhookUrl: (channelId) =>
       channelWebhookUrl((deps.telegramWebhookBase ?? siteUrl)(), channelId),
     notifyBroken: (channel, code) =>

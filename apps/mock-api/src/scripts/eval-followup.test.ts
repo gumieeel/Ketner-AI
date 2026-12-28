@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SpendGuard } from './eval-discovery.js';
+import { SpendGuard } from './eval-run.js';
 import {
   dryFollowupGateway,
   followupHoldoutDigest,

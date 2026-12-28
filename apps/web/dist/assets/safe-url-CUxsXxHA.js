@@ -1,0 +1,1 @@
+var e=new Set([`http:`,`https:`,`mailto:`,`tel:`]);function t(t){if(typeof t!=`string`)return;let n=t.replace(/[\u0000- \u007f-\u009f]/g,``);if(n===``)return;if(n.startsWith(`/`)||n.startsWith(`#`)||n.startsWith(`?`))return t.trim();let r=/^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(n);return r?e.has(`${r[1].toLowerCase()}:`)?t.trim():void 0:t.trim()}export{t};

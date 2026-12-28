@@ -19,6 +19,7 @@
 
 import { escapeHtml } from '../builder/lead-notify.js';
 import { CANARY_PROBLEM_TEXT, type CanaryResult } from './canary.js';
+import type { ModelHealth } from './models.js';
 
 export type OpsSignalKind =
   | 'http_5xx'
@@ -31,7 +32,8 @@ export type OpsSignalKind =
   | 'model_spend'
   | 'canary'
   | 'payments'
-  | 'mailboxes';
+  | 'mailboxes'
+  | 'models';
 
 export const OPS_SIGNALS: readonly OpsSignalKind[] = [
   'migrations',
@@ -45,6 +47,7 @@ export const OPS_SIGNALS: readonly OpsSignalKind[] = [
   'canary',
   'payments',
   'mailboxes',
+  'models',
 ];
 
 /** Состояние сигнала для страницы «Состояние» (A2). */
@@ -426,6 +429,40 @@ export class OpsMonitor {
       DAY,
       `Почта: ${summary}. Новые письма этих владельцев в Ketner не приходят. Подробности — в логах Render по метке [mail].`,
     );
+  }
+
+  /** Модели у OpenRouter (ops/models.ts): `null` — каталог не получен или нет ключа. */
+  async models(health: ModelHealth | null): Promise<void> {
+    if (!health) {
+      this.record('models', 'unknown', 'каталог OpenRouter не получен');
+      return;
+    }
+    const { gone, expiring, checked } = health;
+    const parts = [
+      ...(gone.length > 0 ? [`не отвечают: ${clip(gone.join(', '))}`] : []),
+      ...(expiring.length > 0 ? [`скоро отключат: ${clip(expiring.join(', '))}`] : []),
+    ];
+    this.record(
+      'models',
+      gone.length > 0 ? 'alert' : 'ok',
+      [`проверено моделей: ${checked}`, ...parts].join('; '),
+    );
+    if (gone.length > 0) {
+      await this.alert(
+        'models',
+        'gone',
+        DAY,
+        `OpenRouter отключил модели: ${clip(gone.join(', '))}. Вместо них отвечают запасные, а если отключены все бесплатные, гости не получают ответа. Нужна замена в ai/model-registry.ts.`,
+      );
+    }
+    if (expiring.length > 0) {
+      await this.alert(
+        'models',
+        'expiring',
+        7 * DAY,
+        `OpenRouter скоро отключит модели: ${clip(expiring.join(', '))}. Замену нужно выложить до этой даты.`,
+      );
+    }
   }
 
   /** Окончательные сбои журнала доставок за последний час, по видам (`null` — нет базы). */

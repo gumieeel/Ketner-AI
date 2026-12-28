@@ -12,6 +12,7 @@ import {
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { formatDateTime } from '@/lib/format-date';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
+import { ScenariosLink } from '@/pages/scenarios/scenarios-page';
 import { AllowanceLine } from './allowance-line';
 import { EmptyState } from './empty-state';
 import { TemplateGallery } from './template-gallery';
@@ -64,6 +65,7 @@ function SolutionsList() {
     <Page title={t('builder.list.title')}>
       <p className="t-lead mt-4">{t('builder.list.lead')}</p>
       <AllowanceLine className="mt-3" />
+      <ScenariosLink />
 
       <form onSubmit={create} className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-end">
         <label className="flex min-w-0 flex-1 flex-col gap-1">

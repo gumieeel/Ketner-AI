@@ -600,10 +600,10 @@ export class AIGateway {
 
     if (
       req.isAnonymous &&
-      (req.modelId === 'auto' || req.modelId === 'nemotron-ultra' || !req.modelId)
+      (req.modelId === 'auto' || req.modelId === 'nemotron-super' || !req.modelId)
     ) {
-      targetModel = this.registry.resolve('nemotron-ultra');
-      routingReason = 'Guest mode: nvidia/nemotron-3-ultra-550b-a55b:free via OpenRouter';
+      targetModel = this.registry.resolve('nemotron-super');
+      routingReason = 'Guest mode: nvidia/nemotron-3.5-super-vl:free via OpenRouter';
     } else if (req.modelId === 'auto' || !req.modelId) {
       const routed = AutoRouter.route({
         plan: effectivePlan,
@@ -906,16 +906,17 @@ export class AIGateway {
 
       // 6. Генерация через провайдер с поддержкой Failover по цепочке запасных моделей из реестра
       const modelsToTry =
-        req.isAnonymous || (req.strictModel && requestedModel)
+        req.strictModel && (requestedModel || req.isAnonymous)
           ? [targetModel]
-          : this.registry
-              .getFallbackChain(targetModel.id)
-              .filter(
-                (m, index) =>
-                  index === 0 ||
-                  ((isFreeModel(m) || planAllowsModel(effectivePlan, m.requiredPlan)) &&
-                    isAffordableFallback(m, balanceUsd, reasoningMode)),
-              );
+          : this.registry.getFallbackChain(targetModel.id).filter(
+              (m, index) =>
+                index === 0 ||
+                // Гостям — только бесплатные запасные: без аккаунта платить некому.
+                (req.isAnonymous && isFreeModel(m)) ||
+                (!req.isAnonymous &&
+                  (isFreeModel(m) || planAllowsModel(effectivePlan, m.requiredPlan)) &&
+                  isAffordableFallback(m, balanceUsd, reasoningMode)),
+            );
       let success = false;
       let streamedResponse: ProviderResponse | null = null;
       let usedModel = targetModel;

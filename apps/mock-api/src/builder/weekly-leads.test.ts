@@ -521,6 +521,7 @@ test('отчёт о пользе: только ответы и записи, б�
     calendarSynced: true,
     reminderStatus: 'none',
     remindAt: null,
+    visitOutcome: null,
     createdAt: IN_WEEK,
     updatedAt: IN_WEEK,
     ...over,
@@ -577,6 +578,7 @@ test('отчёт о пользе: записи без других событи�
     calendarSynced: true,
     reminderStatus: 'none',
     remindAt: null,
+    visitOutcome: null,
     createdAt: IN_WEEK,
     updatedAt: IN_WEEK,
   } satisfies Omit<Booking, 'id' | 'solutionId'>;

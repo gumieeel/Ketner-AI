@@ -20,11 +20,11 @@ const SEALED = 'v1.aaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbb.cccccccccccc';
 
 const MARKER = '-- 1. Ящики владельца.';
 
-test('0028: после 0027 и последняя, текст дословно совпадает с одобренным', () => {
+test('0028: после 0027, перед 0029, текст дословно совпадает с одобренным', () => {
   const index = MIGRATIONS.findIndex((migration) => migration.id === '0028_email_triage');
   const entry = MIGRATIONS[index]!;
   assert.equal(MIGRATIONS[index - 1]?.id, '0027_sales_followups');
-  assert.equal(index, MIGRATIONS.length - 1);
+  assert.equal(MIGRATIONS[index + 1]?.id, '0029_scenarios');
   assert.ok(proposal.includes(MARKER));
   const reviewed = proposal.slice(proposal.indexOf(MARKER)).replace(/\n+$/, '');
   assert.equal(entry.sql.slice(entry.sql.indexOf(MARKER)).replace(/\n+$/, ''), reviewed);

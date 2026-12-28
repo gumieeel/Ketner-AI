@@ -36,6 +36,7 @@ import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format-date';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BotPanel } from './bot-panel';
+import { KnowledgeLink } from './knowledge-page';
 import { Field, inputClass, ListEditor, textareaClass } from './config-fields';
 import { StudyAssistantPage } from './study/study-page';
 import { solutionInterface } from '@/features/solutions/registry';
@@ -211,6 +212,7 @@ function SolutionEditor({ id, initial }: { id: string; initial: SolutionDetails 
       ) : null}
 
       <ReadinessPanel details={details} onAct={act} />
+      {isBot ? <KnowledgeLink id={id} /> : null}
       {isBot ? <BotPanel details={details} onDetails={setDetails} /> : null}
       <ConfigSection key={solution.currentVersion} details={details} onAct={act} />
       <CasesSection details={details} onAct={act} />

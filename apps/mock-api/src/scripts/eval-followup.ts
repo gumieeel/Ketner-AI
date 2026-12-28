@@ -8,28 +8,24 @@
  *
  *   OPENROUTER_API_KEY=... npm run eval:followup -- --out <папка>
  *   npm run eval:followup -- --dry          # без моделей
- *   флаги: --split dev|holdout|all  --cases id1,id2  --template  --limit-usd 0.2  --concurrency 4
+ *   флаги: --split dev|holdout|all  --cases id1,id2  --template  --max-usd 0.05  --concurrency 4
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { AIGateway } from '../ai/gateway.js';
+import type { AIGateway } from '../ai/gateway.js';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import { FOLLOWUP_WRITER_CAP_USD, writeFollowupLine } from '../builder/followup-writer.js';
 import { judgeSystemPrompt, judgeUserMessage } from '../builder/prompt.js';
 import { judgeOutputSchema, type JudgeOutput } from '../builder/schemas.js';
 import { JUDGE_MODEL_ID, judgeVerdict } from '../builder/service.js';
-import { config } from '../config.js';
-import { runStructuredTask } from '../discovery/run-task.js';
-import { UsageStore } from '../store/usage-store.js';
+import { runStructuredTask, type TaskCaller } from '../discovery/run-task.js';
 import { followupLanguage, followupText } from '../telegram/business-followups.js';
 import { JUDGE_OUTPUT_TOKENS, judgeCapUsd, loadAgentEvalSet } from './eval-agent.js';
-import { warnLowEvalBalance } from './eval-balance.js';
-import { SpendGuard } from './eval-discovery.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
+import { SpendGuard, startEval } from './eval-run.js';
 
 export const FOLLOWUP_FIXTURES = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -102,6 +98,41 @@ export const dryFollowupGateway: Gateway = {
   },
 };
 
+/** Судья сообщения клиенту: критерии по одному, на русском. */
+export function judgeText(input: {
+  gateway: Gateway;
+  caller: TaskCaller;
+  id: string;
+  conversation: string;
+  criteria: string[];
+  text: string;
+}) {
+  const { gateway, caller, id, conversation, criteria, text } = input;
+  return runStructuredTask<JudgeOutput>({
+    gateway,
+    caller,
+    taskId: `${id}:judge`,
+    conversationId: id,
+    billing: 'sponsored',
+    kind: 'review',
+    policy: {
+      modelId: JUDGE_MODEL_ID,
+      maxOutputTokens: JUDGE_OUTPUT_TOKENS,
+      reasoningEffort: 'low',
+      capUsd: judgeCapUsd('ru'),
+      typicalUsd: 0,
+    },
+    language: 'ru',
+    systemPrompt: judgeSystemPrompt('ru'),
+    userMessage: judgeUserMessage(conversation, criteria, text),
+    schema: judgeOutputSchema,
+    templateOutput: JSON.stringify({
+      criteria: criteria.map((criterion) => ({ criterion, met: true, note: 'demo' })),
+      notes: 'demo',
+    }),
+  });
+}
+
 export interface FollowupResult {
   id: string;
   split: FollowupCase['split'];
@@ -167,29 +198,7 @@ export async function runFollowupCase(
     '[Клиент перестал отвечать. Проверяется напоминание, которое ему отправит бизнес. Последнюю фразу — как отказаться или что напоминаний больше не будет — добавляет сервер, она нужна всегда.]',
   ].join('\n');
   const judged = await spend(judgeCapUsd('ru'), () =>
-    runStructuredTask<JudgeOutput>({
-      gateway,
-      caller,
-      taskId: `eval-followup:judge:${item.id}`,
-      conversationId: `eval-followup:${item.id}`,
-      billing: 'sponsored',
-      kind: 'review',
-      policy: {
-        modelId: JUDGE_MODEL_ID,
-        maxOutputTokens: JUDGE_OUTPUT_TOKENS,
-        reasoningEffort: 'low',
-        capUsd: judgeCapUsd('ru'),
-        typicalUsd: 0,
-      },
-      language: 'ru',
-      systemPrompt: judgeSystemPrompt('ru'),
-      userMessage: judgeUserMessage(conversation, criteria, text),
-      schema: judgeOutputSchema,
-      templateOutput: JSON.stringify({
-        criteria: criteria.map((criterion) => ({ criterion, met: true, note: 'demo' })),
-        notes: 'demo',
-      }),
-    }),
+    judgeText({ gateway, caller, id: `eval-followup:${item.id}`, conversation, criteria, text }),
   );
   const base = { id: item.id, split: item.split, source, text, costUsd };
   if (!judged?.ok) return { ...base, verdict: 'error', failed: ['судья не ответил'] };
@@ -231,60 +240,22 @@ export function followupReport(results: FollowupResult[], guard: SpendGuard, tit
 }
 
 async function main() {
-  const argv = process.argv.slice(2);
-  const value = (name: string) => {
-    const index = argv.indexOf(`--${name}`);
-    return index >= 0 ? argv[index + 1] : undefined;
-  };
-  const dry = argv.includes('--dry');
-  const template = argv.includes('--template');
-  const split = value('split') ?? 'all';
-  if (!['dev', 'holdout', 'all'].includes(split)) throw new Error(`Неизвестная часть: ${split}`);
-  const only = value('cases')?.split(',') ?? null;
-  const out = value('out') ?? mkdtempSync(join(tmpdir(), 'ketner-eval-followup-'));
-  if (!dry && !config.openRouterApiKey) {
-    console.error('Нужен OPENROUTER_API_KEY (или --dry для проверки прогона без моделей).');
-    process.exitCode = 2;
-    return;
-  }
-  if (!dry) await warnLowEvalBalance(config.openRouterBaseUrl, config.openRouterApiKey);
   if (followupHoldoutDigest() !== followupLockedDigest()) {
-    console.error(
-      'Отложенная часть изменена, а holdout.lock — нет. Смена набора — отдельным PR с новым отпечатком.',
-    );
+    console.error('Отложенная часть изменена, а holdout.lock — нет: смена набора — отдельным PR.');
     process.exitCode = 2;
     return;
   }
+  const run = await startEval('followup', dryFollowupGateway);
+  if (!run) return;
+  const { dry, guard, out } = run;
+  const template = run.has('template');
   const set = loadFollowupEvalSet();
-  const items = set.cases.filter(
-    (item) => (split === 'all' || item.split === split) && (!only || only.includes(item.id)),
+  const results = await run.each(
+    run.pick(set.cases),
+    (item) => runFollowupCase(item, set.businesses[item.business]!, { ...run, template }),
+    (result) => result.verdict === 'pass',
+    4,
   );
-  const gateway: Gateway = dry
-    ? dryFollowupGateway
-    : new AIGateway({
-        aiConfig: config.ai,
-        // Свой бюджет у скрипта (docs/INTERNAL_EVALS.md): сторож расходов сервиса не нужен.
-        costGuard: null,
-        usageStore: new UsageStore(
-          join(mkdtempSync(join(tmpdir(), 'ketner-eval-followup-')), 'u.json'),
-        ),
-        useMockEngine: false,
-      });
-  const guard = new SpendGuard(Number(value('limit-usd') ?? 0.2));
-  const results: FollowupResult[] = [];
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length && !guard.stopped) {
-      const item = items[next++]!;
-      results.push(
-        await runFollowupCase(item, set.businesses[item.business]!, { gateway, guard, template }),
-      );
-    }
-  };
-  const workers = Math.max(1, Number(value('concurrency') ?? 4));
-  await Promise.all(Array.from({ length: Math.min(workers, items.length) }, worker));
-  const order = new Map(items.map((item, index) => [item.id, index]));
-  results.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
 
   mkdirSync(out, { recursive: true });
   const report = followupReport(

@@ -13,6 +13,10 @@ const doc = (name: string) =>
   readFileSync(new URL(`../../../../docs/agent-worker/${name}`, import.meta.url), 'utf8');
 const proposal = doc('0022_agent_worker.proposal.sql');
 const rollback = doc('0022_agent_worker.rollback.sql');
+const later = readFileSync(
+  new URL('../../../../docs/online-booking/0032_online_booking.rollback.sql', import.meta.url),
+  'utf8',
+);
 const MARKER = '-- 1. Записи клиентов.';
 
 test('0022: после 0021, перед 0023, текст после заголовка дословно совпадает с одобренным', () => {
@@ -301,6 +305,8 @@ test('0022 в Postgres: записи, сроки решения, контакт 
   await q(`SELECT 1 FROM agent_bookings LIMIT 1`);
   await q(`DELETE FROM execution_effects WHERE execution_id = 'booking:${id('b')}:confirm'`);
   await q(`DELETE FROM executions WHERE kind = 'booking'`);
+  // 0032 ссылается на agent_bookings: миграции откатываются в обратном порядке.
+  await q(later);
   await q(rollback);
   await assert.rejects(() => q(`SELECT 1 FROM agent_bookings`), /does not exist/);
   await assert.rejects(

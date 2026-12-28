@@ -43,6 +43,7 @@ import {
   type SolutionView,
 } from '@/features/builder/api';
 import { BUILDER_WIZARD_LIVE, wizardSetupPath, wizardStartPath } from '@/features/builder/wizard';
+import { AnalysisScenarios } from '@/pages/scenarios/analysis-scenarios';
 import { BusinessProfile } from './business-profile';
 import { ProfileEditor } from './profile-editor';
 import { ErrorNotice } from './error-notice';
@@ -219,6 +220,7 @@ export function Report({
       <div className="flex min-w-0 flex-col gap-8">
         <SummaryCard analysis={analysis} />
         <SiteReview analysis={analysis} />
+        {builder.authenticated ? <AnalysisScenarios analysisId={analysis.id} /> : null}
 
         {grouped ? (
           <>

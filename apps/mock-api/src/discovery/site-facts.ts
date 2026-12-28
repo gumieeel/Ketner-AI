@@ -70,9 +70,10 @@ const CHANNEL_LINKS: ReadonlyArray<{ value: string; pattern: RegExp }> = [
 
 /** Сигнатуры виджетов записи: адрес скрипта, iframe или ссылки. */
 const BOOKING_WIDGETS: ReadonlyArray<{ value: string; pattern: RegExp }> = [
-  { value: 'YCLIENTS', pattern: /yclients\.com/i },
+  { value: 'YCLIENTS', pattern: /yclients\.(com|ru)/i },
   { value: 'DIKIDI', pattern: /dikidi\.(net|ru|app)/i },
-  { value: 'Altegio', pattern: /altegio\.(com|app)/i },
+  // Формы записи Altegio открываются на n<номер>.alteg.io.
+  { value: 'Altegio', pattern: /\balteg\.io|altegio\.(com|app)/i },
   { value: 'Calendly', pattern: /calendly\.com/i },
   { value: 'SimplyBook', pattern: /simplybook\.(me|it|asia)/i },
   { value: 'EasyWeek', pattern: /easyweek\.(io|ru)/i },

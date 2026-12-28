@@ -16,7 +16,8 @@ export type OpsSignalKind =
   | 'model_spend'
   | 'canary'
   | 'payments'
-  | 'mailboxes';
+  | 'mailboxes'
+  | 'models';
 
 export interface OpsSignal {
   kind: OpsSignalKind;
@@ -26,9 +27,28 @@ export interface OpsSignal {
   lastAlertAt: string | null;
 }
 
+/** Расход на модели за сутки UTC по одному источнику. */
+export interface SourceSpend {
+  source:
+    | 'guest'
+    | 'demo'
+    | 'analysis'
+    | 'agents'
+    | 'canary'
+    | 'mail'
+    | 'scenarios'
+    | 'setup'
+    | 'chat'
+    | 'other';
+  usd: number;
+  requests: number;
+}
+
 export interface OpsHealth {
   alertsEnabled: boolean;
   signals: OpsSignal[];
+  /** У старого сервера нет. */
+  spend?: SourceSpend[];
 }
 
 /** Ответ сервера такой, как ждём (старый сервер или ошибка прокси — нет): иначе `null`. */
@@ -176,6 +196,26 @@ export function HealthPanel({ getHeaders }: { getHeaders: () => HeadersInit }) {
           </li>
         ))}
       </ul>
+      {health.spend ? (
+        <section className="mt-4" data-testid="health-spend">
+          <h3 className="text-sm font-medium text-text">{t('admin.health.spend.title')}</h3>
+          <ul className="mt-2 divide-y divide-stroke text-sm">
+            {health.spend.map(({ source, usd, requests }) => (
+              <li key={source} className="flex justify-between gap-3 py-1.5">
+                <span className="text-text">
+                  {t(`admin.health.spend.${source}` as TranslationKey)}
+                </span>
+                <span className="text-muted tabular-nums">
+                  {t('admin.health.spend.row', {
+                    usd: usd.toFixed(usd > 0 && usd < 0.01 ? 4 : 2),
+                    count: String(requests),
+                  })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {notice ? (
         <p
           role={notice.tone === 'error' ? 'alert' : 'status'}

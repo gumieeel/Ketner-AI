@@ -238,6 +238,7 @@ function installDiscoveryApi(options: {
   retry?: unknown;
   createError?: { status: number; code: string; message: string; details?: unknown };
   plans?: PlansSummary | null;
+  suggested?: unknown[];
 }) {
   const calls: Call[] = [];
   const state: { view: AnalysisView | null; plan: PlanView | null } = {
@@ -260,6 +261,11 @@ function installDiscoveryApi(options: {
       headers: (init.headers ?? {}) as Record<string, string>,
     });
     const path = url.pathname.replace(/^\/api\/analyses/, '');
+    if (url.pathname === '/api/scenarios/suggested') {
+      return options.suggested
+        ? json(200, { suggested: options.suggested })
+        : json(503, { error: { code: 'feature_unavailable', message: 'Недоступно' } });
+    }
     if (path === '/offer') return json(200, options.offer ?? FREE_OFFER);
     if (path === '' && method === 'GET') {
       const items = state.view
@@ -975,6 +981,36 @@ describe('анализ задачи: начало, вопросы, резуль�
       within(unsupported).getByText(/Ketner пока не умеет этого сам: Работа с почтой\./),
     ).toBeVisible();
     expect(screen.queryByRole('button', { name: /Создать решение/ })).toBeNull();
+  });
+
+  it('«Что можно поручить ИИ сразу»: вошедшему и когда есть что; гостю не спрашиваем', async () => {
+    const suggested = [{ id: 'o1', described: { name: 'Заявки <b>с сайта</b>' } }];
+    const guest = installDiscoveryApi({ view: analysis(READY_PATCH), suggested });
+    const first = renderRoute('/analyses/a1');
+    await screen.findByRole('link', { name: 'Войти, чтобы сохранить' });
+    expect(guest.calls.some((call) => call.path === '/api/scenarios/suggested')).toBe(false);
+    first.unmount();
+
+    useAuth.setState({
+      status: 'authenticated',
+      token: 'mock-token',
+      user: { id: 'u1', email: 'a@example.com', name: 'A', plan: 'credits' } as never,
+    });
+    installDiscoveryApi({ view: analysis({ ...READY_PATCH, guest: false }), suggested });
+    const second = renderRoute('/analyses/a1');
+    const section = await screen.findByRole('region', { name: 'Что можно поручить ИИ сразу' });
+    expect(within(section).getByText('Заявки <b>с сайта</b>')).toBeInTheDocument();
+    expect(within(section).getByRole('link', { name: 'Посмотреть шаги' })).toHaveAttribute(
+      'href',
+      '/scenarios/new?analysis=a1',
+    );
+    second.unmount();
+
+    // Сценарии закрыты: отчёт прежний.
+    installDiscoveryApi({ view: analysis({ ...READY_PATCH, guest: false }) });
+    renderRoute('/analyses/a1');
+    await screen.findByRole('button', { name: 'Сохранить анализ' });
+    expect(screen.queryByRole('region', { name: 'Что можно поручить ИИ сразу' })).toBeNull();
   });
 
   it('«Сохранить анализ»: в аккаунте — переключатель, гостю — вход', async () => {

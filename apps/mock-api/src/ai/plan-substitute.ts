@@ -18,9 +18,9 @@ export const PLAN_MODEL_SUBSTITUTES: Readonly<
 > = {
   free: {
     // Чат: универсальная модель для рассуждений (хорошо отвечает по-русски).
-    chat: { 'ketner-mini': 'nemotron-ultra' },
+    chat: { 'ketner-mini': 'nemotron-super' },
     // Агент Ketner Code: модель, обученная работать с инструментами и кодом.
-    code: { 'ketner-mini': 'north-mini-code' },
+    code: { 'ketner-mini': 'nemotron-lightning' },
   },
 };
 

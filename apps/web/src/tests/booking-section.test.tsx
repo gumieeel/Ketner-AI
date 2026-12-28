@@ -204,6 +204,41 @@ describe('«Запись клиентов» в кабинете бота', () =>
     expect(screen.getByRole('button', { name: 'Сохранить настройки записи' })).toBeDisabled();
   });
 
+  it('запись в Altegio: неясную просят проверить в журнале, отмена — и там', async () => {
+    const pending = {
+      status: 'awaiting_owner',
+      pendingChange: 'create',
+      decisionUntil: future,
+    } as const;
+    let answer: Record<string, unknown> = {};
+    stubFetch((call) => {
+      if (call.path === '/b1/worker') return json(200, { worker: view({ settings: settings() }) });
+      if (call.path.endsWith('/cancel')) return json(200, { booking: booking(), ...answer });
+      return json(200, {
+        bookings: [
+          booking({ ...pending, id: 'x1', external: true }),
+          booking({ id: 'x2', customerName: 'Олег', external: true }),
+        ],
+      });
+    });
+    render(<BookingSection id="b1" onConversations={() => {}} />);
+    const unclear = (await screen.findByText(/Анна/)).closest('li')!;
+    expect(within(unclear).getByText(/Откройте журнал Altegio/)).toBeVisible();
+    expect(within(unclear).getByRole('button', { name: 'Подтвердить' })).toBeVisible();
+
+    const item = screen.getByText(/Олег/).closest('li')!;
+    const cancel = () => {
+      fireEvent.click(within(item).getByRole('button', { name: 'Отменить' }));
+      expect(within(item).getByText(/Она отменится и в Altegio/)).toBeVisible();
+      fireEvent.click(within(item).getByRole('button', { name: 'Отменить запись' }));
+    };
+    cancel();
+    expect(await within(item).findByText('Запись отменена и в Altegio.')).toBeVisible();
+    answer = { message: 'В Altegio эту запись уберите сами.' };
+    cancel();
+    expect(await within(item).findByText('В Altegio эту запись уберите сами.')).toBeVisible();
+  });
+
   it('«Записи»: отмена с подтверждением, отказ удаления 409 — текст сервера у записи, не ошибка', async () => {
     let current = [booking()];
     const conversations: Array<ReadonlySet<string>> = [];
@@ -244,6 +279,35 @@ describe('«Запись клиентов» в кабинете бота', () =>
     expect(await screen.findByText('Отменена')).toBeVisible();
     expect(screen.getByText('Записывается в Google')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Отменить' })).toBeNull();
+  });
+
+  it('«Записи»: прошедший визит — отметка «пришёл / не пришёл», её можно снять', async () => {
+    const past = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    let current = [
+      booking({ startsAt: past(3), endsAt: past(2) }),
+      booking({ id: 'bk' + 'c'.repeat(24), customerName: 'Борис' }),
+    ];
+    const marks: unknown[] = [];
+    stubFetch((call) => {
+      if (call.path === '/b1/worker')
+        return json(200, { worker: view({ settings: settings({ enabled: true }) }) });
+      if (call.path === '/b1/bookings') return json(200, { bookings: current });
+      if (call.path.endsWith('/visit')) {
+        const outcome = (call.body as { outcome: 'came' | 'no_show' | null }).outcome;
+        marks.push(outcome);
+        current = [{ ...current[0]!, visitOutcome: outcome }, current[1]!];
+        return json(200, { outcome });
+      }
+      return json(404, {});
+    });
+    render(<BookingSection id="b1" onConversations={() => {}} />);
+    const row = async (name: RegExp) => (await screen.findByText(name)).closest('li')!;
+    const later = await row(/Борис/);
+    expect(within(later).queryByRole('button', { name: 'Не пришёл' })).toBeNull();
+    fireEvent.click(within(await row(/Анна/)).getByRole('button', { name: 'Не пришёл' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Снять отметку' }));
+    expect(await screen.findByRole('button', { name: 'Клиент пришёл' })).toBeVisible();
+    expect(marks).toEqual(['no_show', null]);
   });
 
   it('«Записи»: удаление — итог сервера; копия не удалась — «Записать в календарь»', async () => {
@@ -423,5 +487,41 @@ describe('«Запись клиентов» в кабинете бота', () =>
     expect(await screen.findByText(/^Сохранено./)).toBeVisible();
     const put = calls.find((call) => call.method === 'PUT')!;
     expect(put.body?.reminders).toEqual({ enabled: true, hour: 10 });
+  });
+
+  it('записи ведёт Altegio: расписание Ketner скрыто, остаются правила; они сохраняются и без Google', async () => {
+    const calls = stubFetch((call) => {
+      if (call.path.endsWith('/bookings')) return json(200, { bookings: [] });
+      if (call.path.endsWith('/booking-system')) {
+        return json(200, {
+          available: true,
+          connected: true,
+          system: 'altegio',
+          status: 'connected',
+          formId: 123,
+          lastErrorCode: null,
+        });
+      }
+      return json(200, {
+        worker: view({
+          settings: settings({ enabled: true, ...(call.body as Partial<WorkerSettings> | null) }),
+          problems: ['google_not_connected'],
+        }),
+      });
+    });
+    render(
+      <MemoryRouter>
+        <BookingSection id="b1" onConversations={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/появится здесь и в журнале Altegio/)).toBeInTheDocument();
+    expect(screen.queryByText('Агент записывает клиентов')).toBeNull();
+    expect(screen.queryByText('Часовой пояс')).toBeNull();
+    expect(screen.queryByText(/Напоминать клиентам/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Записей в день без вас'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить настройки записи' }));
+    await waitFor(() => expect(calls.some(({ method }) => method === 'PUT')).toBe(true));
+    const { body } = calls.find(({ method }) => method === 'PUT')!;
+    expect(body).toMatchObject({ enabled: false, confirm: { autoPerDay: 5 } });
   });
 });

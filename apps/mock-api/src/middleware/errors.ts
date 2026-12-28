@@ -20,8 +20,9 @@ export function sendError(
   status: number,
   code: string,
   message: string,
+  details?: Record<string, unknown>,
 ): void {
-  response.status(status).json({ error: { code, message } });
+  response.status(status).json({ error: { code, message, ...(details ? { details } : {}) } });
 }
 
 export function notFoundHandler(request: Request, response: Response<ApiErrorBody>): void {

@@ -47,6 +47,8 @@ test('флаг выключен для решения: путь платформ
     builder,
     balanceUsd: () => 1,
     owner: () => ({ userId: 'owner-1', plan: 'free', isVip: false }),
+    facts: async (userId, agentId) =>
+      userId === 'owner-1' && agentId === 'bot-1' ? [{ kind: 'fact', text: 'Доставка — 700' }] : [],
     platform: {
       enabled: (solutionId) => solutionId === 'some-other-bot',
       answer: async () => {
@@ -99,4 +101,5 @@ test('флаг выключен для решения: путь платформ
     !requests[0]!.assistant?.instructions.includes('knowledge_search'),
     'промпт без дописки инструментов',
   );
+  assert.match(requests[0]!.assistant!.instructions, /<knowledge>[^<]*- Доставка — 700/);
 });

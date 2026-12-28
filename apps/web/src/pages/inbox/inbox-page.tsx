@@ -439,6 +439,9 @@ function BookingBody({ item, onDone, onStale }: BodyProps<'booking'>) {
       </p>
       <p className="text-[14px] break-words text-muted">
         {t('inbox.booking.customer', { name: item.customerName })}
+        {item.external ? (
+          <span className="block">{t('builder.bot.booking.pending.check')}</span>
+        ) : null}
       </p>
       {error ? <ErrorNotice error={error} redirect="/inbox" /> : null}
       <div className="flex flex-wrap gap-2">

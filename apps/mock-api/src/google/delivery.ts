@@ -239,6 +239,36 @@ export class SheetsDelivery {
     }
   }
 
+  /**
+   * Работа с таблицей владельца вне доставки заявок (сценарии): живое подключение, токен, корзина.
+   * Поломка отмечается так же, как при записи заявки. `retry` — сбой временный или его исправит
+   * владелец: подключит снова, создаст новую таблицу.
+   */
+  async withSheet<T>(
+    userId: string,
+    run: (sheet: { accessToken: string; spreadsheetId: string }) => Promise<T>,
+  ): Promise<{ ok: true; value: T } | { ok: false; code: string; retry: boolean }> {
+    const fail = (code: string, retry = true) => ({ ok: false as const, code, retry });
+    if (!this.available(userId)) return fail('unavailable', false);
+    const connection = this.deps.connections.get(userId);
+    if (!connection || connection.status === 'disconnected') return fail('disconnected');
+    if (connection.status !== 'connected') return fail(connection.status);
+    const { spreadsheetId } = connection;
+    if (!spreadsheetId) return fail('sheet_missing');
+    try {
+      const accessToken = await this.accessToken(userId);
+      if (!(await this.checkTrash(connection, TRASH_BEFORE_WRITE_MS))) return fail('sheet_missing');
+      return { ok: true, value: await run({ accessToken, spreadsheetId }) };
+    } catch (error) {
+      if (error instanceof AccessError) return fail(error.code);
+      if (!(error instanceof GoogleSheetsError)) throw error;
+      if (error.code === 'invalid_grant') this.tokens.delete(userId);
+      if (error.code === 'forbidden') await this.broken(userId, 'reconnect_required', error.code);
+      if (error.code === 'not_found') await this.broken(userId, 'sheet_missing', error.code);
+      return fail(error.code, error.code !== 'http_4xx');
+    }
+  }
+
   // --- одна попытка ----------------------------------------------------------------------------
 
   /** Новая заявка: исполнение и попытка сразу. Ошибки — только в лог. */

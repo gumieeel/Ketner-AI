@@ -4,6 +4,7 @@ import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { config } from '../config.js';
 import { OpsMonitor } from '../ops/monitor.js';
+import { SPEND_SOURCES, type SourceSpend } from '../store/spend-sources.js';
 import { readJson, startTestServer } from '../testing/server.js';
 import { signupAndVerify } from '../testing/signup.js';
 import type { AuthSession } from '../types.js';
@@ -16,6 +17,7 @@ const admin = { 'x-admin-key': config.adminApiKey, 'Content-Type': 'application/
 
 interface Health {
   alertsEnabled: boolean;
+  spend: SourceSpend[];
   signals: { kind: string; state: string; summary: string; at: string | null }[];
 }
 
@@ -44,6 +46,10 @@ test('«Состояние» в приложении: администратор
   const health = await readJson<Health>(response);
   assert.equal(health.alertsEnabled, false);
   assert.deepEqual(
+    health.spend.map((row) => row.source),
+    SPEND_SOURCES,
+  );
+  assert.deepEqual(
     health.signals.map((signal) => signal.kind),
     [
       'migrations',
@@ -57,6 +63,7 @@ test('«Состояние» в приложении: администратор
       'canary',
       'payments',
       'mailboxes',
+      'models',
     ],
   );
   const alert = await fetch(`${url}/test-alert`, { method: 'POST', headers: admin });

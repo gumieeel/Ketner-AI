@@ -10,6 +10,7 @@
  * Имя и контакт клиента есть только в строке записи: ни в ошибки, ни в логи они не попадают.
  */
 
+import { forgetEvents } from '../../scenarios/erasure.js';
 import { randomBytes } from 'node:crypto';
 import type { SqlRunner } from '../../code/postgres-driver.js';
 import type { SqlTransaction } from '../../google/delivery-journal.js';
@@ -48,6 +49,8 @@ export type PendingChange = 'create' | 'reschedule' | 'cancel';
 export type BookingStatus =
   'awaiting_owner' | 'confirmed' | 'declined' | 'expired' | 'cancelled' | 'rescheduled';
 
+export type VisitOutcome = 'came' | 'no_show';
+
 export interface Booking {
   id: string;
   userId: string;
@@ -68,6 +71,13 @@ export interface Booking {
   calendarSynced: boolean;
   reminderStatus: ReminderStatus;
   remindAt: string | null;
+  /** Отметка владельца, чем кончился визит; `null` — не отмечен. */
+  visitOutcome: VisitOutcome | null;
+  /**
+   * Запись сделана в системе бизнеса (`booking_external`, 0032), а не в календаре Ketner. Заполняют
+   * `get`, `listForOwner`, `activeForVisitor`, `decide`, `expireDue` и всё в visit-store.ts; в остальных ответах поля нет.
+   */
+  external?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -219,6 +229,21 @@ export interface BookingStore {
   /** Записи агента для владельца: сначала будущие (ближайшие первыми), затем прошедшие. */
   listForOwner(userId: string, solutionId: string, now: number, limit: number): Promise<Booking[]>;
   deleteByOwner(userId: string, solutionId: string, id: string, now: number): Promise<DeleteResult>;
+  /**
+   * Отметка о визите; `null` вместо отметки её снимает. Только у подтверждённой записи, которая уже
+   * началась; иначе — `null`. `solutionId` — null: из Telegram, где известен только владелец.
+   */
+  markVisit(
+    userId: string,
+    solutionId: string | null,
+    id: string,
+    outcome: VisitOutcome | null,
+    now: number,
+  ): Promise<Booking | null>;
+  /** Отмеченные «не был» с началом в [from, to), новые первыми. */
+  missedVisits(userId: string, from: number, to: number, limit: number): Promise<Booking[]>;
+  /** Визиты без отметки, которые закончились в (from, to]; без `userId` — всех владельцев. */
+  finishedVisits(from: number, to: number, limit: number, userId?: string): Promise<Booking[]>;
   /** Событие Google совпадает со строкой, если её статус всё ещё `status`. */
   markSynced(id: string, status: BookingStatus): Promise<boolean>;
   /**
@@ -258,7 +283,7 @@ function reminderFields(plan: ReminderPlan | null): Pick<Booking, 'reminderStatu
 }
 
 /** То же для SQL: `reminder_status`, `remind_at`. */
-function reminderParams(plan: ReminderPlan | null): [ReminderStatus, string | null] {
+export function reminderParams(plan: ReminderPlan | null): [ReminderStatus, string | null] {
   const fields = reminderFields(plan);
   return [fields.reminderStatus, fields.remindAt];
 }
@@ -380,6 +405,7 @@ export class MemoryBookingStore implements BookingStore {
         ...reminderFields(
           owner ? null : reminderPlan(input.startsAt, rules.reminders ?? null, rules.now),
         ),
+        visitOutcome: null,
         createdAt: at,
         updatedAt: at,
       };
@@ -649,6 +675,58 @@ export class MemoryBookingStore implements BookingStore {
     return [...future, ...past].slice(0, limit).map((row) => ({ ...row }));
   }
 
+  async markVisit(
+    userId: string,
+    solutionId: string | null,
+    id: string,
+    outcome: VisitOutcome | null,
+    now: number,
+  ) {
+    return this.locked(() => {
+      const row = this.rows.get(id);
+      const mine = row?.userId === userId && (solutionId === null || row.solutionId === solutionId);
+      if (!row || !mine || row.status !== 'confirmed' || Date.parse(row.startsAt) > now)
+        return null;
+      const next = {
+        ...row,
+        visitOutcome: outcome,
+        updatedAt: new Date(this.clock()).toISOString(),
+      };
+      this.rows.set(id, next);
+      return { ...next };
+    });
+  }
+
+  async missedVisits(userId: string, from: number, to: number, limit: number) {
+    return [...this.rows.values()]
+      .filter(
+        (row) =>
+          row.userId === userId &&
+          row.status === 'confirmed' &&
+          row.visitOutcome === 'no_show' &&
+          Date.parse(row.startsAt) >= from &&
+          Date.parse(row.startsAt) < to,
+      )
+      .sort((a, b) => b.startsAt.localeCompare(a.startsAt) || a.id.localeCompare(b.id))
+      .slice(0, limit)
+      .map((row) => ({ ...row }));
+  }
+
+  async finishedVisits(from: number, to: number, limit: number, userId?: string) {
+    return [...this.rows.values()]
+      .filter(
+        (row) =>
+          row.status === 'confirmed' &&
+          row.visitOutcome === null &&
+          (userId === undefined || row.userId === userId) &&
+          Date.parse(row.endsAt) > from &&
+          Date.parse(row.endsAt) <= to,
+      )
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id))
+      .slice(0, limit)
+      .map((row) => ({ ...row }));
+  }
+
   async deleteByOwner(
     userId: string,
     solutionId: string,
@@ -861,7 +939,7 @@ function deleteRefusal(
 
 // ─── Postgres ─────────────────────────────────────────────────────────────────────────────────
 
-interface BookingRow {
+export interface BookingRow {
   id: string;
   user_id: string;
   solution_id: string;
@@ -881,14 +959,16 @@ interface BookingRow {
   calendar_synced: boolean;
   reminder_status: ReminderStatus;
   remind_at: Date | string | null;
+  visit_outcome: VisitOutcome | null;
   created_at: Date | string;
   updated_at: Date | string;
+  external?: boolean;
 }
 
 const iso = (value: Date | string) => new Date(value).toISOString();
 const isoOrNull = (value: Date | string | null) => (value === null ? null : iso(value));
 
-function toBooking(row: BookingRow): Booking {
+export function toBooking(row: BookingRow): Booking {
   return {
     id: row.id,
     userId: row.user_id,
@@ -909,16 +989,22 @@ function toBooking(row: BookingRow): Booking {
     calendarSynced: row.calendar_synced,
     reminderStatus: row.reminder_status,
     remindAt: isoOrNull(row.remind_at),
+    visitOutcome: row.visit_outcome,
+    ...(row.external ? { external: true } : {}),
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
 }
 
 /** Занятое время в SQL (как `isBusy`): `$now` — номер параметра момента «сейчас». */
-const BUSY_SQL = (now: string) =>
+export const BUSY_SQL = (now: string) =>
   `(status = 'confirmed' OR (status = 'awaiting_owner' AND decision_until > ${now}))`;
 
-const LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext('ketner:booking:' || $1))`;
+/** Запись в системе бизнеса: события в Google у неё нет, копировать нечего. */
+const EXTERNAL_SQL =
+  'EXISTS (SELECT 1 FROM booking_external x WHERE x.booking_id = agent_bookings.id)';
+
+export const LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext('ketner:booking:' || $1))`;
 
 export class PostgresBookingStore implements BookingStore {
   constructor(
@@ -1031,7 +1117,8 @@ export class PostgresBookingStore implements BookingStore {
 
   async get(solutionId: string, id: string) {
     const rows = await this.sql.query<BookingRow>(
-      `SELECT * FROM agent_bookings WHERE id = $1 AND solution_id = $2`,
+      `SELECT *, ${EXTERNAL_SQL} AS external FROM agent_bookings
+        WHERE id = $1 AND solution_id = $2`,
       [id, solutionId],
     );
     return rows[0] ? toBooking(rows[0]) : null;
@@ -1065,7 +1152,8 @@ export class PostgresBookingStore implements BookingStore {
 
   async activeForVisitor(solutionId: string, visitorId: string, now: number) {
     const rows = await this.sql.query<BookingRow>(
-      `SELECT b.* FROM agent_bookings b
+      `SELECT b.*, EXISTS (SELECT 1 FROM booking_external x WHERE x.booking_id = b.id) AS external
+         FROM agent_bookings b
          JOIN bot_conversations c ON c.id = b.conversation_id
         WHERE b.solution_id = $1 AND c.solution_id = $1 AND c.visitor_id = $2
           AND ${BUSY_SQL('$3::timestamptz')} AND b.ends_at > $3::timestamptz
@@ -1191,7 +1279,7 @@ export class PostgresBookingStore implements BookingStore {
     return this.transaction(async (tx) => {
       await tx.query(LOCK_SQL, [booking.solutionId]);
       const rows = await tx.query<BookingRow>(
-        `UPDATE agent_bookings SET status = 'cancelled', calendar_synced = false,
+        `UPDATE agent_bookings SET status = 'cancelled', calendar_synced = ${EXTERNAL_SQL},
                 reminder_status = 'none', remind_at = NULL, updated_at = now()
           WHERE id = $1 AND solution_id = $2 AND status = 'confirmed' AND pending_change IS NULL
           RETURNING *`,
@@ -1234,18 +1322,21 @@ export class PostgresBookingStore implements BookingStore {
       change === 'cancel'
         ? `UPDATE agent_bookings SET pending_change = NULL, decision_until = NULL,
                   status = CASE WHEN $2 = 'confirmed' THEN 'cancelled' ELSE status END,
-                  calendar_synced = CASE WHEN $2 = 'confirmed' THEN false ELSE calendar_synced END,
+                  calendar_synced = CASE WHEN $2 = 'confirmed' THEN ${EXTERNAL_SQL}
+                                         ELSE calendar_synced END,
                   reminder_status = CASE WHEN $2 = 'confirmed' THEN 'none' ELSE reminder_status END,
                   remind_at = CASE WHEN $2 = 'confirmed' THEN NULL ELSE remind_at END,
                   updated_at = now()
-            WHERE id = $1 RETURNING *`
+            WHERE id = $1 RETURNING *, ${EXTERNAL_SQL} AS external`
         : `UPDATE agent_bookings SET pending_change = NULL, decision_until = NULL, status = $2,
                   confirmed_by = CASE WHEN $2 = 'confirmed' THEN 'owner' ELSE confirmed_by END,
                   reminder_status = CASE WHEN $2 = 'confirmed' THEN $3 ELSE reminder_status END,
                   remind_at = CASE WHEN $2 = 'confirmed' THEN $4::timestamptz ELSE remind_at END,
-                  calendar_synced = false, updated_at = now()
-            WHERE id = $1 RETURNING *`,
-      change === 'cancel' ? [row.id, applied] : [row.id, applied, ...reminderParams(plan)],
+                  calendar_synced = ${EXTERNAL_SQL}, updated_at = now()
+            WHERE id = $1 RETURNING *, ${EXTERNAL_SQL} AS external`,
+      change === 'cancel'
+        ? [row.id, applied]
+        : [row.id, applied, ...reminderParams(row.external ? null : plan)],
     );
     if (applied === 'confirmed' && change === 'reschedule' && previous) {
       const moved = await tx.query<BookingRow>(
@@ -1284,7 +1375,8 @@ export class PostgresBookingStore implements BookingStore {
     return this.transaction(async (tx) => {
       await tx.query(LOCK_SQL, [solution]);
       const rows = await tx.query<BookingRow>(
-        `SELECT * FROM agent_bookings WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+        `SELECT *, ${EXTERNAL_SQL} AS external FROM agent_bookings
+          WHERE id = $1 AND user_id = $2 FOR UPDATE`,
         [id, userId],
       );
       const row = rows[0];
@@ -1318,7 +1410,7 @@ export class PostgresBookingStore implements BookingStore {
         // Решение владельца или другой процесс могли успеть: строка берётся, только если срок всё ещё
         // истёк и изменение не закрыто.
         const rows = await tx.query<BookingRow>(
-          `SELECT * FROM agent_bookings
+          `SELECT *, ${EXTERNAL_SQL} AS external FROM agent_bookings
             WHERE id = $1 AND pending_change IS NOT NULL AND decision_until <= $2::timestamptz
             FOR UPDATE`,
           [item.id, new Date(now).toISOString()],
@@ -1332,12 +1424,55 @@ export class PostgresBookingStore implements BookingStore {
 
   async listForOwner(userId: string, solutionId: string, now: number, limit: number) {
     const rows = await this.sql.query<BookingRow>(
-      `SELECT * FROM agent_bookings WHERE user_id = $1 AND solution_id = $2
+      `SELECT *, ${EXTERNAL_SQL} AS external FROM agent_bookings
+        WHERE user_id = $1 AND solution_id = $2
         ORDER BY (ends_at > $3::timestamptz) DESC,
                  CASE WHEN ends_at > $3::timestamptz THEN starts_at END ASC,
                  starts_at DESC
         LIMIT $4`,
       [userId, solutionId, new Date(now).toISOString(), limit],
+    );
+    return rows.map(toBooking);
+  }
+
+  async markVisit(
+    userId: string,
+    solutionId: string | null,
+    id: string,
+    outcome: VisitOutcome | null,
+    now: number,
+  ) {
+    const rows = await this.sql.query<BookingRow>(
+      `UPDATE agent_bookings
+          SET visit_outcome = $4::text, updated_at = now(),
+              visit_outcome_at = CASE WHEN $4::text IS NULL THEN NULL ELSE $5::timestamptz END
+        WHERE id = $1 AND user_id = $2 AND ($3::text IS NULL OR solution_id = $3::text)
+          AND status = 'confirmed' AND starts_at <= $5::timestamptz
+        RETURNING *`,
+      [id, userId, solutionId, outcome, new Date(now).toISOString()],
+    );
+    return rows[0] ? toBooking(rows[0]) : null;
+  }
+
+  async missedVisits(userId: string, from: number, to: number, limit: number) {
+    const rows = await this.sql.query<BookingRow>(
+      `SELECT * FROM agent_bookings
+        WHERE user_id = $1 AND status = 'confirmed' AND visit_outcome = 'no_show'
+          AND starts_at >= $2::timestamptz AND starts_at < $3::timestamptz
+        ORDER BY starts_at DESC, id LIMIT $4::int`,
+      [userId, new Date(from).toISOString(), new Date(to).toISOString(), limit],
+    );
+    return rows.map(toBooking);
+  }
+
+  async finishedVisits(from: number, to: number, limit: number, userId?: string) {
+    const rows = await this.sql.query<BookingRow>(
+      `SELECT * FROM agent_bookings
+        WHERE status = 'confirmed' AND visit_outcome IS NULL
+          AND ends_at > $1::timestamptz AND ends_at <= $2::timestamptz
+          AND ($4::text IS NULL OR user_id = $4::text)
+        ORDER BY starts_at, id LIMIT $3::int`,
+      [new Date(from).toISOString(), new Date(to).toISOString(), limit, userId ?? null],
     );
     return rows.map(toBooking);
   }
@@ -1376,6 +1511,16 @@ export class PostgresBookingStore implements BookingStore {
         if (refusal) return { ok: false, code: refusal } as const;
         // Ожидающего переноса здесь нет (decide_first), а новый не появится: перенос берёт ту же
         // блокировку решения. Прямой DELETE при нём отверг бы agent_bookings_pending_reschedule.
+        await tx.query(
+          `WITH ${forgetEvents(`VALUES ('booking:' || $2::text), ('visit:' || $2::text), ('missed:' || $2::text)`)}`,
+          [userId, id],
+        );
+        // Сообщение «вы не пришли» по команде владельца: имя и текст тоже о клиенте.
+        await tx.query(
+          `UPDATE ai_actions SET details = '{}'::jsonb, updated_at = now()
+            WHERE user_id = $1 AND origin = 'command' AND details->>'booking' = $2`,
+          [userId, id],
+        );
         await tx.query(`DELETE FROM agent_bookings WHERE id = $1 AND user_id = $2`, [id, userId]);
         return { ok: true } as const;
       });

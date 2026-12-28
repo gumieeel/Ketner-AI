@@ -371,6 +371,10 @@ test('окно 24 часа и право отвечать: вне окна и б
   const h = await setup();
   await h.receive('Сколько стоит?');
   const draft = h.notified.at(-1)!.draftId;
+  const visitor = `tgb:${CUSTOMER}`;
+  const check = { agent: true, check: true };
+  assert.equal(await h.replies.notifyCustomer('bot-1', visitor, '', check), 'can_send');
+  assert.equal(h.sent.length, 0, 'проверка ничего не отправляет');
   h.clock.now += REPLY_WINDOW_MS + 1;
   // Срок черновика (2 часа) тоже вышел — проверяем доставку напрямую.
   assert.equal(

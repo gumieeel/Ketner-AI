@@ -46,6 +46,7 @@ import { checkSolutionLaunch, type SolutionLaunchCheck } from '../billing/active
 import { toCredits } from '../services/entitlement.js';
 import { config as appConfig } from '../config.js';
 import { isCanaryBot } from '../ops/canary.js';
+import { withFacts, type FactSourceOf } from '../knowledge/facts.js';
 import type { Language } from '../types.js';
 import {
   buildAssistantInstructions,
@@ -121,6 +122,8 @@ export interface BuilderServiceDeps {
    * последнего изменения. Нет — автопроверки нет (тесты, которые её не проверяют).
    */
   autoCheck?: { delayMs: number };
+  /** Факты агента (knowledge/facts.ts): проверка отвечает так же, как клиенту. */
+  facts?: FactSourceOf;
   /** Адрес бота-канарейки (ops/canary.ts): у него нет автопроверки. По умолчанию — CANARY_BOT_SLUG. */
   canaryBotSlug?: string;
   /** Решение удалено: снять то, что на нём держится вне базы (шаблоны n8n). Сбой — только в лог. */
@@ -918,7 +921,9 @@ export class BuilderService {
         message: text(language, 'Тесты уже идут.', 'Tests are already running.'),
       };
     }
-    const quote = this.testQuote(view.config, view.cases, view.solution.bot);
+    const facts = (await this.deps.facts?.(caller.userId, id)) ?? [];
+    const config = withFacts(view.config, facts);
+    const quote = this.testQuote(config, view.cases, view.solution.bot);
     if (!confirm)
       return this.confirmation(language, { ru: 'Прогон тестов', en: 'Test run' }, quote, {
         cases: quote.cases,
@@ -928,8 +933,8 @@ export class BuilderService {
     // лимит виден сразу, а не прогоном из одних ошибок.
     const first = view.cases[0]!;
     const firstCaps = this.caseCaps(
-      view.config,
-      { input: first.input, criteria: runCriteria(first.criteria, view.config, view.solution.bot) },
+      config,
+      { input: first.input, criteria: runCriteria(first.criteria, config, view.solution.bot) },
       view.solution.bot,
     );
     const reservation = await this.allowance.reserve(
@@ -959,7 +964,7 @@ export class BuilderService {
         caseId: item.id,
         input: item.input,
         // Критические ошибки из «Границ» — обязательный критерий каждого вопроса (auto-check.ts).
-        criteria: runCriteria(item.criteria, view.config, view.solution.bot),
+        criteria: runCriteria(item.criteria, config, view.solution.bot),
         status: 'pending',
         answer: '',
         model: null,
@@ -977,7 +982,7 @@ export class BuilderService {
       await this.allowance.settle(ticket, 0);
       return notFound(id);
     }
-    const job = this.executeRun(caller, run, view.config, view.cases, view.solution.bot, ticket)
+    const job = this.executeRun(caller, run, config, view.cases, view.solution.bot, ticket)
       .catch((error: unknown) => console.error(`[builder] прогон ${run.id} упал`, error))
       .finally(() => this.running.delete(run.id));
     this.running.set(run.id, job);

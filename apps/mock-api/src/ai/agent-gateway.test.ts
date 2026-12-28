@@ -176,7 +176,7 @@ test('Free (только пробные кредиты) не допускает�
   assert.equal(unknown.code, 'model_not_found');
 
   const legacy = asFail(
-    await gateway.run(request({ model: 'gemini-3.8-flash' }), events().callbacks),
+    await gateway.run(request({ model: 'gemini-3.7-flash' }), events().callbacks),
   );
   assert.equal(legacy.code, 'model_not_found', 'старые id вне публичного каталога не принимаются');
   assert.equal(calls.length, 0);
@@ -236,13 +236,13 @@ test('кредиты кончились: отвечает бесплатная �
 
   for (let i = 0; i < 3; i += 1) {
     const out = asOk(await gateway.run({ ...req }, events().callbacks));
-    assert.equal(out.model.id, 'north-mini-code');
+    assert.equal(out.model.id, 'nemotron-lightning');
     assert.match(out.routingReason, /Credits used up/);
     assert.equal(out.credits.stage, 'exhausted');
     assert.equal(out.credits.charged, 0);
     assert.equal(out.credits.balance, 0);
   }
-  assert.equal(calls[0].model, 'cohere/north-mini-code:free');
+  assert.equal(calls[0].model, 'nvidia/nemotron-3.5-lightning:free');
   assert.equal(usage.getByUser(req.userId)[0].creditsUsd ?? 0, 0);
 });
 

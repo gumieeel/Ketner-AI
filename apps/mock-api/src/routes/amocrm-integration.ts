@@ -47,6 +47,8 @@ export interface AmocrmRouterDeps {
     tierOf: (userId: string) => TierId | null;
     servicesUsed: (userId: string) => number;
   };
+  /** Подключена другая CRM: сценарий не знал бы, куда класть сделку (docs/BITRIX24.md, 2). */
+  otherCrm?: (userId: string) => boolean;
   templates?: {
     store: AutomationDeploymentStore;
     service: Deployments;
@@ -128,6 +130,7 @@ export function createAmocrmIntegrationRouter({
   log: injectedLog,
   now: injectedNow,
   tiers,
+  otherCrm,
   templates,
 }: AmocrmRouterDeps): Router {
   const settings = injected ?? (() => amocrmOAuthSettings());
@@ -249,6 +252,15 @@ export function createAmocrmIntegrationRouter({
 
   router.post(`${base}/start`, requireAuth, async (request: Request, response: Response) => {
     const userId = request.user!.id;
+    if (otherCrm?.(userId)) {
+      sendError(
+        response,
+        409,
+        'other_crm_connected',
+        'У вас уже подключён Bitrix24. Сценарии работают с одной CRM: сначала отключите Bitrix24.',
+      );
+      return;
+    }
     if (refusedByTier(userId, response)) return;
     const body = (request.body ?? {}) as { returnTo?: unknown };
     const returnTo = safeReturnTo(body.returnTo) ?? fallbackReturnTo();

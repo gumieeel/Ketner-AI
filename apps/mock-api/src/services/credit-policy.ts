@@ -17,9 +17,9 @@ import { planAllowsModel } from './entitlement.js';
 export type CreditStage = 'normal' | 'exhausted';
 
 /** Бесплатная модель чата: отвечает, когда кредиты кончились, и кредитов не тратит. */
-export const FREE_CHAT_MODEL_ID = 'nemotron-ultra';
+export const FREE_CHAT_MODEL_ID = 'nemotron-super';
 /** Бесплатная модель агента Ketner Code. */
-export const FREE_AGENT_MODEL_ID = 'north-mini-code';
+export const FREE_AGENT_MODEL_ID = 'nemotron-lightning';
 /** Меньше одного кредита ($0.001) — кредитов нет. */
 export const EXHAUSTED_BELOW_USD = 0.001;
 

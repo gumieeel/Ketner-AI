@@ -179,7 +179,7 @@ test('платная модель открыта и без покупки: го�
     const guestDone = JSON.parse(guestEvents.find((e) => e.event === 'done')!.data) as {
       selectedModel: { id: string };
     };
-    assert.equal(guestDone.selectedModel.id, 'nemotron-ultra');
+    assert.equal(guestDone.selectedModel.id, 'nemotron-super');
 
     // Вошедший пользователь на Free: пробные 200 кредитов покрывают один запрос к GPT-6.1 Sol.
     const regRes = await signupAndVerify(server.baseUrl, {

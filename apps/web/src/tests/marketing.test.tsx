@@ -27,7 +27,7 @@ describe('marketing: лендинг, шапка, футер и пакеты кр
     expect(screen.getAllByText(/Ketner Pro/).length).toBeGreaterThan(0);
 
     // Моделей, которых нет в каталоге, на лендинге быть не должно
-    expect(screen.queryByText(/Gemini 3\.8|GPT-4o|Ketner Next/)).toBeNull();
+    expect(screen.queryByText(/Gemini 3\.7|GPT-4o|Ketner Next/)).toBeNull();
 
     // Карточек пакетов кредитов нет: пакеты не продаются (задача 0b).
     expect(screen.queryByRole('heading', { level: 3, name: '$5' })).toBeNull();

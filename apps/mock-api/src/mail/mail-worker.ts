@@ -18,11 +18,12 @@ import { decide, tierEnforced, type TierDecision, type TierUsage } from '../bill
 import type { BuilderStore } from '../builder/store.js';
 import { isToolConfig } from '../builder/types.js';
 import type { TaskCaller } from '../discovery/run-task.js';
+import { knowledgeWithFacts, type FactSourceOf } from '../knowledge/facts.js';
 import type { Language } from '../types.js';
 import { draftReply, type DraftBusiness } from './draft-reply.js';
 import type { MailMessage, MailStore } from './mail-store.js';
 import type { MailStyle } from './style.js';
-import { triageLetter, type Letter } from './triage.js';
+import { triageLetter, type Letter, type MailTriage } from './triage.js';
 
 export const MAIL_WORKER_MS = 60_000;
 const LETTERS_PER_SWEEP = 500;
@@ -45,6 +46,8 @@ export interface MailWorkerDeps {
   owner: (userId: string) => TaskCaller | null;
   /** Как владелец пишет письма — для черновика (mail/style.ts). */
   styleOf?: (userId: string) => MailStyle | null;
+  /** Факты, подтверждённые владельцем (knowledge/facts.ts). */
+  facts?: FactSourceOf;
   tierUsage: Pick<TierUsage, 'decision' | 'noteCounted'>;
   costCheck: (userId: string) => CostBlock | null;
   enabled: () => boolean;
@@ -53,6 +56,8 @@ export interface MailWorkerDeps {
   /** Предупреждения владельцу об объёме тарифа и о пределе расходов: раз за период. */
   tierAlert?: (userId: string, decision: TierDecision) => Promise<unknown>;
   costAlert?: (block: CostBlock) => Promise<unknown>;
+  /** Письмо разобрано: сценарии «пришло письмо от клиента» (scenarios/business-events.ts). */
+  onTriaged?: (message: MailMessage, triage: MailTriage) => Promise<void>;
   now?: () => number;
 }
 
@@ -79,6 +84,7 @@ export async function businessOf(
   store: Agents,
   userId: string,
   chosen: string | null,
+  factsOf?: FactSourceOf,
 ): Promise<Business> {
   const agents = chosen
     ? [await store.getSolution(userId, chosen)].filter((item) => item?.status === 'active')
@@ -91,7 +97,9 @@ export async function businessOf(
   }
   const version = await store.getVersion(userId, agent.id, agent.activeVersion);
   if (!version || isToolConfig(version.config)) return NO_BUSINESS;
-  const { name, purpose, knowledge, language } = version.config;
+  const { name, purpose, language } = version.config;
+  const facts = (await factsOf?.(userId, agent.id)) ?? [];
+  const knowledge = knowledgeWithFacts(version.config.knowledge, facts, language);
   return { name: name || agent.name, purpose, knowledge, language };
 }
 
@@ -156,7 +164,9 @@ export class MailWorker {
       let business = businesses.get(solutionId);
       if (!business) {
         const solutions = this.deps.solutions();
-        business = solutions ? await businessOf(solutions, userId, solutionId) : NO_BUSINESS;
+        business = solutions
+          ? await businessOf(solutions, userId, solutionId, this.deps.facts)
+          : NO_BUSINESS;
         businesses.set(solutionId, business);
       }
       const code = await this.letter(store, caller, business, message, message.text, decision);
@@ -193,6 +203,7 @@ export class MailWorker {
     }));
     if (!(await store.finish(message.id, result.triage, draft))) return null;
     this.deps.tierUsage.noteCounted(message.userId);
+    await this.deps.onTriaged?.(message, result.triage);
     if (tierEnforced() && decision.tier) {
       this.tierAlert(message.userId, decide(decision.tier, decision.used + 1, decision.periodEnd));
     }

@@ -76,6 +76,7 @@ async function setup(tier: TierId | null = 'start') {
   });
   const tierAlerts: TierDecision[] = [];
   const costAlerts: CostBlock[] = [];
+  const triaged: string[] = [];
   const make = () =>
     new MailWorker({
       store: () => store,
@@ -108,6 +109,8 @@ async function setup(tier: TierId | null = 'start') {
       enabled: () => state.enabled,
       tierAlert: async (_userId, decision) => void tierAlerts.push(decision),
       costAlert: async (block) => void costAlerts.push(block),
+      onTriaged: async (message, { category }) =>
+        void triaged.push(`${message.fromAddress}: ${category}`),
       now: () => state.now,
     });
   const account = await store.connect({
@@ -140,6 +143,7 @@ async function setup(tier: TierId | null = 'start') {
     training,
     tierAlerts,
     costAlerts,
+    triaged,
     worker,
     make,
     add,
@@ -161,6 +165,7 @@ test('письмо разобрано: одно обращение, чернов
   assert.equal(await s.tierUsage.used('u-a'), 1, 'и столько же — по письмам');
   await s.worker.sweep();
   assert.equal(s.requests.length, 2, 'второй раз не разбирается');
+  assert.deepEqual(s.triaged, ['daria@example.com: lead'], 'сценарии узнали один раз');
 });
 
 test('как пишет владелец — только в черновик, не в разбор', async () => {
@@ -312,6 +317,16 @@ test('данные бизнеса — выбранного для ящика а�
   // Выключенный агент данных не даёт — как при автоматическом выборе.
   for (const id of ['two', 'draft', 'foreign', 'helper', 'gone'])
     assert.equal(await of(id), '', id);
+});
+
+test('факты владельца — в данных для черновика, и только своего агента', async () => {
+  const asked: string[] = [];
+  const business = await businessOf(solutionsOf([agent('one')]), 'u-a', 'one', async (...who) => {
+    asked.push(who.join(' '));
+    return [{ kind: 'fact', text: 'Стрижка — 5000' }];
+  });
+  assert.match(business.knowledge, /^Подтверждено владельцем[^\n]*\n- Стрижка — 5000\n/);
+  assert.deepEqual(asked, ['u-a one']);
 });
 
 test('агент не выбран — только единственный включённый агент для клиентов', async () => {

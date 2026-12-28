@@ -210,8 +210,7 @@ export class DiscoveryService {
   }
 
   /**
-   * Анализ v2 (pilot.ts): поиск возможностей на Sonnet и промпт v2 — у всех, пока включён
-   * переключатель. Аргумент оставлен, чтобы вызовы не зависели от того, как решается «кому».
+   * Анализ v2 (pilot.ts): промпт v2 — у всех, пока включён переключатель; модель — по режиму. Аргумент оставлен, чтобы вызовы не зависели от того, как решается «кому».
    */
   private pilotOf(_ownerId?: string | null): PolicyOptions {
     return {
@@ -220,7 +219,7 @@ export class DiscoveryService {
     };
   }
 
-  /** Модель, которая ищет возможности в этом режиме (с анализом v2 — Sonnet), для подписей. */
+  /** Модель, которая ищет возможности в этом режиме (по тарифу — Sonnet), для подписей. */
   private searchModel(mode: AnalysisMode, language: Language): string {
     return realModelName(
       stagePolicy(mode, 'discovery', language, this.registry, this.pilotOf()).modelId,
@@ -319,7 +318,6 @@ export class DiscoveryService {
     language: Language,
     ownerId: string,
   ): Array<{ stage: StageName; capUsd: number }> {
-    // Пилот: резервируется потолок Sonnet на поиске возможностей.
     const options = this.pilotOf(ownerId);
     return (['context', 'discovery', 'plan'] as const).map((stage) => ({
       stage,

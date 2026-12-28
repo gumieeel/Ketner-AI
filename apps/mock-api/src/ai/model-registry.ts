@@ -187,16 +187,20 @@ const DEFAULT_REGISTRY_ENTRIES: ModelRegistryEntry[] = [
     createdAt: now(),
     updatedAt: now(),
   },
-  // ── Бесплатная модель для анонимных пользователей без аккаунта ──
+  // ── Бесплатные модели: гости, Free и те, у кого кончились кредиты ──
+  // Лимиты `:free` общие на аккаунт OpenRouter, а сами эндпоинты исчезают без предупреждения
+  // (26.12.2026 так пропали Nemotron 3 Ultra и North Mini Code), поэтому у бесплатной модели запасные —
+  // тоже бесплатные, от другого разработчика, и только потом платный Ketner Mini. Гостям достаётся
+  // бесплатная часть цепочки (см. gateway).
   {
-    id: 'nemotron-ultra',
-    name: 'Nemotron 3 Ultra (Free)',
+    id: 'nemotron-super',
+    name: 'Nemotron 3.5 Super VL (Free)',
     provider: 'openrouter',
-    providerModelId: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+    providerModelId: 'nvidia/nemotron-3.5-super-vl:free',
     enabled: true,
     tier: 'free',
     costClass: 'lite',
-    reasoning: reasoning(true, [], true),
+    reasoning: reasoning(false, [], true),
     capabilities: makeCapabilities({
       coding: true,
       reasoning: true,
@@ -210,25 +214,56 @@ const DEFAULT_REGISTRY_ENTRIES: ModelRegistryEntry[] = [
     requiredPlan: null,
     contextMessages: 40,
     isPro: false,
-    // Лимиты `:free` общие на аккаунт OpenRouter: при отказе отвечает платный Ketner Mini
-    // (гостям запасная не берётся, см. gateway: для анонимов цепочка из одной модели).
-    fallbackModelId: 'ketner-mini',
+    fallbackModelId: 'gemma-4-free',
     defaultSystemPrompt: DEFAULT_SYSTEM_PROMPT,
     createdAt: now(),
     updatedAt: now(),
   },
-  // Бесплатная модель агента Ketner Code на Free (cohere/north-mini-code:free, 30B/3B активных,
-  // вызов инструментов). Размышления выключаются: так быстрее и не тратится лимит ответа.
   {
-    id: 'north-mini-code',
-    name: 'North Mini Code (Free)',
+    id: 'gemma-4-free',
+    name: 'Gemma 4 31B (Free)',
     provider: 'openrouter',
-    providerModelId: 'cohere/north-mini-code:free',
+    providerModelId: 'google/gemma-4-31b-it:free',
     enabled: true,
     tier: 'free',
     costClass: 'lite',
     reasoning: reasoning(false, [], true),
-    capabilities: makeCapabilities({ coding: true, reasoning: true }),
+    capabilities: makeCapabilities({
+      coding: true,
+      reasoning: true,
+      math: true,
+      creative: true,
+      translation: true,
+    }),
+    contextWindow: 131072,
+    maxOutputTokens: 4096,
+    pricing: makePricing(0, 0, 0),
+    requiredPlan: null,
+    contextMessages: 40,
+    isPro: false,
+    fallbackModelId: 'nemotron-lightning',
+    defaultSystemPrompt: DEFAULT_SYSTEM_PROMPT,
+    createdAt: now(),
+    updatedAt: now(),
+  },
+  // Она же — модель агента Ketner Code на Free: вызывает инструменты, размышления выключаются (так
+  // быстрее и не тратится лимит ответа).
+  {
+    id: 'nemotron-lightning',
+    name: 'Nemotron 3.5 Lightning (Free)',
+    provider: 'openrouter',
+    providerModelId: 'nvidia/nemotron-3.5-lightning:free',
+    enabled: true,
+    tier: 'free',
+    costClass: 'lite',
+    reasoning: reasoning(false, [], true),
+    capabilities: makeCapabilities({
+      coding: true,
+      reasoning: true,
+      math: true,
+      creative: true,
+      translation: true,
+    }),
     contextWindow: 128000,
     maxOutputTokens: 8192,
     pricing: makePricing(0, 0, 0),
@@ -416,37 +451,6 @@ const DEFAULT_REGISTRY_ENTRIES: ModelRegistryEntry[] = [
     contextMessages: 60,
     isPro: false,
     fallbackModelId: FLOOR_MODEL_ID,
-    defaultSystemPrompt: DEFAULT_SYSTEM_PROMPT,
-    createdAt: now(),
-    updatedAt: now(),
-  },
-  {
-    id: 'gemini-3.7-flash',
-    name: 'Gemini 3.7 Flash',
-    provider: 'openrouter',
-    providerModelId: 'google/gemini-3.7-flash',
-    enabled: true,
-    tier: 'premium',
-    costClass: 'work',
-    reasoning: reasoning(true, ['low', 'medium', 'high']),
-    capabilities: makeCapabilities({
-      coding: true,
-      reasoning: true,
-      vision: true,
-      math: true,
-      translation: true,
-      creative: true,
-      research: true,
-      longContext: true,
-    }),
-    contextWindow: 1048576,
-    maxOutputTokens: 16384,
-    pricing: makePricing(0.75, 3.75, 0.075),
-    direct: direct('google', 'gemini-3.7-flash', 0.75, 3.75, 0.075),
-    requiredPlan: null,
-    contextMessages: 60,
-    isPro: false,
-    fallbackModelId: 'claude-haiku-5.5',
     defaultSystemPrompt: DEFAULT_SYSTEM_PROMPT,
     createdAt: now(),
     updatedAt: now(),
@@ -963,8 +967,8 @@ const DEFAULT_REGISTRY_ENTRIES: ModelRegistryEntry[] = [
     providerModelId: 'google/gemini-3.8-flash',
     enabled: true,
     tier: 'premium',
-    // Запасная модель для Terra и Gemini 4 Argon (в списке выбора не показывается). Цена запроса
-    // ≈ $0.013, как у Gemini 3.7 Flash в Plus, поэтому класс work, а не премиум.
+    // Она же запасная для Terra и Gemini 4 Argon. Цена запроса ≈ $0.013, поэтому класс work, а не
+    // премиум. Сменила Gemini 3.7 Flash: ту OpenRouter отключает 28.01.2027.
     costClass: 'work',
     reasoning: reasoning(true, ['low', 'medium', 'high']),
     capabilities: makeCapabilities({
@@ -974,6 +978,7 @@ const DEFAULT_REGISTRY_ENTRIES: ModelRegistryEntry[] = [
       longContext: true,
       math: true,
       translation: true,
+      creative: true,
       research: true,
     }),
     contextWindow: 1048576,
@@ -1004,11 +1009,13 @@ export const LEGACY_MODEL_ALIASES: Readonly<Record<string, string>> = {
   'claude-3-haiku': 'claude-haiku-5.5',
   'gemini-2.5-pro': 'gemini-3.8-flash',
   'gemini-pro': 'gemini-3.8-flash',
+  'gemini-3.7-flash': 'gemini-3.8-flash',
   'gpt-4o-mini': 'ketner-mini',
   'gemini-2.5-flash': 'ketner-mini',
-  nemotron: 'nemotron-ultra',
-  'cohere/north-mini-code:free': 'north-mini-code',
-  'nvidia/nemotron-3-ultra-550b-a55b:free': 'nemotron-ultra',
+  // Бесплатные эндпоинты, которые OpenRouter отключил (26.12.2026).
+  nemotron: 'nemotron-super',
+  'nemotron-ultra': 'nemotron-super',
+  'north-mini-code': 'nemotron-lightning',
 };
 
 // ─────────────────────────────────────────────────────────────

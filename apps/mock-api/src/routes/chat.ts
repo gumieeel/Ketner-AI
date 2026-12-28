@@ -238,10 +238,10 @@ export function createChatRouter({
       requestedEntry && requestedEntry.enabled ? requestedEntry : modelRegistry.resolve('auto');
 
     // Для пользователей без аккаунта:
-    // По умолчанию (auto) или при выборе бесплатной модели используется Nemotron Ultra через OpenRouter.
+    // По умолчанию (auto) или при выборе бесплатной модели используется Nemotron 3.5 Super VL через OpenRouter.
     if (identity.anonymous) {
       if (model.id === 'auto' || model.costClass === 'lite' || !model.isPro) {
-        model = modelRegistry.resolve('nemotron-ultra');
+        model = modelRegistry.resolve('nemotron-super');
       }
     }
 

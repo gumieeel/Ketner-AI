@@ -21,6 +21,9 @@ import {
 } from '../pricing/erasure.js';
 import { registerPaymentErasure, type PaymentErasureDeps } from '../payments/erasure.js';
 import { registerMailErasure, type MailErasureDeps } from '../mail/erasure.js';
+import { registerBitrix24Erasure, type Bitrix24ErasureDeps } from '../bitrix24/erasure.js';
+import { registerScenarioErasure, type ScenarioErasureDeps } from '../scenarios/erasure.js';
+import { registerSkillsErasure, type SkillsErasureDeps } from '../skills/erasure.js';
 import type { AccountErasure } from './account-erasure.js';
 
 export interface AccountErasureDeps {
@@ -61,6 +64,12 @@ export interface AccountErasureDeps {
   payments: PaymentErasureDeps | null;
   /** Почтовые ящики и письма (mail/erasure.ts). `null` — только в тестах других шагов. */
   mail: MailErasureDeps | null;
+  /** Сценарии, запуски, журнал действий, адреса форм (scenarios/erasure.ts). `null` — только в тестах. */
+  scenarios: ScenarioErasureDeps | null;
+  /** Подключение Bitrix24 (bitrix24/erasure.ts). `null` — только в тестах других шагов. */
+  bitrix24: Bitrix24ErasureDeps | null;
+  /** Сделки и настройки бизнеса (skills/erasure.ts). `null` — только в тестах других шагов. */
+  skills: SkillsErasureDeps | null;
 }
 
 export function registerAccountErasure(registry: AccountErasure, deps: AccountErasureDeps): void {
@@ -74,6 +83,9 @@ export function registerAccountErasure(registry: AccountErasure, deps: AccountEr
   }
   if (deps.payments) registerPaymentErasure(registry, deps.payments);
   if (deps.mail) registerMailErasure(registry, deps.mail);
+  if (deps.scenarios) registerScenarioErasure(registry, deps.scenarios);
+  if (deps.bitrix24) registerBitrix24Erasure(registry, deps.bitrix24);
+  if (deps.skills) registerSkillsErasure(registry, deps.skills);
   // Последним: шаги выше сначала снимают внешнее, потом каскад от solutions удаляет строки.
   if (deps.solutions) registerSolutionErasure(registry, deps.solutions);
 }

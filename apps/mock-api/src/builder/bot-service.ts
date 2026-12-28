@@ -15,6 +15,9 @@ import { opsMonitor } from '../ops/runtime.js';
 import type { FollowupTurn } from './followup-writer.js';
 import type { PersonalVerdict } from './personal-check.js';
 import { randomUUID } from 'node:crypto';
+import { withFacts, type FactSourceOf } from '../knowledge/facts.js';
+import type { OwnerEdit } from '../knowledge/learn.js';
+import type { ScenarioConversations } from '../scenarios/conversations.js';
 import { withNoTraining } from '../ai/no-training.js';
 import { leadNotifyOf } from './lead-notify.js';
 import { modelsChanged } from './auto-check.js';
@@ -30,6 +33,7 @@ import { toCredits } from '../services/entitlement.js';
 import type { Language, PlanId } from '../types.js';
 import {
   buildBotInstructions,
+  type BotQuestion,
   parseBotReply,
   SLUG_PATTERN,
   withoutReasoning,
@@ -174,6 +178,12 @@ export interface BotServiceDeps {
    * ответ посетителю её не ждёт, сбой записи заявку не теряет.
    */
   onLeadCreated?: (lead: BotLead) => Promise<void>;
+  /** Факты, подтверждённые владельцем (knowledge/facts.ts); не бросает. */
+  facts?: FactSourceOf;
+  /** Владелец исправил черновик или ответил сам: что запомнить (knowledge/learn.ts); не бросает. */
+  learn?: (edit: OwnerEdit) => Promise<void>;
+  /** Сценарии в разговоре; вызовы не бросают. */
+  scenarios?: Pick<ScenarioConversations, 'before' | 'after' | 'lead'>;
   /**
    * Шаг «заявка → менеджер» (builder/lead-notify.ts): письмо и Telegram владельцу о новой заявке
    * по настройке бота. Сбой канала заявку не теряет.
@@ -200,7 +210,7 @@ export interface BotServiceDeps {
     answer: (input: BotAgentInput) => Promise<BotAgentAnswer>;
   };
   /** Агент-работник (docs/AGENT_WORKER_V1.md): инструменты записи на пути платформы. */
-  worker?: { turn: (input: WorkerTurnInput) => WorkerTurn | null };
+  worker?: { turn: (input: WorkerTurnInput) => Promise<WorkerTurn | null> };
   /**
    * «Ответить самому» (docs/OWNER_TAKEOVER.md): сообщение клиенту в его канал не в ответ на его
    * сообщение — `notifyCustomer` канала (код доставки `sent | blocked | no_channel | …`).
@@ -348,6 +358,14 @@ function dayStart(now: Date): string {
 function noteReplyOutcome(reply: { errorCode: string | null; modelCalled: boolean }): void {
   if (reply.errorCode) void opsMonitor.replyOutcome(false, reply.errorCode);
   else if (reply.modelCalled) void opsMonitor.replyOutcome(true);
+}
+
+/** Откуда пишет клиент — поле «канал» сценария. */
+function channelName(conversation: BotConversation, language: Language): string {
+  if (isBusinessChat(conversation)) return text(language, 'личный Telegram', 'personal Telegram');
+  if (conversation.visitorId.startsWith('tg:')) return 'Telegram';
+  if (conversation.visitorId.startsWith('wa:')) return 'WhatsApp';
+  return text(language, 'страница на сайте', 'web page');
 }
 
 export class BotService {
@@ -885,6 +903,24 @@ export class BotService {
     )
       .filter((item) => item.id !== userMessage.id)
       .slice(-BOT_HISTORY);
+    // Сценарии владельца (docs/CORE_V3.md): первое сообщение их запускает, вопросы задаёт агент.
+    // До проверки объёма: строке в таблице и уведомлению модель не нужна.
+    const scenario = {
+      userId: owner.userId,
+      agentId: solution.id,
+      conversationId: conversation.id,
+    };
+    const questions =
+      (await this.deps.scenarios?.before({
+        ...scenario,
+        // Личный чат: до первого ответа агента могли быть сообщения, на которые он не отвечал.
+        first: !history.some((item) => item.role === 'assistant'),
+        text: userMessage.content,
+        channel: channelName(conversation, language),
+        ...(/^wa:\d+$/.test(conversation.visitorId)
+          ? { phone: conversation.visitorId.slice(3) }
+          : {}),
+      })) ?? [];
     // Была ли уже форма заявки и оставлена ли заявка: показывать форму решает сервер
     // (builder/contact-policy.ts), модель только говорит, что нужен человек.
     const contactState = await this.deps.store.contactState(solution.id, conversation.id);
@@ -981,13 +1017,14 @@ export class BotService {
     // Агент-работник: инструменты записи — только на пути платформы (у прежнего пути их нет).
     const worker =
       this.deps.platform?.enabled(solution.id) && this.deps.worker
-        ? this.deps.worker.turn({
+        ? await this.deps.worker.turn({
             userId: owner.userId,
             solutionId: solution.id,
             bot,
             language,
             conversationId: conversation.id,
             visitorId: conversation.visitorId,
+            message: userMessage.content,
             ...(visitorIp ? { ip: visitorIp } : {}),
           })
         : null;
@@ -1005,6 +1042,7 @@ export class BotService {
       strictTopic,
       worker,
       personal,
+      questions,
     );
     // На тарифе баланс не списывается; суточный потолок бота считается по стоимости ответа.
     const replyCostUsd = tierFunded ? answer.costUsd : answer.creditsUsd;
@@ -1019,6 +1057,17 @@ export class BotService {
         errorCode: null,
         funding,
       };
+    }
+    // Что клиент сказал, сценарий разбирает в фоне: ответ этого не ждёт.
+    if (questions.length > 0) {
+      void this.deps.scenarios?.after({
+        ...scenario,
+        language,
+        turns: dialog.map((turn) => ({
+          role: turn.role === 'user' ? 'customer' : 'business',
+          text: turn.content,
+        })),
+      });
     }
     // Только рассуждения модели без ответа (оборвался на них) — как пустой ответ.
     if (answer.error || !withoutReasoning(answer.text).trim()) {
@@ -1176,7 +1225,9 @@ export class BotService {
     strictTopic = false,
     worker: WorkerTurn | null = null,
     personal = false,
+    questions: readonly BotQuestion[] = [],
   ): Promise<BotAnswer> {
+    const facts = (await this.deps.facts?.(solution.ownerId, solution.id)) ?? [];
     const platform = this.deps.platform;
     if (platform && solution.bot && platform.enabled(solution.id)) {
       try {
@@ -1186,6 +1237,7 @@ export class BotService {
           version,
           config,
           bot: solution.bot,
+          ...(facts.length > 0 ? { facts } : {}),
           gatewayConversationId,
           ...trigger,
           messages,
@@ -1196,6 +1248,7 @@ export class BotService {
           ...(runningExecutionId ? { runningExecutionId } : {}),
           ...(strictTopic ? { strictTopic } : {}),
           ...(personal ? { personal } : {}),
+          ...(questions.length > 0 ? { questions } : {}),
           ...(worker ? { worker } : {}),
         });
         // Путь платформы сам закрывает исполнение (в том числе принятое каналом).
@@ -1217,7 +1270,11 @@ export class BotService {
         caller,
         null,
         gatewayConversationId,
-        buildBotInstructions(config, solution.bot!, contactState, { strictTopic, personal }),
+        buildBotInstructions(withFacts(config, facts), solution.bot!, contactState, {
+          strictTopic,
+          personal,
+          questions,
+        }),
         messages,
         {
           solutionId: solution.id,
@@ -1605,6 +1662,7 @@ export class BotService {
     // Владелец ответил: следующее сообщение клиента — снова уведомление (с телефона владелец иначе
     // не узнал бы об ответе клиента в ближайшие 5 минут).
     this.alerted.delete(conversationId);
+    void this.learn(solution, message, { source: 'owner_reply', ref: messageId, draft: null });
     return {
       ok: true,
       message: { ...message, delivery },
@@ -1965,11 +2023,43 @@ export class BotService {
     if (delivery === 'sent' && isBusinessChat(conversation))
       await this.noteSalesReply(solution, conversation.id, content, offerContact);
     await this.closeOwnerMessage(solution, result.draft);
+    if (edited) {
+      void this.learn(solution, message, {
+        source: 'draft_edit',
+        ref: draftId,
+        draft: found.content,
+        questionId: found.questionMessageId,
+      });
+    }
     return {
       ok: true,
       message: delivery === 'in_chat' ? message : { ...message, delivery },
       draft: result.draft,
     };
+  }
+
+  /** В фоне: клиент ответ уже получил. Вопрос клиента нужен, чтобы понять, о чём ответ. */
+  private async learn(
+    solution: Solution,
+    said: BotMessage,
+    edit: Pick<OwnerEdit, 'source' | 'ref' | 'draft'> & { questionId?: string },
+  ): Promise<void> {
+    if (!this.deps.learn) return;
+    try {
+      const { questionId, ...from } = edit;
+      const history = await this.deps.store.botHistory(solution.id, said.conversationId, 30);
+      const asked = history.filter(({ role }) => role === 'user');
+      const question = asked.find(({ id }) => id === questionId) ?? asked.at(-1);
+      await this.deps.learn({
+        ...from,
+        userId: solution.ownerId,
+        agentId: solution.id,
+        question: question?.content ?? null,
+        owner: said.content,
+      });
+    } catch (error) {
+      console.error(`[learn] ${edit.ref}: ${error instanceof Error ? error.name : 'unknown'}`);
+    }
   }
 
   /** «Исправить» в Telegram: можно ли ещё (ждёт, срок не вышел). */
@@ -2098,6 +2188,7 @@ export class BotService {
     void this.deps.onLeadCreated?.(lead).catch((error: unknown) => {
       console.error(`[bot] заявка ${lead.id}: запись в таблицу не начата`, error);
     });
+    void this.deps.scenarios?.lead(lead);
     // Шаг «заявка → менеджер» — в фоне: заявка уже сохранена, посетитель не ждёт почту и Telegram
     // (таймаут Telegram — до 15 с). Итог каждого канала — строка в логе (builder/lead-notify.ts).
     const owner = this.deps.owner(solution.ownerId);

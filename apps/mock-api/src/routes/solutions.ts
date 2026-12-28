@@ -44,6 +44,7 @@ import { randomUUID } from 'node:crypto';
 import { escapeHtml, notifyLead } from '../builder/lead-notify.js';
 import { Router, type Request, type Response } from 'express';
 import { AIGateway } from '../ai/gateway.js';
+import type { TaskCaller } from '../discovery/run-task.js';
 import {
   WorkerRuntime,
   ownerBooking,
@@ -85,6 +86,7 @@ import {
   isBusinessChat,
 } from '../builder/owner-takeover.js';
 import { buildInbox } from '../builder/inbox.js';
+import { factReader } from '../knowledge/facts.js';
 import type { BusinessFollowups } from '../telegram/business-followups.js';
 import { followupAnswer } from '../telegram/followup-notice.js';
 import { BuilderService, CHAT_HISTORY, type BuilderCaller } from '../builder/service.js';
@@ -152,16 +154,20 @@ import {
   type TierAlertChannel,
 } from '../billing/tier-alerts.js';
 import type { CounterStore } from '../billing/cost-counters.js';
-import { MailWorker } from '../mail/mail-worker.js';
+import { MailWorker, type MailWorkerDeps } from '../mail/mail-worker.js';
 import { mailInboxEnabled, mailInboxEnabledFor } from '../mail/switch.js';
 
 /** Потолок резерва одного ответа в чате владельца со своим помощником, $ (расчёт — по факту). */
 const ASSISTANT_CHAT_CAP_USD = 0.05;
 
 /** Решение владельца по записи агента-работника. */
+/** Отметка о визите; `null` — снять. */
+const visitSchema = z.strictObject({ outcome: z.enum(['came', 'no_show']).nullable() });
 const bookingDecisionSchema = z.object({ decision: z.enum(['confirm', 'decline']) }).strict();
 
 export interface SolutionsRouterDeps {
+  /** Письмо владельца разобрано (сценарии «пришло письмо от клиента»). */
+  onLetter?: MailWorkerDeps['onTriaged'];
   /** Решения по напоминаниям (telegram/business-followups.ts); `null` — выключены. */
   followupDecisions?: () => Pick<BusinessFollowups, 'send' | 'ownerSent' | 'dismiss'> | null;
   /** Тарифы аккаунтов (P3): лимит создания по тарифу; по умолчанию — общее хранилище. */
@@ -190,6 +196,10 @@ export interface SolutionsRouterDeps {
   ownerTelegram?: OwnerTelegram;
   /** Новая заявка бота: запись в Google Таблицу владельца (этап F; выключено переключателем). */
   onLeadCreated?: (lead: BotLead) => Promise<void>;
+  /** Сценарии в разговоре с клиентом (scenarios/conversations.ts). */
+  scenarios?: BotServiceDeps['scenarios'];
+  /** Что запомнить из правки владельца (knowledge/learn.ts). */
+  learn?: BotServiceDeps['learn'];
   /** Разговор удалён владельцем: забыть чат Telegram этого разговора. */
   onConversationDeleted?: (conversationId: string) => Promise<void>;
   /** Напоминания замолчавшему клиенту (telegram/business-followups.ts). */
@@ -233,6 +243,9 @@ export interface BuilderRuntime {
   worker: () => WorkerRuntime | null;
   /** Разбор почты владельца (mail/mail-worker.ts); null — без счётчика тарифа. */
   mail: () => MailWorker | null;
+  /** Сборка сценария (routes/scenarios.ts): тот же шлюз, что у Builder, и владелец как вызывающий. */
+  gateway: Pick<AIGateway, 'stream'>;
+  caller: (userId: string) => TaskCaller | null;
 }
 
 /**
@@ -281,6 +294,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       gateway,
       allowance,
       // Запуск ИИ-агента для клиентов — при активном тарифе со свободным местом (BUILDER_V1, 8).
+      facts: factReader(() => stores()?.facts ?? null),
       launchTier: { enforced: tierEnforced, tierOf: (userId) => tiers.tierOf(userId) },
       ...(deps.onSolutionDeleted ? { onSolutionDeleted: deps.onSolutionDeleted } : {}),
       ...(deps.autoCheckDelayMs !== undefined
@@ -326,6 +340,9 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       ...(journal ? { journal } : {}),
       ...(deps.tierUsage ? { tierUsage: deps.tierUsage } : {}),
       ...(deps.onLeadCreated ? { onLeadCreated: deps.onLeadCreated } : {}),
+      facts: factReader(() => stores()?.facts ?? null),
+      ...(deps.scenarios ? { scenarios: deps.scenarios } : {}),
+      ...(deps.learn ? { learn: deps.learn } : {}),
       ...(deps.onConversationDeleted ? { onConversationDeleted: deps.onConversationDeleted } : {}),
       ...(ready.counters && (deps.mailer || deps.ownerTelegram)
         ? {
@@ -421,6 +438,10 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
     });
     return bots;
   };
+  const caller = (userId: string): TaskCaller | null => {
+    const found = owner(userId);
+    return found ? { ...found, anonymous: false } : null;
+  };
   let mail: MailWorker | null = null;
   const getMail = (): MailWorker | null => {
     if (mail) return mail;
@@ -437,18 +458,17 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       store: () => stores()?.mail ?? null,
       solutions: () => stores()?.builder ?? null,
       gateway,
-      owner: (userId) => {
-        const found = owner(userId);
-        return found ? { ...found, anonymous: false } : null;
-      },
+      owner: caller,
       tierUsage: deps.tierUsage,
       costCheck: (userId) =>
         costGuard.check(usageStore, userId, { paid: tiers.tierOf(userId) !== null }),
       enabled: () => mailInboxEnabled(),
       allowed: mailInboxEnabledFor,
       styleOf: (userId) => mailStyleStore.of(userId),
+      facts: factReader(() => stores()?.facts ?? null),
       tierAlert: (userId, decision) => tierAlerts.check(userId, decision),
       costAlert: (block) => costAlerts.notify(block),
+      ...(deps.onLetter ? { onTriaged: deps.onLetter } : {}),
     });
     return mail;
   };
@@ -493,6 +513,8 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
     attempts: getAttempts,
     worker: () => worker,
     mail: getMail,
+    gateway,
+    caller,
   };
 }
 
@@ -2081,7 +2103,9 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
         booking: ownerBooking(
           result.booking,
           result.booking.status === 'confirmed' && result.outcome === 'confirmed'
-            ? 'pending'
+            ? result.booking.calendarSynced
+              ? 'synced'
+              : 'pending'
             : null,
         ),
         outcome: result.outcome,
@@ -2109,7 +2133,35 @@ export function createSolutionsRouter(deps: SolutionsRouterDeps): Router {
         booking: ownerBooking(result.booking, result.booking.calendarSynced ? 'synced' : 'pending'),
         clientNotified: result.delivery === 'sent' || result.delivery === 'in_chat',
         delivery: result.delivery,
+        ...(result.message ? { message: result.message } : {}),
       });
+    }),
+  );
+
+  // Отметка «клиент пришёл / не пришёл» (docs/CORE_V3.md, 5.2). Клиенту ничего не отправляется.
+  router.post(
+    '/:id/bookings/:bookingId/visit',
+    handle(async (_builder, caller, request, response) => {
+      const worker = workerReady(response);
+      if (!worker) return;
+      if (limited(editLimiter, response, caller.userId)) return;
+      const parsed = visitSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendError(response, 400, 'validation_failed', 'Укажите, пришёл ли клиент.');
+        return;
+      }
+      const booking = await worker.markVisit(
+        caller.userId,
+        String(request.params.id),
+        String(request.params.bookingId),
+        parsed.data.outcome,
+      );
+      if (!booking) {
+        const message = 'Отметить можно подтверждённую запись, которая уже началась.';
+        sendError(response, 409, 'not_markable', message);
+        return;
+      }
+      response.json({ outcome: booking.visitOutcome });
     }),
   );
 

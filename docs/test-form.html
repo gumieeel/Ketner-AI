@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+  <!--
+    Тестовая форма вместо сайта на Tilda (docs/CORE_V3.md, раздел 7). Файл открывается прямо с
+    компьютера, никуда не выкладывается. Адрес из Ketner — секрет: он остаётся в этой вкладке и в файл
+    не записывается. Данные вписывайте свои или выдуманные.
+  -->
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Тестовая заявка для Ketner</title>
+    <style>
+      body {
+        max-width: 480px;
+        margin: 32px auto;
+        padding: 0 16px;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      label {
+        display: block;
+        margin-top: 16px;
+      }
+      input,
+      textarea,
+      button {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 10px;
+        font: inherit;
+      }
+      button {
+        margin-top: 24px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Тестовая заявка</h1>
+    <p>
+      Вставьте адрес из карточки «Форма сайта» и отправьте. Ответ <b>ok</b> — заявка принята. Нажать
+      «Отправить» ещё раз — новая заявка; «Повторить последнюю» — та же самая, как делает Tilda,
+      если не дождалась ответа: второй строки и второго сообщения быть не должно.
+    </p>
+    <form method="post" target="answer" autocomplete="off">
+      <label>Адрес для заявок <input id="address" type="password" required /></label>
+      <label>Имя <input name="Name" value="Айгерим" /></label>
+      <label>Телефон <input name="Phone" value="+7 700 000 00 00" /></label>
+      <label>Вопрос <textarea name="Comments" rows="3">Сколько стоит?</textarea></label>
+      <input type="hidden" name="formid" value="test-form" />
+      <input type="hidden" name="tranid" />
+      <button>Отправить</button>
+      <button id="again" type="button" disabled>Повторить последнюю</button>
+    </form>
+    <h2>Ответ сервера</h2>
+    <iframe name="answer" title="Ответ сервера" width="100%" height="60"></iframe>
+    <script>
+      const form = document.querySelector('form');
+      const again = document.querySelector('#again');
+      form.addEventListener('submit', (event) => {
+        const address = document.querySelector('#address').value.trim();
+        if (!/^https?:\/\/[^/]+\/api\/forms\/[^/]+\/[^/]+$/.test(address)) {
+          event.preventDefault();
+          alert('Это не адрес для заявок: он выглядит как https://…/api/forms/…/…');
+          return;
+        }
+        form.action = address;
+        if (event.submitter !== null) form.elements.tranid.value = `test:${Date.now()}`;
+        again.disabled = false;
+      });
+      // Без кнопки отправки номер заявки остаётся прежним — это и есть повтор.
+      again.addEventListener('click', () => form.requestSubmit());
+    </script>
+  </body>
+</html>

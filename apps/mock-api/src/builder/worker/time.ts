@@ -57,6 +57,27 @@ export function zoneOffset(ms: number, timeZone: string): number {
 }
 
 /**
+ * Часовой пояс по времени со смещением (`…+05:00`): первый из предложенных, где смещение в этот
+ * момент такое же; иначе — пояс с постоянным смещением. Не разобрали — null.
+ */
+export function zoneFor(
+  datetime: string,
+  candidates: Array<string | null | undefined>,
+): string | null {
+  const ms = Date.parse(datetime);
+  const match = /([+-])(\d{2}):?(\d{2})$/.exec(datetime);
+  if (!match || Number.isNaN(ms)) return null;
+  const minutes = (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3]));
+  const same = (zone: string) => zoneOffset(ms, zone) === minutes * 60_000;
+  const known = candidates.find((zone) => zone && same(zone));
+  if (known) return known;
+  // У Etc/GMT знак обратный: Etc/GMT-5 — это UTC+5. Получасовые смещения ищем среди всех поясов.
+  return minutes % 60 === 0
+    ? `Etc/GMT${minutes > 0 ? '-' : '+'}${Math.abs(minutes / 60)}`
+    : (Intl.supportedValuesOf('timeZone').find(same) ?? null);
+}
+
+/**
  * Момент для стенных часов в поясе. Несуществующее время (час перевода стрелок вперёд) — null;
  * время, которое бывает дважды (перевод назад), — первое из двух.
  */

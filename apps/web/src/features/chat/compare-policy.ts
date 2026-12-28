@@ -21,7 +21,7 @@ export function maxCompareModels(plan: string | null | undefined): number {
 const DEFAULT_PICKS: readonly string[] = [
   'claude-sonnet-5.5',
   'gpt-5.6-sol',
-  'gemini-3.7-flash',
+  'gemini-3.8-flash',
   'claude-haiku-5.5',
   'deepseek-v4.1-flash',
   'ketner-pro',

@@ -98,7 +98,15 @@ export type BusinessMessageOutcome =
   | 'failed';
 
 export type BusinessDelivery =
-  'sent' | 'no_channel' | 'no_rights' | 'outside_window' | 'ignored' | 'needs_owner' | 'error';
+  | 'sent'
+  /** Ответ на `check`: написать можно, ничего не отправлено. */
+  | 'can_send'
+  | 'no_channel'
+  | 'no_rights'
+  | 'outside_window'
+  | 'ignored'
+  | 'needs_owner'
+  | 'error';
 
 export interface BusinessRepliesDeps {
   connections: () => BusinessConnectionStore | null;
@@ -496,7 +504,7 @@ export class BusinessReplies {
     solutionId: string,
     visitorId: string,
     text: string,
-    options: { agent?: boolean; automatic?: boolean } = {},
+    options: { agent?: boolean; automatic?: boolean; check?: boolean } = {},
   ): Promise<BusinessDelivery> {
     const match = /^tgb:(\d{1,20})$/.exec(visitorId);
     const connections = this.deps.connections();
@@ -523,6 +531,7 @@ export class BusinessReplies {
       return 'outside_window';
     }
     if (options.automatic && !this.alone(connection, chat)) return 'needs_owner';
+    if (options.check) return 'can_send';
     let body = text;
     let signedAt: string | null = null;
     if (options.agent) {
