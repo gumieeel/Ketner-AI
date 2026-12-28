@@ -92,7 +92,7 @@ export class DealSync {
     const store = this.deps.store();
     if (!store || !this.deps.enabledFor(input.userId)) return;
     try {
-      if (!(await store.salesEnabled(input.userId))) return;
+      if (!(await store.settings(input.userId)).enabled) return;
       const event = formDeal(
         input.agentId,
         input.key,

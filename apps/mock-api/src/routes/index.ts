@@ -124,6 +124,7 @@ import type { BookingConnection } from '../booking-systems/store.js';
 import { createVisits, type Visits } from '../booking-systems/visits.js';
 import { bookingSystemsEnabledFor } from '../booking-systems/switch.js';
 import { createBookingSystemsRouter } from './booking-systems.js';
+import { createDealsRouter } from './deals.js';
 import { createScenariosRouter } from './scenarios.js';
 import { ScenarioConversations } from '../scenarios/conversations.js';
 import { readWorkerSettings } from '../builder/worker/settings.js';
@@ -1668,6 +1669,13 @@ export function createApiRouter(deps: ApiDeps): Router {
         bookingSystemsEnabledFor(userId)
           ? agentWorkerAccess(userId, (id) => activeAccountTiers.tierOf(id))
           : 'off',
+    }),
+  );
+  router.use(
+    createDealsRouter({
+      enabledFor: skillsEnabledFor,
+      store: () => platformStores()?.deals ?? null,
+      solutions: () => platformStores()?.builder ?? null,
     }),
   );
   router.use(
