@@ -14,6 +14,8 @@ export interface SkillsErasureDeps {
 }
 
 const TABLES = [
+  { table: 'stock_moves', what: 'приход и расход товаров (stock_moves)' },
+  { table: 'stock_items', what: 'товары и остатки (stock_items)' },
   { table: 'business_files', what: 'документы бизнеса для ответов ИИ (business_files)' },
   {
     table: 'outgoing_documents',
