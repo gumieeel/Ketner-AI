@@ -7,7 +7,7 @@ CREATE TABLE stock_items (
   id text PRIMARY KEY CHECK (id ~ '^si[0-9a-v]{24}$'),
   user_id text NOT NULL,
   name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 120),
-  unit text NOT NULL DEFAULT 'pcs' CHECK (unit IN ('pcs', 'kg', 'g', 'l', 'ml', 'm', 'pack')),
+  unit text NOT NULL DEFAULT 'pcs' CHECK (unit IN ('pcs', 'kg', 'g', 'l', 'ml', 'm', 'm2', 'pack')),
   -- Предупредить, когда осталось столько или меньше.
   low_at numeric(14, 3) CHECK (low_at >= 0),
   -- О нехватке уже сказано; сбрасывается, когда товара стало больше.
@@ -32,7 +32,7 @@ CREATE TABLE stock_moves (
   FOREIGN KEY (item_id, user_id) REFERENCES stock_items (id, user_id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX stock_moves_source ON stock_moves (user_id, source_key) WHERE source_key IS NOT NULL;
-CREATE INDEX stock_moves_item ON stock_moves (item_id, created_at DESC);
+CREATE INDEX stock_moves_item ON stock_moves (user_id, item_id, created_at DESC);
 
 -- 3. Доступ только серверу.
 ALTER TABLE stock_items ENABLE ROW LEVEL SECURITY;
