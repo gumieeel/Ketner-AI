@@ -52,7 +52,7 @@ export const fieldKey = (name: string): string => {
 };
 const own = (key: string): key is OwnField => (OWN_FIELDS as readonly string[]).includes(key);
 /** Срок считает код; у договора и акта его нет — назовёт владелец. */
-const filledByCode = (key: string, kind: OutgoingKind) =>
+export const filledByCode = (key: string, kind: OutgoingKind) =>
   own(key) && (key !== 'срок' || DOCUMENTS[kind].days !== null);
 
 /** Поля текста: имя — как написал владелец, без повторов. */

@@ -54,6 +54,9 @@ export function printedOffer(offer: Outgoing, business: BusinessCard): PrintedDo
   };
 }
 
+export const documentFileName = ({ kind, number }: Pick<Outgoing, 'kind' | 'number'>) =>
+  `${DOCUMENTS[kind].file}-${number.replace(/[^\w-]/gu, '')}.pdf`;
+
 export async function documentPdf(input: PrintedDocument): Promise<Buffer> {
   const pdf = new PDFDocument({
     size: 'A4',

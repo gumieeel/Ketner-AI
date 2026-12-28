@@ -193,6 +193,16 @@ export class OutgoingStore {
     return this.one('id = $2', [userId, id]);
   }
 
+  /** Последние документы владельца, без убранных. */
+  async list(userId: string): Promise<Outgoing[]> {
+    const rows = await this.sql.query<Row>(
+      `SELECT ${COLUMNS} FROM outgoing_documents
+        WHERE user_id = $1 AND status <> 'cancelled' ORDER BY created_at DESC, id LIMIT 100`,
+      [userId],
+    );
+    return rows.map((row) => this.read(row));
+  }
+
   bySource(userId: string, sourceKey: string): Promise<Outgoing | null> {
     return this.one('source_key = $2', [userId, sourceKey]);
   }
