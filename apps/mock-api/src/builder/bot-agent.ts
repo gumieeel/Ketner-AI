@@ -21,6 +21,7 @@
 import { randomUUID } from 'node:crypto';
 import { createGatewayStep } from '../agent-core/gateway-step.js';
 import { runAgentLoop } from '../agent-core/loop.js';
+import type { DiscountRule } from './discount-limit.js';
 import type { LoopEvent, LoopLimits, LoopTool, ModelStep } from '../agent-core/types.js';
 import type { AIGateway } from '../ai/gateway.js';
 import {
@@ -84,6 +85,8 @@ export interface BotAgentInput {
   personal?: boolean;
   /** Вопросы сценария этому клиенту (scenarios/conversations.ts). */
   questions?: readonly BotQuestion[];
+  /** Возражения и скидка (builder/discount-limit.ts). */
+  price?: { rule: DiscountRule | null } | undefined;
   /** Агент-работник: инструменты записи этого разговора (builder/worker/runtime.ts). */
   worker?: WorkerTurn | null;
 }
@@ -390,6 +393,7 @@ export class BotAgentRuntime {
             strictTopic: input.strictTopic === true,
             personal: input.personal === true,
             ...(input.questions ? { questions: input.questions } : {}),
+            price: input.price,
           }) +
           toolInstructions(language, input.personal === true) +
           (worker ? `\n${worker.instructions}` : ''),

@@ -3,6 +3,7 @@
  * Ответ модели — данные: проходит схему, решения (включение, статусы) принимает сервер.
  */
 
+import { discountRuleSchema } from './discount-limit.js';
 import { z } from 'zod';
 import { PLATFORM_LIMITS } from '../services/discovery-limits.js';
 
@@ -203,6 +204,8 @@ export const botSettingsBodySchema = z
     }),
     /** Напоминания замолчавшему клиенту в личном чате (telegram/business-followups.ts). */
     followups: z.strictObject({ enabled: z.boolean() }),
+    /** Предел скидки агента (builder/discount-limit.ts); `null` — скидок нет. */
+    discount: discountRuleSchema.nullable(),
     // Переключатели каталога автоматизаций (builder/automations.ts).
     automations: z
       .object({

@@ -5,6 +5,7 @@
  * модели (Auto) через общий AI Gateway.
  */
 
+import type { DiscountRule } from './discount-limit.js';
 import type { WorkerSettings } from './worker/settings.js';
 import type { Language } from '../types.js';
 import type { AutomationTemplateId, BotAutomations } from './automations.js';
@@ -111,6 +112,8 @@ export interface BotSettings {
    * поля — выключены: сам клиентам агент не напоминает, пока владелец не включил.
    */
   followups?: { enabled: boolean };
+  /** До какой скидки агент договаривается сам (builder/discount-limit.ts). Нет поля — ни до какой. */
+  discount?: DiscountRule;
   /**
    * Старое поле шага «заявка → менеджер» (PR #80). Читается, пока нет `automations`; при первой
    * записи настроек переносится в `automations.lead_to_manager`. Нет и его — письмо да, Telegram нет.

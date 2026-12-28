@@ -15,7 +15,7 @@ import { opsMonitor } from '../ops/runtime.js';
 import type { FollowupTurn } from './followup-writer.js';
 import type { PersonalVerdict } from './personal-check.js';
 import { randomUUID } from 'node:crypto';
-import { withFacts, type FactSourceOf } from '../knowledge/facts.js';
+import { withFacts, type FactSourceOf, type KnownFact } from '../knowledge/facts.js';
 import type { OwnerEdit } from '../knowledge/learn.js';
 import type { ScenarioConversations } from '../scenarios/conversations.js';
 import { withNoTraining } from '../ai/no-training.js';
@@ -73,6 +73,12 @@ import {
   newDraftId,
 } from './draft-mode.js';
 import type { BotAgentAnswer, BotAgentInput } from './bot-agent.js';
+import {
+  breachText,
+  discountBreach,
+  type DiscountBreach,
+  type DiscountRule,
+} from './discount-limit.js';
 import type { WorkerTurn, WorkerTurnInput } from './worker/runtime.js';
 import { PlatformUnavailableError } from './bot-platform-error.js';
 import { allowanceRefusal } from '../billing/build-allowance.js';
@@ -209,6 +215,8 @@ export interface BotServiceDeps {
     enabled: (solutionId: string) => boolean;
     answer: (input: BotAgentInput) => Promise<BotAgentAnswer>;
   };
+  /** Открыты ли владельцу возражения и предел скидки (builder/discount-limit.ts). */
+  discounts?: (ownerId: string) => boolean;
   /** Агент-работник (docs/AGENT_WORKER_V1.md): инструменты записи на пути платформы. */
   worker?: { turn: (input: WorkerTurnInput) => Promise<WorkerTurn | null> };
   /**
@@ -284,6 +292,7 @@ export function draftView(draft: BotReplyDraft) {
 
 /** Ответ модели в общем виде: у прежнего пути `offerContact` нет, у платформы — признак эскалации. */
 type BotAnswer = Awaited<ReturnType<BuilderService['answer']>> & {
+  facts?: readonly KnownFact[];
   offerContact?: boolean;
   /** Путь платформы: offer_contact с причиной `unknown_answer` — ответа нет в данных владельца. */
   noAnswer?: boolean;
@@ -824,7 +833,7 @@ export class BotService {
     );
     noteReplyOutcome(reply);
     // «Черновик»: ответ ждёт владельца; клиенту — «Ответ проверяет сотрудник» раз в час.
-    if (reply.draft) {
+    if (reply.draft && !reply.saved) {
       return {
         text: reply.hold
           ? withNotice(draftCustomerText.holding(language))
@@ -1122,6 +1131,8 @@ export class BotService {
         ? null
         : { enabled: true as const, minutes: DRAFT_MAX_MINUTES }
       : draftModeOf(bot);
+    const breach = this.breachIn(solution, config, answer, dialog, parsed.text);
+    const reason = breach ? breachText(breach) : undefined;
     if (draftMode) {
       const started = await this.startDraft(
         solution,
@@ -1130,6 +1141,7 @@ export class BotService {
         applyContactNote(parsed.text, offer.note, language),
         offer.offerContact,
         draftMode.minutes,
+        reason,
       );
       tierUsage?.noteCounted(owner.userId);
       if (tierFunded && decision?.tier) {
@@ -1147,11 +1159,26 @@ export class BotService {
         funding,
       };
     }
+    // Скидка больше разрешённой: ответ ждёт владельца, клиенту — «уточню» (docs/SKILLS_V4.md, 2.3).
+    const held = reason
+      ? await this.startDraft(
+          solution,
+          conversation,
+          userMessage,
+          applyContactNote(parsed.text, offer.note, language),
+          offer.offerContact,
+          DRAFT_MAX_MINUTES,
+          reason,
+        )
+      : null;
+    const shown = held
+      ? { ...contact(true), text: draftCustomerText.discount(language, personal) }
+      : { ...offer, text: parsed.text };
     const saved = await this.save(solution, conversation, {
       role: 'assistant',
-      content: applyContactNote(parsed.text, offer.note, language),
+      content: applyContactNote(shown.text, shown.note, language),
       model: answer.model,
-      offerContact: offer.offerContact,
+      offerContact: shown.offerContact,
       ...(noAnswer ? { noAnswer: true } : {}),
       creditsUsd: replyCostUsd,
       status: 'complete',
@@ -1169,6 +1196,7 @@ export class BotService {
     }
     return {
       saved,
+      ...(held ? { draft: held.draft } : {}),
       modelCalled: true,
       journaled: answer.journaled === true,
       costUsd: answer.costUsd,
@@ -1228,6 +1256,9 @@ export class BotService {
     questions: readonly BotQuestion[] = [],
   ): Promise<BotAnswer> {
     const facts = (await this.deps.facts?.(solution.ownerId, solution.id)) ?? [];
+    const price = this.deps.discounts?.(solution.ownerId)
+      ? { rule: solution.bot?.discount ?? null }
+      : undefined;
     const platform = this.deps.platform;
     if (platform && solution.bot && platform.enabled(solution.id)) {
       try {
@@ -1249,10 +1280,11 @@ export class BotService {
           ...(strictTopic ? { strictTopic } : {}),
           ...(personal ? { personal } : {}),
           ...(questions.length > 0 ? { questions } : {}),
+          ...(price ? { price } : {}),
           ...(worker ? { worker } : {}),
         });
         // Путь платформы сам закрывает исполнение (в том числе принятое каналом).
-        return { ...answer, journaled: true };
+        return { ...answer, facts, journaled: true };
       } catch (error) {
         if (!(error instanceof PlatformUnavailableError)) throw error;
         console.error(`[bot] путь платформы недоступен, ответ прежним путём: ${error.message}`);
@@ -1274,6 +1306,7 @@ export class BotService {
           strictTopic,
           personal,
           questions,
+          price,
         }),
         messages,
         {
@@ -1288,7 +1321,32 @@ export class BotService {
       if (executionId)
         await this.finishLegacyExecution(executionId, caller.userId, answer, funding);
     }
-    return { ...answer, journaled: executionId !== null };
+    return { ...answer, facts, journaled: executionId !== null };
+  }
+
+  /** Обещает ли ответ скидку, которой владелец не разрешал; закрыто или нет — `null`. */
+  private breachIn(
+    solution: Solution,
+    config: AssistantConfig,
+    { facts = [] }: BotAnswer,
+    dialog: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>,
+    reply: string,
+  ): DiscountBreach | null {
+    const { bot } = solution;
+    if (!bot || !this.deps.discounts?.(solution.ownerId)) return null;
+    const own = [
+      config.knowledge,
+      config.instructions,
+      ...config.examples.map(({ output }) => output),
+      ...bot.corrections.map(({ answer }) => answer),
+      ...(bot.worker?.services ?? []).map(({ name, price }) => `${name} ${price ?? ''}`),
+      ...facts.map(({ text: known }) => known),
+    ];
+    return discountBreach(reply, {
+      rule: bot.discount ?? null,
+      owner: own.filter(Boolean).join('\n'),
+      customer: dialog.filter(({ role }) => role === 'user').map(({ content }) => content),
+    });
   }
 
   /**
@@ -1777,6 +1835,7 @@ export class BotService {
     content: string,
     offerContact: boolean,
     minutes: number,
+    reason?: string,
   ): Promise<{ draft: BotReplyDraft; hold: boolean }> {
     const now = this.now();
     const iso = now.toISOString();
@@ -1800,7 +1859,7 @@ export class BotService {
     };
     const { superseded } = await this.deps.store.createDraft(draft);
     for (const old of superseded) await this.closeOwnerMessage(solution, old);
-    await this.notifyDraftOwner(solution, draft, question.content, minutes);
+    await this.notifyDraftOwner(solution, draft, question.content, minutes, reason);
     return {
       draft,
       // В личный чат «Ответ проверяет сотрудник» не уходит.
@@ -1816,6 +1875,7 @@ export class BotService {
     draft: BotReplyDraft,
     question: string,
     minutes: number,
+    reason?: string,
   ): Promise<void> {
     const channel = this.deps.drafts;
     if (!channel) return;
@@ -1824,7 +1884,13 @@ export class BotService {
       if (channel.canNotify(solution.ownerId)) {
         const sent = await channel.notify(
           solution.ownerId,
-          draftOwnerText({ botName: solution.name, question, content: draft.content, minutes }),
+          draftOwnerText({
+            botName: solution.name,
+            question,
+            content: draft.content,
+            minutes,
+            reason,
+          }),
           draft.id,
           link,
         );
@@ -1839,7 +1905,7 @@ export class BotService {
       const last = this.draftEmailed.get(solution.id);
       if (last !== undefined && now - last < DRAFT_EMAIL_MS) return;
       this.draftEmailed.set(solution.id, now);
-      await channel.email(solution.ownerId, draftEmailText(solution.name, link));
+      await channel.email(solution.ownerId, draftEmailText(solution.name, link, reason));
     } catch (error) {
       console.error('[draft] уведомление владельцу не отправлено:', error);
     }
@@ -2218,6 +2284,8 @@ export class BotService {
       settings: { ...settingsOnly(solution.bot), leadNotify: leadNotifyOf(solution.bot) },
       leadNotify: { telegramLinked: this.deps.telegramLinked?.(ownerId) ?? false },
       automations: automationsView(solution.bot),
+      // Умения открыты: в настройках есть предел скидки.
+      discountOpen: this.deps.discounts?.(ownerId) ?? false,
       today: {
         replies: usage.replies,
         credits: toCredits(usage.creditsUsd),
@@ -2256,7 +2324,7 @@ export class BotService {
     id: string,
     patch: BotSettingsPatch,
   ): Promise<Ok<{ settings: BotSettings }> | BotError> {
-    const { automations: automationsPatch, leadNotify, ...rest } = patch;
+    const { automations: automationsPatch, leadNotify, discount, ...rest } = patch;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const solution = await this.ownBot(caller.userId, id);
       if (!solution?.bot) return notFound();
@@ -2266,7 +2334,8 @@ export class BotService {
         ...(leadNotify ? { leadNotify } : {}),
       });
       if (!automations.ok) return automationRefusal(caller.language, automations);
-      const { leadNotify: _migrated, ...kept } = solution.bot;
+      const { leadNotify: _migrated, discount: current, ...kept } = solution.bot;
+      const limit = discount === undefined ? current : discount;
       const { autoCheck, ...plain } = rest;
       const next: BotSettings = {
         ...kept,
@@ -2274,6 +2343,7 @@ export class BotService {
         // Отпечаток моделей пишет только сервер: из запроса — только переключатель.
         ...(autoCheck ? { autoCheck: { ...kept.autoCheck, enabled: autoCheck.enabled } } : {}),
         automations: automations.automations,
+        ...(limit ? { discount: limit } : {}),
       };
       if (next.slug !== solution.bot.slug) {
         if (!SLUG_PATTERN.test(next.slug)) {
@@ -2387,10 +2457,11 @@ export class BotService {
       return { ok: false, status: 502, code: answer.error.code, message: answer.error.message };
     }
     const parsed = parseBotReply(answer.text);
+    const breach = this.breachIn(solution, version.config, answer, messages, parsed.text);
     return {
       ok: true,
-      content: parsed.text,
-      offerContact: parsed.offerContact || answer.offerContact === true,
+      content: breach ? draftCustomerText.discount(version.config.language, false) : parsed.text,
+      offerContact: breach !== null || parsed.offerContact || answer.offerContact === true,
       chargedCredits: toCredits(answer.creditsUsd),
       model: answer.model?.name ?? null,
     };
@@ -2459,7 +2530,9 @@ function notFound(): BotError {
 }
 
 /** Изменение настроек бота из запроса владельца. */
-export type BotSettingsPatch = Partial<Omit<BotSettings, 'automations'>> & {
+export type BotSettingsPatch = Partial<Omit<BotSettings, 'automations' | 'discount'>> & {
+  /** `null` — убрать. */
+  discount?: DiscountRule | null;
   automations?: AutomationsPatch;
 };
 

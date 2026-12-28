@@ -80,7 +80,20 @@ export interface BotSettings {
   draftMode?: { enabled: boolean; minutes: number };
   /** Напоминания замолчавшему клиенту в личном Telegram; нет поля — выключены. */
   followups?: { enabled: boolean };
+  /** До какой скидки агент договаривается сам; нет поля — ни до какой. */
+  discount?: DiscountRule;
 }
+
+export interface DiscountRule {
+  percent: number;
+  from?: number;
+  services?: string[];
+}
+
+/** В запросе `discount: null` — убрать. */
+export type BotSettingsPatch = Partial<Omit<BotSettings, 'discount'>> & {
+  discount?: DiscountRule | null;
+};
 
 export const DRAFT_MINUTES = { min: 5, max: 120, default: 15 } as const;
 
@@ -581,6 +594,8 @@ export interface BotOverview {
   settings: BotSettings;
   today: BotToday;
   publicUrl: string;
+  /** Умения открыты: владелец задаёт предел скидки. */
+  discountOpen?: boolean;
   /** Привязан ли Telegram владельца (уведомления о заявках); у старого сервера поля нет. */
   leadNotify?: { telegramLinked: boolean };
   /** Где установлен виджет; у старого сервера поля нет. */
@@ -699,7 +714,7 @@ export function saveBotAutomations(
   return call(`/${enc(id)}/bot`, { method: 'PUT', ...json({ automations }) });
 }
 
-export function saveBot(id: string, patch: Partial<BotSettings>): Promise<BotOverview> {
+export function saveBot(id: string, patch: BotSettingsPatch): Promise<BotOverview> {
   return call(`/${enc(id)}/bot`, { method: 'PUT', ...json(patch) });
 }
 

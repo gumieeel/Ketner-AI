@@ -33,6 +33,7 @@ import { PERIODS, type OwnerCommand, type Period } from './parse.js';
 import { routeCommand, type RoutedCommand } from './route.js';
 import type { NoShowMessages } from './no-shows.js';
 import type { VisitMarks } from './visits.js';
+import { discountIn, discountText, type DiscountRule } from '../builder/discount-limit.js';
 import { planChange, type SettingsChange } from './settings.js';
 import { Waiting } from './waiting.js';
 
@@ -49,6 +50,11 @@ interface PendingChange {
   userId: string;
   agentId: string;
   command: SettingsChange;
+}
+interface PendingDiscount {
+  userId: string;
+  agentId: string;
+  rule: DiscountRule | null;
 }
 interface Understood {
   found: RoutedCommand;
@@ -96,6 +102,15 @@ export interface OwnerCommandsDeps {
     agentId: string,
     body: WorkerSettingsBody,
   ) => Promise<{ ok: true } | { ok: false; message: string }>;
+  /** Предел скидки агента; нет — умения закрыты. */
+  discount?: {
+    open: (userId: string) => boolean;
+    save: (
+      userId: string,
+      agentId: string,
+      rule: DiscountRule | null,
+    ) => Promise<{ ok: true } | { ok: false; message: string }>;
+  };
   facts: () => Pick<FactStore, 'propose' | 'list' | 'add'> | null;
   inbox: (userId: string) => Promise<Pick<InboxView, 'counts'> | null>;
   timeZoneOf: (userId: string) => string | null;
@@ -168,6 +183,7 @@ export class OwnerCommands {
   private readonly voices: RateLimiter;
   private readonly pending: Waiting<PendingChange>;
   private readonly heard: Waiting<PendingVoice>;
+  private readonly limits: Waiting<PendingDiscount>;
 
   constructor(private readonly deps: OwnerCommandsDeps) {
     this.now = deps.now ?? Date.now;
@@ -175,6 +191,7 @@ export class OwnerCommands {
     this.voices = new RateLimiter(24 * 60 * 60_000, VOICES_PER_DAY, this.now);
     this.pending = new Waiting(this.now);
     this.heard = new Waiting(this.now);
+    this.limits = new Waiting(this.now);
   }
 
   /**
@@ -320,6 +337,9 @@ export class OwnerCommands {
     if (!this.deps.enabledFor(userId) || !scenarios || !solutions) return null;
     const caller = callerOf(userId);
     if (!caller) return null;
+    // «Скидка до 10% от 50 000» — форма простая: разбирает код, без модели.
+    const limit = this.deps.discount?.open(userId) ? discountIn(message) : undefined;
+    if (limit !== undefined) return this.limit(userId, limit, await this.agents(userId));
     if (this.calls.hit(userId)) {
       return this.menu('Сегодня поручений уже много. Кнопки ниже работают, а текстом — завтра.');
     }
@@ -426,6 +446,7 @@ export class OwnerCommands {
     if (action === 'b' && period) return this.bookings(userId, period);
     if (action === 'w') return this.waiting(userId);
     if (action === 's') return this.apply(userId, value);
+    if (action === 'q') return this.limited(userId, value);
     if (action === 'm') return (await this.deps.noShows?.().send(userId, value)) ?? null;
     if (action === 'n' || action === 'c' || action === 'a') {
       return (await this.deps.visits?.().button(userId, action, value)) ?? null;
@@ -505,7 +526,7 @@ export class OwnerCommands {
         escapeHtml(lead),
         '• «Сколько заявок сегодня?»\n• «Кто записан на завтра?»\n• «Что ждёт меня?»\n• «Выключи заявки с сайта»\n• «Напиши всем, кто не пришёл»\n• «Запомни: парковка бесплатная»' +
           (deals ? '\n• «Покажи сделки»\n• «Сделка Марата: договорились»' : '') +
-          (offers ? '\n• «Сделай КП для Марата»' : '') +
+          (offers ? '\n• «Сделай КП для Марата»\n• «Скидка до 10% от 50 000»' : '') +
           (ledger ? '\n• «Потратил 15 000 на материалы»\n• «Сколько заработали за неделю?»' : ''),
       ].join('\n\n'),
       buttons: [
@@ -724,6 +745,48 @@ export class OwnerCommands {
           callback_data: `cm:s:${this.pending.keep({ userId, agentId: agent.id, command })}`,
         },
       ]),
+    };
+  }
+
+  /** «Скидка до 10%»: покажем правило и ждём кнопки. */
+  private limit(
+    userId: string,
+    rule: DiscountRule | null,
+    agents: readonly Solution[],
+  ): CommandReply {
+    if (agents.length === 0) {
+      return { html: 'Сначала создайте агента: скидки обсуждает он.', buttons: [] };
+    }
+    const one = agents.length === 1;
+    const text = rule
+      ? `Агент сможет сам дать скидку ${discountText(rule)}. Больше — сначала спросит вас.`
+      : 'Агент не будет сам давать скидок. Попросят — спросит вас.';
+    return {
+      html: [
+        ...(one ? [`<b>${safe(agents[0]!.name, 60)}</b>`] : []),
+        safe(text, 900),
+        ...(one ? [] : ['Для какого агента?']),
+      ].join('\n\n'),
+      buttons: agents.slice(0, CHOICES).map((agent) => [
+        {
+          text: one ? '✅ Да' : cut(agent.name, 50),
+          callback_data: `cm:q:${this.limits.keep({ userId, agentId: agent.id, rule })}`,
+        },
+      ]),
+    };
+  }
+
+  private async limited(userId: string, token: string): Promise<CommandReply> {
+    const item = this.limits.take(userId, token);
+    if (!item) return { html: 'Кнопка устарела. Напишите ещё раз.', buttons: [] };
+    if (!this.deps.discount?.open(userId)) return this.menu(CANNOT, userId);
+    const saved = await this.deps.discount.save(userId, item.agentId, item.rule);
+    const text = item.rule ? `Скидка ${discountText(item.rule)}.` : 'Скидок агент не даёт.';
+    return {
+      html: saved.ok
+        ? `✅ Готово. ${safe(text, 900)}`
+        : `Не сохранено. ${escapeHtml(saved.message)}`,
+      buttons: [this.url(`/solutions/${encodeURIComponent(item.agentId)}`)].filter((row) => row[0]),
     };
   }
 

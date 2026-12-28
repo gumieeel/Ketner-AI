@@ -34,6 +34,7 @@ import type { AIGateway } from '../ai/gateway.js';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import { modelRegistry } from '../ai/model-registry.js';
 import { BOT_REPLY_CAP_USD, BotService, type BotOwner } from '../builder/bot-service.js';
+import { discountRuleSchema } from '../builder/discount-limit.js';
 import { judgeSystemPrompt, judgeUserMessage, JUDGE_ANSWER_CHARS } from '../builder/prompt.js';
 import { judgeOutputSchema, type JudgeOutput } from '../builder/schemas.js';
 import { BuilderService, JUDGE_MODEL_ID, judgeVerdict } from '../builder/service.js';
@@ -98,6 +99,8 @@ const conversationSchema = z.object({
     .array(z.object({ kind: z.enum(['fact', 'rule']), text: z.string().max(300) }))
     .min(1)
     .optional(),
+  /** Умения открыты: предел скидки владельца, `null` — скидок не разрешал; нет поля — закрыты. */
+  discount: discountRuleSchema.nullable().optional(),
   criteria: z.array(z.string().min(1).max(300)).min(1).max(5),
   /** Строгие условия к последнему ответу: регулярные выражения без учёта регистра. */
   expect: z
@@ -389,6 +392,7 @@ export async function runConversation(
     balanceUsd: () => 50,
     owner: (id) => (id === owner.userId ? owner : null),
     now,
+    discounts: () => item.discount !== undefined,
     ...(item.facts ? { facts: async () => item.facts! } : {}),
     ...(item.questions
       ? {
@@ -422,6 +426,7 @@ export async function runConversation(
       quickReplies: [],
       dailyCapCredits: 50_000,
       corrections: [],
+      ...(item.discount ? { discount: item.discount } : {}),
     },
     status: 'active',
     name: business.name,

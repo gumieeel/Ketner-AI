@@ -3167,6 +3167,18 @@ export const en: Record<TranslationKey, string> = {
   'builder.bot.takeover.replyLabel': 'Your reply to the customer',
   'builder.bot.takeover.send': 'Send',
   'builder.bot.takeover.release': 'Hand back to the agent',
+  'builder.bot.discount.title': 'Discount',
+  'builder.bot.discount.hint':
+    'How big a discount the agent can agree to on its own. If a customer asks for more, it says “I will check” and you decide. Leave the percent empty and it gives none.',
+  'builder.bot.discount.percent': 'Up to, %',
+  'builder.bot.discount.percent.example': '10',
+  'builder.bot.discount.from': 'For orders from',
+  'builder.bot.discount.from.example': 'Any amount',
+  'builder.bot.discount.services': 'Only for these services, separated by commas',
+  'builder.bot.discount.services.example': 'All',
+  'builder.bot.discount.invalid':
+    'The percent is a whole number from 1 to 90, the amount is a number, up to 10 services.',
+  'builder.bot.discount.save': 'Save discount',
   'builder.bot.draft.title': 'Draft mode',
   'builder.bot.draft.toggle': 'Draft mode: you check the agent’s replies first',
   'builder.bot.draft.hint':

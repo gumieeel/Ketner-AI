@@ -1689,6 +1689,47 @@ describe('«Черновик» (docs/DRAFT_MODE.md)', () => {
     );
   });
 
+  it('кабинет: предел скидки — виден, когда умения открыты; пустой процент убирает правило', async () => {
+    setSiteFeatures({ discovery: true });
+    useAuth.setState({
+      status: 'authenticated',
+      token: 'mock-token',
+      user: { id: 'u1', email: 'owner@example.com', name: 'Owner' } as never,
+    });
+    let overview: BotOverview = { ...botOverview(), discountOpen: true };
+    const calls = stubFetch((call) => {
+      const path = call.path.replace(/^\/api\/solutions/, '');
+      if (path === '/b1') return json(200, botDetails());
+      if (path === '/b1/bot') {
+        if (call.method === 'PUT') overview = { ...overview, settings: { ...overview.settings } };
+        return json(200, overview);
+      }
+      if (path === '/b1/conversations') return json(200, { conversations: [] });
+      return json(404, { error: { code: 'not_found', message: '' } });
+    });
+    const puts = () => calls.filter((call) => call.method === 'PUT').map((call) => call.body);
+    renderRoute('/solutions/b1');
+    const form = within(await screen.findByRole('form', { name: 'Скидка' }));
+    const save = form.getByRole('button', { name: 'Сохранить скидку' });
+    const fill = (label: string, value: string) =>
+      fireEvent.change(form.getByLabelText(label), { target: { value } });
+    fill('Не больше, %', '100');
+    expect(save).toBeDisabled();
+    expect(form.getByRole('alert')).toBeVisible();
+    fill('Не больше, %', '10');
+    fill('При заказе от', '50 000');
+    fill('Только на эти услуги, через запятую', 'окна, двери,');
+    fireEvent.click(save);
+    expect(await form.findByText('Сохранено.')).toBeVisible();
+    fill('Не больше, %', '');
+    fireEvent.click(save);
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()).toEqual([
+      { discount: { percent: 10, from: 50_000, services: ['окна', 'двери'] } },
+      { discount: null },
+    ]);
+  });
+
   it('кабинет: переключатель и срок, счётчики; «Исправить» с флажком «Проверки агента»; 409 — понятный отказ', async () => {
     setSiteFeatures({ discovery: true });
     useAuth.setState({

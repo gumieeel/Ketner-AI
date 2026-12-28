@@ -100,6 +100,8 @@ async function setup(t: test.TestContext) {
     reply: '{}',
     saved: [] as Array<{ agentId: string; body: WorkerSettingsBody }>,
     saveFails: false,
+    discountOpen: false,
+    limits: [] as unknown[][],
     dealsOpen: false,
     ledgerOpen: false,
     ledger: [] as unknown[][],
@@ -190,6 +192,13 @@ async function setup(t: test.TestContext) {
     saveBooking: async (_userId, agentId, body) => {
       state.saved.push({ agentId, body });
       return state.saveFails ? { ok: false, message: 'Нет <доступа>' } : { ok: true };
+    },
+    discount: {
+      open: () => state.discountOpen,
+      save: async (...args) => {
+        state.limits.push(args);
+        return state.saveFails ? { ok: false, message: 'Нет <доступа>' } : { ok: true };
+      },
     },
     timeZoneOf: () => ZONE,
     siteUrl: () => 'https://example.com',
@@ -577,4 +586,37 @@ test('модель ответила мусором или не поняла — 
   state.reply = 'не JSON';
   assert.match((await commands.text('u-a', 'эй'))!.html, /Не получилось/);
   assert.equal(await commands.button('u-a', 'cm:x:1'), null);
+});
+
+test('«Скидка до 10%»: без модели, после кнопки и только своя', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  const { state, commands } = env;
+  const words = 'Скидка до 10% от 50 000 на окна';
+  await commands.text('u-a', words);
+  assert.equal(state.limits.length, 0);
+  assert.ok(state.calls > 0, 'умения закрыты — обычное поручение');
+
+  state.discountOpen = true;
+  state.calls = 0;
+  const asked = (await commands.text('u-a', words))!;
+  assert.equal(state.calls, 0);
+  assert.match(
+    asked.html,
+    /до 10% при заказе от 50.000, только: окна\. Больше — сначала спросит вас/,
+  );
+  const [yes] = data(asked) as [string];
+  assert.match((await commands.button('u-b', yes))!.html, /устарела/);
+  assert.match((await commands.button('u-a', yes))!.html, /^✅ Готово/);
+  const rule = { percent: 10, from: 50_000, services: ['окна'] };
+  assert.deepEqual(state.limits, [['u-a', state.agents[0]!.id, rule]]);
+  assert.match((await commands.button('u-a', yes))!.html, /устарела/);
+
+  state.saveFails = true;
+  const [none] = data((await commands.text('u-a', 'Не давай скидок'))!) as [string];
+  assert.match((await commands.button('u-a', none))!.html, /Не сохранено\. Нет &#60;доступа/);
+  assert.equal(state.limits[1]![2], null);
+
+  state.agents = [];
+  assert.match((await commands.text('u-a', words))!.html, /Сначала создайте агента/);
 });

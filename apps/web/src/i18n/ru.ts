@@ -3149,6 +3149,18 @@ export const ru = {
   'builder.bot.takeover.replyLabel': 'Ваш ответ клиенту',
   'builder.bot.takeover.send': 'Отправить',
   'builder.bot.takeover.release': 'Вернуть агенту',
+  'builder.bot.discount.title': 'Скидка',
+  'builder.bot.discount.hint':
+    'До какой скидки агент договаривается сам. Попросят больше — он ответит «уточню», а решите вы. Оставьте процент пустым, и он не даст никакой.',
+  'builder.bot.discount.percent': 'Не больше, %',
+  'builder.bot.discount.percent.example': '10',
+  'builder.bot.discount.from': 'При заказе от',
+  'builder.bot.discount.from.example': 'Любая сумма',
+  'builder.bot.discount.services': 'Только на эти услуги, через запятую',
+  'builder.bot.discount.services.example': 'На все',
+  'builder.bot.discount.invalid':
+    'Процент — целое число от 1 до 90, сумма — число, услуг не больше 10.',
+  'builder.bot.discount.save': 'Сохранить скидку',
   'builder.bot.draft.title': 'Режим «Черновик»',
   'builder.bot.draft.toggle': 'Черновик: ответы агента сначала проверяете вы',
   'builder.bot.draft.hint':

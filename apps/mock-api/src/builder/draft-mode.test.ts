@@ -55,7 +55,13 @@ function bot(name = 'Лиса'): Solution {
 }
 
 async function setup(
-  options: { telegram?: boolean; delivery?: string; name?: string; reply?: string } = {},
+  options: {
+    telegram?: boolean;
+    delivery?: string;
+    name?: string;
+    reply?: string;
+    discounts?: boolean;
+  } = {},
 ) {
   let clock = START;
   const now = () => new Date(clock);
@@ -95,6 +101,7 @@ async function setup(
     builder,
     balanceUsd: () => 1,
     owner: (id) => (id === OWNER.userId ? OWNER : null),
+    ...(options.discounts === undefined ? {} : { discounts: () => options.discounts! }),
     learn: async (edit) => {
       learned.push(edit);
       throw new Error('ответ клиенту от этого не зависит');
@@ -499,4 +506,72 @@ test('учимся на словах владельца: «Исправить» 
       owner: 'Парковка во дворе',
     },
   ]);
+});
+
+test('скидка больше предела: клиенту «уточню», ответ с кнопками — владельцу', async () => {
+  const reply = 'Сделаем скидку 25%.';
+  const env = await setup({ reply, discounts: true });
+  const { service, store, owner } = env;
+  const save = (patch: Parameters<typeof service.updateSettings>[2]) =>
+    service.updateSettings(CALLER, 'bot-1', patch);
+  const changed = await save({
+    draftMode: { enabled: false, minutes: 15 },
+    discount: { percent: 10 },
+  });
+  assert.ok(changed.ok);
+  assert.deepEqual(changed.settings.discount, { percent: 10 });
+  assert.equal((await service.overview(OWNER.userId, 'bot-1'))?.discountOpen, true);
+
+  const ask = { visitorId: VISITOR, content: 'Дорого, <b>скинете</b> 25%?' };
+  const first = await service.send('lisa-shop', ask);
+  assert.ok(first.ok);
+  assert.match(first.message!.content, /^Про скидку уточню у руководителя/);
+  assert.equal(first.awaitingReview, true);
+  assert.equal(owner.length, 1);
+  assert.match(owner[0]!.html, /скидка 25% — больше вашего предела 10%/);
+  assert.match(owner[0]!.html, /Черновик ответа:\nСделаем скидку 25%/);
+  assert.ok(onlyBotMarkup(owner[0]!.html));
+
+  // Владелец согласился — клиент получает этот ответ.
+  const decided = await service.decideDraft(OWNER.userId, owner[0]!.draftId, { kind: 'send' });
+  assert.ok(decided.ok);
+  const history = await service.publicHistory('lisa-shop', VISITOR, first.conversationId);
+  assert.equal(history?.messages.at(-1)?.content, reply);
+
+  // Предел выше — ответ уходит сам; убрали — снова ждёт.
+  await save({ discount: { percent: 30 } });
+  const allowed = await service.send('lisa-shop', { ...ask, visitorId: 'v_visitor0000002' });
+  assert.ok(allowed.ok);
+  assert.equal(allowed.message?.content, reply);
+  assert.equal(owner.length, 1);
+  assert.equal((await save({ discount: null })).ok, true);
+  assert.equal((await store.getSolution(OWNER.userId, 'bot-1'))?.bot?.discount, undefined);
+  await service.send('lisa-shop', { ...ask, visitorId: 'v_visitor0000003' });
+  assert.match(owner[1]!.html, /вы её не разрешали/);
+
+  const preview = await service.preview(CALLER, 'bot-1', [{ role: 'user', content: 'Дорого' }]);
+  assert.ok(preview.ok);
+  assert.match(preview.content, /^Про скидку уточню/, 'проба показывает то, что увидит клиент');
+});
+
+test('личный чат: клиенту — «уточним», черновик ждёт владельца', async () => {
+  const { service, store, owner } = await setup({ reply: 'Скидка 25%.', discounts: true });
+  const solution = (await store.getSolution(OWNER.userId, 'bot-1'))!;
+  const conversation = await service.newConversation(solution, 'tgb:1');
+  const userMessage = await service.saveChannelMessage(solution, conversation, 'Дорого', 'm-1');
+  const input = { solution, conversation, userMessage, executionId: 'e-1', triggerRef: 'c' };
+  const reply = await service.channelReply({ ...input, autoSend: true });
+  assert.equal(reply.text, 'Про скидку уточним и ответим здесь.');
+  assert.equal(reply.offerContact, true);
+  assert.ok(reply.messageId);
+  assert.equal(owner.length, 1);
+});
+
+test('умения закрыты: ответ уходит как раньше', async () => {
+  const { service, owner } = await setup({ reply: 'Скидка 25%.' });
+  await service.updateSettings(CALLER, 'bot-1', { draftMode: { enabled: false, minutes: 15 } });
+  const sent = await service.send('lisa-shop', { visitorId: VISITOR, content: 'Дорого' });
+  assert.ok(sent.ok);
+  assert.equal(sent.message?.content, 'Скидка 25%.');
+  assert.equal(owner.length, 0);
 });
