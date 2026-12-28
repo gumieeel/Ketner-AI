@@ -156,6 +156,7 @@ import { DealSync, startSkillsSweep } from '../skills/deal-sync.js';
 import { isToolConfig } from '../builder/types.js';
 import { LedgerCommands } from '../skills/ledger-commands.js';
 import { PaperCommands } from '../skills/paper-commands.js';
+import { PaperReminders } from '../skills/paper-reminders.js';
 import { dayOf } from '../skills/ledger.js';
 import { SheetExport } from '../skills/sheet-export.js';
 import { DealCommands } from '../skills/deal-commands.js';
@@ -1606,9 +1607,26 @@ export function createApiRouter(deps: ApiDeps): Router {
     ...(deps.googleFetch ? { fetchImpl: deps.googleFetch } : {}),
     timeZoneOf: zoneOf,
   });
+  const paperCommands = new PaperCommands({
+    enabledFor: skillsEnabledFor,
+    store: () => platformStores()?.papers ?? null,
+    ledger: () => platformStores()?.ledger ?? null,
+    deals: () => platformStores()?.deals ?? null,
+    gateway: builderRuntime.gateway,
+    callerOf: builderRuntime.caller,
+  });
+  const paperReminders = new PaperReminders({
+    store: () => platformStores()?.papers ?? null,
+    papers: paperCommands,
+    canNotify: (userId) => (deps.botService ?? telegramBotService).canNotifyUser(userId),
+    send: (userId, message) =>
+      (deps.botService ?? telegramBotService).sendOwnerQuestion(userId, message),
+    timeZoneOf: zoneOf,
+  });
   startSkillsSweep({
     sweep: async () => {
       void sheetExport.sweep().catch(() => console.error('[skills] обход таблиц упал'));
+      void paperReminders.sweep().catch(() => console.error('[skills] обход сроков упал'));
       // Своим ходом: CRM, которая долго отвечает, не задерживает воронку.
       void crmSync.sweep().catch(() => console.error('[skills] обход CRM упал'));
       await deals.sweep();
@@ -1710,14 +1728,6 @@ export function createApiRouter(deps: ApiDeps): Router {
     store: () => platformStores()?.ledger ?? null,
     deals: () => platformStores()?.deals ?? null,
     link: (path) => siteLink(siteUrl(), path),
-  });
-  const paperCommands = new PaperCommands({
-    enabledFor: skillsEnabledFor,
-    store: () => platformStores()?.papers ?? null,
-    ledger: () => platformStores()?.ledger ?? null,
-    deals: () => platformStores()?.deals ?? null,
-    gateway: builderRuntime.gateway,
-    callerOf: builderRuntime.caller,
   });
   // Поручения владельца в боте Ketner (docs/CORE_V3.md, раздел 5).
   (deps.botService ?? telegramBotService).attachOwnerCommands(

@@ -98,7 +98,8 @@ function page({ look = {}, rows }) {
 
 const browser = await chromium.launch();
 const tab = await browser.newPage({ viewport: { width: 600, height: 800 } });
-for (const { id, paper } of cases) {
+for (const { id, paper, text } of cases) {
+  if (text) continue;
   if (only.length > 0 && !only.includes(id)) continue;
   await tab.setContent(page(paper));
   await tab.screenshot({ path: join(dir, `${id}.jpg`), type: 'jpeg', quality: 70 });
