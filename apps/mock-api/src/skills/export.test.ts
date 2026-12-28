@@ -236,16 +236,16 @@ test('бот: файл по просьбе и по кнопке, только н
   const sent = (await commands.run('u-a', { ...ask, file: true }, TODAY, null))!;
   assert.equal(sent.html, 'Записи за январь: 2.');
   assert.equal(sent.file!.name, 'ketner-dengi-2027-01-01_2027-01-13.csv');
-  assert.match(sent.file!.content, /краска/);
-  assert.doesNotMatch(sent.file!.content, /заказ|чужое/);
+  assert.match(String(sent.file!.content), /краска/);
+  assert.doesNotMatch(String(sent.file!.content), /заказ|чужое/);
 
   const shown = (await commands.run('u-a', { ...ask, category: 'ads', file: false }, TODAY, null))!;
   const button = shown.buttons.flat().find(({ text }) => text === 'Скачать файлом')!;
   const data = 'callback_data' in button ? button.callback_data : '';
   assert.equal(data, 'cm:k:d:month:ads');
   const pressed = (await commands.button('u-a', data.split(':').slice(2), TODAY))!;
-  assert.match(pressed.file!.content, /баннер/);
-  assert.doesNotMatch(pressed.file!.content, /краска/);
+  assert.match(String(pressed.file!.content), /баннер/);
+  assert.doesNotMatch(String(pressed.file!.content), /краска/);
   assert.equal((await commands.button('u-a', ['d', 'month', 'rent'], TODAY))!.file, undefined);
   assert.match((await commands.button('u-a', ['d', 'x'], TODAY))!.html, /уже нет/);
 });

@@ -30,6 +30,7 @@ import { DealStore } from '../skills/deal-store.js';
 import { CrmStore } from '../skills/crm-store.js';
 import { ExportStore } from '../skills/export-store.js';
 import { LedgerStore } from '../skills/ledger-store.js';
+import { OutgoingStore } from '../skills/outgoing-store.js';
 import { PaperStore } from '../skills/paper-store.js';
 import { NudgeStore } from '../skills/nudge-store.js';
 import { FormHookStore } from '../scenarios/form-hooks.js';
@@ -136,6 +137,7 @@ export interface DiscoveryStores {
   dealCrm?: CrmStore;
   ledger?: LedgerStore;
   papers?: PaperStore;
+  outgoing?: OutgoingStore;
   /** Листы умений в Google Таблице (docs/SKILLS_V4.md, 3.5). */
   exports?: ExportStore;
   /** «Кому написать сегодня». Только в Postgres. */
@@ -182,6 +184,7 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
     dealCrm: new CrmStore(runner),
     ledger: new LedgerStore(runner),
     papers: new PaperStore(runner),
+    outgoing: new OutgoingStore(runner),
     exports: new ExportStore(runner),
     n8nDeliveries: new PostgresDeliveryJournal(runner, N8N_DELIVERY, transaction),
     ...(transaction

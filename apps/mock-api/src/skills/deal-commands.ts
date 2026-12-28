@@ -24,6 +24,8 @@ import {
 import { moneyText } from './money.js';
 
 export const DEAL_BUTTON = 'cm:d:';
+/** Кнопки КП (offer-commands.ts). */
+export const OFFER_BUTTON = 'cm:o:';
 const LINES = 10;
 const CHOICES = 6;
 
@@ -72,6 +74,21 @@ export function findDeals(deals: readonly Deal[], who: string): Deal[] {
     });
   const exact = match((word, have) => word === have);
   return exact.length > 0 ? exact : match((word, have) => have.startsWith(stem(word)));
+}
+
+/** Сделки, чей клиент назван в сообщении: «Сделай КП для Марата». По делу не ищем: слова общие. */
+export function dealsNamed(deals: readonly Deal[], message: string): Deal[] {
+  const said = words(message).filter((word) => word.length > 2);
+  const match = (same: (word: string, have: string) => boolean) =>
+    deals.filter((deal) => {
+      const first = words(deal.customerName ?? '')[0];
+      return first !== undefined && first.length > 2 && said.some((word) => same(word, first));
+    });
+  const exact = match((word, have) => word === have);
+  // «Марата» — это «Марат», а «Марина» — нет.
+  return exact.length > 0
+    ? exact
+    : match((word, have) => have.startsWith(stem(word)) && Math.abs(have.length - word.length) < 3);
 }
 
 /** «Марат — ремонт ванной, 450 000 ₸», уже экранировано. */
@@ -189,7 +206,10 @@ export class DealCommands {
       return {
         html: `✅ Новая сделка: ${dealLine(deal, 160)}`,
         buttons: rows(
-          [{ text: 'Убрать', callback_data: `${DEAL_BUTTON}drop:${deal.id}` }],
+          [
+            { text: '📄 Сделать КП', callback_data: `${OFFER_BUTTON}d:${deal.id}` },
+            { text: 'Убрать', callback_data: `${DEAL_BUTTON}drop:${deal.id}` },
+          ],
           this.deps.link('/sales'),
         ),
       };
