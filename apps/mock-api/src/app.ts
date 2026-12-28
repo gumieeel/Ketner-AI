@@ -197,11 +197,11 @@ export function acceptsLargeBody(method: string, path: string): boolean {
 }
 
 /**
- * Загрузка материала инструмента: извлечённый текст до 200 000 символов (лимит проверяет сервис).
+ * Загрузка материала инструмента или документа бизнеса: извлечённый текст до 200 000 символов (лимит проверяет сервис).
  * 2 МБ хватает с запасом на экранирование JSON; 50 МБ этому маршруту не нужны.
  */
 const MATERIAL_BODY_LIMIT = '2mb';
-const MATERIAL_ROUTE = /^\/api\/solutions\/[^/]+\/materials$/;
+const MATERIAL_ROUTE = /^\/api\/(?:solutions\/[^/]+\/materials|business-files)$/;
 
 export function acceptsMaterialBody(method: string, path: string): boolean {
   return method === 'POST' && MATERIAL_ROUTE.test(path);

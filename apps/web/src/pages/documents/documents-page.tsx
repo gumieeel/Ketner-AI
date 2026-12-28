@@ -14,6 +14,7 @@ import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { Labelled } from '@/pages/money/entry-window';
 import { areaClass } from '@/pages/sales/format';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
+import { FilesSection } from './files-section';
 import { OutgoingList } from './outgoing-list';
 import { TemplateWindow } from './template-window';
 
@@ -71,7 +72,7 @@ function Documents() {
               {list.templates.map((template) => (
                 <li
                   key={template.kind}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stroke bg-surface px-4 py-3"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-stroke bg-surface px-4 py-3"
                 >
                   <span className="flex min-w-0 flex-col gap-0.5">
                     <span className="text-[15px] text-text">
@@ -100,6 +101,7 @@ function Documents() {
             </ul>
           </section>
           <p className="mt-6 text-[13px] leading-5 text-muted">{t('documents.note')}</p>
+          <FilesSection />
         </>
       )}
       {open && list ? (
