@@ -125,6 +125,7 @@ import { createVisits, type Visits } from '../booking-systems/visits.js';
 import { bookingSystemsEnabledFor } from '../booking-systems/switch.js';
 import { createBookingSystemsRouter } from './booking-systems.js';
 import { createDealsRouter } from './deals.js';
+import { createExportsRouter } from './exports.js';
 import { createLedgerRouter } from './ledger.js';
 import { createScenariosRouter } from './scenarios.js';
 import { ScenarioConversations } from '../scenarios/conversations.js';
@@ -155,6 +156,7 @@ import { DealSync, startSkillsSweep } from '../skills/deal-sync.js';
 import { isToolConfig } from '../builder/types.js';
 import { LedgerCommands } from '../skills/ledger-commands.js';
 import { dayOf } from '../skills/ledger.js';
+import { SheetExport } from '../skills/sheet-export.js';
 import { DealCommands } from '../skills/deal-commands.js';
 import { DealReading } from '../skills/deal-reading.js';
 import { Nudges, businessCalendar } from '../skills/nudges.js';
@@ -1592,8 +1594,20 @@ export function createApiRouter(deps: ApiDeps): Router {
     deals: () => platformStores()?.deals ?? null,
     allowed: scenarioAllowed,
   });
+  const zoneOf = async (userId: string) => (await calendarOf(userId)).timeZone;
+  const sheetExport = new SheetExport({
+    enabledFor: skillsEnabledFor,
+    store: () => platformStores()?.exports ?? null,
+    deals: () => platformStores()?.deals ?? null,
+    ledger: () => platformStores()?.ledger ?? null,
+    sheets: sheetsDelivery,
+    connection: (userId) => activeGoogleStore.get(userId),
+    ...(deps.googleFetch ? { fetchImpl: deps.googleFetch } : {}),
+    timeZoneOf: zoneOf,
+  });
   startSkillsSweep({
     sweep: async () => {
+      void sheetExport.sweep().catch(() => console.error('[skills] обход таблиц упал'));
       // Своим ходом: CRM, которая долго отвечает, не задерживает воронку.
       void crmSync.sweep().catch(() => console.error('[skills] обход CRM упал'));
       await deals.sweep();
@@ -1755,11 +1769,20 @@ export function createApiRouter(deps: ApiDeps): Router {
     }),
   );
   router.use(
+    createExportsRouter({
+      enabledFor: skillsEnabledFor,
+      ledger: () => platformStores()?.ledger ?? null,
+      deals: () => platformStores()?.deals ?? null,
+      sheet: sheetExport,
+      timeZoneOf: zoneOf,
+    }),
+  );
+  router.use(
     createLedgerRouter({
       enabledFor: skillsEnabledFor,
       store: () => platformStores()?.ledger ?? null,
       deals: () => platformStores()?.deals ?? null,
-      today: async (userId) => dayOf(Date.now(), (await calendarOf(userId)).timeZone),
+      today: async (userId) => dayOf(Date.now(), await zoneOf(userId)),
     }),
   );
   router.use(

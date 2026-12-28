@@ -1,18 +1,26 @@
-/** Google Таблицы в памяти — только то, чем пользуется google/scenario-sheet.ts. */
+/** Google Таблицы в памяти — только то, чем пользуются google/scenario-sheet.ts и table-sheet.ts. */
 
 type Cell = string | number;
 export interface FakeTab {
   title: string;
   rows: Cell[][];
+  /** Размер листа: запись за его границы Google не примет. */
+  size?: number;
 }
 
 interface CellData {
   userEnteredValue?: { stringValue?: string; numberValue?: number };
 }
 interface BatchRequest {
-  addSheet?: { properties: { sheetId: number; title: string } };
+  addSheet?: {
+    properties: { sheetId: number; title: string; gridProperties?: { rowCount: number } };
+  };
+  updateSheetProperties?: {
+    properties: { sheetId: number; gridProperties: { rowCount: number } };
+  };
   updateCells?: {
-    start: { sheetId: number; rowIndex: number; columnIndex: number };
+    start?: { sheetId: number; rowIndex: number; columnIndex: number };
+    range?: { sheetId: number; endRowIndex: number; endColumnIndex: number };
     rows: Array<{ values: CellData[] }>;
   };
   appendCells?: { sheetId: number; rows: Array<{ values: CellData[] }> };
@@ -44,12 +52,27 @@ export function createFakeScenarioSheets() {
       data.userEnteredValue?.stringValue ?? data.userEnteredValue?.numberValue ?? '';
     for (const request of requests) {
       if (request.addSheet) {
-        const { sheetId, title } = request.addSheet.properties;
+        const { sheetId, title, gridProperties } = request.addSheet.properties;
         if (copy.has(sheetId) || [...copy.values()].some((tab) => tab.title === title))
           return false;
-        copy.set(sheetId, { title, rows: [] });
+        copy.set(sheetId, { title, rows: [], size: gridProperties?.rowCount ?? 1_000 });
+      } else if (request.updateSheetProperties) {
+        const { sheetId, gridProperties } = request.updateSheetProperties.properties;
+        copy.get(sheetId)!.size = gridProperties.rowCount;
+      } else if (request.updateCells?.range) {
+        const { rows } = request.updateCells;
+        const { sheetId, endRowIndex, endColumnIndex } = request.updateCells.range;
+        const tab = copy.get(sheetId)!;
+        if (rows.length > endRowIndex || endRowIndex > (tab.size ?? 1_000)) return false;
+        for (let at = 0; at < Math.max(rows.length, tab.rows.length); at += 1) {
+          const kept = tab.rows[at]?.slice(endColumnIndex) ?? [];
+          const values = Array.from({ length: endColumnIndex }, (_, column) =>
+            cell(rows[at]?.values[column] ?? {}),
+          );
+          tab.rows[at] = [...values, ...kept];
+        }
       } else if (request.updateCells) {
-        const { sheetId, rowIndex, columnIndex } = request.updateCells.start;
+        const { sheetId, rowIndex, columnIndex } = request.updateCells.start!;
         const row = (copy.get(sheetId)!.rows[rowIndex] ??= []);
         while (row.length < columnIndex) row.push('');
         request.updateCells.rows[0]!.values.forEach((data: CellData, index: number) => {
@@ -95,7 +118,11 @@ export function createFakeScenarioSheets() {
     }
     return json(200, {
       sheets: [...tabs].map(([sheetId, tab]) => ({
-        properties: { ...(sheetId === 0 ? {} : { sheetId }), title: tab.title },
+        properties: {
+          ...(sheetId === 0 ? {} : { sheetId }),
+          title: tab.title,
+          gridProperties: { rowCount: tab.size ?? 1_000, columnCount: 26 },
+        },
       })),
     });
   }) as typeof fetch;

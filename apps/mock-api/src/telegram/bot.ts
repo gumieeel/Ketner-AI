@@ -465,17 +465,23 @@ export class TelegramBotService implements TelegramPaymentsPort {
     this.reminderTimer = null;
   }
 
-  async callApi<T = unknown>(method: string, body: Record<string, unknown>): Promise<T | null> {
+  async callApi<T = unknown>(
+    method: string,
+    body: Record<string, unknown> | FormData,
+  ): Promise<T | null> {
+    const form = body instanceof FormData;
     if (!this.isConfigured) {
-      console.log(`[TelegramBot:mock] ${method}:`, JSON.stringify(body));
+      console.log(`[TelegramBot:mock] ${method}:`, form ? 'файл' : JSON.stringify(body));
       return { ok: true, result: {} } as unknown as T;
     }
     try {
       const response = await fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(15_000),
+        // Границу формы fetch пишет сам.
+        ...(form
+          ? { body }
+          : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(form ? 30_000 : 15_000),
       });
       const data = (await response.json()) as { ok: boolean; result?: T; description?: string };
       if (!data.ok) {
@@ -1609,6 +1615,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
     chatId: number | string,
     reply: CommandReply,
   ): Promise<number | null> {
+    if (reply.file) return this.sendFile(chatId, reply.file, reply);
     const sent = await this.sendMessage(chatId, reply.html, {
       ...(reply.buttons.length > 0 ? { reply_markup: { inline_keyboard: reply.buttons } } : {}),
       ...(reply.ask
@@ -1616,6 +1623,22 @@ export class TelegramBotService implements TelegramPaymentsPort {
         : {}),
     });
     return sent === null ? null : Number((sent as { message_id?: unknown }).message_id ?? 0);
+  }
+
+  /** Файл с подписью: он уходит формой, а не JSON. */
+  private async sendFile(
+    chatId: number | string,
+    file: NonNullable<CommandReply['file']>,
+    { html, buttons }: CommandReply,
+  ): Promise<number | null> {
+    const form = new FormData();
+    form.set('chat_id', String(chatId));
+    form.set('caption', html);
+    form.set('parse_mode', 'HTML');
+    if (buttons.length > 0) form.set('reply_markup', JSON.stringify({ inline_keyboard: buttons }));
+    form.set('document', new Blob([file.content], { type: 'text/csv' }), file.name);
+    const sent = await this.callApi<{ message_id?: unknown }>('sendDocument', form);
+    return sent === null ? null : Number(sent.message_id ?? 0);
   }
 
   /** Кнопка поручения: решает аккаунт, привязанный к этому чату. Ответ — новым сообщением. */

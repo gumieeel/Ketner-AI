@@ -25,13 +25,12 @@ import {
   CATEGORIES,
   LEDGER_AMOUNT_MAX,
   LEDGER_NOTE_MAX,
-  NAMED_PERIODS,
   kindOf,
   periodDays,
+  readPeriod,
   shiftDay,
   totalsOf,
   type LedgerEntry,
-  type LedgerPeriod,
 } from '../skills/ledger.js';
 import { LEDGER_LIST, type LedgerStore } from '../skills/ledger-store.js';
 import { CURRENCIES } from '../skills/money.js';
@@ -50,9 +49,6 @@ export interface LedgerRouterDeps {
   now?: () => number;
 }
 
-const periodSchema = z
-  .union([z.enum(NAMED_PERIODS), z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/)])
-  .default('month');
 /** Приход это или расход, видно по категории. */
 const fields = {
   amount: z
@@ -134,10 +130,9 @@ export function createLedgerRouter(deps: LedgerRouterDeps): Router {
   router.get(
     base,
     on(async (userId, store, request, response) => {
-      const period = periodSchema.safeParse(request.query.period);
-      if (!period.success) return invalid(response);
       const today = await deps.today(userId);
-      const range = periodDays(period.data as LedgerPeriod, today);
+      const period = readPeriod(request.query.period ?? 'month');
+      const range = period && periodDays(period, today);
       if (!range) return invalid(response);
       const [entries, categories, previous, settings] = await Promise.all([
         store.list(userId, range),

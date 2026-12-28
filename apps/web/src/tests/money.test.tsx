@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuth } from '@/features/auth/auth-store';
+import type { SheetExport } from '@/features/exports/api';
 import type { Ledger, LedgerEntry } from '@/features/ledger/api';
 import { setSiteFeatures } from '@/lib/features';
 import { renderRoute, resetAuth, resetPreferences } from './test-utils';
@@ -42,6 +43,14 @@ function stubServer(options: { closed?: boolean; ledger?: Partial<Ledger> } = {}
     previous: [{ currency: 'KZT', income: 9_000, expense: 0, profit: 9_000 }],
     ...options.ledger,
   };
+  const sheet: SheetExport = {
+    available: true,
+    connected: true,
+    enabled: false,
+    at: null,
+    error: null,
+    url: 'https://docs.google.com/spreadsheets/d/book/edit',
+  };
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const { pathname, search } = new URL(String(input), 'http://localhost');
@@ -52,6 +61,18 @@ function stubServer(options: { closed?: boolean; ledger?: Partial<Ledger> } = {}
     });
     if (options.closed) {
       return json(503, { error: { code: 'feature_unavailable', message: 'Закрыто.' } });
+    }
+    if (key.startsWith('GET /exports/ledger.csv')) {
+      return new Response('Дата;Сумма', {
+        status: 200,
+        headers: { 'content-disposition': 'attachment; filename="ketner-dengi-x.csv"' },
+      });
+    }
+    if (key.endsWith(' /exports/sheet')) {
+      if (key.startsWith('PUT')) sheet.enabled = calls.at(-1)!.body!.enabled as boolean;
+      if (key.startsWith('PUT') && sheet.enabled) sheet.at = '2027-01-13T04:00:00.000Z';
+      if (key.startsWith('POST')) sheet.error = 'sheet_missing';
+      return json(200, sheet);
     }
     if (key.startsWith('GET /ledger')) return json(200, ledger);
     if (key === 'POST /ledger' || key.startsWith('PATCH /ledger/')) {
@@ -110,6 +131,30 @@ describe('Деньги', () => {
       target: { value: 'RUB' },
     });
     await waitFor(() => expect(bodyOf('PUT /deals/settings')).toEqual({ currency: 'RUB' }));
+  });
+
+  it('выгрузка: файл за выбранный период, таблица — включить, обновить, сбой словами', async () => {
+    const { calls } = stubServer();
+    const saved: string[] = [];
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL() {} }),
+    );
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(this.download);
+    });
+    renderRoute('/money');
+    const card = await screen.findByRole('region', { name: 'Выгрузка' });
+    fireEvent.click(within(card).getByRole('button', { name: 'Скачать файл' }));
+    await waitFor(() => expect(saved).toEqual(['ketner-dengi-x.csv']));
+    expect(calls.at(-1)!.key).toBe('GET /exports/ledger.csv?period=month&lang=ru');
+    fireEvent.click(await within(card).findByRole('button', { name: 'Включить' }));
+    expect(await within(card).findByText(/^Обновлено 13 янв/)).toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: 'Открыть таблицу' })).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: 'Обновить сейчас' }));
+    expect(await within(card).findByText(/в корзине/)).toBeInTheDocument();
   });
 
   it('своя запись и правка: пустая сумма не уходит, «Убрать» — отмена, а не удаление', async () => {

@@ -260,6 +260,17 @@ export class DealStore {
     );
   }
 
+  /** Для выгрузки: и закрытые, новые сверху. */
+  async all(userId: string, limit: number): Promise<Deal[]> {
+    const rows = await this.sql.query<Row>(
+      `SELECT ${DEAL_COLUMNS} FROM deals
+        WHERE user_id = $1 AND lost_reason IS DISTINCT FROM 'not_a_deal'
+        ORDER BY created_at DESC, id LIMIT $2`,
+      [userId, limit],
+    );
+    return rows.map(toDeal);
+  }
+
   async get(userId: string, id: string): Promise<Deal | null> {
     const [row] = await this.sql.query<Row>(
       `SELECT ${DEAL_COLUMNS} FROM deals WHERE id = $2 AND user_id = $1`,

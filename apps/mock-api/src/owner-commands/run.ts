@@ -55,6 +55,8 @@ export type CommandButton = { text: string } & (
 export interface CommandReply {
   html: string;
   buttons: CommandButton[][];
+  /** Документ вместе с сообщением; текст тогда — подпись, до 1024 знаков. */
+  file?: { name: string; content: string };
   /** Ждём текст ответом на это сообщение; номер вопроса вернётся в `asked` вместе с этим id. */
   ask?: string;
 }

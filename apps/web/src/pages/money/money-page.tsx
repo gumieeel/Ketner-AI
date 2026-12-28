@@ -15,6 +15,7 @@ import { useTranslation } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { dayName, money, selectClass, today } from '@/pages/sales/format';
+import { ExportCard } from '@/pages/sales/export-card';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
 import { EntryWindow } from './entry-window';
 
@@ -233,6 +234,7 @@ function Money() {
             </select>
           </label>
           <p className="mt-4 text-[13px] leading-5 text-muted">{t('money.note')}</p>
+          <ExportCard what="ledger" period={period} />
         </>
       )}
       {open && ledger ? (

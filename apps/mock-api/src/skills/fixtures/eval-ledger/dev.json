@@ -481,5 +481,25 @@
     "expect": {
       "do": "tax"
     }
+  },
+  {
+    "id": "file-expense",
+    "message": "Пришли расходы за декабрь файлом",
+    "expect": {
+      "do": "totals",
+      "period": "last_month",
+      "kind": "expense",
+      "category": null
+    }
+  },
+  {
+    "id": "file-all",
+    "message": "Выгрузи деньги за этот месяц в excel",
+    "expect": {
+      "do": "totals",
+      "period": "month",
+      "kind": null,
+      "category": null
+    }
   }
 ]

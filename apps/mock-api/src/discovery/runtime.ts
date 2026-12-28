@@ -28,6 +28,7 @@ import { VisitStore } from '../booking-systems/visit-store.js';
 import { FactStore } from '../knowledge/facts.js';
 import { DealStore } from '../skills/deal-store.js';
 import { CrmStore } from '../skills/crm-store.js';
+import { ExportStore } from '../skills/export-store.js';
 import { LedgerStore } from '../skills/ledger-store.js';
 import { NudgeStore } from '../skills/nudge-store.js';
 import { FormHookStore } from '../scenarios/form-hooks.js';
@@ -133,6 +134,8 @@ export interface DiscoveryStores {
   deals?: DealStore;
   dealCrm?: CrmStore;
   ledger?: LedgerStore;
+  /** Листы умений в Google Таблице (docs/SKILLS_V4.md, 3.5). */
+  exports?: ExportStore;
   /** «Кому написать сегодня». Только в Postgres. */
   nudges?: NudgeStore;
   /** Подключения к системам записи бизнеса — таблица 0032. Только в Postgres. */
@@ -176,6 +179,7 @@ export function attachDiscoveryDriver(runner: SqlRunner, transaction?: SqlTransa
     nudges: new NudgeStore(runner, deals),
     dealCrm: new CrmStore(runner),
     ledger: new LedgerStore(runner),
+    exports: new ExportStore(runner),
     n8nDeliveries: new PostgresDeliveryJournal(runner, N8N_DELIVERY, transaction),
     ...(transaction
       ? {
