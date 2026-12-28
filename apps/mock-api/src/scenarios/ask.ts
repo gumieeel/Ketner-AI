@@ -99,7 +99,7 @@ export interface AskAnswers {
 }
 
 /** Прозвучало ли число: «300», «300 тыс.», а ещё «тысяч 300», «300к», «300 т.р.». */
-function named(value: number, text: string): boolean {
+export function named(value: number, text: string): boolean {
   const numbers = numbersIn(text);
   if (numbers.has(value)) return true;
   if (/тыс|тыщ|\d\s?[кk](?!\p{L})|\d\s?т\.?\s?[рт]/iu.test(text) && numbers.has(value / 1_000)) {
