@@ -180,6 +180,7 @@ import { DebtCommands } from '../skills/debt-commands.js';
 import { REVIEW_BUTTON, Reviews } from '../skills/reviews.js';
 import { DealReading } from '../skills/deal-reading.js';
 import { Nudges, businessCalendar } from '../skills/nudges.js';
+import { createSkillsPlanRouter, SkillsPlan } from '../skills/plan.js';
 import { skillsEnabledFor } from '../skills/switch.js';
 import { createTelegramBusinessRouter } from './telegram-business.js';
 import { notifyBrokenChannel } from '../telegram-channel/notices.js';
@@ -1533,8 +1534,18 @@ export function createApiRouter(deps: ApiDeps): Router {
       (deps.botService ?? telegramBotService).sendOwnerQuestion(userId, message),
   });
   // «Как всё прошло?» после визита (docs/SKILLS_V4.md, 2.5).
+  // Умения — на любом тарифе, без него воронка и учёт с пределами (docs/SKILLS_V4.md, раздел 10).
+  const skillsPlan = new SkillsPlan({
+    tierOf: (userId) => activeAccountTiers.tierOf(userId),
+    deals: () => platformStores()?.deals ?? null,
+    ledger: () => platformStores()?.ledger ?? null,
+    claims: () => platformStores()?.counters ?? null,
+    tellOwner: scenarios.tellOwner,
+  });
+  const onPlan = (userId: string) => skillsEnabledFor(userId) && skillsPlan.full(userId);
+  const { dealRoom, ledgerRoom } = skillsPlan;
   const visitReviews = (reviews = new Reviews({
-    enabledFor: skillsEnabledFor,
+    enabledFor: onPlan,
     store: () => platformStores()?.reviews ?? null,
     bookings: () => platformStores()?.bookings ?? null,
     ...customerMessages,
@@ -1565,6 +1576,7 @@ export function createApiRouter(deps: ApiDeps): Router {
   const deals = new DealSync({
     store: () => platformStores()?.deals ?? null,
     enabledFor: skillsEnabledFor,
+    plan: skillsPlan,
   });
   /** Чем занимается агент — словами владельца, и его язык. */
   const agentPurpose = async (userId: string, agentId: string) => {
@@ -1585,6 +1597,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     gateway: builderRuntime.gateway,
     callerOf: builderRuntime.caller,
     enabledFor: skillsEnabledFor,
+    dealRoom,
     agentOf: agentPurpose,
     timeZoneOf: async (userId, agentId) =>
       bookingTimeZone(await platformStores()?.builder.getSolution(userId, agentId)),
@@ -1602,7 +1615,7 @@ export function createApiRouter(deps: ApiDeps): Router {
   });
   const nudges: Nudges = new Nudges({
     weekly: (userId) => salesSummary.weekly(userId),
-    enabledFor: skillsEnabledFor,
+    enabledFor: onPlan,
     deals: () => platformStores()?.deals ?? null,
     nudges: () => platformStores()?.nudges ?? null,
     winback: () => platformStores()?.winback ?? null,
@@ -1633,6 +1646,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     deals: () => platformStores()?.deals ?? null,
     nudges: () => nudges,
     link: (path) => siteLink(siteUrl(), path),
+    ledgerRoom,
   });
   // Те же сделки — в amoCRM или Bitrix24 владельца, если он это включил.
   const dealCrm = {
@@ -1814,12 +1828,14 @@ export function createApiRouter(deps: ApiDeps): Router {
     store: () => platformStores()?.deals ?? null,
     link: (path) => siteLink(siteUrl(), path),
     income: (deal) => debtCommands.incomeButtons(deal),
+    dealRoom,
   });
   const ledgerCommands = new LedgerCommands({
     enabledFor: skillsEnabledFor,
     store: () => platformStores()?.ledger ?? null,
     deals: () => platformStores()?.deals ?? null,
     link: (path) => siteLink(siteUrl(), path),
+    ledgerRoom,
   });
   const stockCommands = new StockCommands({
     enabledFor: skillsEnabledFor,
@@ -1866,6 +1882,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       debts: () => debtCommands,
       reviews: () => visitReviews,
       sales: () => salesSummary,
+      fullPlan: skillsPlan.full,
       stock: () => stockCommands,
       staff: () => staffCommands,
       nudges: () => nudges,
@@ -1908,6 +1925,7 @@ export function createApiRouter(deps: ApiDeps): Router {
           : 'off',
     }),
   );
+  router.use(createSkillsPlanRouter({ plan: skillsPlan, enabledFor: skillsEnabledFor }));
   router.use(
     createDealsRouter({
       enabledFor: skillsEnabledFor,

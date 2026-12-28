@@ -6,6 +6,7 @@ import { stockApi, type StockItem } from '@/features/stock/api';
 import { useTranslation } from '@/i18n';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { ExportCard } from '@/pages/sales/export-card';
+import { PlanNote } from '@/pages/sales/plan-note';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
 import { quantityText } from './format';
 import { ItemWindow, NewItemWindow } from './stock-windows';
@@ -62,6 +63,7 @@ function Stock() {
       }
     >
       <p className="mt-3 text-[15px] leading-6 text-muted">{t('stock.lead')}</p>
+      <PlanNote about="skill" />
       {error ? (
         <div className="mt-6">
           <ErrorNotice error={error} redirect="/stock" />

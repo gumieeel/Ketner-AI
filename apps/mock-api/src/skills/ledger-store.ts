@@ -59,6 +59,16 @@ export class LedgerStore {
     return new Date(this.now()).toISOString();
   }
 
+  /** Записей с начала месяца, без убранных: предел без тарифа (plan.ts). */
+  async addedThisMonth(userId: string): Promise<number> {
+    const [row] = await this.sql.query<{ count: string }>(
+      `SELECT count(*) AS count FROM ledger_entries
+        WHERE user_id = $1 AND voided_at IS NULL AND created_at >= $2::timestamptz`,
+      [userId, `${this.at().slice(0, 7)}-01T00:00:00.000Z`],
+    );
+    return Number(row?.count ?? 0);
+  }
+
   /** Повтор того же сообщения вернёт прежнюю запись. */
   async add(userId: string, input: LedgerInput): Promise<LedgerEntry> {
     const rows = await this.sql.query<Row>(

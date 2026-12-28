@@ -5,6 +5,7 @@ import { isClosed } from '@/features/scenarios/api';
 import { staffApi, type StaffBoard, type StaffMember, type StaffTask } from '@/features/staff/api';
 import { useTranslation } from '@/i18n';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
+import { PlanNote } from '@/pages/sales/plan-note';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
 import { MemberWindow, NewMemberWindow, NewTaskWindow } from './staff-windows';
 
@@ -66,6 +67,7 @@ function Staff() {
       }
     >
       <p className="mt-3 text-[15px] leading-6 text-muted">{t('staff.lead')}</p>
+      <PlanNote about="skill" />
       {error ? (
         <div className="mt-6">
           <ErrorNotice error={error} redirect="/staff" />

@@ -10,6 +10,7 @@ import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
 import { CrmCard } from './crm-card';
 import { ExportCard } from './export-card';
+import { PlanNote } from './plan-note';
 import { ReviewsCard } from './reviews-card';
 import { TotalsCard } from './totals-card';
 import { WinbackCard } from './winback-card';
@@ -127,6 +128,7 @@ function Sales() {
       }
     >
       {notice}
+      <PlanNote about="deals" stamp={board} />
       {waiting ? (
         <p className="mt-6 flex items-center gap-2 text-[14px] text-muted">
           <Spinner /> {t('sales.sorting')}

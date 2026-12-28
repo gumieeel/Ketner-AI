@@ -13,6 +13,7 @@ import { useTranslation } from '@/i18n';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { Labelled } from '@/pages/money/entry-window';
 import { areaClass } from '@/pages/sales/format';
+import { PlanNote } from '@/pages/sales/plan-note';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
 import { FilesSection } from './files-section';
 import { OutgoingList } from './outgoing-list';
@@ -48,6 +49,7 @@ function Documents() {
   return (
     <Page title={t('documents.title')}>
       <p className="mt-3 text-[15px] leading-6 text-muted">{t('documents.lead')}</p>
+      <PlanNote about="skill" />
       {error ? (
         <div className="mt-6">
           <ErrorNotice error={error} redirect="/documents" />

@@ -4360,6 +4360,12 @@ export const en: Record<TranslationKey, string> = {
   'stock.unit.m': 'm',
   'stock.unit.m2': 'm²',
   'stock.unit.pack': 'packs',
+  'plan.note.deals':
+    'Without a plan: up to {limit} open deals, {used} now. “Who to write to today”, messages to customers and documents need a plan.',
+  'plan.note.ledger': 'Without a plan: {limit} records a month, {used} made.',
+  'plan.note.skill':
+    'Adding anything here needs a plan. What you already have can still be opened, closed and deleted.',
+  'plan.note.link': 'See plans',
   'staff.title': 'Staff',
   'staff.link': 'Tasks in plain words: “Asel, call Marat back by 3 pm”. See what is not done.',
   'staff.closed': '“Staff” is not available yet.',

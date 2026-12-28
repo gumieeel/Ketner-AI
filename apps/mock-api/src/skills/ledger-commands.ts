@@ -3,6 +3,7 @@
  * ошибку исправляют «Исправить» и «Убрать». Числа — из базы, модель их не пишет.
  */
 
+import { ledgerFull, planReply } from './plan.js';
 import { escapeHtml } from '../builder/lead-notify.js';
 import type { CommandButton, CommandReply } from '../owner-commands/run.js';
 import { DEAL_BUTTON, dealLine, findDeals } from './deal-commands.js';
@@ -38,6 +39,8 @@ export interface LedgerCommandsDeps {
   deals: () => Pick<DealStore, 'settings' | 'board' | 'get'> | null;
   /** Кнопка-ссылка на страницу кабинета; пусто — адрес не https. */
   link: (path: string) => CommandButton[];
+  /** Сколько ещё записей можно сделать в этом месяце (plan.ts); нет — без предела. */
+  ledgerRoom?: (userId: string) => Promise<number>;
 }
 
 const rows = (...buttons: CommandButton[][]) => buttons.filter((row) => row.length > 0);
@@ -103,6 +106,8 @@ export class LedgerCommands {
     source: 'text' | 'voice',
   ): Promise<CommandReply> {
     const store = this.deps.store()!;
+    const room = (await this.deps.ledgerRoom?.(userId)) ?? Infinity;
+    if (entries.length > room) return planReply(ledgerFull(room), this.deps.link('/pricing'));
     const deals = this.deps.deals();
     const settings = await deals!.settings(userId);
     const open = settings.enabled

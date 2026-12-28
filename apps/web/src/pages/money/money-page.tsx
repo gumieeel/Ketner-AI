@@ -16,6 +16,7 @@ import { cn } from '@/lib/cn';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { dayName, money, selectClass, today } from '@/pages/sales/format';
 import { ExportCard } from '@/pages/sales/export-card';
+import { PlanNote } from '@/pages/sales/plan-note';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
 import { DebtsCard } from './debts-card';
 import { EntryWindow } from './entry-window';
@@ -96,6 +97,7 @@ function Money() {
       }
     >
       <p className="mt-3 text-[15px] leading-6 text-muted">{t('money.lead')}</p>
+      <PlanNote about="ledger" stamp={ledger} />
       {error ? (
         <div className="mt-6">
           <ErrorNotice error={error} redirect="/money" />

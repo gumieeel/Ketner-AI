@@ -478,6 +478,15 @@ export class DealStore {
     return { ok: false, why: 'changed' };
   }
 
+  /** Открытых сделок у аккаунта: предел без тарифа (plan.ts). */
+  async openCount(userId: string): Promise<number> {
+    const [row] = await this.sql.query<{ count: string }>(
+      `SELECT count(*) AS count FROM deals WHERE user_id = $1 AND stage NOT IN ('won', 'lost')`,
+      [userId],
+    );
+    return Number(row?.count ?? 0);
+  }
+
   /** `false` — такая сделка уже есть: тот же ключ или открытая в этом разговоре. */
   async create(deal: Deal): Promise<boolean> {
     const rows = await this.sql.query(

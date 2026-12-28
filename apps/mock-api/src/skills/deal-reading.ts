@@ -29,6 +29,8 @@ export interface DealReadingDeps {
   gateway: Pick<AIGateway, 'stream'>;
   callerOf: (userId: string) => TaskCaller | null;
   enabledFor: (userId: string) => boolean;
+  /** Сколько ещё сделок можно открыть (plan.ts); нет — без предела. */
+  dealRoom?: (userId: string) => Promise<number>;
   /** Чем занимается агент — словами владельца, и его язык; `null` — агента уже нет. */
   agentOf: (
     userId: string,
@@ -66,8 +68,10 @@ export class DealReading {
       for (const { userId } of await store.salesAccounts(PER_SWEEP)) {
         if (read >= PER_SWEEP) break;
         if (!this.deps.enabledFor(userId)) continue;
+        // Место кончилось — модель за сделку, которую не завести, не платит.
+        const full = ((await this.deps.dealRoom?.(userId)) ?? 1) <= 0;
         for (const chat of await store.quietChats(userId, since, quiet, PER_ACCOUNT)) {
-          if (chat.dealId === null && chat.said < MIN_CHARS) continue;
+          if (chat.dealId === null && (full || chat.said < MIN_CHARS)) continue;
           try {
             // Одно чтение на сообщение, на всех серверах и после перезапуска.
             if (!(await claims.claim(`deal-read:${chat.id}:${chat.lastAt}`))) continue;

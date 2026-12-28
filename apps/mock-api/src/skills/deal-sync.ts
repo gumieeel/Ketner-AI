@@ -6,7 +6,8 @@
 
 import type { DealStore, SalesAccount } from './deal-store.js';
 import { formDeal } from './deal-events.js';
-import { applyEvents, type DealEvent } from './deals.js';
+import { applyEvents, isClosed, type DealEvent } from './deals.js';
+import type { SkillsPlan } from './plan.js';
 
 const DAY_MS = 24 * 60 * 60_000;
 export const BACKFILL_DAYS = 30;
@@ -20,6 +21,8 @@ export const SKILLS_SWEEP_MS = 60_000;
 export interface DealSyncDeps {
   store: () => DealStore | null;
   enabledFor: (userId: string) => boolean;
+  /** Пределы без тарифа (plan.ts); нет — без пределов. */
+  plan?: Pick<SkillsPlan, 'dealRoom' | 'dealSkipped'>;
   now?: () => number;
 }
 
@@ -116,7 +119,17 @@ export class DealSync {
       const existing = await store.related(userId, events);
       const { created, changed } = applyEvents(userId, existing, events);
       let stale = false;
-      for (const deal of created) stale = !(await store.create(deal)) || stale;
+      let room = created.length > 0 ? ((await this.deps.plan?.dealRoom(userId)) ?? Infinity) : 0;
+      let skipped = false;
+      for (const deal of created) {
+        if (!isClosed(deal.stage)) {
+          skipped ||= room <= 0;
+          if (room <= 0) continue;
+          room -= 1;
+        }
+        stale = !(await store.create(deal)) || stale;
+      }
+      if (skipped) await this.deps.plan!.dealSkipped(userId);
       for (const deal of changed) stale = !(await store.save(deal)) || stale;
       if (!stale) return;
     }

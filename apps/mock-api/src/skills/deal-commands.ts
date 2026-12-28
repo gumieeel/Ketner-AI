@@ -5,6 +5,7 @@
  * делаем сразу, с «Вернуть».
  */
 
+import { DEALS_FULL, planReply } from './plan.js';
 import { escapeHtml } from '../builder/lead-notify.js';
 import type { CommandButton, CommandReply } from '../owner-commands/run.js';
 import type { DealStore } from './deal-store.js';
@@ -52,6 +53,8 @@ export interface DealCommandsDeps {
   link: (path: string) => CommandButton[];
   /** Кнопка «Записать приход» под оплаченной сделкой; пусто — всё записано (debt-commands.ts). */
   income?: (deal: Deal) => Promise<CommandButton[]>;
+  /** Сколько ещё сделок можно открыть (plan.ts); нет — без предела. */
+  dealRoom?: (userId: string) => Promise<number>;
   now?: () => number;
 }
 
@@ -186,6 +189,9 @@ export class DealCommands {
     },
   ): Promise<CommandReply | null> {
     return this.with(userId, async (store) => {
+      if (((await this.deps.dealRoom?.(userId)) ?? 1) <= 0) {
+        return planReply(DEALS_FULL, this.deps.link('/pricing'));
+      }
       const at = new Date(this.now()).toISOString();
       const blank = newDeal(
         userId,
