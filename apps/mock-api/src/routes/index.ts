@@ -127,6 +127,7 @@ import { bookingSystemsEnabledFor } from '../booking-systems/switch.js';
 import { createBookingSystemsRouter } from './booking-systems.js';
 import { createDealsRouter } from './deals.js';
 import { createExportsRouter } from './exports.js';
+import { createDebtsRouter } from './debts.js';
 import { createLedgerRouter } from './ledger.js';
 import { createDocumentTemplatesRouter } from './document-templates.js';
 import { createDocumentsRouter } from './documents.js';
@@ -1862,6 +1863,12 @@ export function createApiRouter(deps: ApiDeps): Router {
       deals: () => platformStores()?.deals ?? null,
       sheet: sheetExport,
       timeZoneOf: zoneOf,
+    }),
+  );
+  router.use(
+    createDebtsRouter({
+      debts: debtCommands,
+      today: async (userId) => dayOf(Date.now(), await zoneOf(userId)),
     }),
   );
   router.use(

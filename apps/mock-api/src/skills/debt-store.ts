@@ -26,6 +26,7 @@ const toFacts = (row: Row): DebtFacts => ({
   customer: text(row.customer),
   title: text(row.title),
   contact: text(row.contact),
+  stopped: row.stopped === true,
   agreed:
     row.stage === 'agreed' && row.amount !== null && row.currency !== null
       ? { amount: Number(row.amount), currency: String(row.currency) }
@@ -42,7 +43,9 @@ export class DebtStore {
     const [deals, loose] = await Promise.all([
       this.sql.query<Row>(
         `SELECT d.id AS deal_id, d.customer_name AS customer, d.title, d.customer_contact AS contact,
-                d.stage, d.amount, d.currency, i.invoices, p.incomes
+                d.stage, d.amount, d.currency, i.invoices, p.incomes,
+                EXISTS (SELECT 1 FROM bot_conversations c WHERE c.id = d.conversation_id
+                  AND c.user_id = $1 AND c.followups_opt_out_at IS NOT NULL) AS stopped
            FROM deals d
            LEFT JOIN LATERAL (SELECT jsonb_agg(${invoiceJson} ORDER BY o.approved_at, o.id) AS invoices
              FROM outgoing_documents o WHERE o.deal_id = d.id AND ${INVOICE}) i ON true

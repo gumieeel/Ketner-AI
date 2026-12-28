@@ -12,7 +12,7 @@ import { canRemind, debtOf, debtsNamed, dueText, sortDebts, type Debt } from './
 import { paidButton, entryButtons } from './ledger-commands.js';
 import type { DealStore } from './deal-store.js';
 import { dealText, type Deal } from './deals.js';
-import { entryLine } from './ledger.js';
+import { entryLine, type LedgerEntry } from './ledger.js';
 import type { LedgerStore } from './ledger-store.js';
 import { moneyText } from './money.js';
 import type { Nudges } from './nudges.js';
@@ -36,6 +36,7 @@ const press = (what: string, key: string, value?: number) =>
   `${DEBT_BUTTON}${what}:${key}${value === undefined ? '' : `:${value}`}`;
 const nameOf = (debt: Debt, max: number) =>
   dealText(debt.customer ?? debt.title, max) ?? `Счёт № ${debt.invoices[0]?.number ?? ''}`;
+type Payable = Pick<Debt, 'key' | 'dealId' | 'customer' | 'title' | 'currency' | 'records'>;
 const PAID: CommandReply = { html: 'Здесь уже всё оплачено.', buttons: [] };
 
 export class DebtCommands {
@@ -142,6 +143,17 @@ export class DebtCommands {
     return null;
   }
 
+  /** «Оплатил» в кабинете, всё или часть. `null` — долг уже другой: владелец видел старую сумму. */
+  async pay(
+    userId: string,
+    key: string,
+    { left, amount }: { left: number; amount: number },
+    today: string,
+  ): Promise<LedgerEntry | null> {
+    const debt = await this.of(userId, key, today);
+    return debt && debt.left === left ? this.write(userId, debt, amount, today) : null;
+  }
+
   /** Сколько по оплаченной сделке не записано в «Деньги»; 0 — всё. */
   private async unrecorded(
     userId: string,
@@ -156,6 +168,7 @@ export class DebtCommands {
           customer: null,
           title: null,
           contact: null,
+          stopped: false,
           agreed: { amount: deal.amount, currency: deal.currency! },
           invoices: [],
           incomes,
@@ -193,11 +206,20 @@ export class DebtCommands {
 
   private async record(
     userId: string,
-    debt: Pick<Debt, 'key' | 'dealId' | 'customer' | 'title' | 'currency' | 'records'>,
+    debt: Payable,
     amount: number,
     today: string,
   ): Promise<CommandReply> {
-    const entry = await this.deps.ledger()!.add(userId, {
+    const entry = await this.write(userId, debt, amount, today);
+    const deal = debt.dealId ? await this.deps.deals()?.get(userId, debt.dealId) : null;
+    return {
+      html: `✅ ${entryLine(entry, today)}`,
+      buttons: [...entryButtons(entry.id), ...(deal ? paidButton(entry, deal) : [])],
+    };
+  }
+
+  private write(userId: string, debt: Payable, amount: number, today: string) {
+    return this.deps.ledger()!.add(userId, {
       kind: 'income',
       amount,
       currency: debt.currency,
@@ -209,11 +231,6 @@ export class DebtCommands {
       sourceKey: debtSource(debt.key, debt.records),
       dealId: debt.dealId,
     });
-    const deal = debt.dealId ? await this.deps.deals()?.get(userId, debt.dealId) : null;
-    return {
-      html: `✅ ${entryLine(entry, today)}`,
-      buttons: [...entryButtons(entry.id), ...(deal ? paidButton(entry, deal) : [])],
-    };
   }
 }
 
