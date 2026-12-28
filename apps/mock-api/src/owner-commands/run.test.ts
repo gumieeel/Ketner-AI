@@ -106,6 +106,7 @@ async function setup(t: test.TestContext) {
     ledgerOpen: false,
     ledger: [] as unknown[][],
     debtsOpen: false,
+    reviewsOpen: false,
     debts: [] as unknown[][],
     /** Что расслышали; `null` — сбой распознавания. */
     heard: '' as string | null,
@@ -173,6 +174,11 @@ async function setup(t: test.TestContext) {
         return { html: `список: ${note}`, buttons: [] };
       },
       send: async (_userId, token) => ({ html: `отправка ${token}`, buttons: [] }),
+    }),
+    reviews: () => ({
+      open: () => state.reviewsOpen,
+      propose: async () => ({ html: 'спросить', buttons: [] }),
+      button: async (_userId, value) => ({ html: `отзывы ${value}`, buttons: [] }),
     }),
     debts: () => ({
       open: () => state.debtsOpen,
@@ -648,4 +654,13 @@ test('«Кто мне должен?» — без модели, день — вл
   assert.match(String(today), /^2026-12-2[45]$/);
   assert.equal((await h.commands.button('u-a', 'cm:u:p:dl1:500'))!.html, 'карточка');
   assert.deepEqual(h.state.debts[1], ['u-a', ['p', 'dl1', '500'], today]);
+});
+
+test('«Спроси клиентов, как всё прошло» — без модели; кнопка — туда же', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  h.state.reviewsOpen = true;
+  assert.equal((await h.commands.text('u-a', 'Спроси клиентов, как всё прошло'))!.html, 'спросить');
+  assert.equal(h.state.calls, 0);
+  assert.equal((await h.commands.button('u-a', 'cm:h:ask'))!.html, 'отзывы ask');
 });

@@ -30,6 +30,8 @@ export interface VisitMarksDeps {
   /** Поставить или снять отметку; `null` — такой прошедшей записи нет. */
   mark: (userId: string, id: string, outcome: VisitOutcome | null) => Promise<Booking | null>;
   timeZoneOf: (userId: string, agentId: string) => Promise<string>;
+  /** Кнопка «Спросить, как всё прошло» (skills/reviews.ts); `null` — умения закрыты. */
+  askHow?: (userId: string) => CommandButton | null;
   claims: () => Pick<CounterStore, 'claim' | 'release'> | null;
   canNotify: (userId: string) => boolean;
   send: (userId: string, message: CommandReply) => Promise<void>;
@@ -112,6 +114,7 @@ export class VisitMarks {
             ? { text: '↩️ Визит был', callback_data: `cm:c:${visit.id}` }
             : { text: '↩️ Визита не было', callback_data: `cm:n:${visit.id}` },
         ],
+        ...(missed ? [] : this.askHow(userId)),
       ],
     };
   }
@@ -127,7 +130,12 @@ export class VisitMarks {
       if (await this.deps.mark(userId, id, 'came')) count += 1;
     }
     const html = count > 0 ? `✅ Отмечено визитов: ${count}.` : 'Все уже отмечены.';
-    return { html, buttons: [] };
+    return { html, buttons: count > 0 ? this.askHow(userId) : [] };
+  }
+
+  private askHow(userId: string): CommandButton[][] {
+    const button = this.deps.askHow?.(userId);
+    return button ? [[button]] : [];
   }
 }
 

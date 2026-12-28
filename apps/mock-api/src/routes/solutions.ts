@@ -200,6 +200,8 @@ export interface SolutionsRouterDeps {
   onLeadCreated?: (lead: BotLead) => Promise<void>;
   /** Сценарии в разговоре с клиентом (scenarios/conversations.ts). */
   scenarios?: BotServiceDeps['scenarios'];
+  /** Ответ клиента на «Как всё прошло?» (skills/reviews.ts). */
+  reviews?: BotServiceDeps['reviews'];
   /** Что запомнить из правки владельца (knowledge/learn.ts). */
   learn?: BotServiceDeps['learn'];
   /** Разговор удалён владельцем: забыть чат Telegram этого разговора. */
@@ -348,6 +350,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
         store: () => stores()?.files ?? null,
       }),
       ...(deps.scenarios ? { scenarios: deps.scenarios } : {}),
+      ...(deps.reviews ? { reviews: deps.reviews } : {}),
       ...(deps.learn ? { learn: deps.learn } : {}),
       discounts: skillsEnabledFor,
       ...(deps.onConversationDeleted ? { onConversationDeleted: deps.onConversationDeleted } : {}),

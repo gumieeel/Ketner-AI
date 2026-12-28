@@ -240,8 +240,14 @@ export interface BookingStore {
     outcome: VisitOutcome | null,
     now: number,
   ): Promise<Booking | null>;
-  /** Отмеченные «не был» с началом в [from, to), новые первыми. */
-  missedVisits(userId: string, from: number, to: number, limit: number): Promise<Booking[]>;
+  /** Отмеченные «был» или «не был» с началом в [from, to), новые первыми. */
+  markedVisits(
+    userId: string,
+    outcome: VisitOutcome,
+    from: number,
+    to: number,
+    limit: number,
+  ): Promise<Booking[]>;
   /** Визиты без отметки, которые закончились в (from, to]; без `userId` — всех владельцев. */
   finishedVisits(from: number, to: number, limit: number, userId?: string): Promise<Booking[]>;
   /** Событие Google совпадает со строкой, если её статус всё ещё `status`. */
@@ -697,13 +703,19 @@ export class MemoryBookingStore implements BookingStore {
     });
   }
 
-  async missedVisits(userId: string, from: number, to: number, limit: number) {
+  async markedVisits(
+    userId: string,
+    outcome: VisitOutcome,
+    from: number,
+    to: number,
+    limit: number,
+  ) {
     return [...this.rows.values()]
       .filter(
         (row) =>
           row.userId === userId &&
           row.status === 'confirmed' &&
-          row.visitOutcome === 'no_show' &&
+          row.visitOutcome === outcome &&
           Date.parse(row.startsAt) >= from &&
           Date.parse(row.startsAt) < to,
       )
@@ -1454,13 +1466,19 @@ export class PostgresBookingStore implements BookingStore {
     return rows[0] ? toBooking(rows[0]) : null;
   }
 
-  async missedVisits(userId: string, from: number, to: number, limit: number) {
+  async markedVisits(
+    userId: string,
+    outcome: VisitOutcome,
+    from: number,
+    to: number,
+    limit: number,
+  ) {
     const rows = await this.sql.query<BookingRow>(
       `SELECT * FROM agent_bookings
-        WHERE user_id = $1 AND status = 'confirmed' AND visit_outcome = 'no_show'
+        WHERE user_id = $1 AND status = 'confirmed' AND visit_outcome = $5
           AND starts_at >= $2::timestamptz AND starts_at < $3::timestamptz
         ORDER BY starts_at DESC, id LIMIT $4::int`,
-      [userId, new Date(from).toISOString(), new Date(to).toISOString(), limit],
+      [userId, new Date(from).toISOString(), new Date(to).toISOString(), limit, outcome],
     );
     return rows.map(toBooking);
   }

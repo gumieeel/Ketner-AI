@@ -128,6 +128,7 @@ import { createBookingSystemsRouter } from './booking-systems.js';
 import { createDealsRouter } from './deals.js';
 import { createExportsRouter } from './exports.js';
 import { createDebtsRouter } from './debts.js';
+import { createReviewsRouter } from './reviews.js';
 import { createLedgerRouter } from './ledger.js';
 import { createDocumentTemplatesRouter } from './document-templates.js';
 import { createDocumentsRouter } from './documents.js';
@@ -143,7 +144,7 @@ import { stepReader } from '../scenarios/decide.js';
 import { enableScenario } from '../scenarios/enable.js';
 import { ScenarioSchedule } from '../scenarios/schedule.js';
 import { replyComposer } from '../scenarios/first-reply.js';
-import { NoShowMessages } from '../owner-commands/no-shows.js';
+import { NO_SHOW, VisitMessages } from '../owner-commands/visit-messages.js';
 import { VisitMarks } from '../owner-commands/visits.js';
 import { OwnerCommands, siteLink } from '../owner-commands/run.js';
 import { buildInbox } from '../builder/inbox.js';
@@ -170,6 +171,7 @@ import { dayOf } from '../skills/ledger.js';
 import { SheetExport } from '../skills/sheet-export.js';
 import { DealCommands } from '../skills/deal-commands.js';
 import { DebtCommands } from '../skills/debt-commands.js';
+import { REVIEW_BUTTON, Reviews } from '../skills/reviews.js';
 import { DealReading } from '../skills/deal-reading.js';
 import { Nudges, businessCalendar } from '../skills/nudges.js';
 import { skillsEnabledFor } from '../skills/switch.js';
@@ -1233,6 +1235,7 @@ export function createApiRouter(deps: ApiDeps): Router {
   };
   let conversations: ScenarioConversations | null = null;
   let events: BusinessEvents | null = null;
+  let reviews: Reviews | null = null;
   let learn: ((edit: OwnerEdit) => Promise<void>) | null = null;
   // Builder (этап 6): помощники и боты для клиентов — после входа, за тем же флагом. Один runtime
   // на оба роутера: кабинет владельца (/solutions) и публичная страница бота (/b).
@@ -1285,6 +1288,7 @@ export function createApiRouter(deps: ApiDeps): Router {
           conversationLink(siteUrl(), request.solutionId, request.conversationId),
         ),
     },
+    reviews: { answer: async (input) => (await reviews?.answer(input)) ?? null },
     // «Ответить самому» (docs/OWNER_TAKEOVER.md): ответ владельца — в канал клиента.
     customers: notifyCustomer,
     followups: () => customerChannels.followups ?? null,
@@ -1510,7 +1514,8 @@ export function createApiRouter(deps: ApiDeps): Router {
     languageOf: customerLanguage,
   });
   events = visits;
-  const noShows = new NoShowMessages({
+  const noShows = new VisitMessages({
+    topic: NO_SHOW,
     bookings: () => platformStores()?.bookings ?? null,
     ...customerMessages,
     journal: scenarios.store,
@@ -1521,7 +1526,23 @@ export function createApiRouter(deps: ApiDeps): Router {
     tell: (userId, message) =>
       (deps.botService ?? telegramBotService).sendOwnerQuestion(userId, message),
   });
+  // «Как всё прошло?» после визита (docs/SKILLS_V4.md, 2.5).
+  const visitReviews = (reviews = new Reviews({
+    enabledFor: skillsEnabledFor,
+    store: () => platformStores()?.reviews ?? null,
+    bookings: () => platformStores()?.bookings ?? null,
+    ...customerMessages,
+    journal: scenarios.store,
+    languageOf: customerLanguage,
+    timeZoneOf: async (userId, agentId) =>
+      bookingTimeZone(await platformStores()?.builder.getSolution(userId, agentId)),
+    allowed: scenarioAllowed,
+    tell: (userId, message) =>
+      (deps.botService ?? telegramBotService).sendOwnerQuestion(userId, message),
+    link: (path) => siteLink(siteUrl(), path),
+  }));
   const marks = new VisitMarks({
+    askHow: (userId) => (visitReviews.open(userId) ? REVIEW_BUTTON : null),
     enabledFor: scenariosEnabledFor,
     bookings: () => platformStores()?.bookings ?? null,
     mark: async (userId, id, outcome) =>
@@ -1808,6 +1829,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       offers: () => offerCommands,
       files: () => fileCommands,
       debts: () => debtCommands,
+      reviews: () => visitReviews,
       nudges: () => nudges,
       speech: createSpeech({ usage: activeUsageStore }),
       saveBooking: async (userId, agentId, body) =>
@@ -1863,6 +1885,12 @@ export function createApiRouter(deps: ApiDeps): Router {
       deals: () => platformStores()?.deals ?? null,
       sheet: sheetExport,
       timeZoneOf: zoneOf,
+    }),
+  );
+  router.use(
+    createReviewsRouter({
+      enabledFor: skillsEnabledFor,
+      store: () => platformStores()?.reviews ?? null,
     }),
   );
   router.use(

@@ -4254,6 +4254,11 @@ export const en: Record<TranslationKey, string> = {
   'debts.amount': 'Amount received, {currency}',
   'debts.save': 'Record income',
   'debts.tooMuch': 'The amount must be above zero and at most {sum}.',
+  'reviews.title': 'Reviews',
+  'reviews.lead':
+    'Mark in the Ketner bot who came and press “Ask how it went”. You will see the reply right away. The bot gives the review link to everyone who replied: Google forbids asking only happy customers.',
+  'reviews.links': 'Review links — up to {max}, one per line',
+  'reviews.save': 'Save links',
   'papers.title': 'Receipts and documents',
   'papers.lead':
     'Upload a photo or PDF: a receipt, invoice, waybill, act or contract. AI reads the amount and due date, you check them. We do not keep the file itself.',

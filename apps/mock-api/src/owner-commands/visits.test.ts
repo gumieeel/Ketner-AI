@@ -14,7 +14,7 @@ const HOUR = 60 * 60_000;
 const EVENING = Date.parse('2026-12-24T15:05:00Z');
 
 function setup() {
-  const state = { now: EVENING, enabled: true, linked: true, broken: false };
+  const state = { now: EVENING, enabled: true, linked: true, broken: false, reviews: false };
   const store = new MemoryBookingStore(() => state.now);
   const sent: Array<[string, CommandReply]> = [];
   const counters = new MemoryCounterStore();
@@ -25,6 +25,7 @@ function setup() {
       store.markVisit(userId, null, visit, outcome, state.now),
     timeZoneOf: async () => 'Asia/Almaty',
     claims: () => counters,
+    askHow: () => (state.reviews ? { text: 'Спросить', callback_data: 'cm:h:ask' } : null),
     canNotify: () => state.linked,
     send: async (userId, message) => {
       if (state.broken) throw new Error('network');
@@ -92,7 +93,11 @@ test('вечером — один вопрос владельцу обо все�
   assert.equal(outcome('b'), 'no_show');
   // Запись, закончившаяся после вопроса, в «остальные» не входит.
   state.now = EVENING + 3 * HOUR;
-  assert.match((await press(String(buttons[3])))!.html, /визитов: 2/);
+  state.reviews = true;
+  const rest = (await press(String(buttons[3])))!;
+  assert.match(rest.html, /визитов: 2/);
+  assert.match(JSON.stringify(rest.buttons), /cm:h:ask/);
+  assert.doesNotMatch(JSON.stringify(await press(`cm:n:${id('b')}`)), /cm:h:ask/, 'кого не было');
   assert.deepEqual(['a', 'b', 'c', 'e', 'g'].map(outcome), ['came', 'no_show', 'came', null, null]);
   assert.match((await press(String(buttons[3])))!.html, /уже отмечены/);
   await press(`cm:c:${id('b')}`);

@@ -17,6 +17,7 @@ import type { PersonalVerdict } from './personal-check.js';
 import { randomUUID } from 'node:crypto';
 import { withFacts, type FactSourceOf, type KnownFact } from '../knowledge/facts.js';
 import { withFound, type CustomerFiles } from '../skills/customer-files.js';
+import { visitRules, withReviewLinks, type Reviews } from '../skills/reviews.js';
 import type { OwnerEdit } from '../knowledge/learn.js';
 import type { ScenarioConversations } from '../scenarios/conversations.js';
 import { withNoTraining } from '../ai/no-training.js';
@@ -187,6 +188,8 @@ export interface BotServiceDeps {
   onLeadCreated?: (lead: BotLead) => Promise<void>;
   /** Факты, подтверждённые владельцем (knowledge/facts.ts); не бросает. */
   facts?: FactSourceOf;
+  /** Ответ клиента на «Как всё прошло?» (skills/reviews.ts); не бросает. */
+  reviews?: Pick<Reviews, 'answer'>;
   /** Документы, которые владелец открыл клиентам (skills/customer-files.ts); не бросает. */
   files?: (ownerId: string) => Promise<CustomerFiles | null>;
   /** Владелец исправил черновик или ответил сам: что запомнить (knowledge/learn.ts); не бросает. */
@@ -935,6 +938,14 @@ export class BotService {
           ? { phone: conversation.visitorId.slice(3) }
           : {}),
       })) ?? [];
+    // Клиент ответил, как прошёл визит: владелец узнаёт сразу, даже если модель сейчас не ответит.
+    const visit =
+      (await this.deps.reviews?.answer({
+        userId: solution.ownerId,
+        agentId: solution.id,
+        conversationId: conversation.id,
+        text: userMessage.content,
+      })) ?? null;
     // Была ли уже форма заявки и оставлена ли заявка: показывать форму решает сервер
     // (builder/contact-policy.ts), модель только говорит, что нужен человек.
     const contactState = await this.deps.store.contactState(solution.id, conversation.id);
@@ -1057,6 +1068,7 @@ export class BotService {
       worker,
       personal,
       questions,
+      visit ? visitRules(visit.service, language) : undefined,
     );
     // На тарифе баланс не списывается; суточный потолок бота считается по стоимости ответа.
     const replyCostUsd = tierFunded ? answer.costUsd : answer.creditsUsd;
@@ -1121,9 +1133,12 @@ export class BotService {
     // Модель передала вопрос человеку текстом («уточнит администратор», «leave your contact»), но
     // без метки [[CONTACT]] или offer_contact: клиенту обещан сотрудник — форма всё равно нужна.
     // Показать ли её, решает decideContact (не больше раза за разговор).
+    // Слова о визите владелец уже получил: ещё раз просить контакт незачем.
     const offer = contact(
-      parsed.offerContact || answer.offerContact === true || handsOverInText(parsed.text),
+      !visit?.first &&
+        (parsed.offerContact || answer.offerContact === true || handsOverInText(parsed.text)),
     );
+    const said = withReviewLinks(parsed.text, visit?.links ?? [], language);
     // «Ответа нет в данных владельца» — для сводки владельцу, форму не показывает.
     const noAnswer = parsed.noAnswer || answer.noAnswer === true;
     // «Черновик» (docs/DRAFT_MODE.md): ответ модели не сохраняется и не уходит, а ждёт владельца.
@@ -1143,7 +1158,7 @@ export class BotService {
         solution,
         conversation,
         userMessage,
-        applyContactNote(parsed.text, offer.note, language),
+        applyContactNote(said, offer.note, language),
         offer.offerContact,
         draftMode.minutes,
         reason,
@@ -1178,7 +1193,7 @@ export class BotService {
       : null;
     const shown = held
       ? { ...contact(true), text: draftCustomerText.discount(language, personal) }
-      : { ...offer, text: parsed.text };
+      : { ...offer, text: said };
     const saved = await this.save(solution, conversation, {
       role: 'assistant',
       content: applyContactNote(shown.text, shown.note, language),
@@ -1259,6 +1274,7 @@ export class BotService {
     worker: WorkerTurn | null = null,
     personal = false,
     questions: readonly BotQuestion[] = [],
+    visit?: string,
   ): Promise<BotAnswer> {
     const facts = (await this.deps.facts?.(solution.ownerId, solution.id)) ?? [];
     const open = (await this.deps.files?.(solution.ownerId)) ?? null;
@@ -1299,6 +1315,7 @@ export class BotService {
           ...(personal ? { personal } : {}),
           ...(questions.length > 0 ? { questions } : {}),
           ...(price ? { price } : {}),
+          ...(visit ? { visit } : {}),
           ...(worker ? { worker } : {}),
         });
         // Путь платформы сам закрывает исполнение (в том числе принятое каналом).
@@ -1329,6 +1346,7 @@ export class BotService {
             personal,
             questions,
             price,
+            visit,
           },
         ),
         messages,

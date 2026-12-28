@@ -33,7 +33,8 @@ import type { PaperCommands } from '../skills/paper-commands.js';
 import type { SkillCommand } from '../skills/skill-parse.js';
 import { PERIODS, type OwnerCommand, type Period } from './parse.js';
 import { routeCommand, type RoutedCommand } from './route.js';
-import type { NoShowMessages } from './no-shows.js';
+import type { Reviews } from '../skills/reviews.js';
+import type { VisitMessages } from './visit-messages.js';
 import type { VisitMarks } from './visits.js';
 import { discountIn, discountText, type DiscountRule } from '../builder/discount-limit.js';
 import { planChange, type SettingsChange } from './settings.js';
@@ -118,8 +119,8 @@ export interface OwnerCommandsDeps {
   timeZoneOf: (userId: string) => string | null;
   /** Отметки «был / не был» (visits.ts). */
   visits?: () => Pick<VisitMarks, 'button'>;
-  /** «Напиши всем, кто не пришёл» (no-shows.ts). */
-  noShows?: () => Pick<NoShowMessages, 'propose' | 'send'>;
+  /** «Напиши всем, кто не пришёл» (visit-messages.ts). */
+  noShows?: () => Pick<VisitMessages, 'propose' | 'send'>;
   /** «Кому написать сегодня» (skills/nudges.ts). */
   nudges?: () => Pick<Nudges, 'button' | 'asked' | 'edited'>;
   /** Сделки (skills/deal-commands.ts). */
@@ -134,6 +135,8 @@ export interface OwnerCommandsDeps {
   files?: () => Pick<FileCommands, 'open' | 'ask'>;
   /** «Кто мне должен?» (skills/debt-commands.ts). */
   debts?: () => Pick<DebtCommands, 'open' | 'list' | 'button'>;
+  /** «Как всё прошло?» после визита (skills/reviews.ts). */
+  reviews?: () => Pick<Reviews, 'open' | 'propose' | 'button'>;
   /** Голос в текст (ai/speech.ts). */
   speech?: Speech;
   siteUrl: () => string;
@@ -361,6 +364,7 @@ export class OwnerCommands {
       offers: this.deps.offers?.().open(userId) ?? false,
       files: this.deps.files?.().open(userId) ?? false,
       debts: this.deps.debts?.().open(userId) ?? false,
+      reviews: this.deps.reviews?.().open(userId) ?? false,
     });
     for (const code of [...found.failed, ...(found.ok ? [] : [found.code])]) {
       console.warn(`[commands] поручение не разобрано (${code})`);
@@ -393,7 +397,9 @@ export class OwnerCommands {
               ? await this.deps.files!().ask(userId, found.words, found.named)
               : found.by === 'debts'
                 ? await this.deps.debts!().list(userId, found.words, this.today(userId, agents))
-                : await this.run(userId, found.command, saved, agents);
+                : found.by === 'reviews'
+                  ? await this.deps.reviews!().propose(userId)
+                  : await this.run(userId, found.command, saved, agents);
     return reply ?? this.menu(CANNOT, userId);
   }
 
@@ -451,6 +457,7 @@ export class OwnerCommands {
       const today = this.today(userId, await this.agents(userId));
       return (await this.deps.debts?.().button(userId, [value, ...rest], today)) ?? null;
     }
+    if (action === 'h') return (await this.deps.reviews?.().button(userId, value)) ?? null;
     if (action === 'v') return this.confirmed(userId, value, rest[0] ?? '');
     if (action === 'g') {
       return (await this.deps.nudges?.().button(userId, [value, ...rest])) ?? null;
