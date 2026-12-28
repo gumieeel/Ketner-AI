@@ -4,6 +4,9 @@
  *   GET   /api/deals              — настройки, сделки доски и суммы по этапам
  *   PUT   /api/deals/settings     — включить или выключить, утренний список, валюта
  *   POST  /api/deals              — своя сделка
+ *   GET   /api/deals/crm          — подключена ли CRM и уходят ли туда сделки
+ *   GET   /api/deals/crm/stages   — воронки CRM и соответствие этапов
+ *   PUT   /api/deals/crm          — включить, выключить, этапы
  *   GET   /api/deals/:id          — сделка и её история
  *   PATCH /api/deals/:id          — правка владельца; `version` — та, что он видел
  *
@@ -22,6 +25,8 @@ import type { BuilderStore } from '../builder/store.js';
 import { requireAuth } from '../middleware/auth.js';
 import { sendError } from '../middleware/errors.js';
 import { RateLimiter } from '../middleware/rate-limit.js';
+import { crmUrl } from '../skills/crm-link.js';
+import type { CrmSetup } from '../skills/crm-setup.js';
 import type { DealStore } from '../skills/deal-store.js';
 import {
   CUSTOMER_MAX,
@@ -43,6 +48,8 @@ export interface DealsRouterDeps {
   enabledFor: (userId: string) => boolean;
   store: () => DealStore | null;
   solutions: () => Pick<BuilderStore, 'getSolution'> | null;
+  /** Передача сделок в amoCRM или Bitrix24 (skills/crm-setup.ts). */
+  crm?: Pick<CrmSetup, 'view' | 'stages' | 'save'>;
   now?: () => number;
 }
 
@@ -80,6 +87,31 @@ const settingsSchema = z
   })
   .refine((value) => Object.keys(value).length > 0);
 
+const stageId = z.string().min(1).max(100);
+const crmSchema = z.discriminatedUnion('enabled', [
+  z.strictObject({ enabled: z.literal(false) }),
+  z.strictObject({
+    enabled: z.literal(true),
+    pipelineId: z.number().int().min(0),
+    stages: z.strictObject({
+      new: stageId,
+      talking: stageId,
+      offered: stageId,
+      agreed: stageId,
+    }),
+  }),
+]);
+/** Почему CRM не настроить: код → статус и слова. */
+const CRM_REFUSALS: Record<string, [number, string]> = {
+  disconnected: [409, 'CRM не подключена. Подключите её и вернитесь сюда.'],
+  template_on: [
+    409,
+    'Включён шаблон «Заявка → amoCRM». Сначала выключите его: иначе по одной заявке будет две сделки.',
+  ],
+  stage_missing: [409, 'Этапы в CRM изменились. Обновите страницу и выберите заново.'],
+  no_pipeline: [409, 'В CRM нет воронки с открытыми этапами.'],
+};
+
 /** Сделка для владельца: без служебных ключей. */
 export function dealView(deal: Deal) {
   return {
@@ -98,6 +130,8 @@ export function dealView(deal: Deal) {
     nextStep: deal.nextStep,
     nextStepOn: deal.nextStepOn,
     lostReason: deal.lostReason,
+    /** Та же сделка в CRM владельца. */
+    crm: deal.crm && deal.crmRef ? { name: deal.crm, url: crmUrl(deal.crm, deal.crmRef) } : null,
     version: deal.version,
     createdAt: deal.createdAt,
   };
@@ -180,6 +214,36 @@ export function createDealsRouter(deps: DealsRouterDeps): Router {
       response.json(await board(userId, store));
     }),
   );
+
+  const refused = (response: Response, code: string) => {
+    const [status, message] = CRM_REFUSALS[code] ?? [502, 'CRM не ответила. Попробуйте позже.'];
+    sendError(response, status, `crm_${code}`, message);
+  };
+  const { crm } = deps;
+  if (crm) {
+    router.get(
+      `${base}/crm`,
+      on(async (userId, _store, _request, response) => response.json(await crm.view(userId))),
+    );
+    router.get(
+      `${base}/crm/stages`,
+      on(async (userId, _store, _request, response) => {
+        const result = await crm.stages(userId);
+        if (!result.ok) return refused(response, result.code);
+        response.json(result.value);
+      }),
+    );
+    router.put(
+      `${base}/crm`,
+      on(async (userId, _store, request, response) => {
+        const body = crmSchema.safeParse(request.body);
+        if (!body.success) return invalid(response);
+        const result = await crm.save(userId, body.data);
+        if (!result.ok) return refused(response, result.code);
+        response.json(await crm.view(userId));
+      }),
+    );
+  }
 
   router.post(
     base,

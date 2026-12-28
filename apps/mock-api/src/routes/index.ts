@@ -146,6 +146,10 @@ import { decideProposal, proposalHtml, proposalLinks } from '../knowledge/propos
 import { actionAllowance, activeScenarioLimit, monthlyActionLimit } from '../scenarios/limits.js';
 import { createScenarioRuntime, startScenarioSweep } from '../scenarios/runtime.js';
 import { scenariosEnabledFor, scenariosMode } from '../scenarios/switch.js';
+import type { DealDeps } from '../scenarios/crm-deal.js';
+import { crmLink } from '../skills/crm-link.js';
+import { CrmSetup } from '../skills/crm-setup.js';
+import { CrmSync } from '../skills/crm-sync.js';
 import { DealSync, startSkillsSweep } from '../skills/deal-sync.js';
 import { isToolConfig } from '../builder/types.js';
 import { DealCommands } from '../skills/deal-commands.js';
@@ -1408,21 +1412,23 @@ export function createApiRouter(deps: ApiDeps): Router {
     write: async (booking: Booking, text: string) =>
       (await builderRuntime.worker()?.writeCustomer(booking, text)) ?? 'no_channel',
   };
+  /** Доступ к CRM владельца: у сценариев и «Продаж» он один. */
+  const crmAccess = {
+    bitrix24,
+    amocrm: {
+      access: async (userId: string, renew?: boolean) =>
+        amocrmTemplateEnabledFor(userId)
+          ? (deps.amocrm?.connections ?? defaultAmocrmConnections).direct(userId, renew)
+          : 'disconnected',
+      ...(deps.amocrm?.fetchImpl ? { fetchImpl: deps.amocrm.fetchImpl } : {}),
+    } satisfies DealDeps,
+  };
   const scenarios = createScenarioRuntime({
     store: () => platformStores()?.scenarios ?? null,
     enabled: () => scenariosMode() !== 'off',
     sheets: sheetsDelivery,
     notice: scenarioNotice,
-    crm: {
-      bitrix24,
-      amocrm: {
-        access: async (userId, renew) =>
-          amocrmTemplateEnabledFor(userId)
-            ? (deps.amocrm?.connections ?? defaultAmocrmConnections).direct(userId, renew)
-            : 'disconnected',
-        ...(deps.amocrm?.fetchImpl ? { fetchImpl: deps.amocrm.fetchImpl } : {}),
-      },
-    },
+    crm: crmAccess,
     reply: {
       composeReply: replyComposer({
         gateway: builderRuntime.gateway,
@@ -1564,8 +1570,28 @@ export function createApiRouter(deps: ApiDeps): Router {
       (deps.botService ?? telegramBotService).sendOwnerQuestion(userId, message),
     link: (path) => siteLink(siteUrl(), path),
   });
+  // Те же сделки — в amoCRM или Bitrix24 владельца, если он это включил.
+  const dealCrm = {
+    store: () => platformStores()?.dealCrm ?? null,
+    link: (userId: string) => crmLink(crmAccess, userId),
+    templateOn: (userId: string) =>
+      n8nDeps.templates?.store
+        .listOf(userId)
+        .some(
+          (item) =>
+            providerOf(item) === 'amocrm' && item.status !== 'removed' && item.status !== 'pending',
+        ) ?? false,
+  };
+  const crmSync = new CrmSync({
+    ...dealCrm,
+    enabledFor: skillsEnabledFor,
+    deals: () => platformStores()?.deals ?? null,
+    allowed: scenarioAllowed,
+  });
   startSkillsSweep({
     sweep: async () => {
+      // Своим ходом: CRM, которая долго отвечает, не задерживает воронку.
+      void crmSync.sweep().catch(() => console.error('[skills] обход CRM упал'));
       await deals.sweep();
       await dealReading.sweep();
       await nudges.sweep();
@@ -1714,6 +1740,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       enabledFor: skillsEnabledFor,
       store: () => platformStores()?.deals ?? null,
       solutions: () => platformStores()?.builder ?? null,
+      crm: new CrmSetup(dealCrm),
     }),
   );
   router.use(

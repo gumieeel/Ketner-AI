@@ -8,6 +8,7 @@ import { useTranslation } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
+import { CrmCard } from './crm-card';
 import { DealWindow } from './deal-window';
 import { dayName, money, today } from './format';
 
@@ -203,6 +204,7 @@ function Sales() {
         </p>
       ) : null}
 
+      <CrmCard />
       <label className="mt-8 flex items-start gap-3">
         <input
           type="checkbox"

@@ -4131,6 +4131,34 @@ export const ru = {
   'sales.lost.opt_out': 'Просил не писать',
   'sales.lost.other': 'Другое',
   'sales.lost.not_a_deal': 'Не сделка',
+  'sales.crm.on': 'Сделки идут и в {crm}',
+  'sales.crm.off': 'Вести сделки и в {crm}',
+  'sales.crm.about':
+    'Новая сделка появится в {crm}, дальше Ketner передаёт туда этап и сумму. Из {crm} в Ketner ничего не приходит. Что вы поменяли в {crm} руками, Ketner больше не трогает.',
+  'sales.crm.setup': 'Настроить',
+  'sales.crm.stages': 'Этапы',
+  'sales.crm.disable': 'Выключить',
+  'sales.crm.title': 'Этапы в {crm}',
+  'sales.crm.check':
+    'Ketner подобрал этапы по названиям. Проверьте один раз. Уйдут сделки, которые появятся после включения.',
+  'sales.crm.pipeline': 'Воронка',
+  'sales.crm.closed':
+    '«Оплачено» и «Не купили» закрывают сделку в {crm}. Если на этапах настроены автоматические действия — письма или сообщения клиентам, — они сработают.',
+  'sales.crm.save': 'Сохранить',
+  'sales.crm.enable': 'Включить',
+  'sales.crm.loading': 'Читаем воронки {crm}…',
+  'sales.crm.open': 'Открыть в {crm}',
+  'sales.crm.problem.disconnected': '{crm} больше не подключена. Подключите её снова.',
+  'sales.crm.problem.template':
+    'Включён шаблон «Заявка → amoCRM», и он сам создаёт сделки. Пока он включён, отсюда сделки не уходят.',
+  'sales.crm.problem.unpaid':
+    '{crm} не приняла последнюю сделку: проверьте, оплачен ли аккаунт и есть ли в тарифе доступ к API.',
+  'sales.crm.problem.forbidden':
+    '{crm} не приняла последнюю сделку: не хватает прав. Подключите её заново.',
+  'sales.crm.problem.rejected':
+    '{crm} не приняла последнюю сделку. Проверьте обязательные поля сделки.',
+  'sales.crm.problem.other':
+    '{crm} не приняла последнюю сделку. Следующую Ketner попробует передать снова.',
   'sales.source.web': 'Страница агента',
   'sales.source.telegram': 'Telegram-бот',
   'sales.source.telegram_personal': 'Личный Telegram',

@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuth } from '@/features/auth/auth-store';
-import type { Board, Deal } from '@/features/deals/api';
+import type { Board, CrmView, Deal } from '@/features/deals/api';
 import { setSiteFeatures } from '@/lib/features';
 import { dayName, money, readAmount, today } from '@/pages/sales/format';
 import { renderRoute, resetAuth, resetPreferences } from './test-utils';
@@ -23,12 +23,21 @@ const deal = (extra: Partial<Deal> = {}): Deal => ({
   nextStep: 'Перезвонить',
   nextStepOn: '2020-01-15',
   lostReason: null,
+  crm: null,
   version: 3,
   createdAt: '2027-01-12T10:00:00.000Z',
   ...extra,
 });
 
-function stubServer(options: { closed?: boolean; board?: Partial<Board>; refuse?: string } = {}) {
+const STAGES = [
+  { id: '1', name: 'Новая' },
+  { id: '2', name: 'Замер' },
+];
+const every = (id: string) => ({ new: id, talking: id, offered: id, agreed: id });
+
+function stubServer(
+  options: { closed?: boolean; board?: Partial<Board>; refuse?: string; crm?: CrmView } = {},
+) {
   const calls: Array<{ key: string; body: unknown }> = [];
   const board: Board = {
     enabled: true,
@@ -54,6 +63,27 @@ function stubServer(options: { closed?: boolean; board?: Partial<Board>; refuse?
     switch (key) {
       case 'GET /deals':
         return json(200, board);
+      case 'GET /deals/crm':
+        return json(
+          200,
+          options.crm ?? { crm: null, account: null, enabled: false, problem: null },
+        );
+      case 'GET /deals/crm/stages':
+        return json(200, {
+          pipelines: [
+            { id: 7, name: 'Розница', stages: STAGES, suggested: every('1') },
+            {
+              id: 0,
+              name: HOSTILE,
+              stages: [{ id: 'C0:A', name: 'Опт' }],
+              suggested: every('C0:A'),
+            },
+          ],
+          pipelineId: 7,
+          stages: { ...every('1'), offered: '2' },
+        });
+      case 'PUT /deals/crm':
+        return json(200, { ...options.crm, enabled: (body as { enabled: boolean }).enabled });
       case 'PUT /deals/settings':
         Object.assign(board, body);
         return json(200, board);
@@ -243,5 +273,61 @@ describe('Продажи', () => {
     expect(money(1_500.5, 'USD', 'en')).toBe('$1,500.5');
     expect(dayName('2027-01-14', 'en')).toBe('Jan 14');
     expect(today(new Date(2027, 0, 4, 23))).toBe('2027-01-04');
+  });
+
+  it('CRM не подключена — карточки нет; подключена — этапы проверяет владелец', async () => {
+    const { bodyOf } = stubServer({
+      crm: { crm: 'amocrm', account: 'studio.amocrm.ru', enabled: false, problem: null },
+    });
+    renderRoute('/sales');
+    fireEvent.click(await button('Настроить'));
+    const offered = await screen.findByRole('combobox', { name: 'Предложили' });
+    expect(offered).toHaveValue('2');
+    expect(screen.getByText(/сообщения клиентам/)).toBeInTheDocument();
+    // Другая воронка — её этапы, а не прежние.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Воронка' }), { target: { value: '0' } });
+    expect(screen.getByRole('combobox', { name: 'Предложили' })).toHaveValue('C0:A');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Воронка' }), { target: { value: '7' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Договорились' }), {
+      target: { value: '2' },
+    });
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Включить' }));
+    expect(await screen.findByText('Сделки идут и в amoCRM')).toBeInTheDocument();
+    expect(bodyOf('PUT /deals/crm')).toEqual({
+      enabled: true,
+      pipelineId: 7,
+      stages: { ...every('1'), agreed: '2' },
+    });
+    fireEvent.click(within(screen.getByRole('region', { name: 'amoCRM' })).getByText('Выключить'));
+    expect(await screen.findByText('Вести сделки и в amoCRM')).toBeInTheDocument();
+    expect(bodyOf('PUT /deals/crm')).toEqual({ enabled: false });
+  });
+
+  it('CRM: почему не уходят — словами; из сделки — ссылка только на https', async () => {
+    stubServer({
+      crm: { crm: 'bitrix24', account: 'x.bitrix24.kz', enabled: true, problem: 'strange_code' },
+      board: {
+        deals: [
+          deal({ crm: { name: 'bitrix24', url: 'https://x.bitrix24.kz/crm/deal/details/5/' } }),
+          deal({
+            id: 'dl2',
+            title: 'Другая',
+            crm: { name: 'bitrix24', url: 'javascript:alert(1)' },
+          }),
+        ],
+      },
+    });
+    renderRoute('/sales');
+    expect(await screen.findByText(/Bitrix24 не приняла последнюю сделку/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByText('Ремонт ванной'));
+    expect(await screen.findByRole('link', { name: 'Открыть в Bitrix24' })).toHaveAttribute(
+      'href',
+      'https://x.bitrix24.kz/crm/deal/details/5/',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
+    fireEvent.click(await screen.findByText('Другая'));
+    await screen.findByRole('dialog');
+    expect(screen.queryByRole('link', { name: 'Открыть в Bitrix24' })).toBeNull();
   });
 });

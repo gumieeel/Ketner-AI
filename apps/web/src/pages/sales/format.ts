@@ -32,3 +32,8 @@ export function readAmount(value: string): number | null | undefined {
   const amount = Number(text);
   return /^\d+(\.\d{1,2})?$/.test(text) && amount > 0 ? amount : undefined;
 }
+
+export const selectClass =
+  'h-12 w-full rounded-xl border border-stroke bg-surface px-3 text-[16px] text-text focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent-soft md:h-11 md:text-[15px]';
+
+export const CRM_NAMES = { amocrm: 'amoCRM', bitrix24: 'Bitrix24' } as const;

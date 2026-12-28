@@ -172,6 +172,8 @@ export type PlannedStep =
       amount: number | null;
       note: string | null;
       lead: LeadFields;
+      /** Воронка и этап; у сценария их нет — первый этап главной воронки. */
+      place?: { pipeline: number; stage: string };
     }
   | { do: 'owner.notify'; key: string; urgent: boolean; lines: NoticeLine[] }
   /** Готовый ответ на заявку: отправляет владелец (`isReadyReply`). */

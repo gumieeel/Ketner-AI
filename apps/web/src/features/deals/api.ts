@@ -17,6 +17,30 @@ export type LostReason = (typeof LOST_REASONS)[number] | 'opt_out' | 'not_a_deal
 export const CURRENCIES = ['KZT', 'RUB', 'USD', 'EUR', 'KGS', 'UZS', 'BYN', 'UAH'] as const;
 export type Currency = (typeof CURRENCIES)[number];
 
+export type CrmKind = 'amocrm' | 'bitrix24';
+export const CRM_STAGES = ['new', 'talking', 'offered', 'agreed'] as const;
+export type CrmStage = (typeof CRM_STAGES)[number];
+
+export interface CrmView {
+  /** Подключённая CRM; `null` — никакой. */
+  crm: CrmKind | null;
+  account: string | null;
+  enabled: boolean;
+  /** Код, почему сделки сейчас не уходят. */
+  problem: string | null;
+}
+
+export interface CrmStages {
+  pipelines: Array<{
+    id: number;
+    name: string;
+    stages: Array<{ id: string; name: string }>;
+    suggested: Record<CrmStage, string>;
+  }>;
+  pipelineId: number;
+  stages: Record<CrmStage, string>;
+}
+
 export interface Deal {
   id: string;
   agentId: string | null;
@@ -34,6 +58,8 @@ export interface Deal {
   /** День, `2027-01-14`. */
   nextStepOn: string | null;
   lostReason: LostReason | null;
+  /** Та же сделка в CRM владельца. */
+  crm: { name: CrmKind; url: string | null } | null;
   /** Правка по устаревшей версии не проходит. */
   version: number;
   createdAt: string;
@@ -80,4 +106,10 @@ export const dealsApi = {
   get: (id: string) =>
     callApi<{ deal: Deal; history: Array<{ stage: DealStage; at: string; ai: boolean }> }>(at(id)),
   change: (id: string, input: DealChange) => callApi<{ deal: Deal }>(at(id), send('PATCH', input)),
+  crm: () => callApi<CrmView>('/deals/crm'),
+  crmStages: () => callApi<CrmStages>('/deals/crm/stages'),
+  saveCrm: (
+    input:
+      { enabled: false } | { enabled: true; pipelineId: number; stages: Record<CrmStage, string> },
+  ) => callApi<CrmView>('/deals/crm', send('PUT', input)),
 };
