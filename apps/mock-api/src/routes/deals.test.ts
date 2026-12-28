@@ -110,12 +110,21 @@ test('вход, выключатель, включение и валюта', asy
   h.state.store = true;
   const first = (await h.call('GET', '')).json;
   assert.deepEqual([first.enabled, first.currency, first.ready], [false, 'KZT', false]);
-  for (const body of [{}, { enabled: 'yes' }, { currency: 'XXX' }, { enabled: true, more: 1 }]) {
+  assert.equal(first.digest, true, 'утренний список — сразу');
+  for (const body of [
+    {},
+    { enabled: 'yes' },
+    { currency: 'XXX' },
+    { digest: 1 },
+    { enabled: true, more: 1 },
+  ]) {
     assert.equal((await h.call('PUT', '/settings', body)).status, 400, JSON.stringify(body));
   }
   await h.call('PUT', '/settings', { currency: 'RUB' });
   const on = (await h.call('PUT', '/settings', { enabled: true })).json;
   assert.deepEqual([on.enabled, on.currency], [true, 'RUB'], 'валюта от включения не меняется');
+  const quiet = (await h.call('PUT', '/settings', { digest: false })).json;
+  assert.deepEqual([quiet.enabled, quiet.digest, quiet.currency], [true, false, 'RUB']);
   const off = (await h.call('PUT', '/settings', { enabled: false })).json;
   assert.deepEqual([off.enabled, off.currency], [false, 'RUB']);
   assert.equal((await h.call('GET', '', undefined, 'u-b')).json.enabled, false);

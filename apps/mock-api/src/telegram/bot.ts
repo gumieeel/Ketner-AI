@@ -864,7 +864,9 @@ export class TelegramBotService implements TelegramPaymentsPort {
   }
 
   /** Поручения владельца текстом и их кнопки `cm:` (owner-commands/run.ts). */
-  private ownerCommands: Pick<OwnerCommands, 'text' | 'button'> | null = null;
+  private ownerCommands:
+    | (Pick<OwnerCommands, 'text' | 'button'> & Partial<Pick<OwnerCommands, 'asked' | 'answered'>>)
+    | null = null;
 
   attachOwnerCommands(port: NonNullable<TelegramBotService['ownerCommands']>): void {
     this.ownerCommands = port;
@@ -874,7 +876,9 @@ export class TelegramBotService implements TelegramPaymentsPort {
   async sendOwnerQuestion(userId: string, reply: CommandReply): Promise<void> {
     const chatId = this.deps.userStore.findById(userId)?.telegramChatId;
     if (!chatId) throw new Error('telegram is not linked');
-    await this.sendCommandReply(chatId, reply);
+    if (!(await this.sendCommandReply(chatId, reply))) {
+      throw new Error('telegram did not accept the message');
+    }
   }
 
   attachScenarioDecisions(port: DecisionPort): void {
@@ -1572,7 +1576,12 @@ export class TelegramBotService implements TelegramPaymentsPort {
         return { handled: true, action: 'command_forwarded' };
       }
       void this.callApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
-      const reply = await this.ownerCommands!.text(commander.id, text);
+      const question = msg.reply_to_message?.message_id;
+      const answer =
+        question === undefined
+          ? null
+          : await this.ownerCommands!.answered?.(commander.id, question, text);
+      const reply = answer ?? (await this.ownerCommands!.text(commander.id, text));
       if (reply) {
         await this.sendCommandReply(chatId, reply);
         return { handled: true, action: 'command' };
@@ -1589,10 +1598,18 @@ export class TelegramBotService implements TelegramPaymentsPort {
     return { handled: true, action: 'fallback' };
   }
 
-  private async sendCommandReply(chatId: number | string, reply: CommandReply): Promise<void> {
-    await this.sendMessage(chatId, reply.html, {
+  /** Номер ушедшего сообщения; `null` — Telegram его не принял. */
+  private async sendCommandReply(
+    chatId: number | string,
+    reply: CommandReply,
+  ): Promise<number | null> {
+    const sent = await this.sendMessage(chatId, reply.html, {
       ...(reply.buttons.length > 0 ? { reply_markup: { inline_keyboard: reply.buttons } } : {}),
+      ...(reply.ask
+        ? { reply_markup: { force_reply: true, input_field_placeholder: 'Текст клиенту' } }
+        : {}),
     });
+    return sent === null ? null : Number((sent as { message_id?: unknown }).message_id ?? 0);
   }
 
   /** Кнопка поручения: решает аккаунт, привязанный к этому чату. Ответ — новым сообщением. */
@@ -1614,7 +1631,8 @@ export class TelegramBotService implements TelegramPaymentsPort {
       return { handled: true, action: 'command_failed' };
     }
     await this.answerCallbackQuery(cb.id);
-    await this.sendCommandReply(chatId, reply);
+    const messageId = await this.sendCommandReply(chatId, reply);
+    if (reply.ask && messageId) await this.ownerCommands?.asked?.(user.id, reply.ask, messageId);
     return { handled: true, action: 'command_button' };
   }
 

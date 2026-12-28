@@ -27,7 +27,9 @@ import { COMMANDS_PER_DAY, OwnerCommands, periodRange, type CommandReply } from 
 const NOW = Date.parse('2026-12-24T20:30:00.000Z');
 const ZONE = 'Asia/Almaty';
 const data = (reply: CommandReply | null) =>
-  (reply?.buttons ?? []).flat().map((item) => ('url' in item ? item.url : item.callback_data));
+  (reply?.buttons ?? [])
+    .flat()
+    .map((item) => ('callback_data' in item ? item.callback_data : 'url' in item ? item.url : ''));
 
 test('сутки — по часам владельца, а не по UTC; неделя заявок назад, записей вперёд', () => {
   const iso = (period: Parameters<typeof periodRange>[0], ahead: boolean) => {

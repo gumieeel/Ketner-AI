@@ -41,6 +41,8 @@ export interface Deal {
 
 export interface Board {
   enabled: boolean;
+  /** Утром в Telegram — кому написать сегодня. */
+  digest: boolean;
   currency: Currency;
   /** Прошлые 30 дней уже разложены по этапам. */
   ready: boolean;
@@ -71,7 +73,7 @@ const at = (id: string) => `/deals/${encodeURIComponent(id)}`;
 
 export const dealsApi = {
   board: () => callApi<Board>('/deals'),
-  settings: (input: { enabled?: boolean; currency?: Currency }) =>
+  settings: (input: { enabled?: boolean; digest?: boolean; currency?: Currency }) =>
     callApi<Board>('/deals/settings', send('PUT', input)),
   create: (input: Partial<DealFields> & { title: string; stage?: DealStage }) =>
     callApi<{ deal: Deal }>('/deals', send('POST', input)),

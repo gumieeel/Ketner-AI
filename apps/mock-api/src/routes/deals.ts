@@ -2,7 +2,7 @@
  * «Продажи» владельца (docs/SKILLS_V4.md, 2.1): доска сделок, правка, своя сделка, включение.
  *
  *   GET   /api/deals              — настройки, сделки доски и суммы по этапам
- *   PUT   /api/deals/settings     — включить или выключить, валюта
+ *   PUT   /api/deals/settings     — включить или выключить, утренний список, валюта
  *   POST  /api/deals              — своя сделка
  *   GET   /api/deals/:id          — сделка и её история
  *   PATCH /api/deals/:id          — правка владельца; `version` — та, что он видел
@@ -73,7 +73,11 @@ const createSchema = z.strictObject({
   agentId: z.string().max(100).optional(),
 });
 const settingsSchema = z
-  .strictObject({ enabled: z.boolean().optional(), currency: z.enum(CURRENCIES).optional() })
+  .strictObject({
+    enabled: z.boolean().optional(),
+    digest: z.boolean().optional(),
+    currency: z.enum(CURRENCIES).optional(),
+  })
   .refine((value) => Object.keys(value).length > 0);
 
 /** Сделка для владельца: без служебных ключей. */
@@ -153,6 +157,7 @@ export function createDealsRouter(deps: DealsRouterDeps): Router {
     ]);
     return {
       enabled: settings.enabled,
+      digest: settings.digest,
       currency: settings.currency,
       /** Прошлое уже разложено по этапам. */
       ready: settings.syncedUntil !== null,

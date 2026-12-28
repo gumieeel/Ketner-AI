@@ -95,6 +95,8 @@ export const BOARD_DEALS = 500;
 
 export interface SalesSettings {
   enabled: boolean;
+  /** Утренний список «Кому написать сегодня»; пока не выключили — включён. */
+  digest: boolean;
   currency: Currency;
   /** До какого времени события разложены по сделкам; `null` — ещё ни разу. */
   syncedUntil: string | null;
@@ -140,9 +142,14 @@ export class DealStore {
   /** «Продажи» включены или нет и валюта бизнеса; чего нет в `change`, то не меняется. */
   async saveSettings(
     userId: string,
-    change: { enabled?: boolean | undefined; currency?: Currency | undefined },
+    change: {
+      enabled?: boolean | undefined;
+      digest?: boolean | undefined;
+      currency?: Currency | undefined;
+    },
   ): Promise<void> {
-    const sales = JSON.stringify(change.enabled === undefined ? {} : { enabled: change.enabled });
+    const { enabled, digest } = change;
+    const sales = JSON.stringify({ enabled, digest });
     const other = JSON.stringify(change.currency ? { currency: change.currency } : {});
     await this.sql.query(
       `INSERT INTO business_profiles (user_id, settings)
@@ -159,12 +166,14 @@ export class DealStore {
   async settings(userId: string): Promise<SalesSettings> {
     const [row] = await this.sql.query<Row>(
       `SELECT settings #>> '{sales,enabled}' AS enabled, settings ->> 'currency' AS currency,
+              settings #>> '{sales,digest}' AS digest,
               synced_until
          FROM business_profiles WHERE user_id = $1`,
       [userId],
     );
     return {
       enabled: row?.enabled === 'true',
+      digest: row?.digest !== 'false',
       currency: CURRENCIES.find((code) => code === row?.currency) ?? DEFAULT_CURRENCY,
       syncedUntil: time(row?.synced_until),
     };
@@ -256,6 +265,25 @@ export class DealStore {
       [userId, id],
     );
     return row ? toDeal(row) : null;
+  }
+
+  /** Сделки владельца по номерам; порядок не обещан. */
+  async byIds(userId: string, ids: readonly string[]): Promise<Deal[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.sql.query<Row>(
+      `SELECT ${SELECT} FROM deals WHERE user_id = $1 AND id ${inList(2)}`,
+      [userId, list(ids)],
+    );
+    return rows.map(toDeal);
+  }
+
+  /** «Не сейчас»: до этого времени сделки нет в утреннем списке. */
+  async snooze(userId: string, id: string, until: Date): Promise<void> {
+    await this.sql.query(
+      `UPDATE deals SET snoozed_until = $3::timestamptz, version = version + 1
+        WHERE user_id = $1 AND id = $2`,
+      [userId, id, until.toISOString()],
+    );
   }
 
   /** Что случилось с `from` по `to` (deal-events.ts). */

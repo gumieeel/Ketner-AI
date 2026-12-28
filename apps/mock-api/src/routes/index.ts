@@ -150,6 +150,7 @@ import { DealSync, startSkillsSweep } from '../skills/deal-sync.js';
 import { isToolConfig } from '../builder/types.js';
 import { DealCommands } from '../skills/deal-commands.js';
 import { DealReading } from '../skills/deal-reading.js';
+import { Nudges, businessCalendar } from '../skills/nudges.js';
 import { skillsEnabledFor } from '../skills/switch.js';
 import { createTelegramBusinessRouter } from './telegram-business.js';
 import { notifyBrokenChannel } from '../telegram-channel/notices.js';
@@ -1514,6 +1515,18 @@ export function createApiRouter(deps: ApiDeps): Router {
     store: () => platformStores()?.deals ?? null,
     enabledFor: skillsEnabledFor,
   });
+  /** Чем занимается агент — словами владельца, и его язык. */
+  const agentPurpose = async (userId: string, agentId: string) => {
+    const builder = platformStores()?.builder;
+    const agent = await builder?.getSolution(userId, agentId);
+    if (!builder || !agent) return null;
+    const number = agent.activeVersion ?? agent.currentVersion;
+    const config = (await builder.getVersion(userId, agentId, number))?.config;
+    return {
+      purpose: config && !isToolConfig(config) ? config.purpose : agent.name,
+      language: await customerLanguage(userId, agentId),
+    };
+  };
   // Чего код не видит — читает дешёвая модель, когда разговор затих.
   const dealReading = new DealReading({
     store: () => platformStores()?.deals ?? null,
@@ -1521,24 +1534,41 @@ export function createApiRouter(deps: ApiDeps): Router {
     gateway: builderRuntime.gateway,
     callerOf: builderRuntime.caller,
     enabledFor: skillsEnabledFor,
-    agentOf: async (userId, agentId) => {
-      const builder = platformStores()?.builder;
-      const agent = await builder?.getSolution(userId, agentId);
-      if (!builder || !agent) return null;
-      const number = agent.activeVersion ?? agent.currentVersion;
-      const config = (await builder.getVersion(userId, agentId, number))?.config;
-      return {
-        purpose: config && !isToolConfig(config) ? config.purpose : agent.name,
-        language: await customerLanguage(userId, agentId),
-      };
-    },
+    agentOf: agentPurpose,
     timeZoneOf: async (userId, agentId) =>
       bookingTimeZone(await platformStores()?.builder.getSolution(userId, agentId)),
+  });
+  // «Кому написать сегодня» (docs/SKILLS_V4.md, 2.2): утром — владельцу, клиенту — по кнопке.
+  const nudges = new Nudges({
+    enabledFor: skillsEnabledFor,
+    deals: () => platformStores()?.deals ?? null,
+    nudges: () => platformStores()?.nudges ?? null,
+    journal: scenarios.store,
+    solutions: () => platformStores()?.builder ?? null,
+    gateway: builderRuntime.gateway,
+    callerOf: builderRuntime.caller,
+    agentOf: async (userId, agentId) => {
+      const agent = await agentPurpose(userId, agentId);
+      if (!agent) return null;
+      const facts = (await platformStores()?.facts?.active(userId, agentId)) ?? [];
+      return { ...agent, rules: facts.map(({ text }) => text) };
+    },
+    calendarOf: async (userId) => {
+      const agents = (await platformStores()?.builder.listSolutions(userId)) ?? [];
+      return businessCalendar(agents, activeGooglePrefs.timeZoneOf(userId));
+    },
+    customers: notifyCustomer,
+    allowed: scenarioAllowed,
+    canNotify: (userId) => (deps.botService ?? telegramBotService).canNotifyUser(userId),
+    send: (userId, message) =>
+      (deps.botService ?? telegramBotService).sendOwnerQuestion(userId, message),
+    link: (path) => siteLink(siteUrl(), path),
   });
   startSkillsSweep({
     sweep: async () => {
       await deals.sweep();
       await dealReading.sweep();
+      await nudges.sweep();
     },
   });
   conversations = new ScenarioConversations({
@@ -1649,6 +1679,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       visits: () => marks,
       noShows: () => noShows,
       deals: () => dealCommands,
+      nudges: () => nudges,
       saveBooking: async (userId, agentId, body) =>
         (await builderRuntime.worker()?.save(userId, agentId, body, 'ru')) ?? {
           ok: false,
@@ -1810,6 +1841,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       enabled: () => telegramBusinessEnabled() && telegramBusinessFollowupsEnabled(),
       autoEnabled: telegramBusinessAutoEnabled,
       timeZoneOf: (userId) => activeGooglePrefs.timeZoneOf(userId),
+      inMorningList: (userId) => nudges.active(userId),
     });
     customerChannels.followups = followups;
     bot.attachFollowups(followups);

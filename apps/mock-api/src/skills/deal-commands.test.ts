@@ -33,7 +33,9 @@ const deal = (title: string, name: string | null, change: Partial<Deal> = {}): D
 });
 
 const data = (reply: CommandReply | null) =>
-  (reply?.buttons ?? []).flat().map((item) => ('url' in item ? item.url : item.callback_data));
+  (reply?.buttons ?? [])
+    .flat()
+    .map((item) => ('callback_data' in item ? item.callback_data : 'url' in item ? item.url : ''));
 /** Неразрывные пробелы в суммах — обычными. */
 const text = (reply: CommandReply | null) => reply!.html.replace(/[\u00a0\u202f]/g, ' ');
 

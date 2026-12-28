@@ -190,6 +190,11 @@ export interface BusinessFollowupsDeps {
   notify?: (userId: string, notice: FollowupNotice) => Promise<void>;
   /** Выключатель `TELEGRAM_BUSINESS_FOLLOWUPS`. */
   enabled: () => boolean;
+  /**
+   * Владелец получает утренний список «Кому написать сегодня» (skills/nudges.ts): шаги 2 и 3 — там,
+   * иначе об одном клиенте было бы два сообщения.
+   */
+  inMorningList?: (userId: string) => Promise<boolean>;
   /** Режим «Сам» разрешён (`TELEGRAM_BUSINESS_AUTO`). */
   autoEnabled: () => boolean;
   timeZoneOf?: (userId: string) => string | null;
@@ -289,8 +294,10 @@ export class BusinessFollowups {
     const inbound = Date.parse(context.chat.lastInboundAt);
     const since = new Date(this.now() - BOT_REPEAT_MS).toISOString();
     const reminded = await store.botSentSince(conversationId, since);
+    const listed = (await this.deps.inMorningList?.(ownerId)) === true;
     const rows: NewFollowup[] = planSteps(inbound, this.timeZone(context.solution))
       .filter((item) => item.dueMs > this.now() && !(item.step === 1 && reminded))
+      .filter((item) => item.step === 1 || !listed)
       .map((item) => ({
         userId: ownerId,
         solutionId,
@@ -358,6 +365,7 @@ export class BusinessFollowups {
     };
     let context = await this.context(row.userId, row.solutionId, row.conversationId);
     if (typeof context === 'string') return skip(context);
+    if (row.step > 1 && (await this.deps.inMorningList?.(row.userId))) return skip('disabled');
     if (row.delivery === 'owner') {
       if (this.now() - Date.parse(row.dueAt) > STALE_MS) return skip('expired');
     } else {
