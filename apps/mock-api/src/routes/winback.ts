@@ -1,9 +1,8 @@
 /**
- * Возврат клиентов и допродажа (docs/SKILLS_V4.md, 2.4): выключено, пока владелец не включит и не
- * подтвердит, что клиенты согласны получать такие сообщения.
+ * Возврат клиентов и допродажа (docs/SKILLS_V4.md, 2.4): выключено, пока владелец не включит.
  *
  *   GET /api/winback  — `{ enabled, days, pairs }`
- *   PUT /api/winback  — то же и `consent: true`, когда включают
+ *   PUT /api/winback  — то же
  *
  * Только вошедшему, которому открыты умения (skills/switch.ts).
  */
@@ -33,7 +32,6 @@ const bodySchema = z.strictObject({
       }),
     )
     .max(PAIRS_MAX),
-  consent: z.literal(true).optional(),
 });
 
 export interface WinbackRouterDeps {
@@ -73,13 +71,8 @@ export function createWinbackRouter(deps: WinbackRouterDeps): Router {
       sendError(response, 400, 'invalid_winback', 'Проверьте дни и названия услуг.');
       return;
     }
-    const { consent, ...input } = body.data;
     void (async () => {
-      if (input.enabled && !consent && (await store.settings(userId)).consentAt === null) {
-        sendError(response, 400, 'consent_required', 'Подтвердите согласие клиентов.');
-        return;
-      }
-      const { enabled, days, pairs } = await store.save(userId, input);
+      const { enabled, days, pairs } = await store.save(userId, body.data);
       response.json({ enabled, days, pairs });
     })().catch(next);
   });

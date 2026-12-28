@@ -94,7 +94,7 @@ function stubServer(
       case 'GET /winback':
         return json(200, { enabled: false, days: 45, pairs: [] });
       case 'PUT /winback':
-        return json(200, { ...body, consent: undefined });
+        return json(200, body);
       case 'GET /reviews':
         return json(200, { links: ['https://g.page/r/a/review'] });
       case 'PUT /reviews':
@@ -414,7 +414,7 @@ describe('Продажи', () => {
     });
   });
 
-  it('возврат клиентов: включается только с согласием, выключается сразу', async () => {
+  it('возврат клиентов: включается кнопкой, выключается сразу', async () => {
     const { calls } = stubServer({ board: { digest: false } });
     renderRoute('/sales');
     const form = await screen.findByRole('form', { name: 'Возвращать прошлых клиентов' });
@@ -426,14 +426,12 @@ describe('Продажи', () => {
     const pair = within(within(form).getByRole('group', { name: 'Пара 1' }));
     fireEvent.change(pair.getByLabelText('После услуги'), { target: { value: 'стрижка' } });
     fireEvent.change(pair.getByLabelText('Предложить'), { target: { value: 'Окрашивание' } });
-    const enable = within(form).getByRole('button', { name: 'Включить' });
-    expect(enable).toBeDisabled();
-    fireEvent.click(within(form).getByRole('checkbox', { name: /Мои клиенты согласились/ }));
-    fireEvent.click(enable);
+    expect(calls.some(({ key }) => key === 'PUT /winback')).toBe(false);
+    fireEvent.click(within(form).getByRole('button', { name: 'Включить' }));
     await within(form).findByRole('button', { name: 'Сохранить' });
     const pairs = [{ after: 'стрижка', days: 30, offer: 'Окрашивание' }];
     const puts = () => calls.filter(({ key }) => key === 'PUT /winback').map(({ body }) => body);
-    expect(puts()).toEqual([{ enabled: true, days: 45, pairs, consent: true }]);
+    expect(puts()).toEqual([{ enabled: true, days: 45, pairs }]);
     fireEvent.click(toggle);
     await waitFor(() => expect(puts()[1]).toEqual({ enabled: false, days: 45, pairs }));
     await waitFor(() => expect(toggle).not.toBeChecked());

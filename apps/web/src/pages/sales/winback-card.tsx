@@ -13,14 +13,13 @@ import { selectClass } from './format';
 
 type PairForm = { after: string; days: string; offer: string };
 
-/** «Вернуть клиентов» (docs/SKILLS_V4.md, 2.4): выключено, пока владелец не подтвердит согласие. */
+/** «Вернуть клиентов» (docs/SKILLS_V4.md, 2.4): выключено, пока владелец не включит. */
 export function WinbackCard({ digest }: { digest: boolean }) {
   const { t } = useTranslation();
   const [saved, setSaved] = useState<Winback | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [days, setDays] = useState('');
   const [pairs, setPairs] = useState<PairForm[]>([]);
-  const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -29,7 +28,6 @@ export function WinbackCard({ digest }: { digest: boolean }) {
     setEnabled(next.enabled);
     setDays(String(next.days));
     setPairs(next.pairs.map((pair) => ({ ...pair, days: String(pair.days) })));
-    setConsent(false);
   };
   useEffect(() => {
     // Возврат — дополнение: его сбой страницу не портит.
@@ -51,7 +49,6 @@ export function WinbackCard({ digest }: { digest: boolean }) {
       enabled: true,
       days: Number(days),
       pairs: pairs.map((pair) => ({ ...pair, days: Number(pair.days) })),
-      ...(saved.enabled ? {} : { consent: true }),
     });
   };
   const change = (index: number, part: Partial<PairForm>) =>
@@ -85,7 +82,7 @@ export function WinbackCard({ digest }: { digest: boolean }) {
           onChange={(event) => {
             const on = event.target.checked;
             setEnabled(on);
-            // Выключается сразу, включается — с согласием клиентов.
+            // Выключается сразу, включается — кнопкой, когда дни и услуги заполнены.
             if (!on && saved.enabled) send({ ...saved, enabled: false });
           }}
         />
@@ -156,28 +153,11 @@ export function WinbackCard({ digest }: { digest: boolean }) {
               {t('winback.add')}
             </Button>
           ) : null}
-          {saved.enabled ? null : (
-            <label className="flex items-start gap-3">
-              <input
-                type="checkbox"
-                className="mt-1 size-4 accent-[var(--accent)]"
-                checked={consent}
-                onChange={(event) => setConsent(event.target.checked)}
-              />
-              <span className="text-[14px] leading-6 text-text">{t('winback.consent')}</span>
-            </label>
-          )}
         </>
       ) : null}
       {error ? <ErrorNotice error={error} redirect="/sales" /> : null}
       {enabled ? (
-        <Button
-          type="submit"
-          size="sm"
-          variant="secondary"
-          loading={busy}
-          disabled={!saved.enabled && !consent}
-        >
+        <Button type="submit" size="sm" variant="secondary" loading={busy}>
           {t(saved.enabled ? 'winback.save' : 'winback.enable')}
         </Button>
       ) : null}

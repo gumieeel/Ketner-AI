@@ -43,7 +43,6 @@ const ON: WinbackSettings = {
   enabled: true,
   days: 45,
   pairs: [{ after: 'стрижка', days: 30, offer: 'Окрашивание' }],
-  consentAt: '2027-01-01T00:00:00.000Z',
 };
 const picked = (people: PastCustomer[], settings = ON) =>
   pickWinbacks(people, settings, NOW).map(({ reason, visit }) => [reason, visit.service]);
@@ -68,7 +67,6 @@ test('кому: давно не был, после услуги — другая
   const old = [visit('Маникюр', 50)];
   assert.deepEqual(picked([person(old, { blocked: true })]), []);
   assert.deepEqual(picked([person(old)], { ...ON, enabled: false }), []);
-  assert.deepEqual(picked([person(old)], { ...ON, consentAt: null }), []);
   const phone = { contactKey: '77001112233' };
   assert.equal(
     picked([person(old, phone), person(old, phone)]).length,
@@ -103,7 +101,7 @@ test('слова: день визита, услуга, как отказатьс
   );
 });
 
-test('настройка по HTTP: своя, с согласием при каждом включении', async (t) => {
+test('настройка по HTTP: своя, выключена, пока владелец не включит', async (t) => {
   const sql = await openTestSql();
   if (!sql) {
     t.skip('нет PGlite и TEST_DATABASE_URL');
@@ -136,18 +134,15 @@ test('настройка по HTTP: своя, с согласием при ка�
   assert.deepEqual(await call('u-a'), [200, off]);
 
   const on = { enabled: true, days: 60, pairs: [{ after: ' стрижка ', days: 30, offer: 'Уход' }] };
-  const [status, refusal] = await call('u-a', on);
-  assert.equal(status, 400);
-  assert.match(JSON.stringify(refusal), /consent_required/);
-  assert.deepEqual(await call('u-a'), [200, off], 'без согласия не включилось');
   const kept = { ...on, pairs: [{ after: 'стрижка', days: 30, offer: 'Уход' }] };
-  assert.deepEqual(await call('u-a', { ...on, consent: true }), [200, kept]);
-  assert.equal((await store.settings('u-a')).consentAt, new Date(NOW).toISOString());
+  assert.deepEqual(await call('u-a', on), [200, kept]);
   assert.deepEqual(await call('u-a', { ...on, days: 90 }), [200, { ...kept, days: 90 }]);
   assert.deepEqual(await call('u-b'), [200, off]);
 
-  await call('u-a', { ...kept, enabled: false });
-  assert.equal((await call('u-a', kept))[0], 400, 'включают снова — снова подтверждают');
+  assert.deepEqual(await call('u-a', { ...kept, enabled: false }), [
+    200,
+    { ...kept, enabled: false },
+  ]);
   for (const bad of [
     { ...off, days: 13 },
     { ...off, days: 151 },
