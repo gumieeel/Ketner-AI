@@ -14,6 +14,7 @@ export interface SkillsErasureDeps {
 }
 
 const TABLES = [
+  { table: 'business_files', what: 'документы бизнеса для ответов ИИ (business_files)' },
   {
     table: 'outgoing_documents',
     what: 'КП, счета, акты и договоры для клиентов (outgoing_documents)',

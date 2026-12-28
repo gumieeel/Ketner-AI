@@ -44,15 +44,21 @@ test('удаление аккаунта стирает сделки, деньг�
        VALUES ($1, $2, 'act', '1', $3, $4, 'draft', 'Акт')`,
       [`od${letter.repeat(24)}`, `u-${letter}`, `dt${letter.repeat(24)}`, `dl${letter.repeat(24)}`],
     );
+    await sql.runner.query(
+      `INSERT INTO business_files (id, user_id, name, format, size_bytes, char_count, sections, content_hash)
+       VALUES ($1, $2, 'Прайс', 'txt', 10, 5, '[]', $3)`,
+      [`fl${letter.repeat(24)}`, `u-${letter}`, letter.repeat(64)],
+    );
     await sql.runner.query(`INSERT INTO business_profiles (user_id) VALUES ($1)`, [`u-${letter}`]);
   }
   const report = await eraseAccount('u-a', registry);
   assert.equal(report.complete, true);
   assert.deepEqual(
     report.steps[0]?.items.map((item) => item.count),
-    [1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1],
   );
   for (const table of [
+    'business_files',
     'outgoing_documents',
     'document_templates',
     'ledger_entries',
