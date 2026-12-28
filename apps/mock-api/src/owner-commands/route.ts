@@ -14,12 +14,15 @@ import { asksSales } from '../skills/sales-totals.js';
 import { dayOf, type LedgerPeriod } from '../skills/ledger.js';
 import { asksFiles } from '../skills/file-commands.js';
 import { parseStock, type StockCommand } from '../skills/stock-parse.js';
+import { parseStaff, type StaffClock, type StaffCommand } from '../skills/staff-parse.js';
+import { aboutStaff, type StaffMember } from '../skills/staff.js';
 import { aboutStock, type StockItem } from '../skills/stock.js';
 import type { OutgoingKind } from '../skills/outgoing-store.js';
 import { parseSkill, type SkillCommand } from '../skills/skill-parse.js';
 import { parseCommand, type CommandContext, type OwnerCommand } from './parse.js';
 
 export type RoutedCommand =
+  | { by: 'staff'; command: StaffCommand }
   /** `money` — в той же фразе названа и оплата: «продали 3 шампуня за 9 000». */
   | { by: 'stock'; command: StockCommand; money: LedgerCommand | null }
   | { by: 'ledger'; command: LedgerCommand }
@@ -62,8 +65,11 @@ export async function routeCommand(input: {
   sales?: boolean;
   /** Товары владельца — если остатки открыты. */
   stock?: (() => Promise<readonly StockItem[]>) | null;
+  /** Сотрудники и часы бизнеса — если поручения открыты. */
+  staff?: (() => Promise<{ members: readonly StaffMember[]; clock: StaffClock }>) | null;
 }): Promise<RouteResult> {
-  const { context, ledger, deals, offers, files, debts, reviews, sales, stock, ...asked } = input;
+  const { context, ledger, deals, offers, files, debts, reviews, sales, stock, staff, ...asked } =
+    input;
   const failed: string[] = [];
   let costUsd = 0;
   if (debts && asksDebts(input.message)) {
@@ -82,6 +88,16 @@ export async function routeCommand(input: {
   }
   const askLedger = () =>
     parseLedger({ ...asked, taskId: `${input.taskId}-money`, today: ledger! });
+  // Раньше остальных: «Асель, пересчитай шампуни» — поручение, а не остаток.
+  const team = staff ? await staff() : null;
+  if (team && aboutStaff(input.message, team.members)) {
+    const task = await parseStaff({ ...asked, ...team, taskId: `${input.taskId}-staff` });
+    costUsd += task.costUsd;
+    if (!task.ok) failed.push(task.code);
+    else if (task.command.do !== 'unknown') {
+      return { ok: true, by: 'staff', command: task.command, costUsd, failed };
+    }
+  }
   const items = stock ? await stock() : [];
   if (stock && aboutStock(input.message, items)) {
     const goods = await parseStock({

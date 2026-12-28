@@ -1,4 +1,6 @@
 import { SPEECH_BYTES, SPEECH_SECONDS } from '../ai/speech.js';
+import { STAFF_CHAT_BUTTON, type StaffCommands } from '../skills/staff-commands.js';
+import { STAFF_START } from '../skills/staff.js';
 import { PDF_BYTES } from '../skills/pdf-text.js';
 import { COMMAND_PREFIX, type CommandReply, type OwnerCommands } from '../owner-commands/run.js';
 import { productSwitch } from '../product-switches.js';
@@ -888,6 +890,18 @@ export class TelegramBotService implements TelegramPaymentsPort {
         >)
     | null = null;
 
+  /** Сотрудники бизнеса (skills/staff-commands.ts): аккаунта у них нет, решает номер чата. */
+  private staffChats: Pick<StaffCommands, 'join' | 'message' | 'answer'> | null = null;
+
+  attachStaff(port: NonNullable<TelegramBotService['staffChats']>): void {
+    this.staffChats = port;
+  }
+
+  /** Сотруднику; `false` — не дошло: бот остановлен или чата больше нет. */
+  async sendToStaff(chatId: string, reply: CommandReply): Promise<boolean> {
+    return (await this.sendCommandReply(chatId, reply)) !== null;
+  }
+
   attachOwnerCommands(port: NonNullable<TelegramBotService['ownerCommands']>): void {
     this.ownerCommands = port;
   }
@@ -1543,6 +1557,17 @@ export class TelegramBotService implements TelegramPaymentsPort {
       return this.handleAuthStart(chatId, arg.slice(5));
     if (command === '/start' && arg.startsWith('lnk_'))
       return this.handleLinkCode(chatId, arg.slice(4), msg.from);
+    if (
+      this.staffChats &&
+      command === '/start' &&
+      arg.startsWith(STAFF_START) &&
+      msg.chat.type === 'private'
+    ) {
+      const secret = arg.slice(STAFF_START.length);
+      const reply = await this.staffChats.join(String(chatId), secret, msg.from?.username ?? null);
+      await this.sendCommandReply(chatId, reply);
+      return { handled: true, action: 'staff_join' };
+    }
     if (command === '/start' && arg.startsWith('stars_')) return this.handleStarsDeepLink(chatId);
     // «Manage Bot» в чате владельца с клиентом открывает бота с `/start bizChat<id>`.
     const businessReport =
@@ -1584,6 +1609,22 @@ export class TelegramBotService implements TelegramPaymentsPort {
         'Чтобы исправить черновик, ответьте именно на сообщение «Напишите ответ клиенту…»: нажмите на него и выберите «Ответить». Клиенту пока ничего не ушло.',
       );
       return { handled: true, action: 'draft_edit_hint' };
+    }
+
+    // Сотрудник без своего аккаунта: любое сообщение — список его поручений.
+    if (
+      this.staffChats &&
+      msg.chat.type === 'private' &&
+      (command === '/stop' || !this.resolveUser(chatId))
+    ) {
+      const reply = await this.staffChats.message(
+        String(chatId),
+        command === '/stop' ? '/stop' : text,
+      );
+      if (reply) {
+        await this.sendCommandReply(chatId, reply);
+        return { handled: true, action: 'staff_message' };
+      }
     }
 
     const commander = this.ownerCommands && this.resolveUser(chatId);
@@ -1805,6 +1846,11 @@ export class TelegramBotService implements TelegramPaymentsPort {
     if (data.startsWith('rp:')) return this.handleResetPlanDecision(cb, chatId, data);
     if (/^(bk|ac|bf):/.test(data)) {
       return this.handleOwnerDecision(cb, chatId, data);
+    }
+    if (this.staffChats && data.startsWith(STAFF_CHAT_BUTTON)) {
+      await this.answerCallbackQuery(cb.id);
+      await this.sendCommandReply(chatId, await this.staffChats.answer(String(chatId), data));
+      return { handled: true, action: 'staff_answer' };
     }
     if (data.startsWith(COMMAND_PREFIX)) return this.handleCommandButton(cb, chatId, data);
     if (data.startsWith('dr:')) return this.handleDraftDecision(cb, chatId, data);
