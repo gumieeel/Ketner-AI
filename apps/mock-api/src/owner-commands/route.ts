@@ -10,6 +10,8 @@ import { aboutMoney, parseLedger, type LedgerCommand } from '../skills/ledger-pa
 import { asksDebts } from '../skills/debts.js';
 import { asksDocument } from '../skills/document-kinds.js';
 import { asksReviews } from '../skills/reviews.js';
+import { asksSales } from '../skills/sales-totals.js';
+import { dayOf, type LedgerPeriod } from '../skills/ledger.js';
 import { asksFiles } from '../skills/file-commands.js';
 import type { OutgoingKind } from '../skills/outgoing-store.js';
 import { parseSkill, type SkillCommand } from '../skills/skill-parse.js';
@@ -26,6 +28,8 @@ export type RoutedCommand =
   | { by: 'debts'; words: string }
   /** «Спроси клиентов, как всё прошло»: узнаёт код. */
   | { by: 'reviews' }
+  /** «Итоги продаж за декабрь»: узнаёт код. */
+  | { by: 'sales'; period: LedgerPeriod }
   | { by: 'owner'; command: OwnerCommand };
 
 /** `code` — общий разбор не удался; сбой умения — только причина в `failed`. */
@@ -50,8 +54,10 @@ export async function routeCommand(input: {
   debts?: boolean;
   /** Открыты ли отзывы. */
   reviews?: boolean;
+  /** Открыты ли итоги продаж. */
+  sales?: boolean;
 }): Promise<RouteResult> {
-  const { context, ledger, deals, offers, files, debts, reviews, ...asked } = input;
+  const { context, ledger, deals, offers, files, debts, reviews, sales, ...asked } = input;
   const failed: string[] = [];
   let costUsd = 0;
   if (debts && asksDebts(input.message)) {
@@ -60,6 +66,8 @@ export async function routeCommand(input: {
   if (reviews && asksReviews(input.message)) {
     return { ok: true, by: 'reviews', costUsd, failed };
   }
+  const period = sales ? asksSales(input.message, ledger ?? dayOf(Date.now(), 'UTC')) : null;
+  if (period) return { ok: true, by: 'sales', period, costUsd, failed };
   // «Сделай КП Марату: 3 окна по 45 000» — не запись о деньгах.
   const kind = offers ? asksDocument(input.message) : null;
   if (kind) return { ok: true, by: 'offer', kind, words: input.message, costUsd, failed };

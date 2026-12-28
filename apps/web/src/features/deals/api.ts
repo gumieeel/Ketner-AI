@@ -76,6 +76,37 @@ export interface Board {
   totals: Array<{ stage: DealStage; currency: Currency | null; count: number; amount: number }>;
 }
 
+export const TOTAL_PERIODS = ['week', 'last_week', 'month', 'last_month'] as const;
+export type TotalPeriod = (typeof TOTAL_PERIODS)[number];
+interface PaidTotals {
+  count: number;
+  /** Оплачены без суммы: в сумму и средний чек не входят. */
+  unpriced: number;
+  sums: Array<{ currency: Currency; amount: number; average: number }>;
+}
+export interface SalesTotals {
+  from: string;
+  to: string;
+  today: string;
+  /** Заявки периода и докуда они дошли. */
+  leads: number;
+  offered: number;
+  agreed: number;
+  won: number;
+  /** Доля оплаченных; `null` — заявок мало, доля ничего не значит. */
+  percent: number | null;
+  paid: PaidTotals;
+  sources: Array<{ source: Deal['source']; count: number }>;
+  lost: {
+    after: Exclude<DealStage, 'lost'>;
+    count: number;
+    of: number;
+    reason: { code: LostReason; count: number } | null;
+  } | null;
+  /** Такой же отрезок перед этим. */
+  before: { leads: number; paid: PaidTotals };
+}
+
 export interface DealFields {
   title: string;
   customerName: string | null;
@@ -106,6 +137,7 @@ export const dealsApi = {
   get: (id: string) =>
     callApi<{ deal: Deal; history: Array<{ stage: DealStage; at: string; ai: boolean }> }>(at(id)),
   change: (id: string, input: DealChange) => callApi<{ deal: Deal }>(at(id), send('PATCH', input)),
+  totals: (period: TotalPeriod) => callApi<SalesTotals>(`/deals/totals?period=${period}`),
   crm: () => callApi<CrmView>('/deals/crm'),
   crmStages: () => callApi<CrmStages>('/deals/crm/stages'),
   saveCrm: (

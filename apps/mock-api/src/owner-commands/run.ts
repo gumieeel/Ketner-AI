@@ -34,6 +34,7 @@ import type { SkillCommand } from '../skills/skill-parse.js';
 import { PERIODS, type OwnerCommand, type Period } from './parse.js';
 import { routeCommand, type RoutedCommand } from './route.js';
 import type { Reviews } from '../skills/reviews.js';
+import type { SalesSummary } from '../skills/sales-totals.js';
 import type { VisitMessages } from './visit-messages.js';
 import type { VisitMarks } from './visits.js';
 import { discountIn, discountText, type DiscountRule } from '../builder/discount-limit.js';
@@ -137,6 +138,8 @@ export interface OwnerCommandsDeps {
   debts?: () => Pick<DebtCommands, 'open' | 'list' | 'button'>;
   /** «Как всё прошло?» после визита (skills/reviews.ts). */
   reviews?: () => Pick<Reviews, 'open' | 'propose' | 'button'>;
+  /** «Итоги продаж» (skills/sales-totals.ts). */
+  sales?: () => Pick<SalesSummary, 'open' | 'show'>;
   /** Голос в текст (ai/speech.ts). */
   speech?: Speech;
   siteUrl: () => string;
@@ -365,6 +368,7 @@ export class OwnerCommands {
       files: this.deps.files?.().open(userId) ?? false,
       debts: this.deps.debts?.().open(userId) ?? false,
       reviews: this.deps.reviews?.().open(userId) ?? false,
+      sales: this.deps.sales?.().open(userId) ?? false,
     });
     for (const code of [...found.failed, ...(found.ok ? [] : [found.code])]) {
       console.warn(`[commands] поручение не разобрано (${code})`);
@@ -399,7 +403,9 @@ export class OwnerCommands {
                 ? await this.deps.debts!().list(userId, found.words, this.today(userId, agents))
                 : found.by === 'reviews'
                   ? await this.deps.reviews!().propose(userId)
-                  : await this.run(userId, found.command, saved, agents);
+                  : found.by === 'sales'
+                    ? await this.deps.sales!().show(userId, found.period)
+                    : await this.run(userId, found.command, saved, agents);
     return reply ?? this.menu(CANNOT, userId);
   }
 
@@ -458,6 +464,7 @@ export class OwnerCommands {
       return (await this.deps.debts?.().button(userId, [value, ...rest], today)) ?? null;
     }
     if (action === 'h') return (await this.deps.reviews?.().button(userId, value)) ?? null;
+    if (action === 't') return (await this.deps.sales?.().show(userId, value)) ?? null;
     if (action === 'v') return this.confirmed(userId, value, rest[0] ?? '');
     if (action === 'g') {
       return (await this.deps.nudges?.().button(userId, [value, ...rest])) ?? null;
@@ -553,7 +560,7 @@ export class OwnerCommands {
             ? '\n• «Сделай КП для Марата»\n• «Выстави счёт Марату»\n• «Скидка до 10% от 50 000»'
             : '') +
           (ledger
-            ? '\n• «Потратил 15 000 на материалы»\n• «Сколько заработали за неделю?»\n• «Кто мне должен?»'
+            ? '\n• «Потратил 15 000 на материалы»\n• «Сколько заработали за неделю?»\n• «Кто мне должен?»\n• «Итоги продаж за месяц»'
             : ''),
       ].join('\n\n'),
       buttons: [

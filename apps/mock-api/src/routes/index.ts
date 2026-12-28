@@ -159,6 +159,7 @@ import { createScenarioRuntime, startScenarioSweep } from '../scenarios/runtime.
 import { scenariosEnabledFor, scenariosMode } from '../scenarios/switch.js';
 import type { DealDeps } from '../scenarios/crm-deal.js';
 import { crmLink } from '../skills/crm-link.js';
+import { SalesSummary } from '../skills/sales-totals.js';
 import { CrmSetup } from '../skills/crm-setup.js';
 import { CrmSync } from '../skills/crm-sync.js';
 import { DealSync, startSkillsSweep } from '../skills/deal-sync.js';
@@ -1589,7 +1590,14 @@ export function createApiRouter(deps: ApiDeps): Router {
     return businessCalendar(agents, activeGooglePrefs.timeZoneOf(userId));
   };
   // «Кому написать сегодня» (docs/SKILLS_V4.md, 2.2): утром — владельцу, клиенту — по кнопке.
+  const salesSummary = new SalesSummary({
+    enabledFor: skillsEnabledFor,
+    store: () => platformStores()?.deals ?? null,
+    timeZoneOf: async (userId) => (await calendarOf(userId)).timeZone,
+    link: (path) => siteLink(siteUrl(), path),
+  });
   const nudges: Nudges = new Nudges({
+    weekly: (userId) => salesSummary.weekly(userId),
     enabledFor: skillsEnabledFor,
     deals: () => platformStores()?.deals ?? null,
     nudges: () => platformStores()?.nudges ?? null,
@@ -1832,6 +1840,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       files: () => fileCommands,
       debts: () => debtCommands,
       reviews: () => visitReviews,
+      sales: () => salesSummary,
       nudges: () => nudges,
       speech: createSpeech({ usage: activeUsageStore }),
       saveBooking: async (userId, agentId, body) =>
@@ -1878,6 +1887,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       store: () => platformStores()?.deals ?? null,
       solutions: () => platformStores()?.builder ?? null,
       crm: new CrmSetup(dealCrm),
+      totals: salesSummary,
     }),
   );
   router.use(

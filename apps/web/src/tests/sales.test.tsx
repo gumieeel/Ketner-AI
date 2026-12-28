@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuth } from '@/features/auth/auth-store';
-import type { Board, CrmView, Deal } from '@/features/deals/api';
+import type { Board, CrmView, Deal, SalesTotals } from '@/features/deals/api';
 import { setSiteFeatures } from '@/lib/features';
 import { dayName, money, readAmount, today } from '@/pages/sales/format';
 import { renderRoute, resetAuth, resetPreferences } from './test-utils';
@@ -36,9 +36,16 @@ const STAGES = [
 const every = (id: string) => ({ new: id, talking: id, offered: id, agreed: id });
 
 function stubServer(
-  options: { closed?: boolean; board?: Partial<Board>; refuse?: string; crm?: CrmView } = {},
+  options: {
+    closed?: boolean;
+    board?: Partial<Board>;
+    refuse?: string;
+    crm?: CrmView;
+    totals?: Partial<SalesTotals>;
+  } = {},
 ) {
   const calls: Array<{ key: string; body: unknown }> = [];
+  const periods: string[] = [];
   const board: Board = {
     enabled: true,
     digest: true,
@@ -54,6 +61,7 @@ function stubServer(
     const key = `${(init.method ?? 'GET').toUpperCase()} ${path}`;
     const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
     calls.push({ key, body });
+    if (path === '/deals/totals') periods.push(String(input).split('period=')[1]!);
     if (options.closed && path.startsWith('/deals')) {
       return json(503, { error: { code: 'feature_unavailable', message: 'Закрыто.' } });
     }
@@ -63,6 +71,26 @@ function stubServer(
     switch (key) {
       case 'GET /deals':
         return json(200, board);
+      case 'GET /deals/totals':
+        return json(200, {
+          from: '2027-01-07',
+          to: '2027-01-13',
+          today: '2027-01-13',
+          leads: 24,
+          offered: 15,
+          agreed: 9,
+          won: 7,
+          percent: 29,
+          paid: {
+            count: 8,
+            unpriced: 1,
+            sums: [{ currency: 'KZT', amount: 612_000, average: 87_400 }],
+          },
+          sources: [{ source: 'telegram', count: 24 }],
+          lost: { after: 'offered', count: 6, of: 15, reason: { code: 'price', count: 4 } },
+          before: { leads: 0, paid: { count: 0, unpriced: 0, sums: [] } },
+          ...options.totals,
+        });
       case 'GET /winback':
         return json(200, { enabled: false, days: 45, pairs: [] });
       case 'PUT /winback':
@@ -110,7 +138,11 @@ function stubServer(
         return json(404, { error: { code: 'not_found', message: key } });
     }
   });
-  return { calls, bodyOf: (key: string) => calls.filter((call) => call.key === key).at(-1)?.body };
+  return {
+    calls,
+    periods,
+    bodyOf: (key: string) => calls.filter((call) => call.key === key).at(-1)?.body,
+  };
 }
 
 const button = (name: string | RegExp) => screen.findByRole('button', { name });
@@ -153,6 +185,29 @@ describe('Продажи', () => {
     expect(await button('Включить')).toBeInTheDocument();
   });
 
+  it('итоги: числа, где теряем, другой период', async () => {
+    const { periods } = stubServer();
+    renderRoute('/sales');
+    const card = await column('Итоги продаж');
+    expect(await within(card).findByText('29%')).toBeInTheDocument();
+    expect(within(card).getByText(/средний чек 87.400/)).toBeInTheDocument();
+    expect(
+      within(card).getByText('Где теряем: после цены — 6 из 15. Чаще всего: «Дорого» (4).'),
+    ).toBeInTheDocument();
+    fireEvent.change(within(card).getByRole('combobox', { name: 'Период' }), {
+      target: { value: 'last_month' },
+    });
+    await waitFor(() => expect(periods.at(-1)).toBe('last_month'));
+  });
+
+  it('итоги: мало заявок — без процентов', async () => {
+    stubServer({ totals: { leads: 3, percent: null, lost: null } });
+    renderRoute('/sales');
+    const card = await column('Итоги продаж');
+    expect(await within(card).findByText(/считаем от 10 заявок/)).toBeInTheDocument();
+    expect(card).not.toHaveTextContent('%');
+  });
+
   it('утренний список выключается одной галочкой', async () => {
     const { bodyOf } = stubServer();
     renderRoute('/sales');
@@ -193,7 +248,9 @@ describe('Продажи', () => {
     await waitFor(() =>
       expect(bodyOf('PATCH /deals/dl1')).toEqual({ version: 3, stage: 'agreed' }),
     );
-    await waitFor(() => expect(calls.at(-1)?.key).toBe('GET /deals'));
+    // Итоги перечитываются вслед за доской.
+    const last = () => calls.filter(({ key }) => key !== 'GET /deals/totals').at(-1)?.key;
+    await waitFor(() => expect(last()).toBe('GET /deals'));
     const before = calls.filter(({ key }) => key.startsWith('PATCH')).length;
     fireEvent.drop(await column('Предложили'), drag('dl1'));
     fireEvent.drop(await column('Не купили'), drag('dl1'));

@@ -212,6 +212,7 @@ async function open(t: TestContext) {
     delivery: 'sent',
     answer: 'Здравствуйте, Марат! Остались ли у вас вопросы о ремонте ванной?',
     asked: 0,
+    weekly: '' as '' | 'has' | 'fails',
   };
   const inbox: CommandReply[] = [];
   const sent: string[] = [];
@@ -256,6 +257,10 @@ async function open(t: TestContext) {
         inbox.push(message);
       },
       link: (path) => [{ text: 'Открыть в Ketner', url: `https://example.com${path}` }],
+      weekly: async () => {
+        if (state.weekly === 'fails') throw new Error('база');
+        return state.weekly ? { html: 'Итоги недели', buttons: [] } : null;
+      },
       now: () => clock.now,
     });
   const ledger = new LedgerStore(sql.runner, () => clock.now);
@@ -461,6 +466,36 @@ test('Telegram не принял — следующий обход повтор�
   assert.equal(await h.nudges().sweep(), 5);
   h.clock.now += DAY;
   assert.equal(await h.nudges().sweep(), 2, 'остальные — завтра');
+});
+
+test('итоги прошлой недели — один раз, с первым утренним списком новой', async (t) => {
+  const h = await open(t);
+  if (!h) return;
+  const totals = () => h.inbox.filter(({ html }) => html === 'Итоги недели').length;
+  const lastDigest = (day: string | null) =>
+    h.q(`UPDATE business_profiles SET last_digest_on = $1::date WHERE user_id = 'u-a'`, [day]);
+  h.state.weekly = 'has';
+  await h.chat();
+
+  await h.nudges().sweep();
+  assert.equal(totals(), 0, 'первый в жизни список — без итогов');
+  assert.equal(h.inbox.length, 1);
+  await lastDigest('2027-01-11');
+  await h.nudges().sweep();
+  assert.equal(totals(), 0, 'в понедельник итоги уже были');
+
+  // Понедельник пропущен: выходной или сервер стоял. Итоги — в среду, и второй раз не приходят.
+  await lastDigest('2027-01-08');
+  await h.nudges().sweep();
+  assert.equal(totals(), 1);
+  await h.nudges().sweep();
+  assert.equal(totals(), 1);
+
+  // Сбой итогов утренний список не отменяет.
+  h.state.weekly = 'fails';
+  await h.chat({}, 'tg:9');
+  await lastDigest('2027-01-08');
+  assert.equal(await h.nudges().sweep(), 1);
 });
 
 test('написать нельзя: текст, чтобы скопировать, ссылки и «Написал»', async (t) => {

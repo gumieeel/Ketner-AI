@@ -7,6 +7,7 @@ import { MIGRATIONS } from '../db/migration-list.js';
 import { ScenarioStore } from '../scenarios/store.js';
 import { DealStore } from '../skills/deal-store.js';
 import { moved, newDeal, ownerEdited, type Deal } from '../skills/deals.js';
+import { SalesSummary } from '../skills/sales-totals.js';
 import { openTestSql } from '../testing/sql.js';
 import { DEAL_EDITS_PER_MINUTE, createDealsRouter } from './deals.js';
 
@@ -81,6 +82,13 @@ async function setup(t: TestContext) {
           return { ok: true };
         },
       },
+      totals: new SalesSummary({
+        enabledFor: () => state.enabled,
+        store: () => store,
+        timeZoneOf: async () => 'Asia/Almaty',
+        link: () => [],
+        now: () => NOW,
+      }),
       now: () => NOW,
     }),
   );
@@ -294,4 +302,21 @@ test('CRM: маршрут не путается со сделкой, лишни�
   const saved = await h.call('PUT', '/crm', { enabled: true, pipelineId: 1, stages });
   assert.equal(saved.json.enabled, true);
   assert.deepEqual(h.state.crm, [['u-a', { enabled: true, pipelineId: 1, stages }]]);
+});
+
+test('итоги: свои сделки за период, вход и выключатель', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  await h.store.create(deal());
+  await h.store.create(deal({ id: `dl${'b'.repeat(24)}`, userId: 'u-b' }));
+  const { status, json } = await h.call('GET', '/totals');
+  assert.equal(status, 200);
+  assert.deepEqual([json.from, json.to, json.leads], ['2027-01-07', '2027-01-13', 1]);
+  assert.equal((await h.call('GET', '/totals?period=last_month')).json.leads, 0);
+  for (const period of ['', 'вечность', '2027-02', 'week&period=month']) {
+    assert.equal((await h.call('GET', `/totals?period=${period}`)).status, 400, period);
+  }
+  assert.equal((await h.call('GET', '/totals', undefined, null)).status, 401);
+  h.state.enabled = false;
+  assert.equal((await h.call('GET', '/totals')).status, 503);
 });

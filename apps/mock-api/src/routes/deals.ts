@@ -4,6 +4,7 @@
  *   GET   /api/deals              — настройки, сделки доски и суммы по этапам
  *   PUT   /api/deals/settings     — включить или выключить, утренний список, валюта
  *   POST  /api/deals              — своя сделка
+ *   GET   /api/deals/totals       — итоги за период: `?period=week`
  *   GET   /api/deals/crm          — подключена ли CRM и уходят ли туда сделки
  *   GET   /api/deals/crm/stages   — воронки CRM и соответствие этапов
  *   PUT   /api/deals/crm          — включить, выключить, этапы
@@ -38,7 +39,9 @@ import {
   ownerEdited,
   type Deal,
 } from '../skills/deals.js';
+import { readPeriod } from '../skills/ledger.js';
 import { CURRENCIES } from '../skills/money.js';
+import type { SalesSummary } from '../skills/sales-totals.js';
 
 export const DEAL_EDITS_PER_MINUTE = 60;
 /** Больше не бывает и в тенге. */
@@ -50,6 +53,8 @@ export interface DealsRouterDeps {
   solutions: () => Pick<BuilderStore, 'getSolution'> | null;
   /** Передача сделок в amoCRM или Bitrix24 (skills/crm-setup.ts). */
   crm?: Pick<CrmSetup, 'view' | 'stages' | 'save'>;
+  /** Итоги продаж (skills/sales-totals.ts). */
+  totals?: Pick<SalesSummary, 'view'>;
   now?: () => number;
 }
 
@@ -214,6 +219,20 @@ export function createDealsRouter(deps: DealsRouterDeps): Router {
       response.json(await board(userId, store));
     }),
   );
+
+  const { totals } = deps;
+  if (totals) {
+    router.get(
+      `${base}/totals`,
+      on(async (userId, _store, request, response) => {
+        const period = readPeriod(request.query.period ?? 'week');
+        const found = period && (await totals.view(userId, period));
+        if (!found) return invalid(response);
+        const { today, range } = found;
+        response.json({ today, from: range.from, to: range.to, ...found.totals });
+      }),
+    );
+  }
 
   const refused = (response: Response, code: string) => {
     const [status, message] = CRM_REFUSALS[code] ?? [502, 'CRM не ответила. Попробуйте позже.'];
