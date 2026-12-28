@@ -123,10 +123,14 @@ test('добавить и убрать', async (t) => {
   assert.match(text(added), /Новая сделка: Марат — ремонт ванной, 450 000 ₸/);
   const { deals } = await h.store.board('u-a');
   assert.deepEqual([deals.length, deals[0]!.source, deals[0]!.stageBy], [1, 'manual', 'owner']);
-  assert.match((await h.press(added, 0, 'u-b'))!.html, /выключены/);
+  assert.deepEqual(added!.buttons[0]![0], {
+    text: '📄 Сделать КП',
+    callback_data: `cm:o:d:${deals[0]!.id}`,
+  });
+  assert.match((await h.press(added, 1, 'u-b'))!.html, /выключены/);
   await h.store.saveSettings('u-b', { enabled: true });
-  assert.match((await h.press(added, 0, 'u-b'))!.html, /уже нет/, 'чужую сделку не трогаем');
-  assert.equal((await h.press(added))!.html, 'Убрал.');
+  assert.match((await h.press(added, 1, 'u-b'))!.html, /уже нет/, 'чужую сделку не трогаем');
+  assert.equal((await h.press(added, 1))!.html, 'Убрал.');
   assert.equal((await h.store.board('u-a')).deals.length, 0);
 });
 

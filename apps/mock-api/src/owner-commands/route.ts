@@ -7,12 +7,15 @@
 import type { AIGateway } from '../ai/gateway.js';
 import type { TaskCaller } from '../discovery/run-task.js';
 import { aboutMoney, parseLedger, type LedgerCommand } from '../skills/ledger-parse.js';
+import { asksOffer } from '../skills/offers.js';
 import { parseSkill, type SkillCommand } from '../skills/skill-parse.js';
 import { parseCommand, type CommandContext, type OwnerCommand } from './parse.js';
 
 export type RoutedCommand =
   | { by: 'ledger'; command: LedgerCommand }
   | { by: 'deals'; command: SkillCommand }
+  /** Просьбу сделать КП разбирает сам автор КП. */
+  | { by: 'offer'; words: string }
   | { by: 'owner'; command: OwnerCommand };
 
 /** `code` — общий разбор не удался; сбой умения — только причина в `failed`. */
@@ -29,10 +32,16 @@ export async function routeCommand(input: {
   /** Сегодня по часам владельца — если «Деньги» открыты. */
   ledger: string | null;
   deals: boolean;
+  /** Открыты ли КП. */
+  offers?: boolean;
 }): Promise<RouteResult> {
-  const { context, ledger, deals, ...asked } = input;
+  const { context, ledger, deals, offers, ...asked } = input;
   const failed: string[] = [];
   let costUsd = 0;
+  // «Сделай КП Марату: 3 окна по 45 000» — не запись о деньгах.
+  if (offers && asksOffer(input.message)) {
+    return { ok: true, by: 'offer', words: input.message, costUsd, failed };
+  }
   if (ledger && aboutMoney(input.message)) {
     const money = await parseLedger({ ...asked, taskId: `${input.taskId}-money`, today: ledger });
     costUsd += money.costUsd;

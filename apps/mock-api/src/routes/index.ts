@@ -157,6 +157,8 @@ import { CrmSync } from '../skills/crm-sync.js';
 import { DealSync, startSkillsSweep } from '../skills/deal-sync.js';
 import { isToolConfig } from '../builder/types.js';
 import { LedgerCommands } from '../skills/ledger-commands.js';
+import { businessFacts } from '../skills/business-facts.js';
+import { OfferCommands } from '../skills/offer-commands.js';
 import { PaperCommands } from '../skills/paper-commands.js';
 import { PaperReminders } from '../skills/paper-reminders.js';
 import { dayOf } from '../skills/ledger.js';
@@ -1609,6 +1611,19 @@ export function createApiRouter(deps: ApiDeps): Router {
     ...(deps.googleFetch ? { fetchImpl: deps.googleFetch } : {}),
     timeZoneOf: zoneOf,
   });
+  // КП (docs/SKILLS_V4.md, 4.2): цены — из услуг записи, таблицы цен и знаний агента.
+  const offerCommands = new OfferCommands({
+    enabledFor: skillsEnabledFor,
+    store: () => platformStores()?.outgoing ?? null,
+    deals: () => platformStores()?.deals ?? null,
+    factsOf: businessFacts({
+      builder: () => platformStores()?.builder ?? null,
+      facts: () => platformStores()?.facts ?? null,
+      catalog: () => builderRuntime.worker()?.catalog ?? null,
+    }),
+    gateway: builderRuntime.gateway,
+    callerOf: builderRuntime.caller,
+  });
   const paperCommands = new PaperCommands({
     enabledFor: skillsEnabledFor,
     store: () => platformStores()?.papers ?? null,
@@ -1752,6 +1767,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       deals: () => dealCommands,
       ledger: () => ledgerCommands,
       papers: () => paperCommands,
+      offers: () => offerCommands,
       nudges: () => nudges,
       speech: createSpeech({ usage: activeUsageStore }),
       saveBooking: async (userId, agentId, body) =>

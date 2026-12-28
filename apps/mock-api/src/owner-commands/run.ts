@@ -26,6 +26,7 @@ import { dayOf, entryLine } from '../skills/ledger.js';
 import type { LedgerCommands } from '../skills/ledger-commands.js';
 import { moneyText } from '../skills/money.js';
 import type { Nudges } from '../skills/nudges.js';
+import type { OfferCommands } from '../skills/offer-commands.js';
 import type { PaperCommands } from '../skills/paper-commands.js';
 import type { SkillCommand } from '../skills/skill-parse.js';
 import { PERIODS, type OwnerCommand, type Period } from './parse.js';
@@ -33,6 +34,7 @@ import { routeCommand, type RoutedCommand } from './route.js';
 import type { NoShowMessages } from './no-shows.js';
 import type { VisitMarks } from './visits.js';
 import { planChange, type SettingsChange } from './settings.js';
+import { Waiting } from './waiting.js';
 
 export const COMMAND_PREFIX = 'cm:';
 export const COMMANDS_PER_DAY = 100;
@@ -42,8 +44,6 @@ export const COMMAND_TIME_ZONE = 'Europe/Moscow';
 const LINES = 10;
 const CHOICES = 6;
 const ROWS = 200;
-const PENDING_MS = 60 * 60_000;
-const PENDING_MAX = 1_000;
 
 interface PendingChange {
   userId: string;
@@ -60,36 +60,9 @@ interface Understood {
 interface PendingVoice {
   userId: string;
   /** Только деньги и сделки: у остального свои кнопки. */
-  found: Exclude<RoutedCommand, { by: 'owner' }>;
+  found: Extract<RoutedCommand, { by: 'ledger' | 'deals' }>;
   /** Номер сообщения: двойное нажатие не запишет деньги дважды. */
   key: string;
-}
-
-/** Ждёт кнопки час. Сервер один; после перезапуска владелец скажет ещё раз. */
-class Waiting<T extends { userId: string }> {
-  private readonly items = new Map<string, T & { until: number }>();
-  constructor(private readonly now: () => number) {}
-
-  keep(item: T): string {
-    const now = this.now();
-    for (const [token, { until }] of this.items) if (until <= now) this.items.delete(token);
-    // Больше — только при наплыве: самые старые уходят первыми.
-    for (const token of this.items.keys()) {
-      if (this.items.size < PENDING_MAX) break;
-      this.items.delete(token);
-    }
-    const token = randomUUID();
-    this.items.set(token, { ...item, until: now + PENDING_MS });
-    return token;
-  }
-
-  /** Отдаёт один раз и только своему. */
-  take(userId: string, token: string): T | null {
-    const item = this.items.get(token);
-    if (!item || item.userId !== userId || item.until <= this.now()) return null;
-    this.items.delete(token);
-    return item;
-  }
 }
 
 export type CommandButton = { text: string } & (
@@ -100,7 +73,7 @@ export interface CommandReply {
   html: string;
   buttons: CommandButton[][];
   /** Документ вместе с сообщением; текст тогда — подпись, до 1024 знаков. */
-  file?: { name: string; content: string };
+  file?: { name: string; content: string | Buffer; type?: string };
   /** Файл, который уже был в этом чате: Telegram пришлёт его снова по номеру. */
   resend?: { fileId: string; photo: boolean };
   /** Ждём текст ответом на это сообщение; номер вопроса вернётся в `asked` вместе с этим id. */
@@ -138,6 +111,8 @@ export interface OwnerCommandsDeps {
   ledger?: () => Pick<LedgerCommands, 'open' | 'run' | 'button' | 'currencyOf'>;
   /** Фото чеков и документов (skills/paper-commands.ts). */
   papers?: () => Pick<PaperCommands, 'open' | 'file' | 'button' | 'asked' | 'answered'>;
+  /** КП (skills/offer-commands.ts). */
+  offers?: () => Pick<OfferCommands, 'open' | 'make' | 'button' | 'asked' | 'answered'>;
   /** Голос в текст (ai/speech.ts). */
   speech?: Speech;
   siteUrl: () => string;
@@ -270,7 +245,7 @@ export class OwnerCommands {
           buttons: [[{ text: '⏸ На паузу', callback_data: `cm:p:${paused.id}` }]],
         });
       }
-    } else {
+    } else if (found.by !== 'offer') {
       const plan = await this.planned(userId, found, agents);
       if (plan) {
         const token = this.heard.keep({ userId, found, key });
@@ -357,6 +332,7 @@ export class OwnerCommands {
       context: { scenarios: saved.map(({ name }) => name), agents: agents.map(({ name }) => name) },
       ledger: this.deps.ledger?.().open(userId) ? this.today(userId, agents) : null,
       deals: this.deps.deals?.().open(userId) ?? false,
+      offers: this.deps.offers?.().open(userId) ?? false,
     });
     for (const code of [...found.failed, ...(found.ok ? [] : [found.code])]) {
       console.warn(`[commands] поручение не разобрано (${code})`);
@@ -383,7 +359,9 @@ export class OwnerCommands {
           )
         : found.by === 'deals'
           ? await this.deal(userId, this.deps.deals!(), found.command)
-          : await this.run(userId, found.command, saved, agents);
+          : found.by === 'offer'
+            ? await this.deps.offers!().make(userId, found.words, key)
+            : await this.run(userId, found.command, saved, agents);
     return reply ?? this.menu(CANNOT, userId);
   }
 
@@ -392,16 +370,19 @@ export class OwnerCommands {
     // Номера у предложений и документов разные: чужой вопрос никто не примет за свой.
     await this.deps.nudges?.().asked(userId, ask, messageId);
     await this.deps.papers?.().asked(userId, ask, messageId);
+    await this.deps.offers?.().asked(userId, ask, messageId);
   }
 
   /** Ответ владельца на сообщение бота; `null` — оно ни о чём не спрашивало. */
   async answered(userId: string, messageId: number, text: string): Promise<CommandReply | null> {
     const edited = await this.deps.nudges?.().edited(userId, messageId, text);
     if (edited) return edited;
-    const papers = this.deps.papers?.();
-    if (!papers?.open(userId)) return null;
     const today = this.today(userId, await this.agents(userId));
-    return papers.answered(userId, messageId, text, today);
+    return (
+      (await this.deps.papers?.().answered(userId, messageId, text, today)) ??
+      (await this.deps.offers?.().answered(userId, messageId, text, today)) ??
+      null
+    );
   }
 
   /** Читает ли бот документы этого владельца. */
@@ -429,6 +410,10 @@ export class OwnerCommands {
     if (action === 'i') {
       const today = this.today(userId, await this.agents(userId));
       return (await this.deps.papers?.().button(userId, [value, ...rest], today)) ?? null;
+    }
+    if (action === 'o') {
+      const today = this.today(userId, await this.agents(userId));
+      return (await this.deps.offers?.().button(userId, [value, ...rest], today)) ?? null;
     }
     if (action === 'v') return this.confirmed(userId, value, rest[0] ?? '');
     if (action === 'g') {
@@ -514,11 +499,13 @@ export class OwnerCommands {
   private menu(lead: string, userId?: string): CommandReply {
     const deals = userId !== undefined && this.deps.deals?.().open(userId);
     const ledger = userId !== undefined && this.deps.ledger?.().open(userId);
+    const offers = userId !== undefined && this.deps.offers?.().open(userId);
     return {
       html: [
         escapeHtml(lead),
         '• «Сколько заявок сегодня?»\n• «Кто записан на завтра?»\n• «Что ждёт меня?»\n• «Выключи заявки с сайта»\n• «Напиши всем, кто не пришёл»\n• «Запомни: парковка бесплатная»' +
           (deals ? '\n• «Покажи сделки»\n• «Сделка Марата: договорились»' : '') +
+          (offers ? '\n• «Сделай КП для Марата»' : '') +
           (ledger ? '\n• «Потратил 15 000 на материалы»\n• «Сколько заработали за неделю?»' : ''),
       ].join('\n\n'),
       buttons: [

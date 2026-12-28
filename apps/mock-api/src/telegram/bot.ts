@@ -1762,7 +1762,8 @@ export class TelegramBotService implements TelegramPaymentsPort {
     form.set('caption', html);
     form.set('parse_mode', 'HTML');
     if (buttons.length > 0) form.set('reply_markup', JSON.stringify({ inline_keyboard: buttons }));
-    form.set('document', new Blob([file.content], { type: 'text/csv' }), file.name);
+    const content = typeof file.content === 'string' ? file.content : new Uint8Array(file.content);
+    form.set('document', new Blob([content], { type: file.type ?? 'text/csv' }), file.name);
     const sent = await this.callApi<{ message_id?: unknown }>('sendDocument', form);
     return sent === null ? null : Number(sent.message_id ?? 0);
   }
