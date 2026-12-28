@@ -6,7 +6,7 @@ import { AccountErasure, eraseAccount } from '../platform/account-erasure.js';
 import { openTestSql } from '../testing/sql.js';
 import { registerSkillsErasure } from './erasure.js';
 
-test('удаление аккаунта стирает сделки и настройки бизнеса, чужие целы; до миграции удалять нечего', async (t) => {
+test('удаление аккаунта стирает сделки, деньги, документы и настройки, чужие целы; до миграции удалять нечего', async (t) => {
   const sql = await openTestSql();
   if (!sql) {
     t.skip('нет PGlite и TEST_DATABASE_URL');
@@ -24,15 +24,26 @@ test('удаление аккаунта стирает сделки и наст�
        VALUES ($1, $2, 'manual', 'Стрижка', 'Клиент', 'new', 'owner')`,
       [`dl${letter.repeat(24)}`, `u-${letter}`],
     );
+    await sql.runner.query(
+      `INSERT INTO incoming_documents (id, user_id, kind, status, source, file_hash, deal_id)
+       VALUES ($1, $2, 'receipt', 'saved', 'telegram', $3, $4)`,
+      [`bd${letter.repeat(24)}`, `u-${letter}`, letter.repeat(64), `dl${letter.repeat(24)}`],
+    );
+    await sql.runner.query(
+      `INSERT INTO ledger_entries (id, user_id, kind, amount, currency, category, occurred_on,
+         source, deal_id, document_id)
+       VALUES ($1, $2, 'expense', 100, 'KZT', 'materials', '2027-01-13', 'document', $3, $4)`,
+      [`le${letter.repeat(24)}`, `u-${letter}`, `dl${letter.repeat(24)}`, `bd${letter.repeat(24)}`],
+    );
     await sql.runner.query(`INSERT INTO business_profiles (user_id) VALUES ($1)`, [`u-${letter}`]);
   }
   const report = await eraseAccount('u-a', registry);
   assert.equal(report.complete, true);
   assert.deepEqual(
     report.steps[0]?.items.map((item) => item.count),
-    [1, 1],
+    [1, 1, 1, 1],
   );
-  for (const table of ['deals', 'business_profiles']) {
+  for (const table of ['ledger_entries', 'incoming_documents', 'deals', 'business_profiles']) {
     const rows: Array<{ user_id: string }> = await sql.runner.query(`SELECT user_id FROM ${table}`);
     assert.deepEqual(
       rows.map((row) => row.user_id),
