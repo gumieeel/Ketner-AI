@@ -125,6 +125,7 @@ import { createVisits, type Visits } from '../booking-systems/visits.js';
 import { bookingSystemsEnabledFor } from '../booking-systems/switch.js';
 import { createBookingSystemsRouter } from './booking-systems.js';
 import { createDealsRouter } from './deals.js';
+import { createLedgerRouter } from './ledger.js';
 import { createScenariosRouter } from './scenarios.js';
 import { ScenarioConversations } from '../scenarios/conversations.js';
 import { readWorkerSettings } from '../builder/worker/settings.js';
@@ -152,6 +153,8 @@ import { CrmSetup } from '../skills/crm-setup.js';
 import { CrmSync } from '../skills/crm-sync.js';
 import { DealSync, startSkillsSweep } from '../skills/deal-sync.js';
 import { isToolConfig } from '../builder/types.js';
+import { LedgerCommands } from '../skills/ledger-commands.js';
+import { dayOf } from '../skills/ledger.js';
 import { DealCommands } from '../skills/deal-commands.js';
 import { DealReading } from '../skills/deal-reading.js';
 import { Nudges, businessCalendar } from '../skills/nudges.js';
@@ -1544,6 +1547,10 @@ export function createApiRouter(deps: ApiDeps): Router {
     timeZoneOf: async (userId, agentId) =>
       bookingTimeZone(await platformStores()?.builder.getSolution(userId, agentId)),
   });
+  const calendarOf = async (userId: string) => {
+    const agents = (await platformStores()?.builder.listSolutions(userId)) ?? [];
+    return businessCalendar(agents, activeGooglePrefs.timeZoneOf(userId));
+  };
   // «Кому написать сегодня» (docs/SKILLS_V4.md, 2.2): утром — владельцу, клиенту — по кнопке.
   const nudges = new Nudges({
     enabledFor: skillsEnabledFor,
@@ -1559,10 +1566,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       const facts = (await platformStores()?.facts?.active(userId, agentId)) ?? [];
       return { ...agent, rules: facts.map(({ text }) => text) };
     },
-    calendarOf: async (userId) => {
-      const agents = (await platformStores()?.builder.listSolutions(userId)) ?? [];
-      return businessCalendar(agents, activeGooglePrefs.timeZoneOf(userId));
-    },
+    calendarOf,
     customers: notifyCustomer,
     allowed: scenarioAllowed,
     canNotify: (userId) => (deps.botService ?? telegramBotService).canNotifyUser(userId),
@@ -1686,6 +1690,12 @@ export function createApiRouter(deps: ApiDeps): Router {
     store: () => platformStores()?.deals ?? null,
     link: (path) => siteLink(siteUrl(), path),
   });
+  const ledgerCommands = new LedgerCommands({
+    enabledFor: skillsEnabledFor,
+    store: () => platformStores()?.ledger ?? null,
+    deals: () => platformStores()?.deals ?? null,
+    link: (path) => siteLink(siteUrl(), path),
+  });
   // Поручения владельца в боте Ketner (docs/CORE_V3.md, раздел 5).
   (deps.botService ?? telegramBotService).attachOwnerCommands(
     new OwnerCommands({
@@ -1705,6 +1715,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       visits: () => marks,
       noShows: () => noShows,
       deals: () => dealCommands,
+      ledger: () => ledgerCommands,
       nudges: () => nudges,
       saveBooking: async (userId, agentId, body) =>
         (await builderRuntime.worker()?.save(userId, agentId, body, 'ru')) ?? {
@@ -1741,6 +1752,14 @@ export function createApiRouter(deps: ApiDeps): Router {
       store: () => platformStores()?.deals ?? null,
       solutions: () => platformStores()?.builder ?? null,
       crm: new CrmSetup(dealCrm),
+    }),
+  );
+  router.use(
+    createLedgerRouter({
+      enabledFor: skillsEnabledFor,
+      store: () => platformStores()?.ledger ?? null,
+      deals: () => platformStores()?.deals ?? null,
+      today: async (userId) => dayOf(Date.now(), (await calendarOf(userId)).timeZone),
     }),
   );
   router.use(

@@ -1581,7 +1581,13 @@ export class TelegramBotService implements TelegramPaymentsPort {
         question === undefined
           ? null
           : await this.ownerCommands!.answered?.(commander.id, question, text);
-      const reply = answer ?? (await this.ownerCommands!.text(commander.id, text));
+      const reply =
+        answer ??
+        (await this.ownerCommands!.text(
+          commander.id,
+          text,
+          msg.message_id ? `tg:${chatId}:${msg.message_id}` : null,
+        ));
       if (reply) {
         await this.sendCommandReply(chatId, reply);
         return { handled: true, action: 'command' };

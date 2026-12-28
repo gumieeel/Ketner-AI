@@ -1888,7 +1888,7 @@ test('поручения: только свои слова привязанно�
   const h = await harness();
   t.after(() => h.server.close());
   const { buyer } = await h.linkedBuyer(7983);
-  const seen: string[][] = [];
+  const seen: unknown[][] = [];
   const state = { open: true };
   const reply = { html: 'Готово', buttons: [[{ text: 'Вернуть', callback_data: 'cm:e:1' }]] };
   h.bot.attachOwnerCommands({
@@ -1903,7 +1903,7 @@ test('поручения: только свои слова привязанно�
   });
   const last = () => String(h.bot.last('sendMessage')!.body.text);
   await h.message(7983, 'Выключи заявки с сайта');
-  assert.deepEqual(seen, [[buyer.user.id, 'Выключи заявки с сайта']]);
+  assert.deepEqual(seen, [[buyer.user.id, 'Выключи заявки с сайта', 'tg:7983:1']]);
   assert.equal(last(), 'Готово');
   assert.match(JSON.stringify(h.bot.last('sendMessage')!.body.reply_markup), /cm:e:1/);
 

@@ -95,6 +95,8 @@ async function setup(t: test.TestContext) {
     saved: [] as Array<{ agentId: string; body: WorkerSettingsBody }>,
     saveFails: false,
     dealsOpen: false,
+    ledgerOpen: false,
+    ledger: [] as unknown[][],
     /** Ответ на каждый второй вызов: разбор умений после «не понял». */
     second: '',
     calls: 0,
@@ -158,6 +160,14 @@ async function setup(t: test.TestContext) {
         return { html: `список: ${note}`, buttons: [] };
       },
       send: async (_userId, token) => ({ html: `отправка ${token}`, buttons: [] }),
+    }),
+    ledger: () => ({
+      open: () => state.ledgerOpen,
+      run: async (...args) => {
+        state.ledger.push(args);
+        return { html: 'записал', buttons: [] };
+      },
+      button: async (_userId, parts, today) => ({ html: [...parts, today].join('|'), buttons: [] }),
     }),
     saveBooking: async (_userId, agentId, body) => {
       state.saved.push({ agentId, body });
@@ -440,6 +450,41 @@ test('сделки: спрашиваем второй раз, только ес�
   await say({ do: 'waiting' });
   assert.equal(state.calls, 1, 'поняли сразу — второго вызова нет');
   assert.equal((await commands.button('u-a', 'cm:d:won:dl1:500'))!.html, 'won|dl1|500');
+});
+
+test('деньги: фразу с числом сначала читает их разбор, остальные — как раньше', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  const { commands, state } = env;
+  const spent = {
+    do: 'entries',
+    entries: [{ kind: 'expense', amount: 2300, category: 'transport', date: null }],
+  };
+  state.reply = JSON.stringify(spent);
+  assert.notEqual((await commands.text('u-a', 'такси 2300', 'tg:1:5'))!.html, 'записал');
+  state.ledgerOpen = true;
+  state.calls = 0;
+  assert.equal((await commands.text('u-a', 'такси 2300', 'tg:1:5'))!.html, 'записал');
+  assert.equal(state.calls, 1);
+  const [userId, command, today, key] = state.ledger[0]!;
+  assert.deepEqual([userId, key], ['u-a', 'tg:1:5']);
+  assert.match(String(today), /^\d{4}-\d\d-\d\d$/);
+  assert.equal(
+    (command as { entries: Array<{ occurredOn: string }> }).entries[0]!.occurredOn,
+    today,
+  );
+  // Не о деньгах: разбор денег не спрашиваем, а его «не понял» — не ответ.
+  state.reply = JSON.stringify({ do: 'waiting' });
+  state.calls = 0;
+  await commands.text('u-a', 'Что ждёт меня?');
+  assert.equal(state.calls, 1);
+  state.reply = JSON.stringify({ do: 'unknown' });
+  assert.match(
+    (await commands.text('u-a', 'что-то на 500'))!.html,
+    /пока не умею[\s\S]+Потратил 15 000/,
+  );
+  assert.equal(state.ledger.length, 1);
+  assert.equal((await commands.button('u-a', 'cm:k:x:le1'))!.html, `x|le1|${String(today)}`);
 });
 
 test('модель ответила мусором или не поняла — подсказка с кнопками', async (t) => {

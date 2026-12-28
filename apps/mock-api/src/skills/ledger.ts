@@ -4,6 +4,7 @@
  */
 
 import { escapeHtml } from '../builder/lead-notify.js';
+import { wallTime } from '../builder/worker/time.js';
 import { dealText } from './deals.js';
 import { moneyText } from './money.js';
 
@@ -68,6 +69,11 @@ export interface LedgerEntry {
 }
 
 const DAY = 86_400_000;
+/** День по часам владельца. */
+export function dayOf(ms: number, timeZone: string): string {
+  const { year, month, day } = wallTime(ms, timeZone);
+  return iso(new Date(Date.UTC(year, month - 1, day)));
+}
 const utc = (day: string) => new Date(`${day}T00:00:00Z`);
 const iso = (date: Date) => date.toISOString().slice(0, 10);
 export const shiftDay = (day: string, days: number) =>

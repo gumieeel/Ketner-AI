@@ -131,14 +131,20 @@ export class LedgerStore {
   }
 
   /** Новые сверху, вместе с отменёнными. */
-  async list(userId: string, { from, to }: DayRange, limit = LEDGER_LIST): Promise<LedgerEntry[]> {
+  async list(
+    userId: string,
+    { from, to }: DayRange,
+    limit = LEDGER_LIST,
+  ): Promise<Array<LedgerEntry & { deal: string | null }>> {
     const rows = await this.sql.query<Row>(
-      `SELECT ${COLUMNS} FROM ledger_entries
+      `SELECT ${COLUMNS}, (SELECT concat_ws(' — ', d.customer_name, d.title) FROM deals d
+                WHERE d.id = ledger_entries.deal_id AND d.user_id = $1) AS deal
+         FROM ledger_entries
         WHERE user_id = $1 AND occurred_on BETWEEN $2::date AND $3::date
         ORDER BY ledger_entries.occurred_on DESC, ledger_entries.created_at DESC, id LIMIT $4`,
       [userId, from, to, limit],
     );
-    return rows.map(toEntry);
+    return rows.map((row) => ({ ...toEntry(row), deal: text(row.deal) }));
   }
 
   async sums(userId: string, { from, to }: DayRange): Promise<CategorySum[]> {

@@ -64,8 +64,8 @@ export function ledgerSystemPrompt(): string {
   return `The owner of a small business writes to their assistant bot in Telegram, in Russian, Kazakh or English. The bot keeps a simple record of money the business received and spent. Turn the message into ONE command. You never answer and never do anything yourself.
 
 COMMANDS ("do"):
-- "entries" — the owner reports money that was ALREADY received or spent ("потратил 15 000 на материалы", "оплатили заказ Иванова 40 000", "вчера такси 2300 и обед 4000"). One item in "entries" for each sum, up to ${ENTRIES_MAX}.
-- "totals" — the owner asks how much was earned or spent, or to show income, expenses or profit. "period"; "kind" is "income" or "expense" if they ask about only one of them, otherwise null; "category" if they ask about one category, otherwise null.
+- "entries" — the owner reports money that was ALREADY received or spent ("потратил 15 000 на материалы", "оплатили заказ Иванова 40 000", "вчера такси 2300 и обед 4000"). A bare note of what and how much ("интернет 12 500", "подписка $10") is an expense. One item in "entries" for each sum, up to ${ENTRIES_MAX}.
+- "totals" — the owner asks how much was earned or spent, or to show income, expenses or profit. "period"; "kind" is "income" or "expense" if they ask only what came in or only what was spent, otherwise null ("сколько заработали" and "какая прибыль" are null); "category" if they ask about one category, otherwise null.
 - "tax" — a question about taxes: how much to pay, how to count or reduce them, what to file.
 - "unknown" — everything else: a price of a service or a product, a plan or a promise to pay later, a debt, a deal or a quote without a payment, an invoice to issue, a message to a customer, a payment without a sum, small talk, or you are not sure.
 
@@ -113,6 +113,13 @@ const rawSchema = z.object({
 const DAY_WORDS =
   /вчера|позавчера|сегодня|утром|назад|понедельник|вторник|сред[ауы]|четверг|пятниц|суббот|воскресень|числа|январ|феврал|март|апрел|ма[йя](?!\p{L})|июн|июл|август|сентябр|октябр|ноябр|декабр|yesterday|today|ago|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|april|june|july|august|september|october|november|december|кеше|бүгін|күні|сәрсенбі|дүйсенбі|сейсенбі|бейсенбі|жұма|сенбі|қаңтар|\d{1,2}[./-]\d{1,2}/iu;
 
+/** Нынешний и прошлый месяц — одним словом, как бы их ни назвала модель. */
+function plainPeriod(period: string, today: string): LedgerPeriod {
+  if (period === today.slice(0, 7)) return 'month';
+  const before = shiftDay(`${today.slice(0, 7)}-01`, -1).slice(0, 7);
+  return (period === before ? 'last_month' : period) as LedgerPeriod;
+}
+
 const digitsOf = (value: string) => value.match(/\d+/gu) ?? [];
 
 export const ledgerSchema = (message: string, today: string) =>
@@ -124,7 +131,7 @@ export const ledgerSchema = (message: string, today: string) =>
     if (raw.do === 'totals') {
       return {
         do: 'totals',
-        period: (raw.period ?? 'month') as LedgerPeriod,
+        period: plainPeriod(raw.period ?? 'month', today),
         kind: raw.category ? kindOf(raw.category) : raw.kind,
         category: raw.category,
       };
@@ -210,6 +217,6 @@ export async function parseLedger(input: {
 
 const MONEY_WORDS =
   /потра[тч]|трат[аы]|расход|доход|приход|прибыл|выручк|заработ|оплат|заплат|купил|закуп|ушл[ои]|получил|налог|аренд|зарплат|касс|spen[dt]|paid|earn|income|expense|profit|revenue|tax|жұмса|төле|табыс|шығын|сатып|салық/iu;
-/** О деньгах ли фраза: какой разбор спросить первым. Ошибиться не страшно — спросим и второй. */
+/** О деньгах ли фраза: их разбор спрашиваем первым. Ошибиться не страшно — спросим и общий. */
 export const aboutMoney = (message: string): boolean =>
-  !/сделк/iu.test(message) && (MONEY_WORDS.test(message) || /\d/u.test(message));
+  !/сделк|запомни|remember/iu.test(message) && (MONEY_WORDS.test(message) || /\d/u.test(message));

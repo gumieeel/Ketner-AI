@@ -235,9 +235,7 @@ export class LedgerCommands {
     const category = CATEGORIES.find((item) => item === value);
     if (what === 'c' && category) {
       const next = await store.edit(userId, id, { category, kind: kindOf(category) });
-      return next
-        ? { html: `✅ ${entryLine(next, today)}`, buttons: this.own(next) }
-        : OUTDATED;
+      return next ? { html: `✅ ${entryLine(next, today)}`, buttons: this.own(next) } : OUTDATED;
     }
     if (what === 't') {
       const deal = await this.deps.deals()?.get(userId, value);

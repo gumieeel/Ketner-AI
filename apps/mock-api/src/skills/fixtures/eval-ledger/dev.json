@@ -1,0 +1,485 @@
+[
+  {
+    "id": "materials",
+    "message": "потратил 15 000 на материалы",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 15000,
+          "category": "materials",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "order-paid",
+    "message": "оплатили заказ Иванова 40 000",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "income",
+          "amount": 40000,
+          "category": "sales",
+          "on": "2027-01-13",
+          "customer": "Иванов"
+        }
+      ]
+    }
+  },
+  {
+    "id": "two-yesterday",
+    "message": "вчера такси 2300 и обед 4000",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 2300,
+          "category": "transport",
+          "on": "2027-01-12"
+        },
+        {
+          "kind": "expense",
+          "amount": 4000,
+          "category": "other",
+          "on": "2027-01-12"
+        }
+      ]
+    }
+  },
+  {
+    "id": "thousand-word",
+    "message": "15 тысяч ушло на рекламу в инстаграме",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 15000,
+          "category": "ads",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "k-suffix",
+    "message": "Закупил шампуни на перепродажу 85к",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 85000,
+          "category": "goods",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "rent",
+    "message": "Заплатил аренду за январь 250 000 тенге",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 250000,
+          "category": "rent",
+          "on": "2027-01-13",
+          "currency": "KZT"
+        }
+      ]
+    }
+  },
+  {
+    "id": "salary",
+    "message": "Выдала Асель аванс 60000",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 60000,
+          "category": "salary",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "internet",
+    "message": "интернет и телефон 12 500",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 12500,
+          "category": "services",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "fine",
+    "message": "Штраф от налоговой 18 450 заплатили сегодня",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 18450,
+          "category": "taxes",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "came-from",
+    "message": "Пришло от Марата 120 000 за ванную",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "income",
+          "amount": 120000,
+          "category": "sales",
+          "on": "2027-01-13",
+          "customer": "Марат"
+        }
+      ]
+    }
+  },
+  {
+    "id": "paid-owner",
+    "message": "Заплатили мастеру за укладку 35 000",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 35000,
+          "category": "salary",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "paid-customer",
+    "message": "Марат оплатил 45 000",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "income",
+          "amount": 45000,
+          "category": "sales",
+          "on": "2027-01-13",
+          "customer": "Марат"
+        }
+      ]
+    }
+  },
+  {
+    "id": "revenue-day",
+    "message": "Выручка за сегодня 184 500",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "income",
+          "amount": 184500,
+          "category": "sales",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "refund-supplier",
+    "message": "Поставщик вернул 9 000 за брак",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "income",
+          "amount": 9000,
+          "category": "other_income",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "own-money",
+    "message": "Положила в кассу свои 50 000",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "income",
+          "amount": 50000,
+          "category": "other_income",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "weekday",
+    "message": "в понедельник купили краску на 22 300",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 22300,
+          "category": "materials",
+          "on": "2027-01-11"
+        }
+      ]
+    }
+  },
+  {
+    "id": "date-words",
+    "message": "5 января оплатил доставку 3 200",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 3200,
+          "category": "transport",
+          "on": "2027-01-05"
+        }
+      ]
+    }
+  },
+  {
+    "id": "last-year-day",
+    "message": "28 декабря заплатили за рекламу 40000 руб",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 40000,
+          "category": "ads",
+          "on": "2026-12-28",
+          "currency": "RUB"
+        }
+      ]
+    }
+  },
+  {
+    "id": "three",
+    "message": "бензин 8000, мойка 2500 и парковка 500",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 8000,
+          "category": "transport",
+          "on": "2027-01-13"
+        },
+        {
+          "kind": "expense",
+          "amount": 2500,
+          "category": "transport|other",
+          "on": "2027-01-13"
+        },
+        {
+          "kind": "expense",
+          "amount": 500,
+          "category": "transport",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "mixed",
+    "message": "получила 30 000 за маникюр, потратила 4 200 на лаки",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "income",
+          "amount": 30000,
+          "category": "sales",
+          "on": "2027-01-13"
+        },
+        {
+          "kind": "expense",
+          "amount": 4200,
+          "category": "materials",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "dollars",
+    "message": "Подписка на сервис записи $29",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 29,
+          "category": "services",
+          "on": "2027-01-13",
+          "currency": "USD"
+        }
+      ]
+    }
+  },
+  {
+    "id": "kz-spent",
+    "message": "Материалға 15 000 теңге жұмсадым",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 15000,
+          "category": "materials",
+          "on": "2027-01-13",
+          "currency": "KZT"
+        }
+      ]
+    }
+  },
+  {
+    "id": "kz-income",
+    "message": "Бүгін клиент 20000 төледі",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "income",
+          "amount": 20000,
+          "category": "sales",
+          "on": "2027-01-13"
+        }
+      ]
+    }
+  },
+  {
+    "id": "en-spent",
+    "message": "spent 120 on paint yesterday",
+    "expect": {
+      "do": "entries",
+      "entries": [
+        {
+          "kind": "expense",
+          "amount": 120,
+          "category": "materials",
+          "on": "2027-01-12"
+        }
+      ]
+    }
+  },
+  {
+    "id": "week",
+    "message": "сколько заработали за неделю?",
+    "expect": {
+      "do": "totals",
+      "period": "week",
+      "kind": null,
+      "category": null
+    }
+  },
+  {
+    "id": "december",
+    "message": "на что ушли деньги в декабре",
+    "expect": {
+      "do": "totals",
+      "period": "last_month",
+      "kind": "expense",
+      "category": null
+    }
+  },
+  {
+    "id": "month-expense",
+    "message": "покажи расходы за этот месяц",
+    "expect": {
+      "do": "totals",
+      "period": "month",
+      "kind": "expense",
+      "category": null
+    }
+  },
+  {
+    "id": "ads-month",
+    "message": "Сколько потратили на рекламу в прошлом месяце?",
+    "expect": {
+      "do": "totals",
+      "period": "last_month",
+      "kind": "expense",
+      "category": "ads"
+    }
+  },
+  {
+    "id": "profit",
+    "message": "какая прибыль?",
+    "expect": {
+      "do": "totals",
+      "period": "month",
+      "kind": null,
+      "category": null
+    }
+  },
+  {
+    "id": "price",
+    "message": "стрижка теперь стоит 5000",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "deal",
+    "message": "Добавь сделку: Марат, ремонт ванной, 450 000",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "plan",
+    "message": "Завтра надо заплатить аренду 250 000",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "debt",
+    "message": "Марат должен 40 000",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "no-sum",
+    "message": "Марат оплатил",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "tax",
+    "message": "Сколько налогов мне платить с 2 миллионов?",
+    "expect": {
+      "do": "tax"
+    }
+  }
+]

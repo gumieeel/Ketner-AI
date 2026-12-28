@@ -1,0 +1,56 @@
+/**
+ * Какой разбор понял фразу владельца. Умения — своими промптами: в общем (parse.ts) они мешали прежним
+ * командам. Фразу с числом или словом о деньгах сначала читает разбор денег: общий принимал «Марат
+ * оплатил 45 000» за «запомни». Остальное — общий, затем сделки. Обычно хватает одного вызова.
+ */
+
+import type { AIGateway } from '../ai/gateway.js';
+import type { TaskCaller } from '../discovery/run-task.js';
+import { aboutMoney, parseLedger, type LedgerCommand } from '../skills/ledger-parse.js';
+import { parseSkill, type SkillCommand } from '../skills/skill-parse.js';
+import { parseCommand, type CommandContext, type OwnerCommand } from './parse.js';
+
+export type RoutedCommand =
+  | { by: 'ledger'; command: LedgerCommand }
+  | { by: 'deals'; command: SkillCommand }
+  | { by: 'owner'; command: OwnerCommand };
+
+/** `code` — общий разбор не удался; сбой умения — только причина в `failed`. */
+export type RouteResult = { costUsd: number; failed: string[] } & (
+  ({ ok: true } & RoutedCommand) | { ok: false; code: string }
+);
+
+export async function routeCommand(input: {
+  gateway: Pick<AIGateway, 'stream'>;
+  caller: TaskCaller;
+  taskId: string;
+  message: string;
+  context: CommandContext;
+  /** Сегодня по часам владельца — если «Деньги» открыты. */
+  ledger: string | null;
+  deals: boolean;
+}): Promise<RouteResult> {
+  const { context, ledger, deals, ...asked } = input;
+  const failed: string[] = [];
+  let costUsd = 0;
+  if (ledger && aboutMoney(input.message)) {
+    const money = await parseLedger({ ...asked, taskId: `${input.taskId}-money`, today: ledger });
+    costUsd += money.costUsd;
+    if (!money.ok) failed.push(money.code);
+    else if (money.command.do !== 'unknown') {
+      return { ok: true, by: 'ledger', command: money.command, costUsd, failed };
+    }
+  }
+  const parsed = await parseCommand({ ...asked, context });
+  costUsd += parsed.costUsd;
+  if (!parsed.ok) return { ok: false, code: parsed.code, costUsd, failed };
+  if (parsed.command.do === 'unknown' && deals) {
+    const skill = await parseSkill({ ...asked, taskId: `${input.taskId}-deal` });
+    costUsd += skill.costUsd;
+    if (!skill.ok) failed.push(skill.code);
+    else if (skill.command.do !== 'unknown') {
+      return { ok: true, by: 'deals', command: skill.command, costUsd, failed };
+    }
+  }
+  return { ok: true, by: 'owner', command: parsed.command, costUsd, failed };
+}
