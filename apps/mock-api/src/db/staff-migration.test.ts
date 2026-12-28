@@ -97,11 +97,8 @@ test('0038 в Postgres: приглашение, один чат, чужой со
   );
   await q(task('c', { deal_id: `'${deal}'` }));
   await q(`DELETE FROM deals WHERE id = '${deal}'`);
-  assert.deepEqual(
-    await q(`SELECT deal_id FROM staff_tasks WHERE id = 'st${'c'.repeat(24)}'`),
-    [{ deal_id: null }],
-    'сделку стёрли — поручение осталось',
-  );
+  const [kept] = await q(`SELECT deal_id FROM staff_tasks WHERE id = 'st${'c'.repeat(24)}'`);
+  assert.ok(kept && kept.deal_id === null, 'сделку стёрли — поручение осталось');
   await q(`DELETE FROM staff_members WHERE id = 'sf${'a'.repeat(24)}'`);
   assert.equal((await q(`SELECT 1 FROM staff_tasks`)).length, 0);
 
