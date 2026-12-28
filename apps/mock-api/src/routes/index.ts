@@ -1,3 +1,4 @@
+import { createSpeech } from '../ai/speech.js';
 import {
   googleSheetsEnabledForAnyone,
   productSwitch,
@@ -1752,6 +1753,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       ledger: () => ledgerCommands,
       papers: () => paperCommands,
       nudges: () => nudges,
+      speech: createSpeech({ usage: activeUsageStore }),
       saveBooking: async (userId, agentId, body) =>
         (await builderRuntime.worker()?.save(userId, agentId, body, 'ru')) ?? {
           ok: false,

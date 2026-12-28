@@ -6,6 +6,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { AIGateway } from '../ai/gateway.js';
+import { isOgg, type Speech } from '../ai/speech.js';
 import { escapeHtml } from '../builder/lead-notify.js';
 import type { InboxView } from '../builder/inbox.js';
 import type { BuilderStore } from '../builder/store.js';
@@ -20,20 +21,22 @@ import { proposalLinks } from '../knowledge/proposal-notice.js';
 import { RateLimiter } from '../middleware/rate-limit.js';
 import type { EnableResult } from '../scenarios/enable.js';
 import type { Scenario, ScenarioStore } from '../scenarios/store.js';
-import type { DealCommands } from '../skills/deal-commands.js';
-import { dayOf } from '../skills/ledger.js';
+import { STAGE_NAME, type DealCommands } from '../skills/deal-commands.js';
+import { dayOf, entryLine } from '../skills/ledger.js';
 import type { LedgerCommands } from '../skills/ledger-commands.js';
+import { moneyText } from '../skills/money.js';
 import type { Nudges } from '../skills/nudges.js';
 import type { PaperCommands } from '../skills/paper-commands.js';
 import type { SkillCommand } from '../skills/skill-parse.js';
 import { PERIODS, type OwnerCommand, type Period } from './parse.js';
-import { routeCommand } from './route.js';
+import { routeCommand, type RoutedCommand } from './route.js';
 import type { NoShowMessages } from './no-shows.js';
 import type { VisitMarks } from './visits.js';
 import { planChange, type SettingsChange } from './settings.js';
 
 export const COMMAND_PREFIX = 'cm:';
 export const COMMANDS_PER_DAY = 100;
+export const VOICES_PER_DAY = 40;
 export const COMMAND_TIME_ZONE = 'Europe/Moscow';
 /** Строк списка в сообщении; остальное — в кабинете. */
 const LINES = 10;
@@ -46,7 +49,47 @@ interface PendingChange {
   userId: string;
   agentId: string;
   command: SettingsChange;
-  until: number;
+}
+interface Understood {
+  found: RoutedCommand;
+  /** Списки, по которым модель называла номера. */
+  saved: readonly Scenario[];
+  agents: readonly Solution[];
+}
+/** Расслышанное поручение: ждёт «да», потому что в голосе «пятнадцать» и «пятьдесят» путаются. */
+interface PendingVoice {
+  userId: string;
+  /** Только деньги и сделки: у остального свои кнопки. */
+  found: Exclude<RoutedCommand, { by: 'owner' }>;
+  /** Номер сообщения: двойное нажатие не запишет деньги дважды. */
+  key: string;
+}
+
+/** Ждёт кнопки час. Сервер один; после перезапуска владелец скажет ещё раз. */
+class Waiting<T extends { userId: string }> {
+  private readonly items = new Map<string, T & { until: number }>();
+  constructor(private readonly now: () => number) {}
+
+  keep(item: T): string {
+    const now = this.now();
+    for (const [token, { until }] of this.items) if (until <= now) this.items.delete(token);
+    // Больше — только при наплыве: самые старые уходят первыми.
+    for (const token of this.items.keys()) {
+      if (this.items.size < PENDING_MAX) break;
+      this.items.delete(token);
+    }
+    const token = randomUUID();
+    this.items.set(token, { ...item, until: now + PENDING_MS });
+    return token;
+  }
+
+  /** Отдаёт один раз и только своему. */
+  take(userId: string, token: string): T | null {
+    const item = this.items.get(token);
+    if (!item || item.userId !== userId || item.until <= this.now()) return null;
+    this.items.delete(token);
+    return item;
+  }
 }
 
 export type CommandButton = { text: string } & (
@@ -92,9 +135,11 @@ export interface OwnerCommandsDeps {
   /** Сделки (skills/deal-commands.ts). */
   deals?: () => Pick<DealCommands, 'open' | 'list' | 'add' | 'move' | 'button'>;
   /** Доходы и расходы (skills/ledger-commands.ts). */
-  ledger?: () => Pick<LedgerCommands, 'open' | 'run' | 'button'>;
+  ledger?: () => Pick<LedgerCommands, 'open' | 'run' | 'button' | 'currencyOf'>;
   /** Фото чеков и документов (skills/paper-commands.ts). */
   papers?: () => Pick<PaperCommands, 'open' | 'file' | 'button' | 'asked' | 'answered'>;
+  /** Голос в текст (ai/speech.ts). */
+  speech?: Speech;
   siteUrl: () => string;
   now?: () => number;
 }
@@ -145,12 +190,16 @@ export class OwnerCommands {
   private readonly now: () => number;
   private readonly calls: RateLimiter;
 
-  /** Изменения настроек ждут кнопки. Сервер один; после перезапуска владелец напишет ещё раз. */
-  private readonly pending = new Map<string, PendingChange>();
+  private readonly voices: RateLimiter;
+  private readonly pending: Waiting<PendingChange>;
+  private readonly heard: Waiting<PendingVoice>;
 
   constructor(private readonly deps: OwnerCommandsDeps) {
     this.now = deps.now ?? Date.now;
     this.calls = new RateLimiter(24 * 60 * 60_000, COMMANDS_PER_DAY, this.now);
+    this.voices = new RateLimiter(24 * 60 * 60_000, VOICES_PER_DAY, this.now);
+    this.pending = new Waiting(this.now);
+    this.heard = new Waiting(this.now);
   }
 
   /**
@@ -162,6 +211,134 @@ export class OwnerCommands {
     message: string,
     key: string | null = null,
   ): Promise<CommandReply | null> {
+    const asked = await this.understand(userId, message);
+    return asked && ('html' in asked ? asked : this.perform(userId, asked, key, 'text'));
+  }
+
+  /** Понимает ли бот голос этого владельца. */
+  voiceOpen(userId: string): boolean {
+    return (
+      this.deps.enabledFor(userId) &&
+      this.deps.scenarios() !== null &&
+      (this.deps.speech?.available() ?? false)
+    );
+  }
+
+  /**
+   * Голосовое: бот показывает, что расслышал. Вопрос — сразу ответ; изменение — после кнопки.
+   * `question` — на какое сообщение бота отвечают.
+   */
+  async voice(
+    userId: string,
+    { audio, key, question }: { audio: Buffer; key: string; question: number | undefined },
+  ): Promise<CommandReply | null> {
+    const say = (html: string): CommandReply => ({ html, buttons: [] });
+    if (!this.voiceOpen(userId)) return null;
+    if (!isOgg(audio)) return say('Не получилось открыть запись. Напишите текстом.');
+    if (this.voices.hit(userId)) {
+      return say('Сегодня голосовых уже много. Напишите текстом — это работает.');
+    }
+    const heard = await this.deps.speech!.hear(userId, audio);
+    if (!heard.ok) {
+      return say(
+        heard.reason === 'empty'
+          ? 'Не расслышал слов. Скажите ещё раз поближе к микрофону или напишите.'
+          : heard.reason === 'limit'
+            ? 'Голос сегодня больше не разбираю: дневной предел. Напишите текстом.'
+            : 'Не получилось разобрать запись. Попробуйте ещё раз или напишите.',
+      );
+    }
+    const quote = `🎙 «${safe(heard.text, 400)}»`;
+    const quoted = (reply: CommandReply) => ({ ...reply, html: `${quote}\n\n${reply.html}` });
+    // Ответ на вопрос бота сам показывает, что получилось, и ждёт кнопки.
+    const answer =
+      question === undefined ? null : await this.answered(userId, question, heard.text);
+    if (answer) return quoted(answer);
+    const asked = await this.understand(userId, heard.text);
+    if (!asked) return null;
+    if ('html' in asked) return quoted(asked);
+    const { found, saved, agents } = asked;
+    if (found.by === 'owner') {
+      // Пауза словами — сразу, голосом — кнопкой этого же сценария.
+      const paused =
+        found.command.do === 'pause' && found.command.scenario !== null
+          ? saved[found.command.scenario - 1]
+          : null;
+      if (paused) {
+        return quoted({
+          html: `Поставить на паузу «${safe(paused.name, 100)}»?`,
+          buttons: [[{ text: '⏸ На паузу', callback_data: `cm:p:${paused.id}` }]],
+        });
+      }
+    } else {
+      const plan = await this.planned(userId, found, agents);
+      if (plan) {
+        const token = this.heard.keep({ userId, found, key });
+        return quoted({
+          html: plan,
+          buttons: [
+            [
+              {
+                text: found.by === 'ledger' ? '✅ Записать' : '✅ Выполнить',
+                callback_data: `cm:v:y:${token}`,
+              },
+              { text: 'Не то', callback_data: `cm:v:n:${token}` },
+            ],
+          ],
+        });
+      }
+    }
+    return quoted(await this.perform(userId, asked, key, 'voice'));
+  }
+
+  /** Что изменит поручение, словами; `null` — ничего. */
+  private async planned(
+    userId: string,
+    found: PendingVoice['found'],
+    agents: readonly Solution[],
+  ): Promise<string | null> {
+    if (found.by === 'deals') {
+      const { command } = found;
+      if (command.do !== 'deal_add' && command.do !== 'deal_move') return null;
+      const money = async (value: number) =>
+        moneyText(
+          value,
+          (command.do === 'deal_add' && command.currency) ||
+            (await this.deps.ledger!().currencyOf(userId)),
+        );
+      const words =
+        command.do === 'deal_add'
+          ? ['Новая сделка?', command.customer, command.title]
+          : ['Перенести сделку?', command.who, `в «${STAGE_NAME[command.stage]}»`];
+      const [title, ...rest] = [...words, command.amount && (await money(command.amount))].filter(
+        (part): part is string => Boolean(part),
+      );
+      return `${title}\n${rest.map((part) => safe(part, 160)).join(' · ')}`;
+    }
+    if (found.command.do !== 'entries') return null;
+    const today = this.today(userId, agents);
+    const currency = await this.deps.ledger!().currencyOf(userId);
+    const lines = found.command.entries.map((entry) =>
+      entryLine({ ...entry, currency: entry.currency ?? currency }, today),
+    );
+    return `Записать?\n${lines.join('\n')}`;
+  }
+
+  private async confirmed(userId: string, answer: string, token: string): Promise<CommandReply> {
+    const item = this.heard.take(userId, token);
+    if (!item) return { html: 'Кнопка устарела. Скажите ещё раз или напишите.', buttons: [] };
+    if (answer !== 'y') {
+      return { html: 'Не записал. Скажите ещё раз или напишите текстом.', buttons: [] };
+    }
+    const context = { found: item.found, saved: [], agents: await this.agents(userId) };
+    return this.perform(userId, context, item.key, 'voice');
+  }
+
+  /** Что просит владелец; не понял — сразу ответ с подсказкой. */
+  private async understand(
+    userId: string,
+    message: string,
+  ): Promise<Understood | CommandReply | null> {
     const { gateway, callerOf } = this.deps;
     const scenarios = this.deps.scenarios();
     const solutions = this.deps.solutions();
@@ -172,29 +349,40 @@ export class OwnerCommands {
       return this.menu('Сегодня поручений уже много. Кнопки ниже работают, а текстом — завтра.');
     }
     const [saved, agents] = await Promise.all([scenarios.list(userId), this.agents(userId)]);
-    const deals = this.deps.deals?.();
-    const ledger = this.deps.ledger?.();
-    const today = this.today(userId, agents);
     const found = await routeCommand({
       gateway,
       caller,
       taskId: `command-${randomUUID()}`,
       message,
       context: { scenarios: saved.map(({ name }) => name), agents: agents.map(({ name }) => name) },
-      ledger: ledger?.open(userId) ? today : null,
-      deals: deals?.open(userId) ?? false,
+      ledger: this.deps.ledger?.().open(userId) ? this.today(userId, agents) : null,
+      deals: this.deps.deals?.().open(userId) ?? false,
     });
     for (const code of [...found.failed, ...(found.ok ? [] : [found.code])]) {
       console.warn(`[commands] поручение не разобрано (${code})`);
     }
-    if (!found.ok) {
-      return this.menu('Не получилось разобрать. Напишите ещё раз или выберите:');
-    }
+    return found.ok
+      ? { found, saved, agents }
+      : this.menu('Не получилось разобрать. Напишите ещё раз или выберите:');
+  }
+
+  private async perform(
+    userId: string,
+    { found, saved, agents }: Understood,
+    key: string | null,
+    source: 'text' | 'voice',
+  ): Promise<CommandReply> {
     const reply =
       found.by === 'ledger'
-        ? await ledger!.run(userId, found.command, today, key)
+        ? await this.deps.ledger!().run(
+            userId,
+            found.command,
+            this.today(userId, agents),
+            key,
+            source,
+          )
         : found.by === 'deals'
-          ? await this.deal(userId, deals!, found.command)
+          ? await this.deal(userId, this.deps.deals!(), found.command)
           : await this.run(userId, found.command, saved, agents);
     return reply ?? this.menu(CANNOT, userId);
   }
@@ -242,6 +430,7 @@ export class OwnerCommands {
       const today = this.today(userId, await this.agents(userId));
       return (await this.deps.papers?.().button(userId, [value, ...rest], today)) ?? null;
     }
+    if (action === 'v') return this.confirmed(userId, value, rest[0] ?? '');
     if (action === 'g') {
       return (await this.deps.nudges?.().button(userId, [value, ...rest])) ?? null;
     }
@@ -545,31 +734,15 @@ export class OwnerCommands {
       buttons: ready.map(({ agent, plan }) => [
         {
           text: one ? plan.button : cut(agent.name, 50),
-          callback_data: `cm:s:${this.keep({ userId, agentId: agent.id, command })}`,
+          callback_data: `cm:s:${this.pending.keep({ userId, agentId: agent.id, command })}`,
         },
       ]),
     };
   }
 
-  private keep(change: Omit<PendingChange, 'until'>): string {
-    const now = this.now();
-    for (const [token, { until }] of this.pending) if (until <= now) this.pending.delete(token);
-    // Больше — только при наплыве: самые старые уходят первыми.
-    for (const token of this.pending.keys()) {
-      if (this.pending.size < PENDING_MAX) break;
-      this.pending.delete(token);
-    }
-    const token = randomUUID();
-    this.pending.set(token, { ...change, until: now + PENDING_MS });
-    return token;
-  }
-
   private async apply(userId: string, token: string): Promise<CommandReply> {
-    const change = this.pending.get(token);
-    if (!change || change.userId !== userId || change.until <= this.now()) {
-      return { html: 'Кнопка устарела. Напишите ещё раз.', buttons: [] };
-    }
-    this.pending.delete(token);
+    const change = this.pending.take(userId, token);
+    if (!change) return { html: 'Кнопка устарела. Напишите ещё раз.', buttons: [] };
     // Настройки могли измениться, пока владелец думал: считаем от нынешних.
     const agent = (await this.agents(userId)).find(({ id }) => id === change.agentId);
     const worker = readWorkerSettings(agent?.bot?.worker);

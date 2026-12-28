@@ -20,7 +20,13 @@ import { starterScenario } from '../scenarios/starters.js';
 import { ScenarioStore } from '../scenarios/store.js';
 import { openTestSql } from '../testing/sql.js';
 import { commandUserMessage } from './parse.js';
-import { COMMANDS_PER_DAY, OwnerCommands, periodRange, type CommandReply } from './run.js';
+import {
+  COMMANDS_PER_DAY,
+  VOICES_PER_DAY,
+  OwnerCommands,
+  periodRange,
+  type CommandReply,
+} from './run.js';
 
 /** Поручения владельца: модель (здесь — подделка) только выбирает команду, остальное — код. */
 
@@ -97,6 +103,9 @@ async function setup(t: test.TestContext) {
     dealsOpen: false,
     ledgerOpen: false,
     ledger: [] as unknown[][],
+    /** Что расслышали; `null` — сбой распознавания. */
+    heard: '' as string | null,
+    heardTimes: 0,
     /** Ответ на каждый второй вызов: разбор умений после «не понял». */
     second: '',
     calls: 0,
@@ -163,12 +172,21 @@ async function setup(t: test.TestContext) {
     }),
     ledger: () => ({
       open: () => state.ledgerOpen,
+      currencyOf: async () => 'KZT',
       run: async (...args) => {
         state.ledger.push(args);
         return { html: 'записал', buttons: [] };
       },
       button: async (_userId, parts, today) => ({ html: [...parts, today].join('|'), buttons: [] }),
     }),
+    speech: {
+      available: () => true,
+      hear: async () => {
+        state.heardTimes += 1;
+        if (state.heard === null) return { ok: false, reason: 'failed', costUsd: 0 };
+        return { ok: true, text: state.heard, costUsd: 0 };
+      },
+    },
     saveBooking: async (_userId, agentId, body) => {
       state.saved.push({ agentId, body });
       return state.saveFails ? { ok: false, message: 'Нет <доступа>' } : { ok: true };
@@ -183,6 +201,70 @@ async function setup(t: test.TestContext) {
   };
   return { sql, store, facts, state, commands, create, say };
 }
+
+test('голос: деньги и сделки — после кнопки, вопрос — сразу; кнопка одна и только своя', async (t) => {
+  const env = await setup(t);
+  if (!env) return;
+  const { state, commands, create, store } = env;
+  const audio = Buffer.from('OggS…');
+  let number = 0;
+  const speak = (text: string | null, command: object = {}, user = 'u-a') => {
+    state.heard = text;
+    state.calls = 0;
+    state.reply = JSON.stringify(command);
+    number += 1;
+    return commands.voice(user, { audio, key: `tg:1:${number}`, question: undefined });
+  };
+  state.ledgerOpen = true;
+  const entry = { kind: 'expense', amount: 15000, category: 'materials', what: 'материалы' };
+  const spent = { do: 'entries', entries: [{ ...entry, date: null, customer: null }] };
+  const asked = (await speak('Потратил 15 000 на материалы <b>', spent))!;
+  assert.match(
+    asked.html,
+    /^🎙 «Потратил 15 000 на материалы &#60;b&#62;»\n\nЗаписать\?\nРасход 15.000/,
+  );
+  assert.equal(state.ledger.length, 0, 'без кнопки не записываем');
+  const [yes, no] = data(asked) as [string, string];
+  assert.match((await commands.button('u-b', yes))!.html, /устарела/);
+  assert.equal((await commands.button('u-a', yes))!.html, 'записал');
+  assert.deepEqual(state.ledger[0]!.slice(3), ['tg:1:1', 'voice']);
+  assert.match((await commands.button('u-a', yes))!.html, /устарела/);
+  assert.match((await commands.button('u-a', no))!.html, /устарела/);
+  assert.equal(state.ledger.length, 1);
+
+  const wrong = (await speak('Потратил 15 000 на материалы', spent))!;
+  assert.match((await commands.button('u-a', data(wrong)[1]!))!.html, /Не записал/);
+  assert.match((await commands.button('u-a', data(wrong)[0]!))!.html, /устарела/);
+  assert.equal(state.ledger.length, 1);
+
+  state.dealsOpen = true;
+  const move = { do: 'deal_move', customer: 'Марат', stage: 'agreed', reason: null, amount: null };
+  state.second = JSON.stringify({ ...move, title: null });
+  const moved = (await speak('Марат согласился', { do: 'unknown' }))!;
+  assert.match(moved.html, /Перенести сделку\?\nМарат · в «/);
+  assert.equal((await commands.button('u-a', data(moved)[0]!))!.html, 'Марат → agreed');
+  state.second = '';
+
+  assert.match((await speak('Что меня ждёт?', { do: 'waiting' }))!.html, /^🎙 .+\n\n.*не ждёт/s);
+
+  const mine = await create('a');
+  await store.trialPassed('u-a', mine.id, 1);
+  await commands.button('u-a', `cm:e:${mine.id}`);
+  const pause = await speak('Выключи заявки', { do: 'pause', scenario: 1 });
+  assert.deepEqual(data(pause), [`cm:p:${mine.id}`]);
+  assert.equal((await store.get('u-a', mine.id))!.status, 'active');
+
+  assert.match((await speak(null))!.html, /Не получилось разобрать/);
+  const times = state.heardTimes;
+  const fake = { audio: Buffer.from('<html>'), key: 'k', question: undefined };
+  assert.match((await commands.voice('u-a', fake))!.html, /открыть запись/);
+  for (let at = times; at < VOICES_PER_DAY; at += 1)
+    await speak('Что меня ждёт?', { do: 'waiting' });
+  assert.match((await speak('Что меня ждёт?', { do: 'waiting' }))!.html, /голосовых уже много/);
+  assert.equal(state.heardTimes, VOICES_PER_DAY);
+  state.enabled = false;
+  assert.equal(await speak('Что меня ждёт?'), null);
+});
 
 test('закрыто — бот отвечает как раньше, модель не зовём; предел в сутки', async (t) => {
   const env = await setup(t);

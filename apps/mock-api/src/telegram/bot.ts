@@ -1,3 +1,4 @@
+import { SPEECH_BYTES, SPEECH_SECONDS } from '../ai/speech.js';
 import { PDF_BYTES } from '../skills/pdf-text.js';
 import { COMMAND_PREFIX, type CommandReply, type OwnerCommands } from '../owner-commands/run.js';
 import { productSwitch } from '../product-switches.js';
@@ -882,7 +883,9 @@ export class TelegramBotService implements TelegramPaymentsPort {
   /** Поручения владельца текстом и их кнопки `cm:` (owner-commands/run.ts). */
   private ownerCommands:
     | (Pick<OwnerCommands, 'text' | 'button'> &
-        Partial<Pick<OwnerCommands, 'asked' | 'answered' | 'papersOpen' | 'paper'>>)
+        Partial<
+          Pick<OwnerCommands, 'asked' | 'answered' | 'papersOpen' | 'paper' | 'voiceOpen' | 'voice'>
+        >)
     | null = null;
 
   attachOwnerCommands(port: NonNullable<TelegramBotService['ownerCommands']>): void {
@@ -1610,6 +1613,13 @@ export class TelegramBotService implements TelegramPaymentsPort {
         return { handled: true, action: 'command' };
       }
     }
+    if (commander && msg.voice) {
+      const reply = await this.hearVoice(chatId, commander.id, msg);
+      if (reply) {
+        await this.deliverCommandReply(chatId, commander.id, reply);
+        return { handled: true, action: 'voice' };
+      }
+    }
     if (commander && (msg.photo?.length || msg.document)) {
       const reply = await this.readPaper(chatId, commander.id, msg);
       if (reply) {
@@ -1626,6 +1636,31 @@ export class TelegramBotService implements TelegramPaymentsPort {
       },
     );
     return { handled: true, action: 'fallback' };
+  }
+
+  /** Голосовое поручение; `null` — этому аккаунту голос не открыт. Пересланное не выполняем. */
+  private async hearVoice(
+    chatId: number | string,
+    userId: string,
+    msg: NonNullable<TelegramUpdate['message']>,
+  ): Promise<CommandReply | null> {
+    const commands = this.ownerCommands;
+    if (!commands?.voice || !commands.voiceOpen?.(userId)) return null;
+    const say = (html: string): CommandReply => ({ html, buttons: [] });
+    if (msg.forward_origin) {
+      return say('Пересланное не выполняю. Скажите или напишите поручение сами.');
+    }
+    if (msg.voice!.duration > SPEECH_SECONDS) {
+      return say('Слушаю записи до минуты. Скажите короче или напишите.');
+    }
+    void this.callApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+    const audio = await this.downloadFile(msg.voice!.file_id, SPEECH_BYTES);
+    if (!audio) return say('Не получилось скачать запись. Пришлите её ещё раз.');
+    return commands.voice(userId, {
+      audio,
+      key: `tg:${chatId}:${msg.message_id}`,
+      question: msg.reply_to_message?.message_id,
+    });
   }
 
   /** Фото или PDF чека, документа; `null` — этому аккаунту чтение не открыто. Пересланное — тоже данные. */
