@@ -7,6 +7,7 @@ CREATE TABLE staff_members (
   id text PRIMARY KEY CHECK (id ~ '^sf[0-9a-v]{24}$'),
   user_id text NOT NULL,
   name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 80),
+  -- Убрали сотрудника — чат стирается: бот перестаёт ему отвечать.
   telegram_chat_id text CHECK (telegram_chat_id ~ '^[0-9]{1,20}$'),
   -- sha256 секрета из ссылки; после подключения пусто.
   invite_hash text UNIQUE CHECK (invite_hash ~ '^[0-9a-f]{64}$'),
@@ -17,10 +18,13 @@ CREATE TABLE staff_members (
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT staff_members_id_user_key UNIQUE (id, user_id),
   CONSTRAINT staff_members_invite CHECK ((invite_hash IS NULL) = (invite_until IS NULL)),
-  CONSTRAINT staff_members_joined CHECK ((telegram_chat_id IS NULL) = (joined_at IS NULL))
+  CONSTRAINT staff_members_joined CHECK ((telegram_chat_id IS NULL) = (joined_at IS NULL)),
+  CONSTRAINT staff_members_removed CHECK (
+    removed_at IS NULL OR (telegram_chat_id IS NULL AND invite_hash IS NULL)
+  )
 );
 CREATE UNIQUE INDEX staff_members_chat ON staff_members (user_id, telegram_chat_id)
-  WHERE telegram_chat_id IS NOT NULL AND removed_at IS NULL;
+  WHERE telegram_chat_id IS NOT NULL;
 CREATE INDEX staff_members_by_chat ON staff_members (telegram_chat_id)
   WHERE telegram_chat_id IS NOT NULL;
 
@@ -31,11 +35,13 @@ CREATE TABLE staff_tasks (
   staff_id text NOT NULL,
   text text NOT NULL CHECK (char_length(text) BETWEEN 1 AND 500),
   due_at timestamptz,
-  -- Когда напомнить; напомнили — пусто.
+  -- Следующее сообщение: за час до срока — сотруднику, в срок — владельцу. Больше не о чем — пусто.
   remind_at timestamptz,
   status text NOT NULL CHECK (status IN ('open', 'done', 'cancelled')),
   deal_id text REFERENCES deals (id) ON DELETE SET NULL,
   source_key text CHECK (char_length(source_key) BETWEEN 1 AND 200),
+  -- Сотрудник нажал «Не успеваю»: владельцу об этом говорим один раз.
+  trouble_at timestamptz,
   -- Дошло ли до сотрудника.
   delivered_at timestamptz,
   finished_at timestamptz,

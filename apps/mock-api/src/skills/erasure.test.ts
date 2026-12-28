@@ -57,15 +57,26 @@ test('удаление аккаунта стирает сделки, деньг�
       `INSERT INTO stock_moves (id, user_id, item_id, quantity, reason) VALUES ($1, $2, $3, 20, 'in')`,
       [`sm${letter.repeat(24)}`, `u-${letter}`, `si${letter.repeat(24)}`],
     );
+    await sql.runner.query(
+      `INSERT INTO staff_members (id, user_id, name) VALUES ($1, $2, 'Асель')`,
+      [`sf${letter.repeat(24)}`, `u-${letter}`],
+    );
+    await sql.runner.query(
+      `INSERT INTO staff_tasks (id, user_id, staff_id, text, status)
+       VALUES ($1, $2, $3, 'Перезвонить', 'open')`,
+      [`st${letter.repeat(24)}`, `u-${letter}`, `sf${letter.repeat(24)}`],
+    );
     await sql.runner.query(`INSERT INTO business_profiles (user_id) VALUES ($1)`, [`u-${letter}`]);
   }
   const report = await eraseAccount('u-a', registry);
   assert.equal(report.complete, true);
   assert.deepEqual(
     report.steps[0]?.items.map((item) => item.count),
-    [1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
   );
   for (const table of [
+    'staff_tasks',
+    'staff_members',
     'stock_moves',
     'stock_items',
     'business_files',
