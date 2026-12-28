@@ -1,6 +1,6 @@
 /**
- * Анализ v2 для всех (docs/ANALYSIS_V2.md, B7): поиск возможностей — Claude Sonnet 5.5 (effort
- * medium) с промптом v2 у всех аккаунтов и гостей. Пилот на одном аккаунте (B6-pilot) закончен,
+ * Анализ v2 для всех (docs/ANALYSIS_V2.md, B7): промпт v2 у всех аккаунтов и гостей; модель поиска —
+ * по режиму (model-policy.ts): по тарифу Claude Sonnet 5.5, без тарифа GPT-6 Luna. Пилот на одном аккаунте (B6-pilot) закончен,
  * список больше не нужен.
  *
  * Переключатель остаётся, как у product-switches.ts: константа в коде, без переменной окружения.
@@ -19,7 +19,7 @@ export function setAnalysisV2ForTests(enabled: boolean | null): void {
   override = enabled;
 }
 
-/** Поиск возможностей идёт по анализу v2 (Sonnet, промпт v2). Одинаково для всех. */
+/** Поиск возможностей идёт по анализу v2 (промпт v2). Одинаково для всех. */
 export function analysisV2Enabled(): boolean {
   return override ?? ANALYSIS_V2_ENABLED;
 }

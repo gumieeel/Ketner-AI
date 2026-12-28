@@ -119,8 +119,8 @@ SELECT
 **Перед переключением** — сравнение путей на внутренних проверках агента (docs/INTERNAL_EVALS.md):
 
 ```bash
-npm run eval:agent -- --path legacy --plan free --limit-usd 0.5 --out <папка>
-npm run eval:agent -- --path platform --plan free --limit-usd 0.5 --out <папка>
+npm run eval:agent -- --path legacy --plan free --max-usd 0.1 --out <папка>
+npm run eval:agent -- --path platform --plan free --max-usd 0.1 --out <папка>
 ```
 
 То же с `--plan credits`. Цифры сравнения 15.12.2026 — [evals/BOT_PATHS_2026-12-15.md](evals/BOT_PATHS_2026-12-15.md).

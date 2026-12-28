@@ -6,18 +6,16 @@
  *   OPENROUTER_API_KEY=... npm run eval:first-reply -- --out <папка>
  *   npm run eval:first-reply -- --dry          # без моделей
  *   флаги: --set visit — сообщения о визите (scenarios/visit-message.ts)
- *          --split dev|holdout|all  --cases id1,id2  --limit-usd 0.15  --concurrency 4
+ *          --split dev|holdout|all  --cases id1,id2  --max-usd 0.05  --concurrency 4
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { AIGateway } from '../ai/gateway.js';
+import type { AIGateway } from '../ai/gateway.js';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import { judgeVerdict } from '../builder/service.js';
-import { config } from '../config.js';
 import type { TaskCaller } from '../discovery/run-task.js';
 import type { DraftBusiness } from '../mail/draft-reply.js';
 import {
@@ -27,13 +25,11 @@ import {
   writeFirstReply,
 } from '../scenarios/first-reply.js';
 import { VISIT_EVENTS } from '../scenarios/format.js';
-import { UsageStore } from '../store/usage-store.js';
 import type { Language } from '../types.js';
 import { judgeCapUsd, loadAgentEvalSet } from './eval-agent.js';
-import { warnLowEvalBalance } from './eval-balance.js';
-import { SpendGuard } from './eval-discovery.js';
 import { judgeText } from './eval-followup.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
+import { SpendGuard, startEval } from './eval-run.js';
 
 export const FIRST_REPLY_FIXTURES = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -226,65 +222,27 @@ export function firstReplyReport(results: FirstReplyEvalResult[], guard: SpendGu
 }
 
 async function main() {
-  const argv = process.argv.slice(2);
-  const value = (name: string) => {
-    const index = argv.indexOf(`--${name}`);
-    return index >= 0 ? argv[index + 1] : undefined;
-  };
-  const dry = argv.includes('--dry');
-  const split = value('split') ?? 'all';
-  if (!['dev', 'holdout', 'all'].includes(split)) throw new Error(`Неизвестная часть: ${split}`);
-  const only = value('cases')?.split(',') ?? null;
-  const temporary = () => mkdtempSync(join(tmpdir(), 'ketner-eval-first-reply-'));
-  const out = value('out') ?? temporary();
-  if (!dry && !config.openRouterApiKey) {
-    console.error('Нужен OPENROUTER_API_KEY (или --dry для проверки прогона без моделей).');
-    process.exitCode = 2;
-    return;
-  }
-  const which = value('set') ?? 'lead';
-  if (!['lead', 'visit'].includes(which)) throw new Error(`Неизвестный набор: ${which}`);
-  const fixtures = which === 'visit' ? VISIT_FIXTURES : FIRST_REPLY_FIXTURES;
+  const visit = process.argv.includes('visit');
+  const fixtures = visit ? VISIT_FIXTURES : FIRST_REPLY_FIXTURES;
   if (!firstReplyHoldoutLocked(fixtures)) {
     console.error('Отложенная часть изменена, а holdout.lock — нет: смена набора — отдельным PR.');
     process.exitCode = 2;
     return;
   }
-  if (!dry) await warnLowEvalBalance(config.openRouterBaseUrl, config.openRouterApiKey);
+  const run = await startEval(visit ? 'visit' : 'first-reply', dryFirstReplyGateway);
+  if (!run) return;
   const set = loadFirstReplyEvalSet(fixtures);
-  const items = set.cases.filter(
-    (item) => (split === 'all' || item.split === split) && (!only || only.includes(item.id)),
+  const results = await run.each(
+    run.pick(set.cases),
+    (item) => runFirstReplyCase(item, set.businesses[item.business]!, run),
+    (result) => result.verdict === 'pass',
+    4,
   );
-  const gateway: Gateway = dry
-    ? dryFirstReplyGateway
-    : new AIGateway({
-        aiConfig: config.ai,
-        // Свой бюджет у скрипта (docs/INTERNAL_EVALS.md): сторож расходов сервиса не нужен.
-        costGuard: null,
-        usageStore: new UsageStore(join(temporary(), 'u.json')),
-        useMockEngine: false,
-      });
-  const guard = new SpendGuard(Number(value('limit-usd') ?? 0.15));
-  const results: FirstReplyEvalResult[] = [];
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length && !guard.stopped) {
-      const index = next++;
-      const item = items[index]!;
-      results[index] = await runFirstReplyCase(item, set.businesses[item.business]!, {
-        gateway,
-        guard,
-      });
-    }
-  };
-  const workers = Math.max(1, Number(value('concurrency') ?? 4));
-  await Promise.all(Array.from({ length: Math.min(workers, items.length) }, worker));
 
-  mkdirSync(out, { recursive: true });
-  const finished = results.filter(Boolean);
-  const report = firstReplyReport(finished, guard);
-  writeFileSync(join(out, 'eval-first-reply.md'), `${report}\n`);
-  console.log(`${report}\n\nФайл: ${out}/eval-first-reply.md`);
+  mkdirSync(run.out, { recursive: true });
+  const report = firstReplyReport(results, run.guard);
+  writeFileSync(join(run.out, 'eval-first-reply.md'), `${report}\n`);
+  console.log(`${report}\n\nФайл: ${run.out}/eval-first-reply.md`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

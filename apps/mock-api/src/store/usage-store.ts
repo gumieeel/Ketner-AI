@@ -237,6 +237,13 @@ export class UsageStore {
     return usd;
   }
 
+  /** Записи учёта с `sinceMs`: для разбивки расхода по источникам (spend-sources.ts). */
+  recordsSince(sinceMs: number): UsageRecord[] {
+    let index = this.records.length;
+    while (index > 0 && Date.parse(this.records[index - 1]!.createdAt) >= sinceMs) index -= 1;
+    return this.records.slice(index);
+  }
+
   /** Расход всего сервиса за сутки, начавшиеся в `dayStartMs`, $. Сумма считается один раз за сутки. */
   serviceSpendSince(dayStartMs: number): number {
     return this.serviceDayFrom(dayStartMs).usd;

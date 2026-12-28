@@ -30,6 +30,8 @@ import { EntitlementService } from '../services/entitlement.js';
 import { creditService as defaultCreditService } from '../billing/index.js';
 import type { OpsMonitor } from '../ops/monitor.js';
 import { checkOpsNow, opsMonitor } from '../ops/runtime.js';
+import { utcDayStart } from '../billing/cost-guard.js';
+import { spendBySource } from '../store/spend-sources.js';
 import { toCredits, type CreditService } from '../services/credits.js';
 import type { PlanId } from '../types.js';
 import { defaultCircuitBreaker, CircuitBreaker } from '../ai/circuit-breaker.js';
@@ -91,6 +93,8 @@ export interface AdminRouterDeps {
    * Канарейку отбрасывает сама функция.
    */
   funnel?: { facts: (ownerIds: readonly string[]) => Promise<FunnelFact[]> };
+  /** id решения канарейки (docs/OPS_CANARY.md): её расход на «Состоянии» — отдельной строкой. */
+  canaryId?: () => Promise<string | null>;
   /** Выключатель писем активации (очередь J, builder/activation-emails.ts). */
   activation?: Pick<ActivationSwitch, 'get' | 'set'>;
 }
@@ -129,6 +133,7 @@ export function createAdminRouter({
   allowance,
   ops = { monitor: opsMonitor, checkNow: () => checkOpsNow() },
   funnel,
+  canaryId = async () => null,
   activation = defaultActivationSwitch,
 }: AdminRouterDeps = {}): Router {
   const router = Router();
@@ -260,11 +265,19 @@ export function createAdminRouter({
    * «Состояние» (docs/OPS_ALERTS.md, A2): сигналы монитора оповещений — без данных клиентов.
    * `alertsEnabled: false` — бота для оповещений нет, монитор только считает.
    */
-  const healthView = () => ({ alertsEnabled: ops.monitor.enabled, signals: ops.monitor.status() });
+  const healthView = async () => {
+    const day = usageStore.recordsSince(utcDayStart(Date.now()));
+    return {
+      alertsEnabled: ops.monitor.enabled,
+      signals: ops.monitor.status(),
+      // Расход на модели за сутки UTC по источникам (docs/COST_GUARD.md, раздел 6).
+      spend: spendBySource(day, await canaryId().catch(() => null)),
+    };
+  };
 
-  router.get('/health', (_req: Request, res: Response): void => {
+  router.get('/health', async (_req: Request, res: Response): Promise<void> => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json(healthView());
+    res.json(await healthView());
   });
 
   /** «Проверить сейчас»: n8n, журнал доставок и остаток OpenRouter — не чаще раза в минуту. */
@@ -283,7 +296,7 @@ export function createAdminRouter({
       );
       return;
     }
-    res.json(healthView());
+    res.json(await healthView());
   });
 
   /** Пробное оповещение: доходят ли сообщения. Не чаще раза в минуту. */

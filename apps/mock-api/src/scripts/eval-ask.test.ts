@@ -9,7 +9,7 @@ import {
   loadAskEvalSet,
   runAskCase,
 } from './eval-ask.js';
-import { SpendGuard } from './eval-discovery.js';
+import { SpendGuard } from './eval-run.js';
 
 /** Набор и скрипт проверки шага «узнать у клиента»; модель — подделка. */
 test('набор заперт; сверка строгая; отложенная часть в отчёте — только счёт', async () => {

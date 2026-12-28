@@ -849,9 +849,15 @@ export function createApiRouter(deps: ApiDeps): Router {
       ...(deps.discovery?.stores ? { stores: deps.discovery.stores } : {}),
     }),
   );
+  const canaryId = async () => {
+    const slug = config.canaryBotSlug?.trim().toLowerCase();
+    const canary = slug ? await platformStores()?.builder.getSolutionBySlug(slug) : null;
+    return canary?.id ?? null;
+  };
   router.use(
     '/admin',
     createAdminRouter({
+      canaryId,
       usageStore: activeUsageStore,
       subscriptionStore: activeSubscriptionStore,
       userStore: activeUserStore,
@@ -862,9 +868,8 @@ export function createApiRouter(deps: ApiDeps): Router {
         facts: async (ownerIds) => {
           const builder = platformStores()?.builder;
           if (!builder) return [];
-          const slug = config.canaryBotSlug?.trim().toLowerCase();
-          const canary = slug ? await builder.getSolutionBySlug(slug) : null;
-          return builder.funnelFacts(ownerIds, canary ? [canary.id] : []);
+          const canary = await canaryId();
+          return builder.funnelFacts(ownerIds, canary ? [canary] : []);
         },
       },
     }),

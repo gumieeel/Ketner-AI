@@ -8,27 +8,23 @@
  *
  *   OPENROUTER_API_KEY=... npm run eval:scenario -- --out <папка>
  *   npm run eval:scenario -- --dry          # шаблонные ответы без моделей
- *   флаги: --split dev|holdout|all  --cases id1,id2  --limit-usd 0.3  --concurrency 6
+ *   флаги: --split dev|holdout|all  --cases id1,id2  --max-usd 0.05  --concurrency 6
  *
  * Каждый прогон с моделью записывается в docs/evals/SPEND.md.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { AIGateway } from '../ai/gateway.js';
+import type { AIGateway } from '../ai/gateway.js';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
-import { config } from '../config.js';
 import { BUILD_CAP_USD, buildScenario, type BuildResult } from '../scenarios/build.js';
 import { EVENT_TYPES } from '../scenarios/catalog.js';
 import { STEP_ACTIONS, type ScenarioSpec, type StepKind } from '../scenarios/format.js';
 import { STARTER_IDS, starterScenario } from '../scenarios/starters.js';
-import { UsageStore } from '../store/usage-store.js';
-import { warnLowEvalBalance } from './eval-balance.js';
-import { SpendGuard } from './eval-discovery.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
+import { SpendGuard, startEval } from './eval-run.js';
 
 export const SCENARIO_FIXTURES = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -296,69 +292,26 @@ export function scenarioReport(
   return lines.join('\n');
 }
 
-function parseArgs(argv: string[]) {
-  const value = (name: string) => {
-    const index = argv.indexOf(`--${name}`);
-    return index >= 0 ? argv[index + 1] : undefined;
-  };
-  const split = value('split') ?? 'all';
-  if (!['dev', 'holdout', 'all'].includes(split)) throw new Error(`Неизвестная часть: ${split}`);
-  return {
-    dry: argv.includes('--dry'),
-    out: value('out') ?? mkdtempSync(join(tmpdir(), 'ketner-eval-scenario-')),
-    split: split as 'dev' | 'holdout' | 'all',
-    cases: value('cases')?.split(',') ?? null,
-    limitUsd: Number(value('limit-usd') ?? 0.3),
-    concurrency: Math.max(1, Number(value('concurrency') ?? 6)),
-  };
-}
-
 async function main() {
-  const args = parseArgs(process.argv.slice(2));
-  if (!args.dry && !config.openRouterApiKey) {
-    console.error('Нужен OPENROUTER_API_KEY (или --dry для проверки прогона без моделей).');
-    process.exitCode = 2;
-    return;
-  }
-  if (!args.dry) await warnLowEvalBalance(config.openRouterBaseUrl, config.openRouterApiKey);
   if (scenarioHoldoutDigest() !== scenarioLockedDigest()) {
-    console.error('Отложенная часть изменена, а holdout.lock — нет: нужен отдельный PR.');
+    console.error('Отложенная часть изменена, а holdout.lock — нет: смена набора — отдельным PR.');
     process.exitCode = 2;
     return;
   }
+  const run = await startEval('scenario', dryScenarioGateway);
+  if (!run) return;
+  const { dry, guard, out } = run;
   const set = loadScenarioEvalSet();
-  const items = set.cases.filter(
-    (item) =>
-      (args.split === 'all' || item.split === args.split) &&
-      (!args.cases || args.cases.includes(item.id)),
+  const results = await run.each(
+    run.pick(set.cases),
+    (item) => runScenarioCase(item, set.businesses[item.business]!, run),
+    (result) => result.wrong.length === 0,
+    6,
   );
-  const gateway: Gateway = args.dry
-    ? dryScenarioGateway
-    : new AIGateway({
-        aiConfig: config.ai,
-        // Свой бюджет у скрипта: сторож расходов сервиса не нужен.
-        costGuard: null,
-        usageStore: new UsageStore(
-          join(mkdtempSync(join(tmpdir(), 'ketner-eval-scenario-')), 'u.json'),
-        ),
-        useMockEngine: false,
-      });
-  const guard = new SpendGuard(args.limitUsd);
-  const results: ScenarioEvalResult[] = [];
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length && !guard.stopped) {
-      const item = items[next++]!;
-      results.push(await runScenarioCase(item, set.businesses[item.business]!, { gateway, guard }));
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(args.concurrency, items.length) }, worker));
-  const order = new Map(items.map((item, index) => [item.id, index]));
-  results.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
 
-  mkdirSync(args.out, { recursive: true });
-  const report = scenarioReport(results, guard, args);
-  writeFileSync(join(args.out, 'eval-scenario.md'), `${report}\n`);
+  mkdirSync(out, { recursive: true });
+  const report = scenarioReport(results, guard, run);
+  writeFileSync(join(out, 'eval-scenario.md'), `${report}\n`);
   // В JSON отложенная часть — только «верно или нет», без id и ответов.
   const stored = results.map((item) =>
     item.split === 'holdout'
@@ -366,10 +319,10 @@ async function main() {
       : item,
   );
   writeFileSync(
-    join(args.out, 'eval-scenario.json'),
-    JSON.stringify({ dry: args.dry, date: new Date().toISOString(), results: stored }, null, 2),
+    join(out, 'eval-scenario.json'),
+    JSON.stringify({ dry: dry, date: new Date().toISOString(), results: stored }, null, 2),
   );
-  console.log(`${report}\n\nФайлы: ${args.out}/eval-scenario.md, eval-scenario.json`);
+  console.log(`${report}\n\nФайлы: ${out}/eval-scenario.md, eval-scenario.json`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

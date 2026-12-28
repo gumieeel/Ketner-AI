@@ -5,30 +5,26 @@
  *
  *   OPENROUTER_API_KEY=... npm run eval:mail -- --out <папка>
  *   npm run eval:mail -- --dry          # без моделей
- *   флаги: --split dev|holdout|all  --cases id1,id2  --limit-usd 0.3  --concurrency 4
+ *   флаги: --split dev|holdout|all  --cases id1,id2  --max-usd 0.05  --concurrency 4
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { AIGateway } from '../ai/gateway.js';
+import type { AIGateway } from '../ai/gateway.js';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import { judgeSystemPrompt, judgeUserMessage } from '../builder/prompt.js';
 import type { JudgeOutput } from '../builder/schemas.js';
 import { JUDGE_MODEL_ID, judgeVerdict } from '../builder/service.js';
-import { config } from '../config.js';
 import { callCost } from '../discovery/model-policy.js';
 import { runStructuredTask } from '../discovery/run-task.js';
 import { DRAFT_CAP_USD, draftReply, wantsDraft, type DraftBusiness } from '../mail/draft-reply.js';
 import { STYLE_LIMITS } from '../mail/style.js';
 import { MAIL_CATEGORIES, TRIAGE_CAP_USD, triageLetter, type MailTriage } from '../mail/triage.js';
-import { UsageStore } from '../store/usage-store.js';
 import { loadAgentEvalSet } from './eval-agent.js';
-import { warnLowEvalBalance } from './eval-balance.js';
-import { SpendGuard } from './eval-discovery.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
+import { SpendGuard, startEval } from './eval-run.js';
 
 export const MAIL_FIXTURES = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -350,57 +346,21 @@ export function mailReport(results: MailResult[], guard: SpendGuard, title = '')
 }
 
 async function main() {
-  const argv = process.argv.slice(2);
-  const value = (name: string) => {
-    const index = argv.indexOf(`--${name}`);
-    return index >= 0 ? argv[index + 1] : undefined;
-  };
-  const dry = argv.includes('--dry');
-  const split = value('split') ?? 'all';
-  if (!['dev', 'holdout', 'all'].includes(split)) throw new Error(`Неизвестная часть: ${split}`);
-  const only = value('cases')?.split(',') ?? null;
-  const out = value('out') ?? mkdtempSync(join(tmpdir(), 'ketner-eval-mail-'));
-  if (!dry && !config.openRouterApiKey) {
-    console.error('Нужен OPENROUTER_API_KEY (или --dry для проверки прогона без моделей).');
-    process.exitCode = 2;
-    return;
-  }
-  if (!dry) await warnLowEvalBalance(config.openRouterBaseUrl, config.openRouterApiKey);
   if (mailHoldoutDigest() !== mailLockedDigest()) {
-    console.error(
-      'Отложенная часть изменена, а holdout.lock — нет. Смена набора — отдельным PR с новым отпечатком.',
-    );
+    console.error('Отложенная часть изменена, а holdout.lock — нет: смена набора — отдельным PR.');
     process.exitCode = 2;
     return;
   }
+  const run = await startEval('mail', dryMailGateway);
+  if (!run) return;
+  const { dry, guard, out } = run;
   const set = loadMailEvalSet();
-  const items = set.cases.filter(
-    (item) => (split === 'all' || item.split === split) && (!only || only.includes(item.id)),
+  const results = await run.each(
+    run.pick(set.cases),
+    (item) => runMailCase(item, set.businesses[item.business]!, run),
+    (result) => result.verdict === 'pass',
+    4,
   );
-  const gateway: Gateway = dry
-    ? dryMailGateway
-    : new AIGateway({
-        aiConfig: config.ai,
-        // Свой бюджет у скрипта (docs/INTERNAL_EVALS.md): сторож расходов сервиса не нужен.
-        costGuard: null,
-        usageStore: new UsageStore(
-          join(mkdtempSync(join(tmpdir(), 'ketner-eval-mail-')), 'u.json'),
-        ),
-        useMockEngine: false,
-      });
-  const guard = new SpendGuard(Number(value('limit-usd') ?? 0.3));
-  const results: MailResult[] = [];
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length && !guard.stopped) {
-      const item = items[next++]!;
-      results.push(await runMailCase(item, set.businesses[item.business]!, { gateway, guard }));
-    }
-  };
-  const workers = Math.max(1, Number(value('concurrency') ?? 4));
-  await Promise.all(Array.from({ length: Math.min(workers, items.length) }, worker));
-  const order = new Map(items.map((item, index) => [item.id, index]));
-  results.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
 
   mkdirSync(out, { recursive: true });
   const report = mailReport(results, guard, dry ? ' (--dry, без моделей)' : '');

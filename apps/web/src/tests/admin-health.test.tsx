@@ -86,6 +86,38 @@ describe('HealthPanel', () => {
     expect(within(panel).queryByTestId('health-migrations')).toBeNull();
   });
 
+  it('расход за сутки по источникам; у старого сервера раздела нет', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json(
+        200,
+        health({
+          spend: [
+            { source: 'agents', usd: 1.254, requests: 40 },
+            { source: 'demo', usd: 0, requests: 12 },
+            { source: 'mail', usd: 0.0021, requests: 3 },
+          ],
+        }),
+      ),
+    );
+    const { unmount } = render(<HealthPanel getHeaders={() => ({})} />);
+    const spend = await screen.findByTestId('health-spend');
+    expect(
+      within(spend)
+        .getAllByRole('listitem')
+        .map((row) => row.textContent),
+    ).toEqual([
+      'Агенты клиентов$1.25 · вызовов 40',
+      'Демо-агенты$0.00 · вызовов 12',
+      'Почта$0.0021 · вызовов 3',
+    ]);
+    unmount();
+
+    fetchMock.mockResolvedValueOnce(json(200, health()));
+    render(<HealthPanel getHeaders={() => ({})} />);
+    await screen.findByTestId('admin-health');
+    expect(screen.queryByTestId('health-spend')).toBeNull();
+  });
+
   it('пробное оповещение: успех; отказ сервера — его текст', async () => {
     let alerts = 0;
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {

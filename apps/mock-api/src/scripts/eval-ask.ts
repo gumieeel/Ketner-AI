@@ -4,26 +4,22 @@
  * вымышленный разговор → тот же вызов модели и те же проверки кодом, что в сервисе → сравнение
  * полей с ожидаемыми. Судьи нет.
  *
- *   OPENROUTER_API_KEY=... npm run eval:ask -- --limit-usd 0.05
+ *   OPENROUTER_API_KEY=... npm run eval:ask -- --max-usd 0.05
  *   npm run eval:ask -- --dry          # без моделей: набор и скрипт
  *   флаги: --set ask|decide  --split dev|holdout|all  --cases id1,id2
  */
 
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { AIGateway } from '../ai/gateway.js';
+import type { AIGateway } from '../ai/gateway.js';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
-import { config } from '../config.js';
 import { ASK_CAP_USD, readAnswers, type AskAnswers, type AskField } from '../scenarios/ask.js';
 import { DECIDE_CAP_USD, readChoice } from '../scenarios/decide.js';
 import { scenarioFieldSchema } from '../scenarios/format.js';
-import { UsageStore } from '../store/usage-store.js';
-import { warnLowEvalBalance } from './eval-balance.js';
-import { SpendGuard } from './eval-discovery.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
+import { SpendGuard, startEval } from './eval-run.js';
 
 export const ASK_FIXTURES = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -162,45 +158,21 @@ export function askReport(results: AskEvalResult[], guard: SpendGuard): string {
 }
 
 async function main() {
-  const argv = process.argv.slice(2);
-  const value = (name: string) => {
-    const index = argv.indexOf(`--${name}`);
-    return index >= 0 ? argv[index + 1] : undefined;
-  };
-  const dry = argv.includes('--dry');
-  const split = value('split') ?? 'all';
-  if (!['dev', 'holdout', 'all'].includes(split)) throw new Error(`Неизвестная часть: ${split}`);
-  const only = value('cases')?.split(',') ?? null;
-  if (!dry && !config.openRouterApiKey) {
-    console.error('Нужен OPENROUTER_API_KEY (или --dry для проверки прогона без моделей).');
-    process.exitCode = 2;
-    return;
-  }
-  const set = value('set') ?? 'ask';
-  if (set !== 'ask' && set !== 'decide') throw new Error(`Неизвестный набор: ${set}`);
-  const dir = set === 'ask' ? ASK_FIXTURES : DECIDE_FIXTURES;
+  const decide = process.argv.includes('decide');
+  const dir = decide ? DECIDE_FIXTURES : ASK_FIXTURES;
   if (!askHoldoutLocked(dir)) {
     console.error('Отложенная часть изменена, а holdout.lock — нет: смена набора — отдельным PR.');
     process.exitCode = 2;
     return;
   }
-  if (!dry) await warnLowEvalBalance(config.openRouterBaseUrl, config.openRouterApiKey);
-  const items = loadAskEvalSet(dir).filter(
-    (item) => (split === 'all' || item.split === split) && (!only || only.includes(item.id)),
+  const run = await startEval(decide ? 'decide' : 'ask', dryAskGateway);
+  if (!run) return;
+  const results = await run.each(
+    run.pick(loadAskEvalSet(dir)),
+    (item) => runAskCase(item, run),
+    (result) => result.misses.length === 0,
   );
-  const gateway: Gateway = dry
-    ? dryAskGateway
-    : new AIGateway({
-        aiConfig: config.ai,
-        // Свой бюджет у скрипта (docs/INTERNAL_EVALS.md): сторож расходов сервиса не нужен.
-        costGuard: null,
-        usageStore: new UsageStore(join(mkdtempSync(join(tmpdir(), 'ketner-eval-ask-')), 'u.json')),
-        useMockEngine: false,
-      });
-  const guard = new SpendGuard(Number(value('limit-usd') ?? 0.05));
-  const results: AskEvalResult[] = [];
-  for (const item of items) results.push(await runAskCase(item, { gateway, guard }));
-  console.log(askReport(results, guard));
+  console.log(askReport(results, run.guard));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

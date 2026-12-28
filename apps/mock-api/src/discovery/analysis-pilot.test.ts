@@ -1,6 +1,6 @@
 /**
- * Анализ v2 (B7, docs/ANALYSIS_V2.md): поиск возможностей — Claude Sonnet 5.5 (effort medium) с
- * промптом v2 у всех; переключатель в pilot.ts, по умолчанию включён.
+ * Анализ v2 (B7, docs/ANALYSIS_V2.md): промпт v2 у всех; поиск возможностей по тарифу — Claude
+ * Sonnet 5.5 (effort medium), без тарифа — GPT-6 Luna; переключатель в pilot.ts, по умолчанию включён.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -8,12 +8,17 @@ import { ANALYSIS_V2_ENABLED, analysisV2Enabled, setAnalysisV2ForTests } from '.
 import { estimateStages, PILOT_DISCOVERY, stagePolicy } from './model-policy.js';
 import { discoverySystemPrompt } from './prompts.js';
 
-test('политика: поиск возможностей в пилоте — Sonnet medium; разбор и план — как у режима', () => {
+test('политика: поиск возможностей v2 — по тарифу Sonnet medium, без тарифа Luna; разбор и план — как у режима', () => {
   for (const language of ['ru', 'en'] as const) {
     const current = stagePolicy('free', 'discovery', language);
     assert.equal(current.modelId, 'ketner-mini');
     assert.equal(current.reasoningEffort, 'low');
-    const pilot = stagePolicy('free', 'discovery', language, undefined, { pilot: true });
+    const free = stagePolicy('free', 'discovery', language, undefined, { pilot: true });
+    assert.deepEqual(
+      [free.modelId, free.reasoningEffort, free.maxOutputTokens],
+      ['ketner-mini', 'low', 8_192],
+    );
+    const pilot = stagePolicy('paid', 'discovery', language, undefined, { pilot: true });
     assert.equal(pilot.modelId, PILOT_DISCOVERY.modelId);
     assert.equal(pilot.modelId, 'claude-sonnet-5.5');
     assert.equal(pilot.reasoningEffort, 'medium');
@@ -27,11 +32,6 @@ test('политика: поиск возможностей в пилоте — 
       );
     }
   }
-  // Платный режим в пилоте тоже ищет возможности на Sonnet.
-  assert.equal(
-    stagePolicy('paid', 'discovery', 'ru', undefined, { pilot: true }).modelId,
-    'claude-sonnet-5.5',
-  );
   assert.ok(
     estimateStages('free', ['discovery'], 'ru', undefined, { pilot: true }).maxUsd >
       estimateStages('free', ['discovery'], 'ru').maxUsd,
@@ -78,7 +78,7 @@ test('сравнение моделей: другая модель поиска 
   assert.equal(discovery.modelId, 'ketner-mini');
   assert.equal(discovery.reasoningEffort, 'medium');
   assert.ok(
-    discovery.capUsd < stagePolicy('free', 'discovery', 'ru', undefined, { pilot: true }).capUsd,
+    discovery.capUsd < stagePolicy('paid', 'discovery', 'ru', undefined, { pilot: true }).capUsd,
   );
   // Разбор и план — как у режима; без v2 подмена не действует.
   assert.deepEqual(
