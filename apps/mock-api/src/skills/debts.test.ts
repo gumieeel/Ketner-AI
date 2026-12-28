@@ -28,6 +28,7 @@ const facts = (change: Partial<DebtFacts> = {}): DebtFacts => ({
   customer: 'Марат Иванов',
   title: 'Окна',
   contact: null,
+  stopped: false,
   agreed: { amount: 100_000, currency: 'KZT' },
   invoices: [],
   incomes: [],

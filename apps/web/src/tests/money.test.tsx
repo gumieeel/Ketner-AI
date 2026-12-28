@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuth } from '@/features/auth/auth-store';
+import type { Debt } from '@/features/debts/api';
 import type { SheetExport } from '@/features/exports/api';
 import type { Ledger, LedgerEntry } from '@/features/ledger/api';
 import { setSiteFeatures } from '@/lib/features';
@@ -22,7 +23,7 @@ const entry = (extra: Partial<LedgerEntry> = {}): LedgerEntry => ({
   ...extra,
 });
 
-function stubServer(options: { closed?: boolean; ledger?: Partial<Ledger> } = {}) {
+function stubServer(options: { closed?: boolean; ledger?: Partial<Ledger>; debts?: Debt[] } = {}) {
   const calls: Array<{ key: string; body: Record<string, unknown> | null }> = [];
   const ledger: Ledger = {
     currency: 'KZT',
@@ -51,6 +52,7 @@ function stubServer(options: { closed?: boolean; ledger?: Partial<Ledger> } = {}
     error: null,
     url: 'https://docs.google.com/spreadsheets/d/book/edit',
   };
+  const debts = options.debts ?? [];
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const { pathname, search } = new URL(String(input), 'http://localhost');
@@ -73,6 +75,16 @@ function stubServer(options: { closed?: boolean; ledger?: Partial<Ledger> } = {}
       if (key.startsWith('PUT') && sheet.enabled) sheet.at = '2027-01-13T04:00:00.000Z';
       if (key.startsWith('POST')) sheet.error = 'sheet_missing';
       return json(200, sheet);
+    }
+    if (key.startsWith('GET /debts')) return json(200, { today: '2027-01-13', debts });
+    if (key.startsWith('POST /debts/')) {
+      const { left, amount } = calls.at(-1)!.body as { left: number; amount: number };
+      if (debts[0]!.left !== left) {
+        return json(409, { error: { code: 'debt_changed', message: 'Долг изменился.' } });
+      }
+      debts[0]!.left -= amount;
+      if (debts[0]!.left === 0) debts.shift();
+      return json(201, { entry: ledger.entries[0] });
     }
     if (key.startsWith('GET /ledger')) return json(200, ledger);
     if (key === 'POST /ledger' || key.startsWith('PATCH /ledger/')) {
@@ -178,5 +190,68 @@ describe('Деньги', () => {
     fireEvent.click(await screen.findByRole('button', { name: /краска/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Убрать' }));
     await waitFor(() => expect(bodyOf('PATCH /ledger/le1')).toEqual({ voided: true }));
+  });
+});
+
+describe('Кто должен', () => {
+  const debt = (extra: Partial<Debt> = {}): Debt => ({
+    key: 'dl/1',
+    customer: HOSTILE,
+    title: 'Окна',
+    left: 100_000,
+    paid: 0,
+    currency: 'KZT',
+    invoices: ['7'],
+    dueOn: '2027-01-10',
+    overdue: 100_000,
+    stopped: false,
+    reminder: {
+      text: 'Напоминаем об оплате',
+      links: [{ app: 'whatsapp', url: 'https://wa.me/77000000000?text=x' }],
+    },
+    ...extra,
+  });
+
+  it('никто не должен — раздела нет', async () => {
+    stubServer();
+    renderRoute('/money');
+    await screen.findByRole('list', { name: 'Записи' });
+    expect(screen.queryByRole('heading', { name: 'Кто должен' })).toBeNull();
+  });
+
+  it('часть, потом остаток; больше долга не записать; «не пишите» — без напоминания', async () => {
+    const first = debt();
+    const { bodyOf } = stubServer({
+      debts: [first, debt({ key: 'd2', customer: 'Асель', stopped: true, reminder: null })],
+    });
+    renderRoute('/money');
+    const list = await screen.findByRole('list', { name: 'Кто должен' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(plain(rows[0]!)).toContain(HOSTILE);
+    expect(plain(rows[0]!)).toContain('Просрочено, срок был 10 янв');
+    expect(within(rows[0]!).getByRole('link', { name: 'WhatsApp' })).toHaveAttribute(
+      'href',
+      'https://wa.me/77000000000?text=x',
+    );
+    expect(within(rows[1]!).getByText('Просил не писать')).toBeInTheDocument();
+    expect(within(rows[1]!).queryByRole('button', { name: 'Скопировать напоминание' })).toBeNull();
+
+    fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Оплатил' }));
+    const input = within(rows[0]!).getByLabelText('Сколько пришло, KZT');
+    expect(input).toHaveValue('100000');
+    fireEvent.change(input, { target: { value: '100 001' } });
+    expect(within(rows[0]!).getByRole('button', { name: 'Записать приход' })).toBeDisabled();
+    fireEvent.change(input, { target: { value: '30 000' } });
+    fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Записать приход' }));
+    await waitFor(() => expect(plain(list)).toContain('70 000 ₸'));
+    expect(bodyOf('POST /debts/dl%2F1/paid')).toEqual({ left: 100_000, amount: 30_000 });
+    expect(within(list).queryByLabelText('Сколько пришло, KZT')).toBeNull();
+
+    // Пока открыта страница, часть записали в боте.
+    first.left = 50_000;
+    fireEvent.click(within(list).getAllByRole('button', { name: 'Оплатил' })[0]!);
+    fireEvent.click(within(list).getByRole('button', { name: 'Записать приход' }));
+    expect(await screen.findByText(/Долг изменился/)).toBeInTheDocument();
+    await waitFor(() => expect(plain(list)).toContain('50 000 ₸'));
   });
 });

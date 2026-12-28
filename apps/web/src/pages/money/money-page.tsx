@@ -17,6 +17,7 @@ import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { dayName, money, selectClass, today } from '@/pages/sales/format';
 import { ExportCard } from '@/pages/sales/export-card';
 import { BuilderGate, Page } from '@/pages/solutions/shared';
+import { DebtsCard } from './debts-card';
 import { EntryWindow } from './entry-window';
 import { PapersCard } from './papers-card';
 
@@ -171,6 +172,8 @@ function Money() {
               </section>
             );
           })}
+
+          <DebtsCard stamp={ledger} onPaid={() => void load(period)} />
 
           {ledger.entries.length === 0 ? (
             <p className="mt-6 text-[15px] leading-6 text-muted">{t('money.empty')}</p>

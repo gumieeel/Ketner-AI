@@ -21,6 +21,8 @@ export interface DebtFacts {
   customer: string | null;
   title: string | null;
   contact: string | null;
+  /** Клиент просил не писать. */
+  stopped: boolean;
   /** Сумма сделки в «Договорились»; на других этапах долга без счёта нет. */
   agreed: { amount: number; currency: string } | null;
   invoices: DebtInvoice[];
@@ -35,6 +37,7 @@ export interface Debt {
   customer: string | null;
   title: string | null;
   contact: string | null;
+  stopped: boolean;
   /** Осталось оплатить. */
   left: number;
   paid: number;
@@ -81,6 +84,7 @@ export function debtOf(facts: DebtFacts, today: string): Debt | null {
     customer: facts.customer,
     title: facts.title,
     contact: facts.contact,
+    stopped: facts.stopped,
     left,
     paid,
     currency,
