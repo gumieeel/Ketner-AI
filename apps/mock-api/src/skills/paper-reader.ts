@@ -30,6 +30,7 @@ const OUTPUT_TOKENS = 1_500;
 const TIMEOUT_MS = 40_000;
 /** Картинка до 1024 px — с запасом. */
 const IMAGE_CHARS = 8_000;
+export const PAPER_PAGES = 5;
 /** Дата старше — скорее ошибка чтения. */
 const OLDEST_DAYS = 366;
 const FURTHEST_DUE_DAYS = 366;
@@ -61,7 +62,12 @@ export type PaperSource = { images: readonly string[] } | { text: string; cut: b
 
 export function paperUserMessage(source: PaperSource, today: string): string {
   const day = `Today: ${dayWithWeekday(today)}`;
-  if ('images' in source) return `${day}\nThe paper is in the picture. Read it.`;
+  if ('images' in source) {
+    const { length } = source.images;
+    return length === 1
+      ? `${day}\nThe paper is in the picture. Read it.`
+      : `${day}\nThe ${length} pictures are the pages of one paper, in order. Read it.`;
+  }
   // Чужой текст не закрывает блок и не открывает свой.
   const text = source.text.replaceAll('<', '‹').replaceAll('>', '›');
   return `${day}\nThe text of the paper is inside <paper>. Read it.\n<paper>\n${text}\n</paper>`;
@@ -150,7 +156,7 @@ export const PAPER_CAP_USD = callCost(
   PAPER_MODEL_ID,
   {
     systemChars: paperSystemPrompt().length,
-    payloadChars: Math.max(IMAGE_CHARS, PDF_CHARS) + 200,
+    payloadChars: Math.max(IMAGE_CHARS * PAPER_PAGES, PDF_CHARS) + 200,
     maxOutputTokens: OUTPUT_TOKENS,
     attempts: 2,
   },

@@ -127,6 +127,7 @@ import { createBookingSystemsRouter } from './booking-systems.js';
 import { createDealsRouter } from './deals.js';
 import { createExportsRouter } from './exports.js';
 import { createLedgerRouter } from './ledger.js';
+import { createPapersRouter } from './papers.js';
 import { createScenariosRouter } from './scenarios.js';
 import { ScenarioConversations } from '../scenarios/conversations.js';
 import { readWorkerSettings } from '../builder/worker/settings.js';
@@ -1801,6 +1802,14 @@ export function createApiRouter(deps: ApiDeps): Router {
     createLedgerRouter({
       enabledFor: skillsEnabledFor,
       store: () => platformStores()?.ledger ?? null,
+      deals: () => platformStores()?.deals ?? null,
+      today: async (userId) => dayOf(Date.now(), await zoneOf(userId)),
+    }),
+  );
+  router.use(
+    createPapersRouter({
+      papers: paperCommands,
+      store: () => platformStores()?.papers ?? null,
       deals: () => platformStores()?.deals ?? null,
       today: async (userId) => dayOf(Date.now(), await zoneOf(userId)),
     }),

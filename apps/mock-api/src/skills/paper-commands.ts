@@ -17,7 +17,7 @@ import type { LedgerStore } from './ledger-store.js';
 import { currencyIn, type Currency } from './money.js';
 import { isPdf, pdfText } from './pdf-text.js';
 import { readPaper, type PaperSource } from './paper-reader.js';
-import type { PaperStore } from './paper-store.js';
+import type { PaperInput, PaperStore } from './paper-store.js';
 import { doubtLine, paperLine, type Paper } from './papers.js';
 
 export const PAPER_BUTTON = 'cm:i:';
@@ -59,6 +59,16 @@ export function amountIn(text: string): { value: number; currency: Currency | nu
   return value > 0 && value <= LEDGER_AMOUNT_MAX ? { value, currency } : null;
 }
 
+type PdfTrouble = keyof typeof PDF_TROUBLE;
+export interface PaperUpload {
+  fileHash: string;
+  /** Файл открываем, только если его ещё не читали. */
+  load: () => Promise<({ ok: true } & PaperSource) | { ok: false; reason: PdfTrouble }>;
+  origin: Pick<PaperInput, 'source' | 'telegramFileId' | 'pdf'>;
+}
+export type PaperTaken =
+  { ok: true; paper: Paper } | { ok: false; reason: 'limit' | 'failed' | 'none' | PdfTrouble };
+
 export class PaperCommands {
   private readonly reads: RateLimiter;
 
@@ -78,35 +88,56 @@ export class PaperCommands {
     { content, fileId }: { content: Buffer; fileId: string },
     today: string,
   ): Promise<CommandReply | null> {
-    const store = this.deps.store();
-    const caller = this.deps.callerOf(userId);
-    if (!store || !caller || !this.open(userId)) return null;
+    if (!this.open(userId)) return null;
     const pdf = isPdf(content);
     if (!pdf && !isJpeg(content)) {
       return plain('Не получилось открыть файл. Пришлите его ещё раз.');
     }
-    const fileHash = createHash('sha256').update(content).digest('hex');
-    const known = await store.byHash(userId, fileHash);
-    if (known) {
-      const paper =
-        known.status === 'dismissed'
-          ? await store.edit(userId, known.id, { status: 'review' })
-          : known;
-      return this.show(userId, paper ?? known, today);
-    }
-    if (this.reads.hit(userId)) {
+    const read = await this.take(
+      userId,
+      {
+        fileHash: createHash('sha256').update(content).digest('hex'),
+        load: async () =>
+          pdf
+            ? pdfText(content)
+            : { ok: true, images: [`data:image/jpeg;base64,${content.toString('base64')}`] },
+        origin: { source: 'telegram', telegramFileId: fileId, pdf },
+      },
+      today,
+    );
+    if (read.ok) return this.show(userId, read.paper, today);
+    if (read.reason === 'limit') {
       return plain(
         'Сегодня документов уже много. Расход можно записать словами: «потратил 8 450».',
       );
     }
-    let source: PaperSource = {
-      images: [`data:image/jpeg;base64,${content.toString('base64')}`],
-    };
-    if (pdf) {
-      const found = await pdfText(content);
-      if (!found.ok) return plain(PDF_TROUBLE[found.reason]);
-      source = found;
+    if (read.reason === 'failed') {
+      return plain('Не получилось прочитать. Пришлите ещё раз чуть позже.');
     }
+    if (read.reason !== 'none') return plain(PDF_TROUBLE[read.reason]);
+    return plain(
+      pdf
+        ? 'Не похоже на чек, счёт, накладную, акт или договор. Записать расход можно словами: «потратил 8 450 на материалы».'
+        : 'Не вижу здесь чека или документа. Сфотографируйте лист целиком, при хорошем свете — или запишите словами: «потратил 8 450 на материалы».',
+    );
+  }
+
+  /** Прочитать и сохранить; тот же файл — прежний документ, без модели. Предел в сутки общий. */
+  async take(userId: string, input: PaperUpload, today: string): Promise<PaperTaken> {
+    const store = this.deps.store();
+    const caller = this.deps.callerOf(userId);
+    if (!store || !caller) return { ok: false, reason: 'failed' };
+    const known = await store.byHash(userId, input.fileHash);
+    if (known) {
+      const back =
+        known.status === 'dismissed'
+          ? await store.edit(userId, known.id, { status: 'review' })
+          : known;
+      return { ok: true, paper: back ?? known };
+    }
+    if (this.reads.hit(userId)) return { ok: false, reason: 'limit' };
+    const source = await input.load();
+    if (!source.ok) return source;
     const read = await readPaper({
       gateway: this.deps.gateway,
       caller,
@@ -116,24 +147,16 @@ export class PaperCommands {
     });
     if (!read.ok) {
       console.warn(`[skills] документ не прочитан (${read.code})`);
-      return plain('Не получилось прочитать. Пришлите ещё раз чуть позже.');
+      return { ok: false, reason: 'failed' };
     }
-    if (!read.paper) {
-      return plain(
-        pdf
-          ? 'Не похоже на чек, счёт, накладную, акт или договор. Записать расход можно словами: «потратил 8 450 на материалы».'
-          : 'Не вижу здесь чека или документа. Сфотографируйте лист целиком, при хорошем свете — или запишите словами: «потратил 8 450 на материалы».',
-      );
-    }
+    if (!read.paper) return { ok: false, reason: 'none' };
     const paper = await store.add(userId, {
       ...read.paper,
       currency: read.paper.currency ?? (await this.deps.deals()!.settings(userId)).currency,
-      source: 'telegram',
-      fileHash,
-      telegramFileId: fileId,
-      pdf,
+      ...input.origin,
+      fileHash: input.fileHash,
     });
-    return this.show(userId, paper, today);
+    return { ok: true, paper };
   }
 
   /** Поля документа и что с ним сделать. */
@@ -261,9 +284,17 @@ export class PaperCommands {
   }
 
   private async record(userId: string, paper: Paper, today: string): Promise<CommandReply> {
+    const saved = await this.spend(userId, paper, today);
+    return saved
+      ? { html: `✅ ${entryLine(saved, today)}`, buttons: entryButtons(saved.id) }
+      : this.show(userId, paper, today);
+  }
+
+  /** Расход по документу, один на документ; суммы нет или это договор — `null`. */
+  async spend(userId: string, paper: Paper, today: string): Promise<LedgerEntry | null> {
     const ledger = this.deps.ledger()!;
     const entry = paper.kind === 'contract' ? null : this.entryOf(paper, today);
-    if (!entry) return this.show(userId, paper, today);
+    if (!entry) return null;
     let saved = await ledger.add(userId, {
       ...entry,
       source: 'document',
@@ -277,7 +308,7 @@ export class PaperCommands {
       saved = (await ledger.edit(userId, saved.id, { voided: false, amount, currency })) ?? saved;
     }
     await this.deps.store()!.edit(userId, paper.id, { status: 'saved' });
-    return { html: `✅ ${entryLine(saved, today)}`, buttons: entryButtons(saved.id) };
+    return saved;
   }
 
   private async chooseDeal(userId: string, paper: Paper): Promise<CommandReply> {

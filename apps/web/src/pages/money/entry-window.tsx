@@ -15,7 +15,7 @@ import { useTranslation } from '@/i18n';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { readAmount, selectClass } from '@/pages/sales/format';
 
-function Labelled({ label, children }: { label: string; children: ReactNode }) {
+export function Labelled({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="flex min-w-0 flex-col gap-1.5">
       <span className="text-[13px] font-medium text-text">{label}</span>
