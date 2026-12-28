@@ -42,6 +42,8 @@ export interface StructuredTaskInput<T> {
   language: Language;
   systemPrompt: string;
   userMessage: string;
+  /** Картинки к вопросу, `data:image/jpeg;base64,…`; модель — со зрением. */
+  images?: readonly string[];
   schema: z.ZodType<T>;
   /** JSON для demo-режима без ключей (локально и в тестах). */
   templateOutput: string;
@@ -111,6 +113,7 @@ async function callOnce(
         id: input.taskId,
         systemPrompt: input.systemPrompt,
         templateOutput: input.templateOutput,
+        ...(input.images ? { images: input.images } : {}),
         billing: input.billing,
         maxOutputTokens: input.policy.maxOutputTokens,
         reasoningEffort: input.policy.reasoningEffort,

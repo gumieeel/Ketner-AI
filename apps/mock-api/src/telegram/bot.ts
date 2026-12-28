@@ -122,6 +122,11 @@ interface SuccessfulPayment {
   is_first_recurring?: boolean;
 }
 
+/** Фото читаем не крупнее (docs/WORKFLOW.md, Э-1); Telegram сам держит копию поменьше. */
+const PHOTO_SIDE = 1_024;
+const PHOTO_BYTES = 3 * 1024 * 1024;
+const sideOf = ({ width, height }: { width: number; height: number }) => Math.max(width, height);
+
 export interface TelegramUpdate extends TelegramBusinessUpdate {
   update_id: number;
   message?: {
@@ -871,7 +876,8 @@ export class TelegramBotService implements TelegramPaymentsPort {
 
   /** Поручения владельца текстом и их кнопки `cm:` (owner-commands/run.ts). */
   private ownerCommands:
-    | (Pick<OwnerCommands, 'text' | 'button'> & Partial<Pick<OwnerCommands, 'asked' | 'answered'>>)
+    | (Pick<OwnerCommands, 'text' | 'button'> &
+        Partial<Pick<OwnerCommands, 'asked' | 'answered' | 'papersOpen' | 'photo'>>)
     | null = null;
 
   attachOwnerCommands(port: NonNullable<TelegramBotService['ownerCommands']>): void {
@@ -1595,8 +1601,15 @@ export class TelegramBotService implements TelegramPaymentsPort {
           msg.message_id ? `tg:${chatId}:${msg.message_id}` : null,
         ));
       if (reply) {
-        await this.sendCommandReply(chatId, reply);
+        await this.deliverCommandReply(chatId, commander.id, reply);
         return { handled: true, action: 'command' };
+      }
+    }
+    if (commander && (msg.photo?.length || msg.document)) {
+      const reply = await this.readPaper(chatId, commander.id, msg);
+      if (reply) {
+        await this.deliverCommandReply(chatId, commander.id, reply);
+        return { handled: true, action: 'paper' };
       }
     }
 
@@ -1610,6 +1623,60 @@ export class TelegramBotService implements TelegramPaymentsPort {
     return { handled: true, action: 'fallback' };
   }
 
+  /** Фото чека или документа; `null` — этому аккаунту чтение не открыто. Пересланное — тоже данные. */
+  private async readPaper(
+    chatId: number | string,
+    userId: string,
+    msg: NonNullable<TelegramUpdate['message']>,
+  ): Promise<CommandReply | null> {
+    const commands = this.ownerCommands;
+    if (!commands?.photo || !commands.papersOpen?.(userId)) return null;
+    const say = (html: string): CommandReply => ({ html, buttons: [] });
+    if (!msg.photo?.length) {
+      return say(
+        'Файлы пока не читаю. Пришлите чек, счёт, накладную или акт <b>как фото</b> — по одной странице.',
+      );
+    }
+    void this.callApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+    const bySide = [...msg.photo].sort((a, b) => sideOf(a) - sideOf(b));
+    const size = bySide.findLast((item) => sideOf(item) <= PHOTO_SIDE) ?? bySide[0]!;
+    const content = await this.downloadFile(size.file_id, PHOTO_BYTES);
+    if (!content) return say('Не получилось скачать фото. Пришлите его ещё раз.');
+    return commands.photo(userId, { content, fileId: size.file_id });
+  }
+
+  /** Файл из чата; больше предела или сбой — `null`. Адрес содержит токен: в журнал не пишем. */
+  private async downloadFile(fileId: string, maxBytes: number): Promise<Buffer | null> {
+    const file = await this.callApi<{ file_path?: string; file_size?: number }>('getFile', {
+      file_id: fileId,
+    });
+    const path = file?.file_path;
+    if (!path || !/^[\w/-]+\.\w+$/.test(path) || (file.file_size ?? 0) > maxBytes) return null;
+    try {
+      const response = await fetch(`https://api.telegram.org/file/bot${this.token}/${path}`, {
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok || Number(response.headers.get('content-length') ?? 0) > maxBytes) {
+        return null;
+      }
+      const content = Buffer.from(await response.arrayBuffer());
+      return content.length > maxBytes ? null : content;
+    } catch (error) {
+      console.error(`[TelegramBot] Файл не скачан: ${error instanceof Error ? error.name : ''}`);
+      return null;
+    }
+  }
+
+  /** Ответ на поручение; ждёт текст — запоминаем, на какое сообщение. */
+  private async deliverCommandReply(
+    chatId: number | string,
+    userId: string,
+    reply: CommandReply,
+  ): Promise<void> {
+    const messageId = await this.sendCommandReply(chatId, reply);
+    if (reply.ask && messageId) await this.ownerCommands?.asked?.(userId, reply.ask, messageId);
+  }
+
   /** Номер ушедшего сообщения; `null` — Telegram его не принял. */
   private async sendCommandReply(
     chatId: number | string,
@@ -1619,7 +1686,12 @@ export class TelegramBotService implements TelegramPaymentsPort {
     const sent = await this.sendMessage(chatId, reply.html, {
       ...(reply.buttons.length > 0 ? { reply_markup: { inline_keyboard: reply.buttons } } : {}),
       ...(reply.ask
-        ? { reply_markup: { force_reply: true, input_field_placeholder: 'Текст клиенту' } }
+        ? {
+            reply_markup: {
+              force_reply: true,
+              input_field_placeholder: reply.hint ?? 'Текст клиенту',
+            },
+          }
         : {}),
     });
     return sent === null ? null : Number((sent as { message_id?: unknown }).message_id ?? 0);
@@ -1660,8 +1732,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
       return { handled: true, action: 'command_failed' };
     }
     await this.answerCallbackQuery(cb.id);
-    const messageId = await this.sendCommandReply(chatId, reply);
-    if (reply.ask && messageId) await this.ownerCommands?.asked?.(user.id, reply.ask, messageId);
+    await this.deliverCommandReply(chatId, user.id, reply);
     return { handled: true, action: 'command_button' };
   }
 

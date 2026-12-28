@@ -45,6 +45,14 @@ const press = (what: string, id: string, value?: string) =>
   `${LEDGER_BUTTON}${what}:${id}${value === undefined ? '' : `:${value}`}`;
 const OUTDATED: CommandReply = { html: 'Такой записи уже нет.', buttons: [] };
 
+/** Под записью — поправить или убрать. */
+export const entryButtons = (id: string): CommandButton[][] => [
+  [
+    { text: 'Исправить', callback_data: press('e', id) },
+    { text: 'Убрать', callback_data: press('x', id) },
+  ],
+];
+
 export class LedgerCommands {
   constructor(private readonly deps: LedgerCommandsDeps) {}
 
@@ -260,7 +268,7 @@ export class LedgerCommands {
             html: `Убрал: <s>${line}</s>`,
             buttons: [[{ text: '↩️ Вернуть', callback_data: press('r', id) }]],
           }
-        : { html: `✅ Вернул: ${line}`, buttons: this.own(next) };
+        : { html: `✅ Вернул: ${line}`, buttons: entryButtons(next.id) };
     }
     if (entry.voidedAt) {
       return {
@@ -277,7 +285,9 @@ export class LedgerCommands {
     const category = CATEGORIES.find((item) => item === value);
     if (what === 'c' && category) {
       const next = await store.edit(userId, id, { category, kind: kindOf(category) });
-      return next ? { html: `✅ ${entryLine(next, today)}`, buttons: this.own(next) } : OUTDATED;
+      return next
+        ? { html: `✅ ${entryLine(next, today)}`, buttons: entryButtons(next.id) }
+        : OUTDATED;
     }
     if (what === 't') {
       const deal = await this.deps.deals()?.get(userId, value);
@@ -286,20 +296,11 @@ export class LedgerCommands {
       return next
         ? {
             html: `✅ ${entryLine(next, today)}\nСделка: ${dealLine(deal)}`,
-            buttons: [...this.own(next), ...paidButton(next, deal)],
+            buttons: [...entryButtons(next.id), ...paidButton(next, deal)],
           }
         : OUTDATED;
     }
     return { html: 'Кнопка устарела. Напишите ещё раз.', buttons: [] };
-  }
-
-  private own({ id }: LedgerEntry): CommandButton[][] {
-    return [
-      [
-        { text: 'Исправить', callback_data: press('e', id) },
-        { text: 'Убрать', callback_data: press('x', id) },
-      ],
-    ];
   }
 
   private menu(entry: LedgerEntry, today: string): CommandReply {

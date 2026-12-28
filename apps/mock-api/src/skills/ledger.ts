@@ -100,7 +100,6 @@ export const NAMED_PERIODS = [
 /** Названный период или месяц, `2026-12`. */
 export type LedgerPeriod = (typeof NAMED_PERIODS)[number] | `${number}-${number}`;
 
-/** Дни включительно. */
 /** Период из адреса или кнопки; `null` — такого нет. */
 export function readPeriod(value: unknown): LedgerPeriod | null {
   if (typeof value !== 'string') return null;
@@ -108,6 +107,7 @@ export function readPeriod(value: unknown): LedgerPeriod | null {
   return known || /^20\d{2}-(0[1-9]|1[0-2])$/u.test(value) ? (value as LedgerPeriod) : null;
 }
 
+/** Дни включительно. */
 export interface DayRange {
   from: string;
   to: string;
@@ -227,6 +227,11 @@ export function totalsOf(sums: readonly CategorySum[]): CurrencyTotal[] {
 export function dayText(day: string, today: string): string {
   if (day === today) return 'сегодня';
   if (day === shiftDay(today, -1)) return 'вчера';
+  return dateText(day, today);
+}
+
+/** «12 января», с годом — если он не нынешний. */
+export function dateText(day: string, today: string): string {
   return new Intl.DateTimeFormat('ru-RU', {
     day: 'numeric',
     month: 'long',
