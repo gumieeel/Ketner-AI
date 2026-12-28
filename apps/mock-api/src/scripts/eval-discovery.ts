@@ -10,12 +10,12 @@
  * `discovery/fixtures/eval/owner-case.txt`; нет файла — случай пропускается с пометкой.
  *
  * Предохранитель расходов: перед каждым вызовом модели складываются потраченное, потолки вызовов в
- * работе и потолок этого вызова (stagePolicy); если сумма превысит лимит (по умолчанию $4), вызов не
+ * работе и потолок этого вызова (stagePolicy); если сумма превысит предел (`--max-usd`), вызов не
  * делается и прогон останавливается. В конце — «Потрачено всего» по фактической цене провайдера.
  *
  *   OPENROUTER_API_KEY=... npm run eval:discovery -- --out <папка>
  *   npm run eval:discovery -- --dry          # шаблоны вместо моделей: проверка самого прогона
- *   флаги: --cases dental,beauty  --configs old,new  --split dev|holdout|all  --limit-usd 4
+ *   флаги: --cases dental,beauty  --configs old,new  --split dev|holdout|all  --max-usd 0.3
  *          --concurrency 2
  *
  * Отложенные случаи (`fixtures/eval/holdout.json`, docs/INTERNAL_EVALS.md) в таблице — только счётом.
@@ -23,15 +23,12 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
-import { AIGateway } from '../ai/gateway.js';
+import type { AIGateway } from '../ai/gateway.js';
 import { modelRegistry } from '../ai/model-registry.js';
 import { unlimitedAllowance } from '../billing/build-allowance.js';
-import { config } from '../config.js';
 import { MemoryBudgetStore } from '../discovery/budget.js';
 import { customerChannelsIn } from '../discovery/channel-guard.js';
 import { stagePolicy, type StageName } from '../discovery/model-policy.js';
@@ -42,11 +39,10 @@ import { MemoryDiscoveryStore } from '../discovery/store.js';
 import type { Opportunity } from '../discovery/types.js';
 import { WAITLIST_CAPABILITIES } from '../discovery/waitlist.js';
 import { launchOf } from '../routes/analyses.js';
-import { UsageStore } from '../store/usage-store.js';
 import { z } from 'zod';
 import { dryGateway } from './benchmark-discovery.js';
-import { warnLowEvalBalance } from './eval-balance.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
+import { SpendGuard, startEval } from './eval-run.js';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '../discovery/fixtures/eval');
 
@@ -59,7 +55,11 @@ const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '../discovery/fix
  */
 export const EVAL_CONFIGS = {
   old: { label: 'старая', v2: false },
-  new: { label: 'Sonnet medium', v2: true },
+  new: {
+    label: 'Sonnet medium',
+    v2: true,
+    discoveryModel: { modelId: 'claude-sonnet-5.5', reasoningEffort: 'medium' as const },
+  },
   'luna-low': {
     label: 'Luna low',
     v2: true,
@@ -69,6 +69,11 @@ export const EVAL_CONFIGS = {
     label: 'Luna medium',
     v2: true,
     discoveryModel: { modelId: 'ketner-mini', reasoningEffort: 'medium' as const },
+  },
+  mimo: {
+    label: 'MiMo low',
+    v2: true,
+    discoveryModel: { modelId: 'ketner-pro', reasoningEffort: 'low' as const },
   },
 } as const;
 export type EvalConfig = keyof typeof EVAL_CONFIGS;
@@ -577,34 +582,6 @@ export function mentionsOf(evalCase: EvalCase, items: readonly Opportunity[]) {
   return evalCase.mustMention.map((need) => ({ label: need.label, hit: need.pattern.test(text) }));
 }
 
-// ─── Предохранитель расходов ─────────────────────────────────────────────────
-
-export class SpendGuard {
-  spent = 0;
-  inFlight = 0;
-  stopped: string | null = null;
-  readonly byConfig: Record<string, number> = {};
-
-  constructor(readonly limitUsd: number) {}
-
-  /** Можно ли сделать вызов с таким потолком; нет — прогон останавливается. */
-  reserve(capUsd: number): boolean {
-    if (this.stopped) return false;
-    if (this.spent + this.inFlight + capUsd > this.limitUsd) {
-      this.stopped = `следующий вызов (потолок $${capUsd.toFixed(4)}) превысил бы $${this.limitUsd}: потрачено $${this.spent.toFixed(4)}, в работе $${this.inFlight.toFixed(4)}`;
-      return false;
-    }
-    this.inFlight += capUsd;
-    return true;
-  }
-
-  settle(capUsd: number, actualUsd: number, configName: string): void {
-    this.inFlight = Math.max(0, this.inFlight - capUsd);
-    this.spent += actualUsd;
-    this.byConfig[configName] = (this.byConfig[configName] ?? 0) + actualUsd;
-  }
-}
-
 interface RawLog {
   /** Последний полный ответ модели по этапу (`<analysisId>:<stage>`). */
   outputs: Map<string, string>;
@@ -953,79 +930,45 @@ export function markdownReport(
   return lines.join('\n');
 }
 
-function parseArgs(argv: string[]) {
-  const value = (name: string) => {
-    const index = argv.indexOf(`--${name}`);
-    return index >= 0 ? argv[index + 1] : undefined;
-  };
-  return {
-    dry: argv.includes('--dry'),
-    out: value('out') ?? mkdtempSync(join(tmpdir(), 'ketner-eval-')),
-    cases: value('cases')?.split(',') ?? null,
-    split: (() => {
-      const split = value('split') ?? 'all';
-      if (!['dev', 'holdout', 'all'].includes(split))
-        throw new Error(`Неизвестная часть: ${split}`);
-      return split as 'dev' | 'holdout' | 'all';
-    })(),
-    configs: (value('configs')?.split(',') ?? ['old', 'new']).map((name) => {
-      if (!(name in EVAL_CONFIGS)) throw new Error(`Неизвестная конфигурация: ${name}`);
-      return name as EvalConfig;
-    }),
-    limitUsd: Number(value('limit-usd') ?? 4),
-    concurrency: Math.max(1, Number(value('concurrency') ?? 2)),
-  };
-}
-
 async function main() {
-  const args = parseArgs(process.argv.slice(2));
-  if (!args.dry && !config.openRouterApiKey) {
-    console.error('Нужен OPENROUTER_API_KEY (или --dry для проверки прогона без моделей).');
-    process.exitCode = 2;
-    return;
-  }
-  if (!args.dry) await warnLowEvalBalance(config.openRouterBaseUrl, config.openRouterApiKey);
-  const gateway: Gateway = args.dry
-    ? dryGateway
-    : new AIGateway({
-        aiConfig: config.ai,
-        // Свой бюджет у скрипта (docs/INTERNAL_EVALS.md): сторож расходов сервиса не нужен.
-        costGuard: null,
-        usageStore: new UsageStore(join(mkdtempSync(join(tmpdir(), 'ketner-eval-')), 'u.json')),
-        useMockEngine: false,
-      });
-  const guard = new SpendGuard(args.limitUsd);
   if (analysisHoldoutDigest() !== lockedAnalysisHoldoutDigest()) {
-    console.error(
-      'Отложенная часть изменена, а holdout.lock — нет. Смена набора — отдельным PR с новым отпечатком.',
-    );
+    console.error('Отложенная часть изменена, а holdout.lock — нет: смена набора — отдельным PR.');
     process.exitCode = 2;
     return;
   }
+  const run = await startEval('discovery', dryGateway);
+  if (!run) return;
+  const { gateway, guard, split, only } = run;
+  const configs = (run.value('configs')?.split(',') ?? ['luna-low']).map((name) => {
+    if (!(name in EVAL_CONFIGS)) throw new Error(`Неизвестная конфигурация: ${name}`);
+    return name as EvalConfig;
+  });
+  const args = { dry: run.dry, out: run.out, configs };
   // Закрытые случаи — в рабочей части: на них смотрят и настраивают, как на вымышленные.
-  const closed = args.split === 'holdout' ? null : privateEvalCases();
+  const closed = split === 'holdout' ? null : privateEvalCases();
   if (closed) console.log(closed.note);
   const all = [
-    ...(args.split === 'holdout' ? [] : [...evalCases(), ...closed!.cases]),
-    ...(args.split === 'dev' ? [] : holdoutEvalCases()),
+    ...(split === 'holdout' ? [] : [...evalCases(), ...closed!.cases]),
+    ...(split === 'dev' ? [] : holdoutEvalCases()),
   ];
   const skipped = all.filter((item) => !item.text).map((item) => item.id);
-  const cases = all.filter((item) => item.text && (!args.cases || args.cases.includes(item.id)));
+  const cases = all.filter((item) => item.text && (!only || only.includes(item.id)));
   const results: CaseResult[] = [];
   // Конфигурации по очереди: переключатель анализа v2 общий на процесс.
   for (const configName of args.configs) {
-    let next = 0;
-    const worker = async () => {
-      while (next < cases.length && !guard.stopped) {
-        const evalCase = cases[next++]!;
+    const part = await run.each(
+      cases.map((item) => ({ ...item, split: item.holdout ? 'holdout' : 'dev' })),
+      async (evalCase) => {
         const result = await runCase(evalCase, configName, gateway, guard);
-        results.push(result);
         console.log(
           `${configName.padEnd(3)} ${evalCase.id.padEnd(11)} ${result.status.padEnd(9)} должно ${result.mentions.filter((m) => m.hit).length}/${result.mentions.length}, нарушений ${result.violations.length}, $${result.costUsd.toFixed(4)}, ${(result.durationMs / 1000).toFixed(0)} с${result.error ? ` — ${result.error}` : ''} | всего $${guard.spent.toFixed(4)}`,
         );
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(args.concurrency, cases.length) }, worker));
+        return result;
+      },
+      (result) => !result.error && result.mentions.every(({ hit }) => hit),
+      2,
+    );
+    results.push(...part);
   }
   setAnalysisV2ForTests(null);
 

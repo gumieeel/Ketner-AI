@@ -15,7 +15,7 @@ import {
   type AgentConversation,
   type AgentResult,
 } from './eval-agent.js';
-import { SpendGuard } from './eval-discovery.js';
+import { SpendGuard } from './eval-run.js';
 
 const set = loadAgentEvalSet();
 

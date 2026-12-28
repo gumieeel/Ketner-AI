@@ -51,3 +51,5 @@ Desktop.ini
 
 # Снимки настоящих сайтов для набора оценки — не в репозитории (он публичный), docs/INTERNAL_EVALS.md
 .eval-private/
+# Кэш ответов модели внутренних проверок (docs/INTERNAL_EVALS.md)
+.eval-cache/

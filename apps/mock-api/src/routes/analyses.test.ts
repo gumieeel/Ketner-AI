@@ -144,8 +144,8 @@ test('гость проходит анализ целиком; чужой гос
     const offer = await fetch(`${app.base}/api/analyses/offer`, { headers: guestHeaders(guest) });
     const offered = (await offer.json()) as OfferBody;
     assert.equal(offered.free?.available, true);
-    // Анализ v2 (B7): возможности ищет Sonnet; подпись — модель поиска.
-    assert.equal(offered.free?.model, 'Claude Sonnet 5.5');
+    // Без тарифа возможности ищет Luna; подпись — модель поиска.
+    assert.equal(offered.free?.model, 'GPT-6 Luna');
     // Анализ одного вида (B6): выбора «за кредиты» и «глубокий» больше нет.
     assert.equal(offered.tier, null);
     assert.equal(offered.paid, undefined);
@@ -214,7 +214,7 @@ test('гость проходит анализ целиком; чужой гос
         await fetch(`${app.base}/api/analyses/${id}`, { headers: guestHeaders(guest) })
       ).json()) as ApiBody
     ).rerun as { model: string; loginRequired: boolean } | null;
-    assert.equal(rerunQuote?.model, 'Claude Sonnet 5.5');
+    assert.equal(rerunQuote?.model, 'GPT-6 Luna');
     assert.equal(rerunQuote?.loginRequired, true);
     const same = await post(
       app.base,

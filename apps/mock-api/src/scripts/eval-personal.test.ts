@@ -7,7 +7,7 @@ import {
   checkPersonal,
   personalCheckUserMessage,
 } from '../builder/personal-check.js';
-import { SpendGuard } from './eval-discovery.js';
+import { SpendGuard } from './eval-run.js';
 import {
   dryPersonalGateway,
   gradePersonal,

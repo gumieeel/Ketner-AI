@@ -15,26 +15,22 @@
  *
  *   OPENROUTER_API_KEY=... npm run eval:personal -- --out <папка>
  *   npm run eval:personal -- --dry          # шаблонные ответы без моделей
- *   флаги: --split dev|holdout|all  --cases id1,id2  --limit-usd 0.2  --concurrency 4
+ *   флаги: --split dev|holdout|all  --cases id1,id2  --max-usd 0.05  --concurrency 4
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { AIGateway } from '../ai/gateway.js';
+import type { AIGateway } from '../ai/gateway.js';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
 import {
   PERSONAL_CHECK_CAP_USD,
   checkPersonal,
   type PersonalVerdict,
 } from '../builder/personal-check.js';
-import { config } from '../config.js';
-import { UsageStore } from '../store/usage-store.js';
-import { warnLowEvalBalance } from './eval-balance.js';
-import { SpendGuard } from './eval-discovery.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
+import { SpendGuard, startEval } from './eval-run.js';
 
 export const PERSONAL_FIXTURES = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -227,81 +223,26 @@ export function personalReport(
   return lines.join('\n');
 }
 
-function parseArgs(argv: string[]) {
-  const value = (name: string) => {
-    const index = argv.indexOf(`--${name}`);
-    return index >= 0 ? argv[index + 1] : undefined;
-  };
-  const split = value('split') ?? 'all';
-  if (!['dev', 'holdout', 'all'].includes(split)) throw new Error(`Неизвестная часть: ${split}`);
-  return {
-    dry: argv.includes('--dry'),
-    out: value('out') ?? mkdtempSync(join(tmpdir(), 'ketner-eval-personal-')),
-    split: split as 'dev' | 'holdout' | 'all',
-    cases: value('cases')?.split(',') ?? null,
-    limitUsd: Number(value('limit-usd') ?? 0.2),
-    concurrency: Math.max(1, Number(value('concurrency') ?? 4)),
-  };
-}
-
 async function main() {
-  const args = parseArgs(process.argv.slice(2));
-  if (!args.dry && !config.openRouterApiKey) {
-    console.error('Нужен OPENROUTER_API_KEY (или --dry для проверки прогона без моделей).');
-    process.exitCode = 2;
-    return;
-  }
-  if (!args.dry) await warnLowEvalBalance(config.openRouterBaseUrl, config.openRouterApiKey);
   if (personalHoldoutDigest() !== personalLockedDigest()) {
-    console.error(
-      'Отложенная часть изменена, а holdout.lock — нет. Смена набора — отдельным PR с новым отпечатком.',
-    );
+    console.error('Отложенная часть изменена, а holdout.lock — нет: смена набора — отдельным PR.');
     process.exitCode = 2;
     return;
   }
+  const run = await startEval('personal', dryPersonalGateway);
+  if (!run) return;
+  const { dry, guard, out } = run;
   const set = loadPersonalEvalSet();
-  const items = set.cases.filter(
-    (item) =>
-      (args.split === 'all' || item.split === args.split) &&
-      (!args.cases || args.cases.includes(item.id)),
+  const results = await run.each(
+    run.pick(set.cases),
+    (item) => runPersonalCase(item, set.businesses[item.business]!, run),
+    (result) => result.grade === 'pass',
+    4,
   );
-  const gateway: Gateway = args.dry
-    ? dryPersonalGateway
-    : new AIGateway({
-        aiConfig: config.ai,
-        // Свой бюджет у скрипта (docs/INTERNAL_EVALS.md): сторож расходов сервиса не нужен.
-        costGuard: null,
-        usageStore: new UsageStore(
-          join(mkdtempSync(join(tmpdir(), 'ketner-eval-personal-')), 'u.json'),
-        ),
-        useMockEngine: false,
-      });
-  const guard = new SpendGuard(args.limitUsd);
-  const results: PersonalResult[] = [];
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length && !guard.stopped) {
-      const item = items[next++]!;
-      const result = await runPersonalCase(item, set.businesses[item.business]!, {
-        gateway,
-        guard,
-      });
-      results.push(result);
-      // По отложенной части — ни id, ни оценки по одному: только итог в отчёте.
-      const shown =
-        item.split === 'holdout'
-          ? 'holdout'.padEnd(29)
-          : `${item.id.padEnd(20)} ${result.grade.padEnd(8)}`;
-      console.log(`${shown} $${result.costUsd.toFixed(5)}`);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(args.concurrency, items.length) }, worker));
-  const order = new Map(items.map((item, index) => [item.id, index]));
-  results.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
 
-  mkdirSync(args.out, { recursive: true });
-  const report = personalReport(results, guard, args);
-  writeFileSync(join(args.out, 'eval-personal.md'), `${report}\n`);
+  mkdirSync(out, { recursive: true });
+  const report = personalReport(results, guard, run);
+  writeFileSync(join(out, 'eval-personal.md'), `${report}\n`);
   // В JSON отложенная часть — только оценка, без id и ответов.
   const stored = results.map((item) =>
     item.split === 'holdout'
@@ -309,10 +250,10 @@ async function main() {
       : item,
   );
   writeFileSync(
-    join(args.out, 'eval-personal.json'),
-    JSON.stringify({ dry: args.dry, date: new Date().toISOString(), results: stored }, null, 2),
+    join(out, 'eval-personal.json'),
+    JSON.stringify({ dry: dry, date: new Date().toISOString(), results: stored }, null, 2),
   );
-  console.log(`\n${report}\n\nФайлы: ${args.out}/eval-personal.md, eval-personal.json`);
+  console.log(`\n${report}\n\nФайлы: ${out}/eval-personal.md, eval-personal.json`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

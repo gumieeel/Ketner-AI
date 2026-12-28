@@ -13,7 +13,7 @@ export function evalBalanceWarning(remainingUsd: number | null): string | null {
   if (remainingUsd === null || remainingUsd >= EVAL_KEY_MIN_USD) return null;
   return (
     `Внимание: на ключе проверок осталось $${remainingUsd.toFixed(2)} (меньше $${EVAL_KEY_MIN_USD}). ` +
-    'Прогон может оборваться на середине — пополните ключ или уменьшите --limit-usd.'
+    'Прогон может оборваться на середине — пополните ключ или уменьшите --max-usd.'
   );
 }
 

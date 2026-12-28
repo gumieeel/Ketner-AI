@@ -3,24 +3,20 @@
  * вымышленная правка владельца → тот же вызов модели и те же проверки кодом, что в сервисе → сверка с
  * ожидаемым. Важнее всего лишнее: разовое и слова клиента запоминать нельзя. Судьи нет.
  *
- *   OPENROUTER_API_KEY=... npm run eval:learn -- --limit-usd 0.05
+ *   OPENROUTER_API_KEY=... npm run eval:learn -- --max-usd 0.05
  *   npm run eval:learn -- --dry          # без моделей: набор и скрипт
  *   флаги: --split dev|holdout|all  --cases id1,id2
  */
 
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { AIGateway } from '../ai/gateway.js';
+import type { AIGateway } from '../ai/gateway.js';
 import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types.js';
-import { config } from '../config.js';
 import { LEARN_CAP_USD, findProposal, type Proposal } from '../knowledge/learn.js';
-import { UsageStore } from '../store/usage-store.js';
-import { warnLowEvalBalance } from './eval-balance.js';
-import { SpendGuard } from './eval-discovery.js';
 import { holdoutDigestOf, lockedDigestOf } from './eval-holdout.js';
+import { SpendGuard, startEval } from './eval-run.js';
 
 export const LEARN_FIXTURES = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -146,44 +142,19 @@ export function learnReport(results: LearnEvalResult[], guard: SpendGuard): stri
 }
 
 async function main() {
-  const argv = process.argv.slice(2);
-  const value = (name: string) => {
-    const index = argv.indexOf(`--${name}`);
-    return index >= 0 ? argv[index + 1] : undefined;
-  };
-  const dry = argv.includes('--dry');
-  const split = value('split') ?? 'all';
-  if (!['dev', 'holdout', 'all'].includes(split)) throw new Error(`Неизвестная часть: ${split}`);
-  const only = value('cases')?.split(',') ?? null;
-  if (!dry && !config.openRouterApiKey) {
-    console.error('Нужен OPENROUTER_API_KEY (или --dry для проверки прогона без моделей).');
-    process.exitCode = 2;
-    return;
-  }
   if (!learnHoldoutLocked()) {
     console.error('Отложенная часть изменена, а holdout.lock — нет: смена набора — отдельным PR.');
     process.exitCode = 2;
     return;
   }
-  if (!dry) await warnLowEvalBalance(config.openRouterBaseUrl, config.openRouterApiKey);
-  const items = loadLearnEvalSet().filter(
-    (item) => (split === 'all' || item.split === split) && (!only || only.includes(item.id)),
+  const run = await startEval('learn', dryLearnGateway);
+  if (!run) return;
+  const results = await run.each(
+    run.pick(loadLearnEvalSet()),
+    (item) => runLearnCase(item, run),
+    (result) => result.misses.length === 0,
   );
-  const gateway: Gateway = dry
-    ? dryLearnGateway
-    : new AIGateway({
-        aiConfig: config.ai,
-        // Свой бюджет у скрипта (docs/INTERNAL_EVALS.md): сторож расходов сервиса не нужен.
-        costGuard: null,
-        usageStore: new UsageStore(
-          join(mkdtempSync(join(tmpdir(), 'ketner-eval-learn-')), 'u.json'),
-        ),
-        useMockEngine: false,
-      });
-  const guard = new SpendGuard(Number(value('limit-usd') ?? 0.05));
-  const results: LearnEvalResult[] = [];
-  for (const item of items) results.push(await runLearnCase(item, { gateway, guard }));
-  console.log(learnReport(results, guard));
+  console.log(learnReport(results, run.guard));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

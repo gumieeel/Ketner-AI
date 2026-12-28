@@ -1,9 +1,9 @@
 /**
  * Какая модель отвечает на каждом этапе анализа и сколько это может стоить.
  *
- * Решение владельца от 30.10.2026 (docs/discovery-models.md): бесплатный сценарий — GPT-6 Luna,
- * анализ за кредиты — MiMo-V2.6 Pro, «Глубокий анализ» — Claude Sonnet 5.5. Модель этапа не
- * подменяется: шлюз вызывается со `strictModel`.
+ * Решение владельца от 27.12.2026 (docs/discovery-models.md, раздел 1): бесплатный анализ — самая
+ * дешёвая модель, GPT-6 Luna, на всех этапах; по тарифу поиск возможностей — Claude Sonnet 5.5.
+ * Модель этапа не подменяется: шлюз вызывается со `strictModel`.
  *
  * Потолок цены вызова считается до запуска: вход ограничен длиной промпта и полезной нагрузки
  * (prompts.ts, PAYLOAD_LIMITS), выход — `max_tokens` (размышления входят в него). Потолки
@@ -33,7 +33,8 @@ export type StageName = 'context' | 'discovery' | 'plan';
  * Служебные id каталога; пользователю показывается настоящее имя модели (model-disclosure.ts).
  *
  * Анализ одного вида (docs/ANALYSIS_V2.md, 5.1, B6): разбор и план — GPT-6 Luna (effort low),
- * поиск возможностей — Claude Sonnet 5.5 (PILOT_DISCOVERY, pilot.ts). Режимы `paid` и `deep`
+ * поиск возможностей по тарифу — Claude Sonnet 5.5 (PILOT_DISCOVERY), без тарифа — Luna
+ * (FREE_DISCOVERY). Режимы `paid` и `deep`
  * остались только как значение в базе: `paid` — анализ по тарифу, `deep` — старые анализы; модели у
  * них те же. Разница режимов — кто платит и какой план: без тарифа краткий, по тарифу полный.
  */
@@ -60,8 +61,8 @@ const EFFORT: Readonly<Record<AnalysisMode, ReasoningEffort>> = {
 };
 
 /**
- * Анализ v2 (pilot.ts, `ANALYSIS_V2_ENABLED`): поиск возможностей — Claude Sonnet 5.5, effort
- * medium, при любом режиме и у всех. Остальные этапы — как у режима. Подмены модели нет:
+ * Анализ v2 (pilot.ts, `ANALYSIS_V2_ENABLED`): поиск возможностей по тарифу — Claude Sonnet 5.5,
+ * effort medium. Остальные этапы — как у режима. Подмены модели нет:
  * шлюз вызывается со `strictModel`.
  */
 export const PILOT_DISCOVERY = {
@@ -70,8 +71,14 @@ export const PILOT_DISCOVERY = {
   reasoningEffort: 'medium' as ReasoningEffort,
 } as const;
 
+/** Анализ v2 без тарифа: правила и промпт те же, модель — самая дешёвая (замер — evals/SPEND.md). */
+export const FREE_DISCOVERY = {
+  modelId: MODEL_BY_MODE.free,
+  reasoningEffort: 'low' as ReasoningEffort,
+} as const;
+
 export interface PolicyOptions {
-  /** Анализ v2 (pilot.ts): поиск возможностей на Sonnet. */
+  /** Анализ v2 (pilot.ts): правила и промпт v2. */
   pilot?: boolean;
   /**
    * Только для сравнения моделей (scripts/eval-discovery.ts): другая модель поиска возможностей
@@ -146,8 +153,8 @@ export function stagePolicy(
   options: PolicyOptions = {},
 ): StagePolicy {
   const pilot = Boolean(options.pilot) && stage === 'discovery';
-  const override = pilot ? options.discoveryModel : undefined;
-  const modelId = pilot ? (override?.modelId ?? PILOT_DISCOVERY.modelId) : MODEL_BY_MODE[mode];
+  const search = options.discoveryModel ?? (mode === 'free' ? FREE_DISCOVERY : PILOT_DISCOVERY);
+  const modelId = pilot ? search.modelId : MODEL_BY_MODE[mode];
   const model = registry.resolve(modelId);
   const maxOutputTokens = Math.min(
     pilot ? PILOT_DISCOVERY.maxOutputTokens : OUTPUT_TOKENS[mode][stage],
@@ -166,9 +173,7 @@ export function stagePolicy(
   return {
     modelId,
     maxOutputTokens,
-    reasoningEffort: pilot
-      ? (override?.reasoningEffort ?? PILOT_DISCOVERY.reasoningEffort)
-      : EFFORT[mode],
+    reasoningEffort: pilot ? search.reasoningEffort : EFFORT[mode],
     capUsd: round6(capUsd),
     typicalUsd: round6(typicalUsd),
   };
