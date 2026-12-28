@@ -29,6 +29,8 @@ export interface StaffBoard {
   open: StaffTask[];
   /** Сделанные за неделю. */
   done: StaffTask[];
+  /** Присылать ли в бот итог дня. */
+  evening: boolean;
 }
 
 const send = (method: string, body: unknown = {}): RequestInit => ({
@@ -50,6 +52,8 @@ export const staffApi = {
   /** `key` — одно нажатие, одно поручение. */
   give: (input: { staffId: string; text: string; dueAt: string | null; key: string }) =>
     callApi<{ task: StaffTask }>('/staff/tasks', send('POST', input)),
+  setEvening: (evening: boolean) =>
+    callApi<{ evening: boolean }>('/staff/settings', send('PATCH', { evening })),
   close: (id: string, status: 'done' | 'cancelled') =>
     callApi<{ task: StaffTask }>(
       `/staff/tasks/${encodeURIComponent(id)}`,

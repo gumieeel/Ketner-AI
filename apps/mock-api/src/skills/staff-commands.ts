@@ -306,6 +306,14 @@ export class StaffCommands {
         `${what === 'x' ? 'Отменил' : '✅ Отметил как сделанное'}: ${staffName(task.staff)}, ${taskLine({ ...task, dueAt: null }, this.now(), '')}`,
       );
     }
+    if (what === 'q' && (id === 'on' || id === 'off')) {
+      await store.setEvening(userId, id === 'on');
+      return id === 'on'
+        ? say('Итог дня снова будет приходить около 19:00.')
+        : say('Итог дня больше не пришлю. Напоминания и просроченное — как раньше.', [
+            [{ text: 'Присылать снова', callback_data: press('q', 'on') }],
+          ]);
+    }
     if (what === 'r') {
       const gone = await store.remove(userId, id);
       return say(
@@ -516,6 +524,7 @@ export class StaffCommands {
         const timeZone = await this.deps.timeZoneOf(userId);
         const today = digestPeriod(now, EVENING_HOUR, timeZone)?.today;
         if (!today) return;
+        if (!(await store.evening(userId))) return;
         const [done, open] = await Promise.all([
           store.doneSince(userId, now - DAY),
           store.open(userId),
@@ -548,7 +557,10 @@ export class StaffCommands {
         'Сделано',
         done.map((task) => ({ ...task, dueAt: null, trouble: false, delivered: true })),
       )}${part('Просрочено', late)}\n\nВсего не сделано: ${open}`,
-      page.length > 0 ? [page] : [],
+      [
+        ...(page.length > 0 ? [page] : []),
+        [{ text: 'Не присылать итог дня', callback_data: press('q', 'off') }],
+      ],
     );
   }
 

@@ -1,11 +1,12 @@
 /**
  * Сотрудники и поручения владельца (docs/SKILLS_V4.md, раздел 5).
  *
- *   GET   /api/staff              — сотрудники, открытые поручения и сделанные за неделю
+ *   GET   /api/staff              — сотрудники, открытые поручения и сделанные за неделю; `evening`
  *   POST  /api/staff              — новый сотрудник; в ответе — ссылка-приглашение, один раз
  *   PATCH /api/staff/:id          — имя
  *   POST  /api/staff/:id/invite   — новая ссылка, прежняя перестаёт работать
  *   POST  /api/staff/:id/remove   — убрать: бот перестаёт ему писать и отвечать
+ *   PATCH /api/staff/settings     — `evening`: присылать ли итог дня в бот
  *   POST  /api/staff/tasks        — поручение; `key` — чтобы двойное нажатие не записало дважды
  *   PATCH /api/staff/tasks/:id    — `done` или `cancelled`
  *
@@ -61,6 +62,7 @@ const taskSchema = z.strictObject({
   dueAt: z.iso.datetime({ offset: true }).nullable().default(null),
   key: z.uuid(),
 });
+const settingsSchema = z.strictObject({ evening: z.boolean() });
 const closeSchema = z.strictObject({ status: z.enum(['done', 'cancelled']) });
 
 const taskView = (task: StaffTask, now: number) => ({
@@ -121,16 +123,18 @@ export function createStaffRouter(deps: StaffRouterDeps): Router {
   router.get(
     base,
     on(async (userId, store, _request, response) => {
-      const [members, open, done] = await Promise.all([
+      const [members, open, done, evening] = await Promise.all([
         store.members(userId),
         store.open(userId),
         store.doneSince(userId, now() - DONE_DAYS * DAY),
+        store.evening(userId),
       ]);
       response.json({
         members,
         open: open.map((task) => taskView(task, now())),
         done: done.map((task) => taskView(task, now())),
         limit: STAFF_MAX,
+        evening,
       });
     }),
   );
@@ -179,6 +183,16 @@ export function createStaffRouter(deps: StaffRouterDeps): Router {
       const task = await deps.commands().close(userId, String(request.params.id), body.data.status);
       if (!task) return missing(response, 'Поручение уже закрыто.');
       response.json({ task: taskView(task, now()) });
+    }),
+  );
+
+  router.patch(
+    `${base}/settings`,
+    on(async (userId, store, request, response) => {
+      const body = settingsSchema.safeParse(request.body);
+      if (!body.success) return invalid(response);
+      await store.setEvening(userId, body.data.evening);
+      response.json(body.data);
     }),
   );
 

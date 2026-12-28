@@ -45,13 +45,11 @@ function Staff() {
       </Page>
     );
   }
-  const finish = (id: string, status: 'done' | 'cancelled') => {
+  const run = (request: Promise<unknown>) => {
     setBusy(true);
-    staffApi
-      .close(id, status)
-      .then(load, setError)
-      .finally(() => setBusy(false));
+    request.then(load, setError).finally(() => setBusy(false));
   };
+  const finish = (id: string, status: 'done' | 'cancelled') => run(staffApi.close(id, status));
   const close = () => {
     setWindow(null);
     void load();
@@ -163,6 +161,18 @@ function Staff() {
                 ))}
               </ul>
             </section>
+          ) : null}
+          {board.members.length > 0 ? (
+            <label className="mt-8 flex items-start gap-3">
+              <input
+                type="checkbox"
+                className="mt-1 size-4 accent-[var(--accent)]"
+                checked={board.evening}
+                disabled={busy}
+                onChange={(event) => run(staffApi.setEvening(event.target.checked))}
+              />
+              <span className="text-[15px] text-text">{t('staff.evening')}</span>
+            </label>
           ) : null}
         </>
       )}

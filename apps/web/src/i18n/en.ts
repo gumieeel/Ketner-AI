@@ -4371,6 +4371,7 @@ export const en: Record<TranslationKey, string> = {
   'staff.members.empty': 'Add the first one: Ketner gives you a link to open in Telegram.',
   'staff.note':
     'Employees need no account. They see only their own tasks: no customers, money or deals.',
+  'staff.evening': 'Send me a daily summary in the bot around 7 pm',
   'staff.add': 'Add an employee',
   'staff.new': 'New employee',
   'staff.give': 'Give a task',

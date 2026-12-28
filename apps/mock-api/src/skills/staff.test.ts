@@ -382,6 +382,17 @@ test('вечером — один итог: сделано сегодня и п�
   h.state.now += HOUR;
   await h.commands.sweep();
   assert.equal(h.sent.length, 1, 'второй раз за вечер — нет');
+
+  // Выключили: завтра итога нет; включили — снова есть, и день не забыт.
+  const off = (await h.press(h.sent[0]!, 'Не присылать'))!;
+  assert.match(off.html, /больше не пришлю/);
+  h.state.now += 24 * HOUR - 0.5 * HOUR;
+  await h.commands.sweep();
+  assert.equal(h.sent.length, 1);
+  await h.press(off, 'Присылать снова');
+  h.state.now += HOUR / 4;
+  await h.commands.sweep();
+  assert.equal(h.sent.length, 2);
 });
 
 test('кабинет: сотрудник, ссылка, поручение; чужое и лишнее — нет', async (t) => {
@@ -412,6 +423,7 @@ test('кабинет: сотрудник, ссылка, поручение; чу
     link: string;
     open: Array<{ text: string; late: boolean }>;
     done: Array<{ text: string }>;
+    evening: boolean;
     task: { id: string; delivered: boolean };
   };
   const call = async (method: string, path = '', body?: object, user: string | null = 'u-a') => {
@@ -460,6 +472,11 @@ test('кабинет: сотрудник, ссылка, поручение; чу
   const after = (await call('GET')).json;
   assert.deepEqual([after.open.length, after.done[0]!.text], [0, 'Отчёт']);
   assert.equal((await call('PATCH', `/${id}`, { name: 'Асель' })).json.member.name, 'Асель');
+  assert.equal(after.evening, true);
+  assert.equal((await call('PATCH', '/settings', { evening: 'нет' })).status, 400);
+  assert.equal((await call('PATCH', '/settings', { evening: false })).status, 200);
+  assert.equal((await call('GET')).json.evening, false);
+  assert.equal((await call('GET', '', undefined, 'u-b')).json.evening, true);
   assert.equal((await call('POST', `/${id}/remove`)).status, 200);
   assert.deepEqual((await call('GET')).json.members, []);
 

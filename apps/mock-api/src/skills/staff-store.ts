@@ -342,6 +342,26 @@ export class StaffStore {
     return rows.map((row) => String(row.user_id));
   }
 
+  /** Присылать ли итог; пока владелец не выключил — да. */
+  async evening(userId: string): Promise<boolean> {
+    const [row] = await this.sql.query<Row>(
+      `SELECT settings #>> '{staff,evening}' AS evening FROM business_profiles WHERE user_id = $1`,
+      [userId],
+    );
+    return row?.evening !== 'false';
+  }
+
+  async setEvening(userId: string, on: boolean): Promise<void> {
+    await this.sql.query(
+      `INSERT INTO business_profiles (user_id, settings)
+       VALUES ($1, jsonb_build_object('staff', $2::text::jsonb))
+       ON CONFLICT (user_id) DO UPDATE
+          SET settings = business_profiles.settings || jsonb_build_object('staff',
+                COALESCE(business_profiles.settings -> 'staff', '{}'::jsonb) || $2::text::jsonb)`,
+      [userId, JSON.stringify({ evening: on })],
+    );
+  }
+
   /** Взять день: второй раз за вечер итога не будет. */
   async claimDay(userId: string, day: string): Promise<boolean> {
     const rows = await this.sql.query(

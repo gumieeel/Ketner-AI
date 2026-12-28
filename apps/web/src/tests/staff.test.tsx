@@ -34,6 +34,7 @@ function stubServer(options: { closed?: boolean; board?: StaffBoard } = {}) {
       task('st2', { text: HOSTILE, trouble: true, delivered: false }),
     ],
     done: [task('st3', { status: 'done', finishedAt: '2027-01-12T09:00:00.000Z' })],
+    evening: true,
   };
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -53,6 +54,10 @@ function stubServer(options: { closed?: boolean; board?: StaffBoard } = {}) {
       return json(200, { removed: true });
     }
     if (key === 'POST /staff/tasks') return json(201, { task: task('st4') });
+    if (key === 'PATCH /staff/settings') {
+      board.evening = false;
+      return json(200, { evening: false });
+    }
     if (key === 'PATCH /staff/tasks/st1') {
       board.open.shift();
       return json(200, { task: task('st1', { status: 'done' }) });
@@ -98,6 +103,11 @@ describe('Сотрудники', () => {
     fireEvent.click(within(late!).getByRole('button', { name: 'Сделано' }));
     await waitFor(() => expect(screen.queryByText('Дело st1')).toBeNull());
     expect(bodies('PATCH /staff/tasks/st1')).toEqual([{ status: 'done' }]);
+    const evening = screen.getByRole('checkbox', { name: /итог дня/ });
+    expect(evening).toBeChecked();
+    fireEvent.click(evening);
+    await waitFor(() => expect(evening).not.toBeChecked());
+    expect(bodies('PATCH /staff/settings')).toEqual([{ evening: false }]);
   });
 
   it('поручение: прошедший срок не уходит, срок — по часам владельца', async () => {
