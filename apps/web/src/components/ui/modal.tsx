@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { CloseIcon } from '@/components/icons';
 import { useTranslation } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -76,7 +77,8 @@ export function Modal({ labelledBy, onClose, size = 'md', className, children }:
     };
   }, []);
 
-  return (
+  // В `body`: внутри страницы окно оказалось бы под шапкой сайта — у содержимого свой слой.
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -97,7 +99,8 @@ export function Modal({ labelledBy, onClose, size = 'md', className, children }:
       >
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

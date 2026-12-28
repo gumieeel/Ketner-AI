@@ -29,7 +29,7 @@ async function open(t: TestContext) {
   );
   const clock = { now: NOW };
   const store = new DealStore(sql.runner, () => clock.now);
-  await store.enableSales('u-a', true);
+  await store.saveSettings('u-a', { enabled: true });
   const asked: string[] = [];
   const model = {
     answer: {
@@ -167,5 +167,5 @@ test('дневной предел чтений; сбой модели сдело
   await h.claims.reserve([{ key: 'deal-reads:u-a:2027-01-13', limitUsd: 1_000 }], READS_PER_DAY);
   await h.say('c-1', 'user', 'Ответите мне сегодня или нет?', ago(20));
   assert.equal(await h.reader().sweep(), 0);
-  assert.equal(await h.store.currency('u-a'), 'KZT');
+  assert.equal((await h.store.settings('u-a')).currency, 'KZT');
 });

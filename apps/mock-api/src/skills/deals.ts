@@ -12,15 +12,17 @@ export type DealStage = (typeof DEAL_STAGES)[number];
 export type DealSource =
   'web' | 'telegram' | 'telegram_personal' | 'whatsapp' | 'form' | 'mail' | 'manual';
 export type DealActor = 'code' | 'ai' | 'owner';
-export type LostReason =
-  | 'price'
-  | 'timing'
-  | 'competitor'
-  | 'no_reply'
-  | 'not_available'
-  | 'opt_out'
-  | 'other'
-  | 'not_a_deal';
+export const LOST_REASONS = [
+  'price',
+  'timing',
+  'competitor',
+  'no_reply',
+  'not_available',
+  'opt_out',
+  'other',
+  'not_a_deal',
+] as const;
+export type LostReason = (typeof LOST_REASONS)[number];
 /** Что исправил владелец: дальше это поле не меняет никто, кроме него. */
 export type OwnerField = 'title' | 'customer' | 'amount' | 'next_step';
 
@@ -94,6 +96,7 @@ export function dealText(value: string | null | undefined, max: number): string 
 }
 export const TITLE_MAX = 160;
 export const CUSTOMER_MAX = 200;
+export const NEXT_STEP_MAX = 200;
 
 /** Телефон или почта в одном виде: по нему видно, что клиент тот же. */
 export function contactKey(contact: string | null): string | null {
@@ -170,6 +173,66 @@ export function newDeal(
     updatedAt: event.at,
     closedAt: null,
   };
+}
+
+export interface OwnerChange {
+  title?: string | undefined;
+  customerName?: string | null | undefined;
+  customerContact?: string | null | undefined;
+  amount?: number | null | undefined;
+  currency?: string | undefined;
+  nextStep?: string | null | undefined;
+  nextStepOn?: string | null | undefined;
+  stage?: DealStage | undefined;
+  lostReason?: LostReason | undefined;
+}
+
+/**
+ * Правка владельца. Изменённые поля дальше меняет только он. Вернул этап назад — значит, до
+ * следующих сделка не доходила: в итогах их быть не должно.
+ */
+export function ownerEdited(deal: Deal, change: OwnerChange, at: string, currency: string): Deal {
+  const next: Deal = { ...deal, title: dealText(change.title, TITLE_MAX) ?? deal.title };
+  if (change.customerName !== undefined) {
+    next.customerName = dealText(change.customerName, CUSTOMER_MAX);
+  }
+  if (change.customerContact !== undefined) {
+    next.customerContact = dealText(change.customerContact, CUSTOMER_MAX);
+    next.contactKey = contactKey(next.customerContact);
+  }
+  if (change.amount !== undefined) next.amount = change.amount;
+  next.currency = next.amount === null ? null : (change.currency ?? deal.currency ?? currency);
+  if (change.nextStep !== undefined) next.nextStep = dealText(change.nextStep, NEXT_STEP_MAX);
+  if (change.nextStepOn !== undefined) next.nextStepOn = change.nextStepOn;
+  if (next.nextStep === null) next.nextStepOn = null;
+  const touched: Array<[OwnerField, boolean]> = [
+    ['title', next.title !== deal.title],
+    [
+      'customer',
+      next.customerName !== deal.customerName || next.customerContact !== deal.customerContact,
+    ],
+    ['amount', next.amount !== deal.amount || next.currency !== deal.currency],
+    ['next_step', next.nextStep !== deal.nextStep || next.nextStepOn !== deal.nextStepOn],
+  ];
+  next.ownerFields = [
+    ...new Set([
+      ...deal.ownerFields,
+      ...touched.flatMap(([field, changed]) => (changed ? [field] : [])),
+    ]),
+  ];
+  const { stage } = change;
+  if (stage === undefined) return next;
+  if (stage === deal.stage) {
+    return stage === 'lost' && change.lostReason
+      ? { ...next, lostReason: change.lostReason }
+      : next;
+  }
+  const reached = Object.fromEntries(
+    Object.entries(deal.reached).filter(([key]) => stageRank(key as DealStage) < stageRank(stage)),
+  );
+  // «Не купили» после «Оплачено» — оплаты не было.
+  if (stage === 'lost') delete reached.won;
+  return moved({ ...next, reached }, stage, 'owner', at, change.lostReason ?? 'other');
 }
 
 /** Имя и контакт, которых в сделке ещё нет. */

@@ -1,0 +1,81 @@
+import { callApi } from '@/features/builder/api';
+
+/** Клиент «Продаж» (`/api/deals`, docs/SKILLS_V4.md, 2.1): только после входа и пока они открыты. */
+
+export const DEAL_STAGES = ['new', 'talking', 'offered', 'agreed', 'won', 'lost'] as const;
+export type DealStage = (typeof DEAL_STAGES)[number];
+/** Что владелец выбирает сам; остальные причины ставит сервер. */
+export const LOST_REASONS = [
+  'price',
+  'timing',
+  'competitor',
+  'not_available',
+  'no_reply',
+  'other',
+] as const;
+export type LostReason = (typeof LOST_REASONS)[number] | 'opt_out' | 'not_a_deal';
+export const CURRENCIES = ['KZT', 'RUB', 'USD', 'EUR', 'KGS', 'UZS', 'BYN', 'UAH'] as const;
+export type Currency = (typeof CURRENCIES)[number];
+
+export interface Deal {
+  id: string;
+  agentId: string | null;
+  conversationId: string | null;
+  source: 'web' | 'telegram' | 'telegram_personal' | 'whatsapp' | 'form' | 'mail' | 'manual';
+  title: string;
+  customerName: string | null;
+  customerContact: string | null;
+  stage: DealStage;
+  stageBy: 'code' | 'ai' | 'owner';
+  stageAt: string;
+  amount: number | null;
+  currency: Currency | null;
+  nextStep: string | null;
+  /** День, `2027-01-14`. */
+  nextStepOn: string | null;
+  lostReason: LostReason | null;
+  /** Правка по устаревшей версии не проходит. */
+  version: number;
+  createdAt: string;
+}
+
+export interface Board {
+  enabled: boolean;
+  currency: Currency;
+  /** Прошлые 30 дней уже разложены по этапам. */
+  ready: boolean;
+  deals: Deal[];
+  totals: Array<{ stage: DealStage; currency: Currency | null; count: number; amount: number }>;
+}
+
+export interface DealFields {
+  title: string;
+  customerName: string | null;
+  customerContact: string | null;
+  amount: number | null;
+  currency: Currency;
+  nextStep: string | null;
+  nextStepOn: string | null;
+}
+export type DealChange = Partial<DealFields> & {
+  version: number;
+  stage?: DealStage;
+  lostReason?: LostReason;
+};
+
+const send = (method: string, body: unknown): RequestInit => ({
+  method,
+  body: JSON.stringify(body),
+});
+const at = (id: string) => `/deals/${encodeURIComponent(id)}`;
+
+export const dealsApi = {
+  board: () => callApi<Board>('/deals'),
+  settings: (input: { enabled?: boolean; currency?: Currency }) =>
+    callApi<Board>('/deals/settings', send('PUT', input)),
+  create: (input: Partial<DealFields> & { title: string; stage?: DealStage }) =>
+    callApi<{ deal: Deal }>('/deals', send('POST', input)),
+  get: (id: string) =>
+    callApi<{ deal: Deal; history: Array<{ stage: DealStage; at: string; ai: boolean }> }>(at(id)),
+  change: (id: string, input: DealChange) => callApi<{ deal: Deal }>(at(id), send('PATCH', input)),
+};

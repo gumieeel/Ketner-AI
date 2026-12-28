@@ -108,7 +108,8 @@ export class DealReading {
     }
     if (!reading) return;
     const currency =
-      currencyIn(turns.map(({ text }) => text).join('\n')) ?? (await store.currency(userId));
+      currencyIn(turns.map(({ text }) => text).join('\n')) ??
+      (await store.settings(userId)).currency;
     // Пока модель читала, сделку мог поправить владелец или обход: прочитанное — к свежей.
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const before = await store.ofChat(userId, chat.id, chat.askedAt);

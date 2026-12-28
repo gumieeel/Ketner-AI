@@ -1,0 +1,251 @@
+/**
+ * «Продажи» владельца (docs/SKILLS_V4.md, 2.1): доска сделок, правка, своя сделка, включение.
+ *
+ *   GET   /api/deals              — настройки, сделки доски и суммы по этапам
+ *   PUT   /api/deals/settings     — включить или выключить, валюта
+ *   POST  /api/deals              — своя сделка
+ *   GET   /api/deals/:id          — сделка и её история
+ *   PATCH /api/deals/:id          — правка владельца; `version` — та, что он видел
+ *
+ * Только вошедшему, которому открыты умения (skills/switch.ts). Владелец — в каждом запросе к базе.
+ */
+
+import {
+  Router,
+  type NextFunction,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from 'express';
+import { z } from 'zod';
+import type { BuilderStore } from '../builder/store.js';
+import { requireAuth } from '../middleware/auth.js';
+import { sendError } from '../middleware/errors.js';
+import { RateLimiter } from '../middleware/rate-limit.js';
+import type { DealStore } from '../skills/deal-store.js';
+import {
+  CUSTOMER_MAX,
+  DEAL_STAGES,
+  LOST_REASONS,
+  NEXT_STEP_MAX,
+  TITLE_MAX,
+  isClosed,
+  newDeal,
+  ownerEdited,
+  type Deal,
+} from '../skills/deals.js';
+import { CURRENCIES } from '../skills/money.js';
+
+export const DEAL_EDITS_PER_MINUTE = 60;
+/** Больше не бывает и в тенге. */
+const AMOUNT_MAX = 100_000_000_000;
+
+export interface DealsRouterDeps {
+  enabledFor: (userId: string) => boolean;
+  store: () => DealStore | null;
+  solutions: () => Pick<BuilderStore, 'getSolution'> | null;
+  now?: () => number;
+}
+
+const line = (max: number) => z.string().trim().min(1).max(max);
+const day = z.iso.date();
+const amount = z.number().positive().max(AMOUNT_MAX);
+const fields = {
+  title: line(TITLE_MAX),
+  customerName: line(CUSTOMER_MAX).nullable(),
+  customerContact: line(CUSTOMER_MAX).nullable(),
+  amount: amount.nullable(),
+  currency: z.enum(CURRENCIES),
+  nextStep: line(NEXT_STEP_MAX).nullable(),
+  nextStepOn: day.nullable(),
+};
+const patchSchema = z
+  .strictObject({
+    ...z.strictObject(fields).partial().shape,
+    version: z.number().int().positive(),
+    stage: z.enum(DEAL_STAGES).optional(),
+    lostReason: z.enum(LOST_REASONS).optional(),
+  })
+  .refine(({ stage, lostReason }) => !lostReason || stage === 'lost');
+const createSchema = z.strictObject({
+  ...z.strictObject(fields).partial().shape,
+  title: fields.title,
+  stage: z.enum(['new', 'talking', 'offered', 'agreed']).default('new'),
+  agentId: z.string().max(100).optional(),
+});
+const settingsSchema = z
+  .strictObject({ enabled: z.boolean().optional(), currency: z.enum(CURRENCIES).optional() })
+  .refine((value) => Object.keys(value).length > 0);
+
+/** Сделка для владельца: без служебных ключей. */
+export function dealView(deal: Deal) {
+  return {
+    id: deal.id,
+    agentId: deal.agentId,
+    conversationId: deal.conversationId,
+    source: deal.source,
+    title: deal.title,
+    customerName: deal.customerName,
+    customerContact: deal.customerContact,
+    stage: deal.stage,
+    stageBy: deal.stageBy,
+    stageAt: deal.stageAt,
+    amount: deal.amount,
+    currency: deal.currency,
+    nextStep: deal.nextStep,
+    nextStepOn: deal.nextStepOn,
+    lostReason: deal.lostReason,
+    version: deal.version,
+    createdAt: deal.createdAt,
+  };
+}
+
+export function createDealsRouter(deps: DealsRouterDeps): Router {
+  const router = Router();
+  const base = '/deals';
+  const now = deps.now ?? Date.now;
+  const edits = new RateLimiter(60_000, DEAL_EDITS_PER_MINUTE, now);
+
+  router.use(base, requireAuth, (request, response, next) => {
+    if (deps.enabledFor(request.user!.id)) {
+      next();
+      return;
+    }
+    response.status(503).json({
+      error: {
+        code: 'feature_unavailable',
+        message: '«Продажи» пока недоступны.',
+        details: { feature: 'skills' },
+      },
+    });
+  });
+
+  const on =
+    (
+      run: (
+        userId: string,
+        store: DealStore,
+        request: Request,
+        response: Response,
+      ) => Promise<unknown>,
+    ): RequestHandler =>
+    (request: Request, response: Response, next: NextFunction) => {
+      const store = deps.store();
+      if (!store) {
+        sendError(response, 503, 'deals_unavailable', '«Продажи» сейчас недоступны.');
+        return;
+      }
+      if (request.method !== 'GET' && edits.hit(request.user!.id)) {
+        sendError(response, 429, 'rate_limited', 'Слишком много изменений. Подождите минуту.');
+        return;
+      }
+      run(request.user!.id, store, request, response).catch(next);
+    };
+  const invalid = (response: Response) =>
+    sendError(response, 400, 'invalid_request', 'Проверьте поля сделки.');
+  const missing = (response: Response) =>
+    sendError(response, 404, 'not_found', 'Сделка не найдена.');
+  const at = () => new Date(now()).toISOString();
+
+  const board = async (userId: string, store: DealStore) => {
+    const [settings, { deals, totals }] = await Promise.all([
+      store.settings(userId),
+      store.board(userId),
+    ]);
+    return {
+      enabled: settings.enabled,
+      currency: settings.currency,
+      /** Прошлое уже разложено по этапам. */
+      ready: settings.syncedUntil !== null,
+      deals: deals.map(dealView),
+      totals,
+    };
+  };
+
+  router.get(
+    base,
+    on(async (userId, store, _request, response) => response.json(await board(userId, store))),
+  );
+
+  router.put(
+    `${base}/settings`,
+    on(async (userId, store, request, response) => {
+      const body = settingsSchema.safeParse(request.body);
+      if (!body.success) return invalid(response);
+      await store.saveSettings(userId, body.data);
+      response.json(await board(userId, store));
+    }),
+  );
+
+  router.post(
+    base,
+    on(async (userId, store, request, response) => {
+      const body = createSchema.safeParse(request.body);
+      if (!body.success) return invalid(response);
+      const { agentId = null, stage, title, ...rest } = body.data;
+      if (agentId !== null && !(await deps.solutions()?.getSolution(userId, agentId))) {
+        return invalid(response);
+      }
+      const blank = newDeal(
+        userId,
+        {
+          at: at(),
+          agentId,
+          conversationId: null,
+          sourceKey: null,
+          source: 'manual',
+          title,
+          name: null,
+          contact: null,
+        },
+        stage,
+        'owner',
+      );
+      const { currency } = await store.settings(userId);
+      const deal: Deal = {
+        ...ownerEdited(blank, rest, at(), currency),
+        ownerFields: ['title', 'customer', 'amount', 'next_step'],
+      };
+      await store.create(deal);
+      response.status(201).json({ deal: dealView(deal) });
+    }),
+  );
+
+  router.get(
+    `${base}/:id`,
+    on(async (userId, store, request, response) => {
+      const deal = await store.get(userId, String(request.params.id));
+      if (!deal) return missing(response);
+      response.json({ deal: dealView(deal), history: await store.history(deal) });
+    }),
+  );
+
+  router.patch(
+    `${base}/:id`,
+    on(async (userId, store, request, response) => {
+      const body = patchSchema.safeParse(request.body);
+      if (!body.success) return invalid(response);
+      const { version, ...change } = body.data;
+      const deal = await store.get(userId, String(request.params.id));
+      if (!deal) return missing(response);
+      const changed = () =>
+        sendError(response, 409, 'deal_changed', 'Сделку уже изменили. Обновите страницу.');
+      if (deal.version !== version) return changed();
+      const { currency } = await store.settings(userId);
+      const next = ownerEdited(deal, change, at(), currency);
+      // В одном разговоре — одна открытая сделка: вернуть старую рядом с новой нельзя.
+      if (isClosed(deal.stage) && !isClosed(next.stage) && (await store.hasNewer(deal))) {
+        return sendError(
+          response,
+          409,
+          'chat_has_deal',
+          'В этом разговоре уже есть новая сделка. Продолжите в ней.',
+        );
+      }
+      if (!(await store.save(next))) return changed();
+      response.json({ deal: dealView({ ...next, version: version + 1 }) });
+    }),
+  );
+
+  return router;
+}

@@ -94,6 +94,11 @@ const appRoutes: RouteObject[] = [
         lazy: lazyPage(() => import('@/pages/inbox/inbox-page'), 'InboxPage'),
       },
       {
+        // «Продажи» (docs/SKILLS_V4.md, 2.1): сделки по этапам.
+        path: 'sales',
+        lazy: lazyPage(() => import('@/pages/sales/sales-page'), 'SalesPage'),
+      },
+      {
         // Сценарии (docs/CORE_V3.md, раздел 8): что ИИ делает сам, проба, включение.
         path: 'scenarios',
         lazy: lazyPage(() => import('@/pages/scenarios/scenarios-page'), 'ScenariosPage'),

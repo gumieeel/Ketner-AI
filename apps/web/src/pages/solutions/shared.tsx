@@ -53,12 +53,13 @@ export function Page({
   back?: { to: string; label: string };
   actions?: ReactNode;
   children: ReactNode;
-  wide?: boolean;
+  /** `board` — доска в несколько колонок. */
+  wide?: boolean | 'board';
 }) {
   return (
     <section
       aria-labelledby="page-title"
-      className={`mx-auto flex w-full ${wide ? 'max-w-[60rem]' : 'max-w-[44rem]'} flex-col px-4 pt-[clamp(2.5rem,8vh,5rem)] pb-20 sm:px-6`}
+      className={`mx-auto flex w-full ${wide === 'board' ? 'max-w-[90rem]' : wide ? 'max-w-[60rem]' : 'max-w-[44rem]'} flex-col px-4 pt-[clamp(2.5rem,8vh,5rem)] pb-20 sm:px-6`}
     >
       {back ? (
         <Link

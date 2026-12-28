@@ -1163,7 +1163,10 @@ export class ScenarioStore {
     return rows.length > 0;
   }
 
-  /** Журнал владельца, новые первыми. `before` — момент и id последней показанной строки. */
+  /**
+   * Журнал владельца, новые первыми. `before` — момент и id последней показанной строки. Этапы сделок
+   * сюда не попадают: их история — в самой сделке.
+   */
   async journal(
     userId: string,
     options: {
@@ -1176,6 +1179,7 @@ export class ScenarioStore {
     const rows = await this.sql.query<Row>(
       `SELECT ${ACTION} FROM ai_actions
         WHERE user_id = $1 AND ($3::text IS NULL OR scenario_id = $3::text)
+          AND action NOT LIKE 'deal.%'
           AND (NOT $4::boolean OR (status = 'waiting_owner' AND decided_at IS NULL))
           AND ($5::text IS NULL
             OR (date_trunc('milliseconds', created_at), id) < ($5::text::timestamptz, $6::text))

@@ -93,10 +93,10 @@ test('первый обход: 30 дней заявок и разговоров 
   // Не включено — ничего не делаем.
   await h.sync.sweep();
   assert.equal((await h.deals()).length, 0);
-  assert.equal(await h.store.salesEnabled('u-a'), false);
-  await h.store.enableSales('u-a', true);
-  await h.store.enableSales('u-b', true);
-  await h.store.enableSales('u-off', true);
+  assert.equal((await h.store.settings('u-a')).enabled, false);
+  await h.store.saveSettings('u-a', { enabled: true });
+  await h.store.saveSettings('u-b', { enabled: true });
+  await h.store.saveSettings('u-off', { enabled: true });
   await h.sync.sweep();
 
   const rows = await h.deals();
@@ -141,7 +141,7 @@ test('форма: сделка сразу, повтор и сценарий вт
     });
   await form('form:w:1');
   assert.equal((await h.deals()).length, 0, 'умение не включено');
-  await h.store.enableSales('u-a', true);
+  await h.store.saveSettings('u-a', { enabled: true });
   await form('form:w:1');
   await form('form:w:1');
   await form('form:w:2', 'form:w:1');
@@ -199,7 +199,7 @@ test('письмо-заявка становится сделкой, остал�
       [`em${letter.repeat(24)}`, account, letter.repeat(64), ago(1), category],
     );
   }
-  await h.store.enableSales('u-a', true);
+  await h.store.saveSettings('u-a', { enabled: true });
   await h.sync.sweep();
   const rows = await h.deals();
   assert.deepEqual(
@@ -211,7 +211,7 @@ test('письмо-заявка становится сделкой, остал�
 test('правка по старой версии не проходит; 30 дней тишины; через 12 месяцев клиент стёрт', async (t) => {
   const h = await open(t);
   if (!h) return;
-  await h.store.enableSales('u-a', true);
+  await h.store.saveSettings('u-a', { enabled: true });
   await h.chat('c-1', 'tg:1', ago(20));
   await h.say('c-1', 'user', 'Цена?', ago(20, 1));
   await h.say('c-1', 'assistant', '5000 тг', ago(20, 2));
@@ -245,7 +245,7 @@ test('правка по старой версии не проходит; 30 дн
   assert.ok(silent.reached.lost);
 
   h.clock.now = NOW + 420 * DAY;
-  await h.store.enableSales('u-a', false);
+  await h.store.saveSettings('u-a', { enabled: false });
   await h.sync.sweep();
   const gone = (await h.store.get('u-a', deal.id))!;
   assert.deepEqual(

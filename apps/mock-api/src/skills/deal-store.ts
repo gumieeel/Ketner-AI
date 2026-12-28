@@ -5,7 +5,7 @@
 
 import type { SqlRunner } from '../code/postgres-driver.js';
 import { dealEvents } from './deal-events.js';
-import { contactKey, type Deal, type DealEvent, type DealStage } from './deals.js';
+import { DEAL_STAGES, contactKey, type Deal, type DealEvent, type DealStage } from './deals.js';
 import { CURRENCIES, DEFAULT_CURRENCY, type Currency } from './money.js';
 import type { AskTurn } from '../scenarios/ask.js';
 import { newDraftId } from '../builder/draft-mode.js';
@@ -80,6 +80,25 @@ export const CONTACT_KEEP_MONTHS = 12;
 /** Столько дней без движения — «не ответил». */
 export const SILENT_DAYS = 30;
 
+/** Закрытые сделки на доске — столько дней. */
+export const BOARD_DAYS = 30;
+export const BOARD_DEALS = 500;
+
+export interface SalesSettings {
+  enabled: boolean;
+  currency: Currency;
+  /** До какого времени события разложены по сделкам; `null` — ещё ни разу. */
+  syncedUntil: string | null;
+}
+
+/** Строка на этап и валюту; сделки без суммы — с `currency: null`. */
+export interface StageTotal {
+  stage: DealStage;
+  currency: string | null;
+  count: number;
+  amount: number;
+}
+
 export interface SalesAccount {
   userId: string;
   /** До какого времени события уже разложены; `null` — ещё ни разу. */
@@ -109,35 +128,94 @@ export class DealStore {
     return new Date(this.now()).toISOString();
   }
 
-  /** Владелец включил или выключил «Продажи». */
-  async enableSales(userId: string, enabled: boolean): Promise<void> {
+  /** «Продажи» включены или нет и валюта бизнеса; чего нет в `change`, то не меняется. */
+  async saveSettings(
+    userId: string,
+    change: { enabled?: boolean | undefined; currency?: Currency | undefined },
+  ): Promise<void> {
+    const sales = JSON.stringify(change.enabled === undefined ? {} : { enabled: change.enabled });
+    const other = JSON.stringify(change.currency ? { currency: change.currency } : {});
     await this.sql.query(
       `INSERT INTO business_profiles (user_id, settings)
-       VALUES ($1, jsonb_build_object('sales', jsonb_build_object('enabled', $2::boolean)))
+       VALUES ($1, $3::text::jsonb || jsonb_build_object('sales', $2::text::jsonb))
        ON CONFLICT (user_id) DO UPDATE
-          SET settings = business_profiles.settings || jsonb_build_object('sales',
-                COALESCE(business_profiles.settings -> 'sales', '{}'::jsonb)
-                || jsonb_build_object('enabled', $2::boolean)),
-              updated_at = $3::timestamptz`,
-      [userId, enabled, this.at()],
+          SET settings = business_profiles.settings || $3::text::jsonb
+                || jsonb_build_object('sales',
+                     COALESCE(business_profiles.settings -> 'sales', '{}'::jsonb) || $2::text::jsonb),
+              updated_at = $4::timestamptz`,
+      [userId, sales, other, this.at()],
     );
   }
 
-  async salesEnabled(userId: string): Promise<boolean> {
+  async settings(userId: string): Promise<SalesSettings> {
     const [row] = await this.sql.query<Row>(
-      `SELECT settings #>> '{sales,enabled}' AS enabled FROM business_profiles WHERE user_id = $1`,
+      `SELECT settings #>> '{sales,enabled}' AS enabled, settings ->> 'currency' AS currency,
+              synced_until
+         FROM business_profiles WHERE user_id = $1`,
       [userId],
     );
-    return row?.enabled === 'true';
+    return {
+      enabled: row?.enabled === 'true',
+      currency: CURRENCIES.find((code) => code === row?.currency) ?? DEFAULT_CURRENCY,
+      syncedUntil: time(row?.synced_until),
+    };
   }
 
-  /** Валюта бизнеса из настроек. */
-  async currency(userId: string): Promise<Currency> {
-    const [row] = await this.sql.query<Row>(
-      `SELECT settings ->> 'currency' AS currency FROM business_profiles WHERE user_id = $1`,
-      [userId],
+  /**
+   * Доска: все открытые и закрытые за 30 дней, последние сдвинутые — первыми. «Не сделка» на доске не
+   * нужна. Суммы — по всей доске, даже если сами сделки в ответ не поместились.
+   */
+  async board(userId: string): Promise<{ deals: Deal[]; totals: StageTotal[] }> {
+    const shown = `FROM deals WHERE user_id = $1 AND lost_reason IS DISTINCT FROM 'not_a_deal'
+        AND (closed_at IS NULL OR closed_at > $2::timestamptz - make_interval(days => $3))`;
+    const params = [userId, this.at(), BOARD_DAYS];
+    const [rows, totals] = await Promise.all([
+      this.sql.query<Row>(
+        `SELECT ${SELECT} ${shown}
+          ORDER BY closed_at IS NOT NULL, stage_at DESC, id LIMIT ${BOARD_DEALS}`,
+        params,
+      ),
+      this.sql.query<Row>(
+        `SELECT stage, currency, count(*) AS count, sum(amount) AS amount ${shown}
+          GROUP BY stage, currency ORDER BY stage, currency NULLS LAST`,
+        params,
+      ),
+    ]);
+    return {
+      deals: rows.map(toDeal),
+      totals: totals.map((row) => ({
+        stage: row.stage as DealStage,
+        currency: row.currency === null ? null : String(row.currency),
+        count: Number(row.count),
+        amount: Number(row.amount ?? 0),
+      })),
+    };
+  }
+
+  /** Когда сделка дошла до каждого этапа. `ai` — этап двигал ИИ: так записано в журнале. */
+  async history(deal: Deal): Promise<Array<{ stage: DealStage; at: string; ai: boolean }>> {
+    const rows = await this.sql.query<Row>(
+      `SELECT details ->> 'to' AS stage FROM ai_actions
+        WHERE deal_id = $1 AND user_id = $2 AND origin = 'skill' AND action LIKE 'deal.%'`,
+      [deal.id, deal.userId],
     );
-    return CURRENCIES.find((code) => code === row?.currency) ?? DEFAULT_CURRENCY;
+    const byAi = new Set(rows.map((row) => row.stage));
+    return DEAL_STAGES.flatMap((stage) => {
+      const at = deal.reached[stage];
+      if (!at) return [];
+      return [{ stage, at, ai: stage === deal.stage ? deal.stageBy === 'ai' : byAi.has(stage) }];
+    });
+  }
+
+  /** В разговоре закрытой сделки уже открыта другая. */
+  async hasNewer(deal: Deal): Promise<boolean> {
+    if (deal.conversationId === null) return false;
+    const rows = await this.sql.query(
+      `SELECT 1 FROM deals
+        WHERE user_id = $1 AND conversation_id = $2 AND closed_at IS NULL AND id <> $3`,
+      [deal.userId, deal.conversationId, deal.id],
+    );
+    return rows.length > 0;
   }
 
   /** У кого «Продажи» включены; давно не обойдённые — первыми. */
@@ -302,17 +380,25 @@ export class DealStore {
     return rows.length > 0;
   }
 
-  /** `false` — сделку тем временем изменили или удалили: решать нужно заново. */
+  /**
+   * `false` — сделку тем временем изменили или удалили, либо в её разговоре открылась другая: решать
+   * нужно заново.
+   */
   async save(deal: Deal): Promise<boolean> {
     const next = { ...deal, updatedAt: this.at() };
-    const rows = await this.sql.query(
-      `UPDATE deals SET ${EDITABLE.map(
-        ([column, , type], index) => `${column} = $${index + 4}::${type}`,
-      ).join(', ')}, version = version + 1
+    const rows = await this.sql
+      .query(
+        `UPDATE deals SET ${EDITABLE.map(
+          ([column, , type], index) => `${column} = $${index + 4}::${type}`,
+        ).join(', ')}, version = version + 1
         WHERE id = $1 AND user_id = $2 AND version = $3
         RETURNING id`,
-      [deal.id, deal.userId, deal.version, ...EDITABLE.map(([, field]) => param(next, field))],
-    );
+        [deal.id, deal.userId, deal.version, ...EDITABLE.map(([, field]) => param(next, field))],
+      )
+      .catch((error: unknown) => {
+        if ((error as { code?: string }).code === '23505') return [];
+        throw error;
+      });
     return rows.length > 0;
   }
 
