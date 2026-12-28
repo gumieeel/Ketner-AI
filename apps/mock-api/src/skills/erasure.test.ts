@@ -35,15 +35,31 @@ test('удаление аккаунта стирает сделки, деньг�
        VALUES ($1, $2, 'expense', 100, 'KZT', 'materials', '2027-01-13', 'document', $3, $4)`,
       [`le${letter.repeat(24)}`, `u-${letter}`, `dl${letter.repeat(24)}`, `bd${letter.repeat(24)}`],
     );
+    await sql.runner.query(
+      `INSERT INTO document_templates (id, user_id, kind, name, body) VALUES ($1, $2, 'act', 'Акт', 'Акт')`,
+      [`dt${letter.repeat(24)}`, `u-${letter}`],
+    );
+    await sql.runner.query(
+      `INSERT INTO outgoing_documents (id, user_id, kind, number, template_id, deal_id, status, body)
+       VALUES ($1, $2, 'act', '1', $3, $4, 'draft', 'Акт')`,
+      [`od${letter.repeat(24)}`, `u-${letter}`, `dt${letter.repeat(24)}`, `dl${letter.repeat(24)}`],
+    );
     await sql.runner.query(`INSERT INTO business_profiles (user_id) VALUES ($1)`, [`u-${letter}`]);
   }
   const report = await eraseAccount('u-a', registry);
   assert.equal(report.complete, true);
   assert.deepEqual(
     report.steps[0]?.items.map((item) => item.count),
-    [1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1],
   );
-  for (const table of ['ledger_entries', 'incoming_documents', 'deals', 'business_profiles']) {
+  for (const table of [
+    'outgoing_documents',
+    'document_templates',
+    'ledger_entries',
+    'incoming_documents',
+    'deals',
+    'business_profiles',
+  ]) {
     const rows: Array<{ user_id: string }> = await sql.runner.query(`SELECT user_id FROM ${table}`);
     assert.deepEqual(
       rows.map((row) => row.user_id),
