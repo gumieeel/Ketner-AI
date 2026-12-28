@@ -14,6 +14,11 @@ export interface SkillsErasureDeps {
 }
 
 const TABLES = [
+  {
+    table: 'outgoing_documents',
+    what: 'КП, счета, акты и договоры для клиентов (outgoing_documents)',
+  },
+  { table: 'document_templates', what: 'шаблоны документов (document_templates)' },
   { table: 'ledger_entries', what: 'доходы и расходы (ledger_entries)' },
   { table: 'incoming_documents', what: 'поля присланных документов (incoming_documents)' },
   { table: 'deals', what: 'сделки с именами и контактами клиентов (deals)' },
