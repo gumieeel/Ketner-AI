@@ -19,7 +19,7 @@ import { readPaper } from './paper-reader.js';
 import type { PaperStore } from './paper-store.js';
 import { doubtLine, paperLine, type Paper } from './papers.js';
 
-export const PAPER_BUTTON = 'cm:p:';
+export const PAPER_BUTTON = 'cm:i:';
 export const PAPERS_PER_DAY = 40;
 const CHOICES = 5;
 
@@ -185,7 +185,7 @@ export class PaperCommands {
     return entry && !entry.voidedAt ? entry : null;
   }
 
-  /** Кнопка `cm:p:<что>:<документ>[:<сделка>]`. */
+  /** Кнопка `cm:i:<что>:<документ>[:<сделка>]`. */
   async button(
     userId: string,
     [what = '', id = '', value = '']: readonly string[],

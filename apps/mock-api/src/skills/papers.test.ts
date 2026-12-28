@@ -148,7 +148,7 @@ async function setup(t: TestContext) {
     assert.ok(button && 'callback_data' in button, `нет кнопки «${text}»`);
     assert.ok(Buffer.byteLength(button.callback_data) <= 64, 'больше Telegram не примет');
     const [, action, ...parts] = button.callback_data.split(':');
-    const target = action === 'p' ? papers : entries;
+    const target = action === 'i' ? papers : entries;
     return (await target.button(user, parts, TODAY))!;
   };
   const all = (user = 'u-a') => ledger.list(user, periodDays('month', TODAY)!);
