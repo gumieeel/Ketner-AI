@@ -819,7 +819,7 @@ export class WorkerRuntime {
     return delivery;
   }
 
-  /** Сообщение клиенту по команде владельца (owner-commands/no-shows.ts): решил он, а не агент. */
+  /** Сообщение клиенту по команде владельца (owner-commands/visit-messages.ts): решил он, а не агент. */
   writeCustomer(booking: Booking, text: string): Promise<CustomerDelivery> {
     return this.remindCustomer(booking, text, { automatic: false });
   }

@@ -104,6 +104,8 @@ export function buildBotInstructions(
     questions?: readonly BotQuestion[];
     /** Возражения и скидка (умения открыты); `rule: null` — владелец скидок не разрешал. */
     price?: { rule: DiscountRule | null } | undefined;
+    /** Клиента спросили «Как всё прошло?» (skills/reviews.ts): правила для этого разговора. */
+    visit?: string | undefined;
   } = {},
 ): string {
   const en = config.language === 'en';
@@ -144,6 +146,7 @@ export function buildBotInstructions(
   }
   if (options.personal) lines.push(personalChatRules(en, options.price === undefined));
   if (options.price) lines.push(objectionRules(options.price.rule, config.language));
+  if (options.visit) lines.push(options.visit);
   lines.push('<assistant_settings>');
   if (config.purpose) lines.push(`${en ? 'Purpose' : 'Назначение'}: ${neutralize(config.purpose)}`);
   lines.push(`${en ? 'Tone' : 'Тон'}: ${TONES[config.tone][config.language]}`);

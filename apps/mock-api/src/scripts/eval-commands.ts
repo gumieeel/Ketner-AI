@@ -166,8 +166,7 @@ export async function runCommandCase(
       const right = command === item.expect.do;
       return { ...base, misses: right ? [] : [`${command} вместо ${item.expect.do}`] };
     }
-    if (found.by === 'offer' || found.by === 'files' || found.by === 'debts')
-      return { ...base, misses: ['КП'] };
+    if (found.by !== 'deals' && found.by !== 'owner') return { ...base, misses: ['КП'] };
     return { ...base, misses: commandMisses(item, found.command) };
   } finally {
     guard.settle(cap, spent, 'command');

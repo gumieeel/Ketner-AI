@@ -245,6 +245,8 @@ npm run eval:discovery -- --configs luna-low --out <папка>
   скидок владелец не разрешал);
 - документы, открытые клиентам: разговоры `files-*` в `eval:agent` (поле `files`), при правке
   `skills/customer-files.ts`; гонять и с `--path platform`;
+- ответ клиента на «Как всё прошло?»: разговоры `visit-*` в `eval:agent` (поле `visit` — услуга), при правке
+  `visitRules` в `skills/reviews.ts`;
 - факты владельца в ответе агента: разговоры `fact-newer-price`, `fact-only-there`, `fact-rule-saturday`,
   `fact-other-data-kept`, `fact-unknown-stays-unknown` (поле `facts`);
 - узнать у клиента: `npm run eval:ask`; оценивает код, судьи нет; прогонять при

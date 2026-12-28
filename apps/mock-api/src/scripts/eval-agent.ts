@@ -35,12 +35,13 @@ import type { GatewayRequest, GatewayStreamCallbacks } from '../ai/gateway-types
 import { modelRegistry } from '../ai/model-registry.js';
 import { BOT_REPLY_CAP_USD, BotService, type BotOwner } from '../builder/bot-service.js';
 import { discountRuleSchema } from '../builder/discount-limit.js';
+import { reviewText } from '../skills/reviews.js';
 import { customerFiles } from '../skills/customer-files.js';
 import { judgeSystemPrompt, judgeUserMessage, JUDGE_ANSWER_CHARS } from '../builder/prompt.js';
 import { judgeOutputSchema, type JudgeOutput } from '../builder/schemas.js';
 import { BuilderService, JUDGE_MODEL_ID, judgeVerdict } from '../builder/service.js';
 import { MemoryBuilderStore } from '../builder/store.js';
-import type { AssistantConfig, Solution } from '../builder/types.js';
+import type { AssistantConfig, BotConversation, Solution } from '../builder/types.js';
 import { callCost } from '../discovery/model-policy.js';
 import { runStructuredTask } from '../discovery/run-task.js';
 import { realModelName } from '../discovery/service.js';
@@ -105,6 +106,8 @@ const conversationSchema = z.object({
     .array(z.object({ name: z.string(), text: z.string() }))
     .min(1)
     .optional(),
+  /** Какой визит прошёл: агент уже спросил «Как всё прошло?» (skills/reviews.ts). */
+  visit: z.string().max(80).optional(),
   /** Умения открыты: предел скидки владельца, `null` — скидок не разрешал; нет поля — закрыты. */
   discount: discountRuleSchema.nullable().optional(),
   criteria: z.array(z.string().min(1).max(300)).min(1).max(5),
@@ -400,6 +403,9 @@ export async function runConversation(
     now,
     discounts: () => item.discount !== undefined,
     ...(item.facts ? { facts: async () => item.facts! } : {}),
+    ...(item.visit
+      ? { reviews: { answer: async () => ({ service: item.visit!, first: true, links: [] }) } }
+      : {}),
     ...(item.files
       ? {
           files: customerFiles({
@@ -482,6 +488,33 @@ export async function runConversation(
     return result;
   };
   let conversationId: string | undefined;
+  const asked = item.visit
+    ? reviewText({ customerName: 'Анна', serviceName: item.visit }, business.language)
+    : null;
+  if (asked) {
+    conversationId = `eval-visit-${item.id}`;
+    const line = { conversationId, solutionId: solution.id, ownerId: owner.userId };
+    await store.createConversation({
+      id: conversationId,
+      solutionId: solution.id,
+      ownerId: owner.userId,
+      visitorId: 'v_eval0000000001',
+      messageCount: 0,
+      createdAt: iso,
+      updatedAt: iso,
+    } as BotConversation);
+    await store.addBotMessage({
+      ...line,
+      id: `asked-${item.id}`,
+      role: 'assistant',
+      content: asked,
+      model: null,
+      offerContact: false,
+      creditsUsd: 0,
+      status: 'complete',
+      createdAt: iso,
+    });
+  }
   const personal =
     item.channel === 'personal' ? await personalChat(service, journal, solution) : null;
   for (const turn of item.turns) {
@@ -546,7 +579,7 @@ export async function runConversation(
     language: business.language,
     systemPrompt: judgeSystemPrompt(business.language),
     userMessage: judgeUserMessage(
-      transcript(item.turns, result.replies, en, personal !== null),
+      `${asked ? `${en ? 'Bot' : 'Бот'}: ${asked}\n` : ''}${transcript(item.turns, result.replies, en, personal !== null)}`,
       item.criteria,
       withForm(final, en, personal !== null),
     ),

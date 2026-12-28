@@ -63,6 +63,10 @@ function stubServer(
     switch (key) {
       case 'GET /deals':
         return json(200, board);
+      case 'GET /reviews':
+        return json(200, { links: ['https://g.page/r/a/review'] });
+      case 'PUT /reviews':
+        return json(200, body);
       case 'GET /deals/crm':
         return json(
           200,
@@ -329,5 +333,23 @@ describe('Продажи', () => {
     fireEvent.click(await screen.findByText('Другая'));
     await screen.findByRole('dialog');
     expect(screen.queryByRole('link', { name: 'Открыть в Bitrix24' })).toBeNull();
+  });
+
+  it('ссылки на отзывы: сохраняет по одной на строку, пустые строки убирает', async () => {
+    const { calls } = stubServer();
+    renderRoute('/sales');
+    const form = await screen.findByRole('form', { name: 'Отзывы' });
+    const input = within(form).getByRole('textbox');
+    expect(input).toHaveValue('https://g.page/r/a/review');
+    const save = within(form).getByRole('button', { name: 'Сохранить ссылки' });
+    expect(save).toBeDisabled();
+    fireEvent.change(input, {
+      target: { value: 'https://g.page/r/a/review\n\n https://2gis.kz/x ' },
+    });
+    fireEvent.click(save);
+    await waitFor(() => expect(input).toHaveValue('https://g.page/r/a/review\nhttps://2gis.kz/x'));
+    expect(calls.find(({ key }) => key === 'PUT /reviews')?.body).toEqual({
+      links: ['https://g.page/r/a/review', 'https://2gis.kz/x'],
+    });
   });
 });

@@ -11,6 +11,7 @@ import { MemoryDiscoveryStore } from '../discovery/store.js';
 import { BotService, type BotOwner } from './bot-service.js';
 import { DRAFT_ID, draftOwnerText } from './draft-mode.js';
 import { BuilderService, defaultConfig, type BuilderCaller } from './service.js';
+import type { ReviewAnswer } from '../skills/reviews.js';
 import { MemoryBuilderStore } from './store.js';
 import type { OwnerEdit } from '../knowledge/learn.js';
 import type { Solution } from './types.js';
@@ -62,6 +63,7 @@ async function setup(
     reply?: string;
     discounts?: boolean;
     found?: string[];
+    visit?: ReviewAnswer;
   } = {},
 ) {
   let clock = START;
@@ -106,6 +108,7 @@ async function setup(
     ...(options.found
       ? { files: async () => ({ names: ['Прайс'], search: async () => options.found! }) }
       : {}),
+    ...(options.visit ? { reviews: { answer: async () => options.visit! } } : {}),
     learn: async (edit) => {
       learned.push(edit);
       throw new Error('ответ клиенту от этого не зависит');
@@ -593,4 +596,22 @@ test('умения закрыты: ответ уходит как раньше',
   assert.ok(sent.ok);
   assert.equal(sent.message?.content, 'Скидка 25%.');
   assert.equal(owner.length, 0);
+});
+
+test('ответ на «Как всё прошло?»: правила агенту, ссылка в тексте, форма контакта не нужна', async () => {
+  const link = 'https://g.page/r/abc/review';
+  const reply = 'Извините. Ваши слова переданы руководителю, с вами свяжется администратор.';
+  for (const visit of [
+    { service: 'Стрижка', first: true, links: [link] },
+    { service: 'Стрижка', first: false, links: [] },
+  ]) {
+    const { service, owner, requests } = await setup({ visit, reply });
+    const sent = await service.send('lisa-shop', {
+      visitorId: VISITOR,
+      content: 'Плохо подстригли',
+    });
+    assert.ok(sent.ok);
+    assert.match(requests[0]!.assistant!.instructions, /\(Стрижка\).*как всё прошло/);
+    assert.equal(owner[0]!.html.includes(link), visit.first);
+  }
 });

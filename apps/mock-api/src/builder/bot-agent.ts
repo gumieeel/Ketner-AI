@@ -93,6 +93,8 @@ export interface BotAgentInput {
   questions?: readonly BotQuestion[];
   /** Возражения и скидка (builder/discount-limit.ts). */
   price?: { rule: DiscountRule | null } | undefined;
+  /** Клиента спросили, как прошёл визит (skills/reviews.ts): правила для этого разговора. */
+  visit?: string | undefined;
   /** Агент-работник: инструменты записи этого разговора (builder/worker/runtime.ts). */
   worker?: WorkerTurn | null;
 }
@@ -427,6 +429,7 @@ export class BotAgentRuntime {
             personal: input.personal === true,
             ...(input.questions ? { questions: input.questions } : {}),
             price: input.price,
+            visit: input.visit,
           }) +
           toolInstructions(language, input.personal === true) +
           filesInstructions(language, input.files) +
