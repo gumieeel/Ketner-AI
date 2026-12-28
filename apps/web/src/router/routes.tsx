@@ -276,6 +276,12 @@ const appRoutes: RouteObject[] = [
     lazy: lazyPage(() => import('@/pages/bot/bot-page'), 'BotPage'),
     errorElement: <RouteErrorPage />,
   },
+  // КП по ссылке для клиента бизнеса: без входа и без меню сайта.
+  {
+    path: 'd/:secret',
+    lazy: lazyPage(() => import('@/pages/document/document-page'), 'DocumentPage'),
+    errorElement: <RouteErrorPage />,
+  },
   // Кабинет внутри Telegram (мини-приложение бота): без шапки и боковой панели сайта.
   {
     path: 'tg',

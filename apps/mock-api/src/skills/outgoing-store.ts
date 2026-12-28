@@ -4,6 +4,7 @@
  * делает его черновиком и гасит ссылку.
  */
 
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { newDraftId } from '../builder/draft-mode.js';
 import type { SqlRunner } from '../code/postgres-driver.js';
 import type { OfferLine } from './offers.js';
@@ -31,6 +32,11 @@ export interface Outgoing {
   /** О чём спросил бот: поправка или как назвать бизнес. */
   asks: OutgoingAsk;
   approvedAt: string | null;
+  /** Действующая ссылка для клиента: секрет из адреса `/d/<секрет>`. */
+  link: string | null;
+  linkUntil: string | null;
+  /** Клиент впервые открыл ссылку. */
+  viewedAt: string | null;
   createdAt: string;
 }
 export type OutgoingAsk = 'words' | 'business';
@@ -45,6 +51,11 @@ export interface OutgoingContent {
   words: string[];
 }
 
+/** Сколько дней открывается ссылка. */
+export const LINK_DAYS = 30;
+export const LINK_SECRET = /^[A-Za-z0-9_-]{43}$/;
+const linkHash = (secret: string) => createHash('sha256').update(secret).digest('hex');
+
 /** Как бизнес называет себя в документах. */
 export interface BusinessCard {
   name: string;
@@ -53,38 +64,51 @@ export interface BusinessCard {
 }
 
 const COLUMNS = `id, user_id, kind, number, deal_id, customer, status, lines, body, amount, currency,
-  to_char(due_on, 'YYYY-MM-DD') AS due_on, details, approved_at, created_at`;
+  to_char(due_on, 'YYYY-MM-DD') AS due_on, details, approved_at, link_until, viewed_at, created_at`;
 const text = (value: unknown) => (value === null || value === undefined ? null : String(value));
 const time = (value: unknown) =>
   value === null || value === undefined ? null : new Date(value as string).toISOString();
 
-function toOutgoing(row: Row): Outgoing {
-  const details = row.details as { words?: string[]; asks?: OutgoingAsk };
-  return {
-    id: String(row.id),
-    userId: String(row.user_id),
-    kind: row.kind as OutgoingKind,
-    number: String(row.number),
-    dealId: text(row.deal_id),
-    customer: text(row.customer),
-    status: row.status as OutgoingStatus,
-    lines: row.lines as OfferLine[],
-    body: String(row.body),
-    amount: row.amount === null ? null : Number(row.amount),
-    currency: text(row.currency),
-    dueOn: text(row.due_on),
-    words: details.words ?? [],
-    asks: details.asks ?? 'words',
-    approvedAt: time(row.approved_at),
-    createdAt: time(row.created_at)!,
-  };
-}
-
 export class OutgoingStore {
   constructor(
     private readonly sql: SqlRunner,
+    /** Ключ сервера: из него и строки базы получается адрес ссылки; одной базы мало. */
+    private readonly key: string,
     private readonly now: () => number = Date.now,
   ) {}
+
+  private secret(id: string, nonce: string): string {
+    return createHmac('sha256', this.key)
+      .update(`outgoing-link:${id}:${nonce}`)
+      .digest('base64url');
+  }
+
+  private read(row: Row): Outgoing {
+    const details = row.details as { words?: string[]; asks?: OutgoingAsk; link?: string };
+    const linkUntil = time(row.link_until);
+    const alive = linkUntil !== null && Date.parse(linkUntil) > this.now();
+    return {
+      id: String(row.id),
+      userId: String(row.user_id),
+      kind: row.kind as OutgoingKind,
+      number: String(row.number),
+      dealId: text(row.deal_id),
+      customer: text(row.customer),
+      status: row.status as OutgoingStatus,
+      lines: row.lines as OfferLine[],
+      body: String(row.body),
+      amount: row.amount === null ? null : Number(row.amount),
+      currency: text(row.currency),
+      dueOn: text(row.due_on),
+      words: details.words ?? [],
+      asks: details.asks ?? 'words',
+      approvedAt: time(row.approved_at),
+      link: alive && details.link ? this.secret(String(row.id), details.link) : null,
+      linkUntil: alive ? linkUntil : null,
+      viewedAt: time(row.viewed_at),
+      createdAt: time(row.created_at)!,
+    };
+  }
 
   private at(): string {
     return new Date(this.now()).toISOString();
@@ -126,7 +150,7 @@ export class OutgoingStore {
           this.at(),
         ],
       );
-      if (row) return toOutgoing(row);
+      if (row) return this.read(row);
       const same = input.sourceKey
         ? await this.one('source_key = $2', [userId, input.sourceKey])
         : null;
@@ -154,7 +178,7 @@ export class OutgoingStore {
         ORDER BY created_at DESC LIMIT 1`,
       params,
     );
-    return row ? toOutgoing(row) : null;
+    return row ? this.read(row) : null;
   }
 
   async asked(userId: string, id: string, asks: OutgoingAsk, messageId: number): Promise<void> {
@@ -187,7 +211,7 @@ export class OutgoingStore {
         this.at(),
       ],
     );
-    return row ? toOutgoing(row) : null;
+    return row ? this.read(row) : null;
   }
 
   /** Владелец проверил. `null` — уже не черновик или сумма не посчитана. */
@@ -200,7 +224,52 @@ export class OutgoingStore {
         RETURNING ${COLUMNS}`,
       [userId, id, this.at(), dueOn],
     );
-    return row ? toOutgoing(row) : null;
+    return row ? this.read(row) : null;
+  }
+
+  /** Новая ссылка на готовый документ; прежняя перестаёт открываться. */
+  async openLink(userId: string, id: string): Promise<Outgoing | null> {
+    const nonce = randomBytes(16).toString('base64url');
+    const until = new Date(this.now() + LINK_DAYS * 24 * 60 * 60_000).toISOString();
+    const [row] = await this.sql.query<Row>(
+      `UPDATE outgoing_documents
+          SET link_hash = $3, link_until = $4::timestamptz, viewed_at = NULL,
+              details = details || jsonb_build_object('link', $5::text)
+        WHERE user_id = $1 AND id = $2 AND status = 'approved' RETURNING ${COLUMNS}`,
+      [userId, id, linkHash(this.secret(id, nonce)), until, nonce],
+    );
+    return row ? this.read(row) : null;
+  }
+
+  async closeLink(userId: string, id: string): Promise<Outgoing | null> {
+    const [row] = await this.sql.query<Row>(
+      `UPDATE outgoing_documents SET link_hash = NULL, link_until = NULL
+        WHERE user_id = $1 AND id = $2 RETURNING ${COLUMNS}`,
+      [userId, id],
+    );
+    return row ? this.read(row) : null;
+  }
+
+  /** Документ по ссылке клиента — без владельца: секрет и есть право. */
+  async byLink(secret: string): Promise<Outgoing | null> {
+    if (!LINK_SECRET.test(secret)) return null;
+    const [row] = await this.sql.query<Row>(
+      `SELECT ${COLUMNS} FROM outgoing_documents
+        WHERE link_hash = $1 AND link_until > $2::timestamptz AND status = 'approved'`,
+      [linkHash(secret), this.at()],
+    );
+    return row ? this.read(row) : null;
+  }
+
+  /** `true` — клиент открыл впервые. */
+  async viewed(userId: string, id: string): Promise<boolean> {
+    const rows = await this.sql.query(
+      `UPDATE outgoing_documents SET viewed_at = $3::timestamptz
+        WHERE user_id = $1 AND id = $2 AND viewed_at IS NULL AND link_hash IS NOT NULL
+        RETURNING id`,
+      [userId, id, this.at()],
+    );
+    return rows.length > 0;
   }
 
   async cancel(userId: string, id: string): Promise<Outgoing | null> {
@@ -210,7 +279,7 @@ export class OutgoingStore {
         WHERE user_id = $1 AND id = $2 RETURNING ${COLUMNS}`,
       [userId, id, this.at()],
     );
-    return row ? toOutgoing(row) : null;
+    return row ? this.read(row) : null;
   }
 
   async linkDeal(userId: string, id: string, dealId: string): Promise<void> {

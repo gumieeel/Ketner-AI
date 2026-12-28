@@ -106,6 +106,10 @@ const PRIVATE_PREFIXES = [
   '/inbox',
   '/requests',
   '/b',
+  '/d',
+  '/sales',
+  '/money',
+  '/scenarios',
   '/unsubscribe',
 ];
 
@@ -126,6 +130,10 @@ const DISALLOW = [
   '/inbox',
   '/requests',
   '/b/',
+  '/d/',
+  '/sales',
+  '/money',
+  '/scenarios',
   '/unsubscribe',
   '/login',
   '/signup/verify',

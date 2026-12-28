@@ -102,7 +102,8 @@ export function nextAttribution({
     utmTerm: clip(params.get('utm_term')),
     clickId: CLICK_IDS.find((id) => params.has(id)),
     referrer: externalHost(referrer, url.hostname),
-    landing: url.pathname.slice(0, 120) || '/',
+    // Секрет ссылки на документ клиенту (`/d/<секрет>`) в метку не попадает.
+    landing: url.pathname.replace(/^\/d\/.*/, '/d').slice(0, 120) || '/',
     at: now.toISOString(),
   };
   for (const key of Object.keys(current) as Array<keyof Attribution>) {

@@ -275,6 +275,14 @@ test('бот по HTTP: страница без входа, заявка вла�
     const page = await fetch(`${app.base}/b/lisa-new`);
     const pageHtml = await page.clone().text();
     assert.ok(!pageHtml.includes('googletagmanager'), 'рекламного тега на странице бота нет');
+    // Документ клиенту: секрет в адресе не должен уйти ни рекламе, ни поисковику.
+    const paper = await fetch(`${app.base}/d/${'a'.repeat(43)}`);
+    if (paper.headers.get('content-type')?.includes('text/html')) {
+      assert.equal(paper.status, 200);
+      assert.ok(!(await paper.text()).includes('googletagmanager'));
+      assert.match(paper.headers.get('x-robots-tag')!, /noindex/);
+      assert.equal(paper.headers.get('referrer-policy'), 'no-referrer');
+    }
     const cabinet = await fetch(`${app.base}/solutions/http-bot`);
     if (page.headers.get('content-security-policy')) {
       assert.match(page.headers.get('content-security-policy')!, /frame-ancestors \*/);
