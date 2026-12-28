@@ -238,7 +238,7 @@ export class OwnerCommands {
       const today = this.today(userId, await this.agents(userId));
       return (await this.deps.ledger?.().button(userId, [value, ...rest], today)) ?? null;
     }
-    if (action === 'p') {
+    if (action === 'i') {
       const today = this.today(userId, await this.agents(userId));
       return (await this.deps.papers?.().button(userId, [value, ...rest], today)) ?? null;
     }
