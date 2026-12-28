@@ -23,17 +23,25 @@ CREATE TABLE outgoing_documents (
   number text NOT NULL CHECK (char_length(number) BETWEEN 1 AND 40),
   template_id text REFERENCES document_templates (id) ON DELETE SET NULL,
   deal_id text REFERENCES deals (id) ON DELETE SET NULL,
+  -- Сообщение владельца, из которого собран документ: повтор второго черновика не создаёт.
+  source_key text CHECK (char_length(source_key) BETWEEN 1 AND 200),
+  -- Кому: сделки может не быть.
+  customer text CHECK (char_length(customer) BETWEEN 1 AND 200),
   -- draft — владелец ещё не проверил: ссылки нет.
   status text NOT NULL CHECK (status IN ('draft', 'approved', 'cancelled')),
-  -- Позиции: название, количество, цена, скидка. Суммы считает код.
+  -- Позиции: название, количество, цена, скидка. Суммы считает код. Место таблицы в тексте — {{lines}}.
   lines jsonb NOT NULL DEFAULT '[]'::jsonb,
   body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 80000),
+  -- Слова владельца, из которых собран черновик, и на какое сообщение бота он отвечает.
+  details jsonb NOT NULL DEFAULT '{}'::jsonb,
   amount numeric(14, 2) CHECK (amount >= 0),
   currency text CHECK (currency ~ '^[A-Z]{3}$'),
   due_on date,
   -- sha256 секрета из ссылки для клиента.
   link_hash text UNIQUE CHECK (link_hash ~ '^[0-9a-f]{64}$'),
   link_until timestamptz,
+  -- Когда ссылку открыли впервые.
+  viewed_at timestamptz,
   approved_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -42,12 +50,17 @@ CREATE TABLE outgoing_documents (
   CONSTRAINT outgoing_documents_lines CHECK (
     jsonb_typeof(lines) = 'array' AND octet_length(lines::text) <= 32768
   ),
+  CONSTRAINT outgoing_documents_details CHECK (
+    jsonb_typeof(details) = 'object' AND octet_length(details::text) <= 16384
+  ),
   CONSTRAINT outgoing_documents_link CHECK (
     (link_hash IS NULL) = (link_until IS NULL) AND (link_hash IS NULL OR status = 'approved')
   ),
   CONSTRAINT outgoing_documents_approved CHECK (status <> 'approved' OR approved_at IS NOT NULL)
 );
 CREATE INDEX outgoing_documents_owner ON outgoing_documents (user_id, created_at DESC);
+CREATE UNIQUE INDEX outgoing_documents_source ON outgoing_documents (user_id, source_key)
+  WHERE source_key IS NOT NULL;
 CREATE INDEX outgoing_documents_deal ON outgoing_documents (deal_id) WHERE deal_id IS NOT NULL;
 CREATE INDEX outgoing_documents_template ON outgoing_documents (template_id) WHERE template_id IS NOT NULL;
 
