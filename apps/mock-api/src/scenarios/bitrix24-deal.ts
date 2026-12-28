@@ -38,7 +38,7 @@ export interface Bitrix24DealDeps {
   now?: () => number;
 }
 
-interface Deal {
+export interface Bitrix24Deal {
   id: number;
   title: string;
   opportunity: number;
@@ -47,7 +47,7 @@ interface Deal {
   lost: boolean;
 }
 
-type Call = (
+export type Bitrix24Call = (
   method: string,
   params: Record<string, unknown>,
   options?: { classic?: boolean; idempotencyKey?: string },
@@ -57,10 +57,10 @@ type Call = (
 const REFUSED: ReadonlySet<Bitrix24ErrorCode> = new Set(['rejected', 'forbidden', 'unsupported']);
 
 /** Запросы действующей ссылкой; что ссылка больше не работает, запоминается для карточки. */
-async function withBitrix24<T>(
+export async function withBitrix24<T>(
   deps: Bitrix24DealDeps,
   userId: string,
-  run: (call: Call, webhook: Bitrix24Webhook) => Promise<T>,
+  run: (call: Bitrix24Call, webhook: Bitrix24Webhook) => Promise<T>,
 ): Promise<{ ok: true; value: T } | { ok: false; code: Bitrix24ErrorCode | 'disconnected' }> {
   const webhook = deps.enabledFor(userId) ? deps.store.webhookOf(userId) : undefined;
   if (!webhook) return { ok: false, code: 'disconnected' };
@@ -84,7 +84,7 @@ async function withBitrix24<T>(
   return failure === null ? { ok: true, value: value! } : { ok: false, code: failure };
 }
 
-const itemsOf = (result: unknown): Record<string, unknown>[] => {
+export const itemsOf = (result: unknown): Record<string, unknown>[] => {
   const items = (result as { items?: unknown } | null)?.items;
   if (!Array.isArray(items)) throw new Bitrix24Error('bad_response');
   return items as Record<string, unknown>[];
@@ -96,7 +96,7 @@ const idOf = (value: unknown): number => {
   return id;
 };
 
-const toDeal = (item: Record<string, unknown>): Deal => ({
+const toDeal = (item: Record<string, unknown>): Bitrix24Deal => ({
   id: idOf(item.id),
   title: String(item.title ?? ''),
   opportunity: Number(item.opportunity ?? 0),
@@ -105,7 +105,7 @@ const toDeal = (item: Record<string, unknown>): Deal => ({
   lost: item.stageSemanticId === 'F',
 });
 
-async function getDeal(call: Call, id: number): Promise<Deal> {
+export async function getBitrix24Deal(call: Bitrix24Call, id: number): Promise<Bitrix24Deal> {
   const result = (await call('crm.deal.get', { id, select: DEAL_FIELDS })) as {
     item?: Record<string, unknown>;
   } | null;
@@ -114,7 +114,7 @@ async function getDeal(call: Call, id: number): Promise<Deal> {
 }
 
 /** Сделка этого действия, если прошлая попытка успела. */
-async function findDeal(call: Call, actionId: string): Promise<Deal | null> {
+async function findDeal(call: Bitrix24Call, actionId: string): Promise<Bitrix24Deal | null> {
   const [item] = itemsOf(
     await call('crm.deal.list', {
       select: DEAL_FIELDS,
@@ -128,10 +128,11 @@ async function findDeal(call: Call, actionId: string): Promise<Deal | null> {
   return item ? toDeal(item) : null;
 }
 
-const dealUrl = (host: string, id: number) => `https://${host}/crm/deal/details/${id}/`;
+export const bitrix24DealUrl = (host: string, id: number) =>
+  `https://${host}/crm/deal/details/${id}/`;
 
 /** Комментарий Bitrix24 понимает разметку: в тексте клиента её быть не должно. */
-const plain = (text: string): string =>
+export const plainComment = (text: string): string =>
   text.replace(/[[\]<>]/g, (char) => ({ '[': '(', ']': ')', '<': '‹', '>': '›' })[char]!);
 
 const titleOf = (title: string, trial: boolean): string =>
@@ -147,7 +148,11 @@ function searchValues(kind: 'PHONE' | 'EMAIL', contact: string): string[] {
 }
 
 /** Id контакта или `null`: контакта нет или Bitrix24 его не принял — тогда он в комментарии. */
-async function contactOf(call: Call, { lead }: DealStep, actionId: string): Promise<number | null> {
+async function contactOf(
+  call: Bitrix24Call,
+  { lead }: DealStep,
+  actionId: string,
+): Promise<number | null> {
   const contact = lead.contact?.trim() ?? '';
   const kind = amocrmContactKind(contact);
   const name = lead.name?.trim() || contact;
@@ -192,10 +197,10 @@ export function createBitrix24DealHandler(
     contact: step.lead.contact,
     note: step.note,
   });
-  const done = (step: DealStep, host: string, deal: Deal): ActionOutcome => ({
+  const done = (step: DealStep, host: string, deal: Bitrix24Deal): ActionOutcome => ({
     status: 'done',
     details: { ...details(step), categoryId: deal.categoryId, stageId: deal.stageId },
-    targetUrl: dealUrl(host, deal.id),
+    targetUrl: bitrix24DealUrl(host, deal.id),
     targetRef: `${host}/${deal.id}`,
     undo: { kind: 'partial', until: new Date(now() + DEAL_UNDO_MS).toISOString() },
   });
@@ -223,7 +228,8 @@ export function createBitrix24DealHandler(
               title: titleOf(step.title, trial),
               ...(step.amount === null ? {} : { opportunity: step.amount }),
               ...(contactId === null ? {} : { contactsId: [contactId] }),
-              ...(comments ? { comments: plain(comments) } : {}),
+              ...(step.place ? { categoryId: step.place.pipeline, stageId: step.place.stage } : {}),
+              ...(comments ? { comments: plainComment(comments) } : {}),
               originatorId: ORIGINATOR,
               originId: action.id,
             },
@@ -232,13 +238,13 @@ export function createBitrix24DealHandler(
         )) as { id?: unknown } | null;
         const id = idOf(added?.id);
         try {
-          return done(step, host, await getDeal(call, id));
+          return done(step, host, await getBitrix24Deal(call, id));
         } catch (error) {
           if (!(error instanceof Bitrix24Error)) throw error;
           // Сделка есть, но на какой она стадии — неизвестно: отменить её мы не сможем.
           return {
             status: 'done',
-            targetUrl: dealUrl(host, id),
+            targetUrl: bitrix24DealUrl(host, id),
             targetRef: `${host}/${id}`,
           } satisfies ActionOutcome;
         }
@@ -272,9 +278,9 @@ export async function undoBitrix24Deal(
   const result = await withBitrix24(deps, action.userId, async (call, webhook) => {
     // Подключили другой Bitrix24: под тем же номером там чужая сделка.
     if (webhook.host !== host || !id) return { failed: 'other_account' };
-    let deal: Deal;
+    let deal: Bitrix24Deal;
     try {
-      deal = await getDeal(call, Number(id));
+      deal = await getBitrix24Deal(call, Number(id));
     } catch (error) {
       if (error instanceof Bitrix24Error && error.code === 'not_found') return 'closed' as const;
       throw error;

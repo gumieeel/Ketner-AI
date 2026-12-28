@@ -36,9 +36,23 @@ export interface FakeBitrix24 {
   on: Map<string, { status: number; body: unknown } | 'lost_after'>;
   deals: Map<number, FakeBitrix24Deal>;
   contacts: Map<number, FakeBitrix24Contact>;
+  /** Комментарии в ленте сделки. */
+  timeline: Array<{ deal: number; text: string }>;
 }
 
 type Params = Record<string, unknown>;
+
+const STAGES = [
+  { stageId: 'NEW', name: 'Новая', semantics: 'process', sort: 10 },
+  { stageId: 'PREPARATION', name: 'Подготовка документов', semantics: 'process', sort: 20 },
+  { stageId: 'EXECUTING', name: 'В работе', semantics: 'process', sort: 30 },
+  { stageId: 'WON', name: 'Сделка успешна', semantics: 'success', sort: 40 },
+  { stageId: 'LOSE', name: 'Сделка провалена', semantics: 'failure', sort: 50 },
+];
+const semanticOf = (stage: unknown) =>
+  /(^|:)WON$/.test(String(stage)) ? 'S' : /(^|:)LOSE$/.test(String(stage)) ? 'F' : 'P';
+const sameFunnel = (stage: string, prefix: string) =>
+  prefix ? stage.startsWith(prefix) : !stage.includes(':');
 
 export function createFakeBitrix24(): FakeBitrix24 {
   const json = (status: number, data: unknown) =>
@@ -52,6 +66,10 @@ export function createFakeBitrix24(): FakeBitrix24 {
     const fields = (params.fields ?? {}) as Params;
     const deal = fake.deals.get(Number(params.id));
     if (!v3) {
+      if (method === 'crm.timeline.comment.add') {
+        fake.timeline.push({ deal: Number(fields.ENTITY_ID), text: String(fields.COMMENT) });
+        return json(200, { result: fake.timeline.length });
+      }
       if (method !== 'crm.duplicate.findbycomm') return null;
       const kind = params.type === 'EMAIL' ? 'email' : 'phone';
       const ids = [...fake.contacts.values()]
@@ -64,19 +82,25 @@ export function createFakeBitrix24(): FakeBitrix24 {
     switch (method) {
       case 'crm.deal.category.list':
         return json(200, {
-          result: { items: [{ id: 0, name: 'Общая', sort: 300, isDefault: true }] },
-          time: {},
-        });
-      case 'crm.deal.category.stage.list':
-        return json(200, {
           result: {
             items: [
-              { stageId: 'NEW', semantics: 'process', sort: 10 },
-              { stageId: 'WON', semantics: 'success', sort: 20 },
-              { stageId: 'LOSE', semantics: 'failure', sort: 30 },
+              { id: 0, name: 'Общая', sort: 300, isDefault: true },
+              { id: 5, name: 'Опт', sort: 400, isDefault: false },
             ],
           },
+          time: {},
         });
+      case 'crm.deal.category.stage.list': {
+        const [, , category] = params.filter as [string, string, number];
+        return json(200, {
+          result: {
+            items: STAGES.map((stage) => ({
+              ...stage,
+              stageId: `${category ? `C${category}:` : ''}${stage.stageId}`,
+            })),
+          },
+        });
+      }
       case 'crm.deal.list': {
         const filter = params.filter as Array<[string, string, unknown]>;
         const items = [...fake.deals.values()].filter((item) =>
@@ -91,18 +115,23 @@ export function createFakeBitrix24(): FakeBitrix24 {
         fake.deals.set(id, {
           title: '',
           opportunity: 0,
-          ...fields,
-          id,
           categoryId: 0,
           stageId: 'NEW',
-          stageSemanticId: 'P',
+          ...fields,
+          id,
+          stageSemanticId: semanticOf(fields.stageId),
         });
         return json(200, { result: { id } });
       }
       case 'crm.deal.update':
         if (!deal) return missing();
+        // Стадию другой воронки без самой воронки Bitrix24 молча не меняет.
+        if (fields.stageId !== undefined && fields.categoryId === undefined) {
+          const own = deal.categoryId ? `C${deal.categoryId}:` : '';
+          if (!sameFunnel(String(fields.stageId), own)) delete fields.stageId;
+        }
         Object.assign(deal, fields);
-        if (deal.stageId === 'LOSE') deal.stageSemanticId = 'F';
+        deal.stageSemanticId = semanticOf(deal.stageId);
         return json(200, { result: { result: true } });
       case 'crm.contact.add': {
         const id = 901 + fake.contacts.size;
@@ -120,6 +149,7 @@ export function createFakeBitrix24(): FakeBitrix24 {
     on: new Map(),
     deals: new Map(),
     contacts: new Map(),
+    timeline: [],
     fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
       const [, v3, code, method] =

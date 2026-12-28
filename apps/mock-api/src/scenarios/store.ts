@@ -990,11 +990,15 @@ export class ScenarioStore {
     return rows.length > 0 ? id : null;
   }
 
-  /** Сервер остановился во время отправки по команде: дошло ли, неизвестно. */
+  /**
+   * Сервер остановился во время отправки по команде: дошло ли, неизвестно. Сделку в CRM доводит
+   * skills/crm-sync.ts: её можно найти по метке и создать ещё раз.
+   */
   async closeInterruptedMessages(): Promise<void> {
     await this.sql.query(
       `UPDATE ai_actions SET status = 'unknown', updated_at = $1::timestamptz
-        WHERE origin IN ('command', 'skill') AND status = 'running' AND updated_at < $2::timestamptz`,
+        WHERE origin IN ('command', 'skill') AND status = 'running' AND updated_at < $2::timestamptz
+          AND action <> 'record.create_external'`,
       [this.at(), this.at(-15 * 60_000)],
     );
   }

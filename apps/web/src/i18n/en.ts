@@ -4164,6 +4164,34 @@ export const en: Record<TranslationKey, string> = {
   'sales.lost.opt_out': 'Asked not to write',
   'sales.lost.other': 'Other',
   'sales.lost.not_a_deal': 'Not a deal',
+  'sales.crm.on': 'Deals also go to {crm}',
+  'sales.crm.off': 'Keep deals in {crm} too',
+  'sales.crm.about':
+    'A new deal will appear in {crm}, and Ketner will keep its stage and amount up to date there. Nothing comes back from {crm}. Whatever you change in {crm} by hand, Ketner leaves alone.',
+  'sales.crm.setup': 'Set up',
+  'sales.crm.stages': 'Stages',
+  'sales.crm.disable': 'Turn off',
+  'sales.crm.title': 'Stages in {crm}',
+  'sales.crm.check':
+    'Ketner matched the stages by name. Check them once. Only deals that appear after you turn this on will be sent.',
+  'sales.crm.pipeline': 'Pipeline',
+  'sales.crm.closed':
+    '“Paid” and “Lost” close the deal in {crm}. If you have automations on those stages, such as emails or messages to customers, they will run.',
+  'sales.crm.save': 'Save',
+  'sales.crm.enable': 'Turn on',
+  'sales.crm.loading': 'Loading {crm} pipelines…',
+  'sales.crm.open': 'Open in {crm}',
+  'sales.crm.problem.disconnected': '{crm} is no longer connected. Connect it again.',
+  'sales.crm.problem.template':
+    'The “Lead → amoCRM” template is on and creates deals itself. While it is on, no deals are sent from here.',
+  'sales.crm.problem.unpaid':
+    '{crm} did not accept the last deal: check that the account is paid and the plan includes API access.',
+  'sales.crm.problem.forbidden':
+    '{crm} did not accept the last deal: not enough permissions. Connect it again.',
+  'sales.crm.problem.rejected':
+    '{crm} did not accept the last deal. Check the required deal fields.',
+  'sales.crm.problem.other':
+    '{crm} did not accept the last deal. Ketner will try again with the next one.',
   'sales.source.web': 'Agent page',
   'sales.source.telegram': 'Telegram bot',
   'sales.source.telegram_personal': 'Personal Telegram',

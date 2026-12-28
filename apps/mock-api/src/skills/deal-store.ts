@@ -30,6 +30,9 @@ const FIELDS = [
   ['source', 'source', 'text'],
   ['source_key', 'sourceKey', 'text'],
   ['created_at', 'createdAt', 'timestamptz'],
+  // Их ставит только связь с CRM (crm-store.ts): правка со старой копией сделки их не сотрёт.
+  ['crm', 'crm', 'text'],
+  ['crm_ref', 'crmRef', 'text'],
   // Дальше — то, что правка может изменить.
   ['agent_id', 'agentId', 'text'],
   ['conversation_id', 'conversationId', 'text'],
@@ -49,15 +52,13 @@ const FIELDS = [
   ['lost_reason', 'lostReason', 'text'],
   ['read_until', 'readUntil', 'timestamptz'],
   ['snoozed_until', 'snoozedUntil', 'timestamptz'],
-  ['crm', 'crm', 'text'],
-  ['crm_ref', 'crmRef', 'text'],
   ['updated_at', 'updatedAt', 'timestamptz'],
   ['closed_at', 'closedAt', 'timestamptz'],
 ] as const satisfies ReadonlyArray<readonly [string, keyof Deal, string]>;
-const EDITABLE = FIELDS.slice(5);
+const EDITABLE = FIELDS.slice(7);
 
 /** День — строкой: драйвер превратил бы его в полночь по часам сервера. */
-const SELECT = [
+export const DEAL_COLUMNS = [
   ...FIELDS.map(([column, , type]) =>
     type === 'date' ? `to_char(${column}, 'YYYY-MM-DD') AS ${column}` : column,
   ),
@@ -70,7 +71,7 @@ const param = (deal: Deal, field: keyof Deal): unknown => {
   return field === 'reached' ? JSON.stringify(value) : value;
 };
 
-function toDeal(row: Row): Deal {
+export function toDeal(row: Row): Deal {
   const entries = FIELDS.map(([column, field, type]) => {
     const value = row[column] ?? null;
     if (type === 'timestamptz') return [field, time(value)];
@@ -189,7 +190,7 @@ export class DealStore {
     const params = [userId, this.at(), BOARD_DAYS];
     const [rows, totals] = await Promise.all([
       this.sql.query<Row>(
-        `SELECT ${SELECT} ${shown}
+        `SELECT ${DEAL_COLUMNS} ${shown}
           ORDER BY closed_at IS NOT NULL, stage_at DESC, id LIMIT ${BOARD_DEALS}`,
         params,
       ),
@@ -261,7 +262,7 @@ export class DealStore {
 
   async get(userId: string, id: string): Promise<Deal | null> {
     const [row] = await this.sql.query<Row>(
-      `SELECT ${SELECT} FROM deals WHERE id = $2 AND user_id = $1`,
+      `SELECT ${DEAL_COLUMNS} FROM deals WHERE id = $2 AND user_id = $1`,
       [userId, id],
     );
     return row ? toDeal(row) : null;
@@ -271,7 +272,7 @@ export class DealStore {
   async byIds(userId: string, ids: readonly string[]): Promise<Deal[]> {
     if (ids.length === 0) return [];
     const rows = await this.sql.query<Row>(
-      `SELECT ${SELECT} FROM deals WHERE user_id = $1 AND id ${inList(2)}`,
+      `SELECT ${DEAL_COLUMNS} FROM deals WHERE user_id = $1 AND id ${inList(2)}`,
       [userId, list(ids)],
     );
     return rows.map(toDeal);
@@ -297,7 +298,7 @@ export class DealStore {
     events: ReadonlyArray<Pick<DealEvent, 'kind' | 'conversationId' | 'sourceKey' | 'contact'>>,
   ): Promise<Deal[]> {
     const rows = await this.sql.query<Row>(
-      `SELECT ${SELECT} FROM deals
+      `SELECT ${DEAL_COLUMNS} FROM deals
         WHERE user_id = $1
           AND (conversation_id ${inList(2)} OR source_key ${inList(3)}
             OR (source = 'mail' AND contact_key ${inList(4)}))

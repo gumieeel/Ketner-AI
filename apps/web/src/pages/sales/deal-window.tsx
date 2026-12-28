@@ -16,11 +16,9 @@ import {
 } from '@/features/deals/api';
 import { useTranslation } from '@/i18n';
 import { formatDateTime } from '@/lib/format-date';
+import { safeHref } from '@/lib/safe-url';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
-import { readAmount } from './format';
-
-const selectClass =
-  'h-12 w-full rounded-xl border border-stroke bg-surface px-3 text-[16px] text-text focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent-soft md:h-11 md:text-[15px]';
+import { CRM_NAMES, readAmount, selectClass } from './format';
 
 function Labelled({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -225,6 +223,16 @@ export function DealWindow({
           >
             {t('sales.deal.conversation')}
           </Link>
+        ) : null}
+        {deal?.crm && safeHref(deal.crm.url) ? (
+          <a
+            href={safeHref(deal.crm.url)}
+            target="_blank"
+            rel="noreferrer"
+            className="self-start text-[14px] text-text underline underline-offset-4"
+          >
+            {t('sales.crm.open', { crm: CRM_NAMES[deal.crm.name] })}
+          </a>
         ) : null}
         {history.length > 0 ? (
           <section aria-label={t('sales.deal.history')}>

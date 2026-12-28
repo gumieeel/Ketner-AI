@@ -49,7 +49,7 @@ interface Api {
 }
 
 /** Запросы с действующим токеном; отклонён — один раз с новым. */
-async function withCrm<T>(
+export async function withCrm<T>(
   deps: DealDeps,
   userId: string,
   run: (api: Api) => Promise<T>,
@@ -74,6 +74,13 @@ export function dealName(title: string, actionId: string, trial: boolean): strin
   const tail = ` · ${amocrmLeadMark(actionId)}`;
   const name = trial ? `Проба: ${title}` : title;
   return name.slice(0, NAME_MAX - tail.length) + tail;
+}
+
+/** Первый этап главной воронки. */
+async function firstStage(api: Api) {
+  const pipelines = await listAmocrmPipelines(api.host, api.token, api.fetchImpl);
+  const found = pipelines.find((pipeline) => pipeline.stages.length > 0);
+  return found ? { pipelineId: found.id, statusId: found.stages[0]!.id } : null;
 }
 
 function noteOf({ note, lead }: DealStep): string {
@@ -134,17 +141,16 @@ export function createDealHandler(deps: DealDeps): ActionHandler<'record.create_
       const found = await withCrm(deps, run.userId, async (api) => ({
         // Прошлая попытка могла успеть: ответ не дошёл, а сделка есть.
         deal: await find(api, action),
-        stage: (await listAmocrmPipelines(api.host, api.token, api.fetchImpl)).find(
-          (pipeline) => pipeline.stages.length > 0,
-        ),
+        place: step.place
+          ? { pipelineId: step.place.pipeline, statusId: Number(step.place.stage) }
+          : await firstStage(api),
       }));
       if (!found.ok) return { status: 'later', errorCode: found.code };
-      const { deal, stage: pipeline } = found.value;
+      const { deal, place } = found.value;
       // Примечание к сделке, созданной раньше, могло не записаться: владелец увидит это в журнале.
       if (deal) return { ...done(step, found.host, deal, note !== ''), counted: true };
-      if (!pipeline) return { status: 'failed', errorCode: 'no_pipeline' };
+      if (!place) return { status: 'failed', errorCode: 'no_pipeline' };
 
-      const place = { pipelineId: pipeline.id, statusId: pipeline.stages[0]!.id };
       const contact = step.lead.contact?.trim() ?? '';
       const kind = amocrmContactKind(contact);
       const person = step.lead.name?.trim() || contact;

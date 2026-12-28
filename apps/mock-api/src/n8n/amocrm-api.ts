@@ -10,8 +10,9 @@
 const TIMEOUT_MS = 15_000;
 /** «Закрыто и не реализовано»: этот этап есть в каждой воронке. */
 export const AMOCRM_LOST = 143;
-/** Закрытые этапы каждой воронки: «Успешно реализовано» и «Закрыто и не реализовано». */
-const CLOSED_STATUSES = new Set([142, AMOCRM_LOST]);
+/** «Успешно реализовано»: тоже есть в каждой. */
+export const AMOCRM_WON = 142;
+const CLOSED_STATUSES = new Set([AMOCRM_WON, AMOCRM_LOST]);
 
 export type AmocrmApiErrorCode =
   | 'unauthorized'
@@ -267,18 +268,39 @@ export async function findNewAmocrmDeal(
   throw new AmocrmApiError('bad_response');
 }
 
-/** «Закрыто и не реализовано» в той же воронке. */
-export async function closeAmocrmDeal(
+/** Этап и сумма сделки; чего нет в `change`, то не меняется. */
+export async function updateAmocrmDeal(
   host: string,
   token: string,
-  deal: Pick<AmocrmDeal, 'id' | 'pipelineId'>,
+  leadId: string,
+  change: { place?: { pipelineId: number; statusId: number }; price?: number },
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
-  await call(host, token, `/api/v4/leads/${encodeURIComponent(deal.id)}`, fetchImpl, {
+  await call(host, token, `/api/v4/leads/${encodeURIComponent(leadId)}`, fetchImpl, {
     method: 'PATCH',
-    body: { pipeline_id: deal.pipelineId, status_id: AMOCRM_LOST },
+    body: {
+      ...(change.place
+        ? { pipeline_id: change.place.pipelineId, status_id: change.place.statusId }
+        : {}),
+      ...(change.price === undefined ? {} : { price: change.price }),
+    },
   });
 }
+
+/** «Закрыто и не реализовано» в той же воронке. */
+export const closeAmocrmDeal = (
+  host: string,
+  token: string,
+  { id: leadId, pipelineId }: Pick<AmocrmDeal, 'id' | 'pipelineId'>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> =>
+  updateAmocrmDeal(
+    host,
+    token,
+    leadId,
+    { place: { pipelineId, statusId: AMOCRM_LOST } },
+    fetchImpl,
+  );
 
 /** Ссылка на сделку в интерфейсе amoCRM. */
 export function amocrmLeadUrl(host: string, leadId: string): string | null {

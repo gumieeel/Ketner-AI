@@ -51,7 +51,7 @@ async function setup(t: TestContext) {
     );
   }
   const store = new DealStore(sql.runner, () => NOW);
-  const state = { enabled: true, store: true };
+  const state = { enabled: true, store: true, crm: [] as unknown[] };
   const app = express();
   app.use(express.json());
   app.use((request, _response, next) => {
@@ -67,6 +67,20 @@ async function setup(t: TestContext) {
         getSolution: async (userId, id) =>
           (id === `sol-${userId.slice(2)}` ? { id } : null) as never,
       }),
+      crm: {
+        view: async (userId) => ({
+          crm: 'amocrm',
+          account: `${userId}.amocrm.ru`,
+          enabled: state.crm.length > 0,
+          problem: null,
+        }),
+        stages: async () => ({ ok: false, code: 'unavailable' }),
+        save: async (userId, choice) => {
+          if (choice.enabled && choice.pipelineId === 9) return { ok: false, code: 'template_on' };
+          state.crm.push([userId, choice]);
+          return { ok: true };
+        },
+      },
       now: () => NOW,
     }),
   );
@@ -258,4 +272,26 @@ test('своя сделка; строки о сделках не засоряю�
     last = (await h.call('POST', '', {})).status;
   }
   assert.equal(last, 429);
+});
+
+test('CRM: маршрут не путается со сделкой, лишние поля и отказ — словами', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  assert.equal((await h.call('GET', '/crm')).json.account, 'u-a.amocrm.ru');
+  const stages = { new: '1', talking: '2', offered: '3', agreed: '4' };
+  for (const body of [
+    {},
+    { enabled: true },
+    { enabled: false, pipelineId: 1 },
+    { enabled: true, pipelineId: 1, stages: { ...stages, won: '142' } },
+  ]) {
+    assert.equal((await h.call('PUT', '/crm', body)).status, 400, JSON.stringify(body));
+  }
+  const refused = await h.call('PUT', '/crm', { enabled: true, pipelineId: 9, stages });
+  assert.deepEqual([refused.status, refused.code], [409, 'crm_template_on']);
+  const failed = await h.call('GET', '/crm/stages');
+  assert.deepEqual([failed.status, failed.code], [502, 'crm_unavailable']);
+  const saved = await h.call('PUT', '/crm', { enabled: true, pipelineId: 1, stages });
+  assert.equal(saved.json.enabled, true);
+  assert.deepEqual(h.state.crm, [['u-a', { enabled: true, pipelineId: 1, stages }]]);
 });
