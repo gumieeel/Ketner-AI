@@ -74,7 +74,7 @@ export class RoutedProvider implements AIProvider, AgentCapableProvider {
   }
 
   /** Прямой путь для движка OpenRouter, если он настроен и не закрыт предохранителем. */
-  private choose(engineId: string, needsAgent = false): DirectChoice | null {
+  private choose(engineId: string, needsAgent = false, images = false): DirectChoice | null {
     // Без обучения на запросах (канал WhatsApp, ai/no-training.ts) — только OpenRouter с запретом
     // сбора данных: прямой путь к вендору не идёт.
     if (noTrainingRequired()) return null;
@@ -86,6 +86,8 @@ export class RoutedProvider implements AIProvider, AgentCapableProvider {
     const provider = this.direct[route.provider];
     if (!provider || !provider.isAvailable()) return null;
     if (needsAgent && !isAgentCapable(provider)) return null;
+    // У Anthropic свой формат картинок: его адаптер их не знает.
+    if (images && route.provider === 'anthropic') return null;
     const breakerKey = `${route.provider}:${route.modelId}`;
     if (this.breaker.isOpen(breakerKey)) return null;
     return { route, provider, breakerKey };
@@ -133,7 +135,11 @@ export class RoutedProvider implements AIProvider, AgentCapableProvider {
   generateText(options: ProviderRequestOptions): Promise<ProviderResponse> {
     return this.withFallback(
       options.model,
-      this.choose(options.model),
+      this.choose(
+        options.model,
+        false,
+        options.messages.some(({ images }) => images?.length),
+      ),
       (choice) => choice.provider.generateText({ ...options, model: choice.route.modelId }),
       () => this.openrouter.generateText(options),
     );
@@ -145,7 +151,11 @@ export class RoutedProvider implements AIProvider, AgentCapableProvider {
   ): Promise<ProviderResponse> {
     return this.withFallback(
       options.model,
-      this.choose(options.model),
+      this.choose(
+        options.model,
+        false,
+        options.messages.some(({ images }) => images?.length),
+      ),
       (choice, markStreamed) =>
         choice.provider.streamText(
           { ...options, model: choice.route.modelId },

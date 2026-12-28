@@ -155,6 +155,7 @@ import { CrmSync } from '../skills/crm-sync.js';
 import { DealSync, startSkillsSweep } from '../skills/deal-sync.js';
 import { isToolConfig } from '../builder/types.js';
 import { LedgerCommands } from '../skills/ledger-commands.js';
+import { PaperCommands } from '../skills/paper-commands.js';
 import { dayOf } from '../skills/ledger.js';
 import { SheetExport } from '../skills/sheet-export.js';
 import { DealCommands } from '../skills/deal-commands.js';
@@ -1710,6 +1711,14 @@ export function createApiRouter(deps: ApiDeps): Router {
     deals: () => platformStores()?.deals ?? null,
     link: (path) => siteLink(siteUrl(), path),
   });
+  const paperCommands = new PaperCommands({
+    enabledFor: skillsEnabledFor,
+    store: () => platformStores()?.papers ?? null,
+    ledger: () => platformStores()?.ledger ?? null,
+    deals: () => platformStores()?.deals ?? null,
+    gateway: builderRuntime.gateway,
+    callerOf: builderRuntime.caller,
+  });
   // Поручения владельца в боте Ketner (docs/CORE_V3.md, раздел 5).
   (deps.botService ?? telegramBotService).attachOwnerCommands(
     new OwnerCommands({
@@ -1730,6 +1739,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       noShows: () => noShows,
       deals: () => dealCommands,
       ledger: () => ledgerCommands,
+      papers: () => paperCommands,
       nudges: () => nudges,
       saveBooking: async (userId, agentId, body) =>
         (await builderRuntime.worker()?.save(userId, agentId, body, 'ru')) ?? {

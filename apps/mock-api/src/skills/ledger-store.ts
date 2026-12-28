@@ -101,6 +101,16 @@ export class LedgerStore {
     return row ? toEntry(row) : null;
   }
 
+  /** Запись по присланному документу, в том числе отменённая. */
+  async ofDocument(userId: string, documentId: string): Promise<LedgerEntry | null> {
+    const [row] = await this.sql.query<Row>(
+      `SELECT ${COLUMNS} FROM ledger_entries WHERE user_id = $1 AND document_id = $2
+        ORDER BY voided_at IS NOT NULL, created_at DESC LIMIT 1`,
+      [userId, documentId],
+    );
+    return row ? toEntry(row) : null;
+  }
+
   /** `null` — такой записи у владельца нет. */
   async edit(userId: string, id: string, change: LedgerChange): Promise<LedgerEntry | null> {
     const values: unknown[] = [id, userId, this.at()];

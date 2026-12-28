@@ -38,6 +38,7 @@ import type {
   GatewayRequest,
   GatewayStreamCallbacks,
   ModelRegistryEntry,
+  ProviderMessage,
   ProviderRequestOptions,
   ProviderResponse,
 } from './gateway-types.js';
@@ -965,6 +966,10 @@ export class AIGateway {
             continue;
           }
 
+          const images = req.task?.images ?? [];
+          // Без зрения модель выдумала бы содержимое картинки.
+          if (images.length > 0 && !candidateModel.capabilities.vision) continue;
+
           const engineId = candidateModel.providerModelId;
           // Предохранитель ведётся по паре «провайдер + движок»: отказ одной модели не отключает
           // остальные модели того же ключа OpenRouter.
@@ -1014,13 +1019,19 @@ export class AIGateway {
             req.assistant?.replaceSystemPrompt && !req.task
               ? modelDisclosureOnRequestPrompt(candidateModel, language)
               : modelIdentityPrompt(candidateModel, language);
-          const candidateMessages =
+          const identified =
             identity && optimizedMessages[0]?.role === 'system'
               ? [
                   { ...optimizedMessages[0], content: optimizedMessages[0].content + identity },
                   ...optimizedMessages.slice(1),
                 ]
               : optimizedMessages;
+          const candidateMessages: ProviderMessage[] =
+            images.length > 0
+              ? identified.map((message, index) =>
+                  index === identified.length - 1 ? { ...message, images } : message,
+                )
+              : identified;
 
           // Текст шага агента копится и отдаётся только после того, как шаг принят: шаг, оборванный
           // сторожем, повторяется на следующей модели, и клиент не должен увидеть его обрывок.

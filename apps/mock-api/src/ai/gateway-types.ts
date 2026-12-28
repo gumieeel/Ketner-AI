@@ -510,6 +510,8 @@ export interface GatewayRequest {
      * шаблонного ответа чата: у проверки свой формат, и шаблон чата его не соблюдает.
      */
     templateOutput?: string;
+    /** Картинки к последнему сообщению, `data:image/jpeg;base64,…`; модель — только со зрением. */
+    images?: readonly string[];
     /**
      * Кто платит. `sponsored` — бесплатный анализ Discovery: кредиты пользователя не списываются и
      * не влияют на выбор модели (модель не подменяется на «доступную по кредитам»), полная
@@ -586,6 +588,8 @@ export interface GatewayResponse {
 export interface ProviderMessage {
   role: 'user' | 'assistant' | 'system';
   content: string;
+  /** Картинки к тексту, `data:image/jpeg;base64,…`: только у моделей со зрением. */
+  images?: readonly string[];
 }
 
 /** Параметры запроса к провайдеру. */

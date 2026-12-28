@@ -256,6 +256,9 @@ npm run eval:discovery -- --configs luna-low --out <папка>
 - поручения владельца: `npm run eval:commands`; оценивает код, судьи нет; прогонять
   при правке `owner-commands/parse.ts`, `owner-commands/route.ts` (кого спросить первым) и
   `skills/skill-parse.ts` (второй разбор, если первый не понял);
+- чеки и документы: `npm run eval:papers`; листы вымышлены и нарисованы скриптом
+  (`skills/fixtures/eval-papers/draw.mjs`), оценивает код, судьи нет; главное число — «неверный без отметки»,
+  допустимо 0; прогонять при правке `skills/paper-reader.ts`;
 - деньги словами: `npm run eval:ledger`; оценивает код, судьи нет; прогонять при правке
   `skills/ledger-parse.ts`. Порог: 90% верных фраз, не тех сумм и записей 0;
 - запись клиентов: `npm run eval:booking`; журнал поддельный, оценивает код: какие

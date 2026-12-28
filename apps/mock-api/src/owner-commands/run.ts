@@ -24,6 +24,7 @@ import type { DealCommands } from '../skills/deal-commands.js';
 import { dayOf } from '../skills/ledger.js';
 import type { LedgerCommands } from '../skills/ledger-commands.js';
 import type { Nudges } from '../skills/nudges.js';
+import type { PaperCommands } from '../skills/paper-commands.js';
 import type { SkillCommand } from '../skills/skill-parse.js';
 import { PERIODS, type OwnerCommand, type Period } from './parse.js';
 import { routeCommand } from './route.js';
@@ -59,6 +60,8 @@ export interface CommandReply {
   file?: { name: string; content: string };
   /** Ждём текст ответом на это сообщение; номер вопроса вернётся в `asked` вместе с этим id. */
   ask?: string;
+  /** Подсказка в поле ответа на `ask`. */
+  hint?: string;
 }
 
 export interface OwnerCommandsDeps {
@@ -88,6 +91,8 @@ export interface OwnerCommandsDeps {
   deals?: () => Pick<DealCommands, 'open' | 'list' | 'add' | 'move' | 'button'>;
   /** Доходы и расходы (skills/ledger-commands.ts). */
   ledger?: () => Pick<LedgerCommands, 'open' | 'run' | 'button'>;
+  /** Фото чеков и документов (skills/paper-commands.ts). */
+  papers?: () => Pick<PaperCommands, 'open' | 'photo' | 'button' | 'asked' | 'answered'>;
   siteUrl: () => string;
   now?: () => number;
 }
@@ -194,12 +199,32 @@ export class OwnerCommands {
 
   /** Вопрос с `ask` ушёл владельцу под этим номером. */
   async asked(userId: string, ask: string, messageId: number): Promise<void> {
+    // Номера у предложений и документов разные: чужой вопрос никто не примет за свой.
     await this.deps.nudges?.().asked(userId, ask, messageId);
+    await this.deps.papers?.().asked(userId, ask, messageId);
   }
 
   /** Ответ владельца на сообщение бота; `null` — оно ни о чём не спрашивало. */
   async answered(userId: string, messageId: number, text: string): Promise<CommandReply | null> {
-    return (await this.deps.nudges?.().edited(userId, messageId, text)) ?? null;
+    const edited = await this.deps.nudges?.().edited(userId, messageId, text);
+    if (edited) return edited;
+    const papers = this.deps.papers?.();
+    if (!papers?.open(userId)) return null;
+    const today = this.today(userId, await this.agents(userId));
+    return papers.answered(userId, messageId, text, today);
+  }
+
+  /** Читает ли бот фото этого владельца. */
+  papersOpen(userId: string): boolean {
+    return this.deps.papers?.().open(userId) ?? false;
+  }
+
+  async photo(
+    userId: string,
+    file: { content: Buffer; fileId: string },
+  ): Promise<CommandReply | null> {
+    const today = this.today(userId, await this.agents(userId));
+    return (await this.deps.papers?.().photo(userId, file, today)) ?? null;
   }
 
   /** Кнопка: данные — от бота, а право — по владельцу сценария. */
@@ -210,6 +235,10 @@ export class OwnerCommands {
     if (action === 'k') {
       const today = this.today(userId, await this.agents(userId));
       return (await this.deps.ledger?.().button(userId, [value, ...rest], today)) ?? null;
+    }
+    if (action === 'p') {
+      const today = this.today(userId, await this.agents(userId));
+      return (await this.deps.papers?.().button(userId, [value, ...rest], today)) ?? null;
     }
     if (action === 'g') {
       return (await this.deps.nudges?.().button(userId, [value, ...rest])) ?? null;

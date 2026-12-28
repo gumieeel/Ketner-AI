@@ -84,13 +84,14 @@ async function describeUpstreamFailure(
   return error;
 }
 
-type CacheableContent = Array<{
-  type: 'text';
-  text: string;
+type ContentParts = Array<{
+  type: 'text' | 'image_url';
+  text?: string;
+  image_url?: { url: string };
   cache_control?: { type: 'ephemeral' };
 }>;
 
-type WireMessage = { role: ProviderMessage['role']; content: string | CacheableContent };
+type WireMessage = { role: ProviderMessage['role']; content: string | ContentParts };
 
 function withCacheBreakpoint(message: ProviderMessage): WireMessage {
   return {
@@ -115,7 +116,15 @@ function withCacheBreakpoint(message: ProviderMessage): WireMessage {
  * поэтому одна точка и только на длинном префиксе.
  */
 export function prepareMessages(model: string, messages: ProviderMessage[]): WireMessage[] {
-  const wire: WireMessage[] = messages.map((m) => ({ role: m.role, content: m.content }));
+  const wire: WireMessage[] = messages.map(({ role, content, images }) => ({
+    role,
+    content: images?.length
+      ? [
+          { type: 'text', text: content },
+          ...images.map((url) => ({ type: 'image_url' as const, image_url: { url } })),
+        ]
+      : content,
+  }));
   const policy = promptCachePolicy(model);
   if (policy.mode !== 'explicit' && policy.mode !== 'explicit-last') {
     return wire;
@@ -278,7 +287,7 @@ interface StreamChunk {
 }
 
 type AgentWireMessage =
-  | { role: 'system' | 'user'; content: string | CacheableContent }
+  | { role: 'system' | 'user'; content: string | ContentParts }
   | Exclude<AgentMessage, { role: 'system' | 'user' }>;
 
 /**
