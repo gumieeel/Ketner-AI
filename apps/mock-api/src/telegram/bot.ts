@@ -1,3 +1,4 @@
+import { isAdminUser } from '../services/vip.js';
 import { SPEECH_BYTES, SPEECH_SECONDS } from '../ai/speech.js';
 import { STAFF_CHAT_BUTTON, type StaffCommands } from '../skills/staff-commands.js';
 import { STAFF_START } from '../skills/staff.js';
@@ -65,6 +66,18 @@ export const STARS_PLANS = ['plus', 'pro', 'ultra'] as const satisfies readonly 
  * Пополнение баланса звёзд самого бота администратором (/topup). Ничего не продаётся: тариф и
  * кредиты не меняются, поэтому работает и при закрытой оплате звёздами (product-switches.ts).
  */
+/**
+ * Администратор в боте — как на сайте (middleware/auth.ts): флаг в базе или адрес из ADMIN_EMAILS.
+ */
+export function isBotAdmin<T extends Pick<User, 'isAdmin' | 'email'>>(
+  user: T | null | undefined,
+): user is T {
+  return isAdminUser(user);
+}
+const ADMIN_ONLY_TEXT = 'Команда доступна только администраторам.';
+const ADMIN_UNLINKED_TEXT =
+  'Этот Telegram не привязан к аккаунту Ketner. Привяжите его в кабинете Ketner и повторите команду.';
+
 export const TOPUP_DEFAULT_STARS = 950;
 export const TOPUP_MAX_STARS = 10_000;
 const TOPUP_PREFIX = 'topup|v1|';
@@ -1517,7 +1530,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
         const ok =
           q.currency === 'XTR' &&
           q.total_amount === topup.stars &&
-          Boolean(admin?.isAdmin) &&
+          isBotAdmin(admin) &&
           admin?.id === topup.adminUserId;
         await this.callApi('answerPreCheckoutQuery', {
           pre_checkout_query_id: q.id,
@@ -2443,8 +2456,8 @@ export class TelegramBotService implements TelegramPaymentsPort {
     arg: string,
   ): Promise<{ handled: boolean; action?: string }> {
     const admin = this.resolveUser(chatId);
-    if (!admin?.isAdmin) {
-      await this.sendMessage(chatId, 'Команда доступна только администраторам.');
+    if (!isBotAdmin(admin)) {
+      await this.sendMessage(chatId, admin ? ADMIN_ONLY_TEXT : ADMIN_UNLINKED_TEXT);
       return { handled: true, action: 'clear_payments_forbidden' };
     }
     const username = arg.replace(/^@/, '').trim().toLowerCase();
@@ -2480,8 +2493,8 @@ export class TelegramBotService implements TelegramPaymentsPort {
     arg: string,
   ): Promise<{ handled: boolean; action?: string }> {
     const admin = this.resolveUser(chatId);
-    if (!admin?.isAdmin) {
-      await this.sendMessage(chatId, 'Команда доступна только администраторам.');
+    if (!isBotAdmin(admin)) {
+      await this.sendMessage(chatId, admin ? ADMIN_ONLY_TEXT : ADMIN_UNLINKED_TEXT);
       return { handled: true, action: 'topup_forbidden' };
     }
     const stars = parseTopupAmount(arg);
@@ -2508,8 +2521,8 @@ export class TelegramBotService implements TelegramPaymentsPort {
     arg: string,
   ): Promise<{ handled: boolean; action?: string }> {
     const admin = this.resolveUser(chatId);
-    if (!admin?.isAdmin) {
-      await this.sendMessage(chatId, 'Команда доступна только администраторам.');
+    if (!isBotAdmin(admin)) {
+      await this.sendMessage(chatId, admin ? ADMIN_ONLY_TEXT : ADMIN_UNLINKED_TEXT);
       return { handled: true, action: 'reset_plan_forbidden' };
     }
     const username = arg.replace(/^@/, '').trim().toLowerCase();
@@ -2566,7 +2579,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
     data: string,
   ): Promise<{ handled: boolean; action?: string }> {
     const admin = this.resolveUser(chatId);
-    if (!admin?.isAdmin) {
+    if (!isBotAdmin(admin)) {
       await this.answerCallbackQuery(cb.id, 'Нет прав', true);
       return { handled: true, action: 'reset_plan_forbidden' };
     }
@@ -2609,7 +2622,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
     data: string,
   ): Promise<{ handled: boolean; action?: string }> {
     const admin = this.resolveUser(chatId);
-    if (!admin?.isAdmin) {
+    if (!isBotAdmin(admin)) {
       await this.answerCallbackQuery(cb.id, 'Нет прав', true);
       return { handled: true, action: 'refund_forbidden' };
     }

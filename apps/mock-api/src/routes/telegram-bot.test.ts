@@ -19,6 +19,7 @@ import {
   decodePayload,
   encodePayload,
   type TelegramUpdate,
+  isBotAdmin,
 } from '../telegram/bot.js';
 import { TRIAL_CREDITS } from '../services/entitlement.js';
 import { CREDIT_PACKS } from '../services/pricing.js';
@@ -1380,6 +1381,24 @@ test('админ: /resetplan @username обнуляет тариф только 
   assert.equal(sub.renewsAt, null);
   assert.equal(h.billingService.paymentsOf(buyer.user.id).length, 1, 'история оплат не тронута');
   assert.match(String(h.bot.last('editMessageText')?.body.text), /обнулён/);
+});
+
+test('администратор бота — и по флагу, и по адресу из ADMIN_EMAILS; непривязанному — подсказка', async (t) => {
+  assert.equal(isBotAdmin({ isAdmin: false, email: 'test-admin@example.com' }), true);
+  assert.equal(isBotAdmin({ isAdmin: true, email: 'someone@example.com' }), true);
+  assert.equal(isBotAdmin({ isAdmin: false, email: 'someone@example.com' }), false);
+  assert.equal(isBotAdmin(null), false);
+
+  const h = await harness();
+  t.after(() => h.server.close());
+  const before = h.bot.all('sendInvoice').length;
+  await h.message(7941, '/topup');
+  assert.equal(h.bot.all('sendInvoice').length, before);
+  const reply = h.bot
+    .all('sendMessage')
+    .filter((call) => call.body.chat_id === 7941)
+    .at(-1)!;
+  assert.match(String(reply.body.text), /не привязан к аккаунту Ketner/);
 });
 
 test('админ: /topup выставляет счёт в звёздах на баланс бота, тариф не меняется', async (t) => {
