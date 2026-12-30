@@ -19,6 +19,6 @@ export interface Winback {
 
 export const winbackApi = {
   get: () => callApi<Winback>('/winback'),
-  save: (input: Winback & { consent?: true }) =>
+  save: (input: Winback) =>
     callApi<Winback>('/winback', { method: 'PUT', body: JSON.stringify(input) }),
 };
