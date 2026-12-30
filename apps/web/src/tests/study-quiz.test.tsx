@@ -447,7 +447,10 @@ describe('Учебный помощник: тест, самопроверка, �
     });
     renderRoute('/solutions/s1/attempts/a1');
     const panel = await screen.findByRole('region', { name: 'Проверка открытых ответов' });
-    fireEvent.click(await within(panel).findByRole('button', { name: 'Проверить ответы' }));
+    const start = await within(panel).findByRole('button', { name: 'Проверить ответы' });
+    // Пока цены нет, кнопка с тем же названием выключена: нажатие потерялось бы.
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
     await waitFor(() =>
       expect(api.calls.some((call) => call.method === 'POST' && call.path.endsWith('/grade'))).toBe(
         true,

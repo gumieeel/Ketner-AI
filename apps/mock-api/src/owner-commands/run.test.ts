@@ -118,6 +118,8 @@ async function setup(t: test.TestContext) {
     reviewsOpen: false,
     salesOpen: false,
     stockOpen: false,
+    staffOpen: false,
+    staff: [] as unknown[][],
     stock: [] as unknown[][],
     debts: [] as unknown[][],
     /** Что расслышали; `null` — сбой распознавания. */
@@ -195,6 +197,19 @@ async function setup(t: test.TestContext) {
     sales: () => ({
       open: () => state.salesOpen,
       show: async (_userId, period) => ({ html: `итоги ${period}`, buttons: [] }),
+    }),
+    staff: () => ({
+      open: () => state.staffOpen,
+      context: async () => ({
+        members: [{ id: 'sf1', name: 'Асель', joined: true, inviteUntil: null }],
+        clock: { today: '2027-01-13', time: '14:00' },
+      }),
+      run: async (...args) => {
+        state.staff.push(args);
+        return { html: 'передал', buttons: [] };
+      },
+      planned: async (_userId, command) => (command.do === 'task' ? 'Поручить?' : null),
+      button: async (_userId, parts) => ({ html: `поручение ${parts.join('|')}`, buttons: [] }),
     }),
     stock: () => ({
       open: () => state.stockOpen,
@@ -665,6 +680,35 @@ test('остатки: свой разбор первым, оплата из то
   state.calls = 0;
   assert.equal((await commands.text('u-a', 'пришло 9 000 от Марата', 'tg:1:5'))!.html, 'записал');
   assert.equal(state.calls, 2);
+});
+
+test('поручение сотруднику: раньше остатков, голос ждёт кнопки, чужое идёт дальше', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  const { state, commands } = h;
+  state.stockOpen = true;
+  state.staffOpen = true;
+  state.ledgerOpen = true;
+  state.reply = JSON.stringify({ do: 'task', staff: 1, text: 'Пересчитать шампуни' });
+  state.calls = 0;
+  const text = 'Асель, пересчитай шампуни';
+  assert.equal((await commands.text('u-a', text, 'tg:1:1'))!.html, 'передал');
+  assert.equal(state.calls, 1);
+  assert.equal(state.stock.length, 0);
+  assert.equal(state.staff[0]![2], 'tg:1:1');
+
+  state.heard = text;
+  const audio = Buffer.from('OggS0000');
+  const asked = (await commands.voice('u-a', { audio, key: 'tg:1:2', question: undefined }))!;
+  assert.match(asked.html, /Поручить\?/);
+  assert.equal(state.staff.length, 1, 'без кнопки не передаём');
+  assert.equal((await commands.button('u-a', data(asked)[0]!))!.html, 'передал');
+  assert.equal((await commands.button('u-a', 'cm:y:x:st1'))!.html, 'поручение x|st1');
+
+  const income = { kind: 'expense', amount: 5000, category: 'salary', date: null, customer: null };
+  state.reply = JSON.stringify({ do: 'unknown' });
+  state.second = JSON.stringify({ do: 'entries', entries: [income] });
+  assert.equal((await commands.text('u-a', 'дал Асели 5 000', 'tg:1:3'))!.html, 'записал');
 });
 
 test('модель ответила мусором или не поняла — подсказка с кнопками', async (t) => {

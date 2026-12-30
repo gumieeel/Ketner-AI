@@ -131,6 +131,7 @@ import { createDebtsRouter } from './debts.js';
 import { createReviewsRouter } from './reviews.js';
 import { createWinbackRouter } from './winback.js';
 import { createLedgerRouter } from './ledger.js';
+import { createStaffRouter } from './staff.js';
 import { createStockRouter } from './stock.js';
 import { createDocumentTemplatesRouter } from './document-templates.js';
 import { createDocumentsRouter } from './documents.js';
@@ -160,6 +161,7 @@ import { createScenarioRuntime, startScenarioSweep } from '../scenarios/runtime.
 import { scenariosEnabledFor, scenariosMode } from '../scenarios/switch.js';
 import type { DealDeps } from '../scenarios/crm-deal.js';
 import { crmLink } from '../skills/crm-link.js';
+import { StaffCommands } from '../skills/staff-commands.js';
 import { StockCommands } from '../skills/stock-commands.js';
 import { SalesSummary } from '../skills/sales-totals.js';
 import { CrmSetup } from '../skills/crm-setup.js';
@@ -1714,6 +1716,7 @@ export function createApiRouter(deps: ApiDeps): Router {
   startSkillsSweep({
     sweep: async () => {
       void sheetExport.sweep().catch(() => console.error('[skills] обход таблиц упал'));
+      void staffCommands.sweep().catch(() => console.error('[skills] обход поручений упал'));
       void paperReminders.sweep().catch(() => console.error('[skills] обход сроков упал'));
       // Своим ходом: CRM, которая долго отвечает, не задерживает воронку.
       void crmSync.sweep().catch(() => console.error('[skills] обход CRM упал'));
@@ -1822,6 +1825,21 @@ export function createApiRouter(deps: ApiDeps): Router {
     enabledFor: skillsEnabledFor,
     store: () => platformStores()?.stock ?? null,
   });
+  // Поручения сотрудникам (docs/SKILLS_V4.md, раздел 5): сами они пишут тому же боту.
+  const staffBot = deps.botService ?? telegramBotService;
+  const staffCommands: StaffCommands = new StaffCommands({
+    enabledFor: skillsEnabledFor,
+    store: () => platformStores()?.staff ?? null,
+    timeZoneOf: zoneOf,
+    botUsername: () => staffBot.botUsername,
+    businessName: async (userId) =>
+      (await platformStores()?.outgoing?.business(userId))?.name ?? null,
+    canNotify: (userId) => staffBot.canNotifyUser(userId),
+    tell: (userId, message) => staffBot.sendOwnerQuestion(userId, message),
+    send: (chatId, message) => staffBot.sendToStaff(chatId, message),
+    link: (path) => siteLink(siteUrl(), path),
+  });
+  staffBot.attachStaff(staffCommands);
   // Поручения владельца в боте Ketner (docs/CORE_V3.md, раздел 5).
   (deps.botService ?? telegramBotService).attachOwnerCommands(
     new OwnerCommands({
@@ -1849,6 +1867,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       reviews: () => visitReviews,
       sales: () => salesSummary,
       stock: () => stockCommands,
+      staff: () => staffCommands,
       nudges: () => nudges,
       speech: createSpeech({ usage: activeUsageStore }),
       saveBooking: async (userId, agentId, body) =>
@@ -1924,6 +1943,14 @@ export function createApiRouter(deps: ApiDeps): Router {
     createDebtsRouter({
       debts: debtCommands,
       today: async (userId) => dayOf(Date.now(), await zoneOf(userId)),
+    }),
+  );
+  router.use(
+    createStaffRouter({
+      enabledFor: skillsEnabledFor,
+      store: () => platformStores()?.staff ?? null,
+      commands: () => staffCommands,
+      botUsername: () => staffBot.botUsername,
     }),
   );
   router.use(

@@ -1,0 +1,232 @@
+[
+  {
+    "id": "call-time",
+    "message": "Асель, перезвони Марату до 15:00",
+    "expect": {
+      "do": "task",
+      "staff": 1,
+      "text": ["перезвон", "марат"],
+      "time": "15:00"
+    }
+  },
+  {
+    "id": "tell-order",
+    "message": "скажи Дине, чтобы заказала краску завтра",
+    "expect": {
+      "do": "task",
+      "staff": 4,
+      "text": ["заказ", "краск"],
+      "date": "2027-01-14"
+    }
+  },
+  {
+    "id": "who-not-done",
+    "message": "Кто что не сделал?",
+    "expect": {
+      "do": "open",
+      "staff": null
+    }
+  },
+  {
+    "id": "paid-salary",
+    "message": "Заплатил Асели 50 000",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "two-ivans",
+    "message": "Иван, забери посылку с почты",
+    "expect": {
+      "do": "task",
+      "staff": null,
+      "text": ["забр|забер", "посылк"],
+      "name": "иван"
+    }
+  },
+  {
+    "id": "surname",
+    "message": "поручи Киму отвезти документы в налоговую в пятницу к 10",
+    "expect": {
+      "do": "task",
+      "staff": 3,
+      "text": ["отвез", "налогов"],
+      "date": "2027-01-15",
+      "time": "10:00"
+    }
+  },
+  {
+    "id": "short-name",
+    "message": "Яну: проверить кассу вечером в 20:00",
+    "expect": {
+      "do": "task",
+      "staff": 5,
+      "text": ["провер", "касс"],
+      "time": "20:00"
+    }
+  },
+  {
+    "id": "not-in-list",
+    "message": "Олег, помой витрину",
+    "expect": {
+      "do": "task",
+      "staff": null,
+      "text": ["помы|помой", "витрин"],
+      "name": "олег"
+    }
+  },
+  {
+    "id": "phone",
+    "message": "Асель, набери клиентку +7 701 555 01 22, она ждёт ответа по записи",
+    "expect": {
+      "do": "task",
+      "staff": 1,
+      "text": ["7 701 555 01 22|77015550122", "запис"]
+    }
+  },
+  {
+    "id": "to-three",
+    "message": "Дина, отправь прайс Марату к трём",
+    "expect": {
+      "do": "task",
+      "staff": 4,
+      "text": ["отправ", "прайс", "марат"],
+      "time": "15:00"
+    }
+  },
+  {
+    "id": "in-hour",
+    "message": "пусть Асель через два часа позвонит в банк",
+    "expect": {
+      "do": "task",
+      "staff": 1,
+      "text": ["позвон", "банк"],
+      "time": "16:00"
+    }
+  },
+  {
+    "id": "monday",
+    "message": "дай задачу Петрову: подготовить отчёт за неделю к понедельнику",
+    "expect": {
+      "do": "task",
+      "staff": 2,
+      "text": ["отч"],
+      "date": "2027-01-18"
+    }
+  },
+  {
+    "id": "english",
+    "message": "Tell Dina to clean the front window by 5 pm",
+    "expect": {
+      "do": "task",
+      "staff": 4,
+      "text": ["clean", "window"],
+      "time": "17:00"
+    }
+  },
+  {
+    "id": "kazakh",
+    "message": "Асель, ертең сағат 10-ға дейін Маратқа хабарлас",
+    "expect": {
+      "do": "task",
+      "staff": 1,
+      "text": ["марат"],
+      "date": "2027-01-14",
+      "time": "10:00"
+    }
+  },
+  {
+    "id": "no-name",
+    "message": "напомни сотруднику про отчёт до пятницы",
+    "expect": {
+      "do": "task",
+      "staff": null,
+      "text": ["отч"],
+      "date": "2027-01-15"
+    }
+  },
+  {
+    "id": "aselya",
+    "message": "что там у Асели по задачам?",
+    "expect": {
+      "do": "open",
+      "staff": 1
+    }
+  },
+  {
+    "id": "overdue",
+    "message": "какие поручения просрочены",
+    "expect": {
+      "do": "open",
+      "staff": null
+    }
+  },
+  {
+    "id": "staff-status",
+    "message": "сотрудники всё сделали?",
+    "expect": {
+      "do": "open",
+      "staff": null
+    }
+  },
+  {
+    "id": "add-one",
+    "message": "добавь сотрудника Марина",
+    "expect": {
+      "do": "add",
+      "name": "марин"
+    }
+  },
+  {
+    "id": "add-master",
+    "message": "Новый сотрудник — Тимур, мастер",
+    "expect": {
+      "do": "add",
+      "name": "тимур"
+    }
+  },
+  {
+    "id": "customer-dina",
+    "message": "Дина записалась на стрижку в субботу в 12",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "done-story",
+    "message": "Асель вчера всё сделала, молодец",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "money-ivan",
+    "message": "Дал Ивану аванс 20 000",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "write-customer",
+    "message": "напиши клиенту Марату, что заказ готов",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "smalltalk",
+    "message": "как думаешь, нужны ли мне ещё сотрудники?",
+    "expect": {
+      "do": "unknown"
+    }
+  },
+  {
+    "id": "details",
+    "message": "Асель, упакуй заказ Марата: 3 свечи и открытку, коробка синяя",
+    "expect": {
+      "do": "task",
+      "staff": 1,
+      "text": ["упак", "3", "открытк", "син"]
+    }
+  }
+]
