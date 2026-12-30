@@ -4,6 +4,7 @@
  * и запомнить — после нажатия кнопки. Сделки и деньги — skills/*-commands.ts. Всё — по аккаунту, привязанному к чату.
  */
 
+import { PLAN_NEEDED, planReply } from '../skills/plan.js';
 import { randomUUID } from 'node:crypto';
 import type { AIGateway } from '../ai/gateway.js';
 import { isOgg, type Speech } from '../ai/speech.js';
@@ -148,9 +149,21 @@ export interface OwnerCommandsDeps {
   sales?: () => Pick<SalesSummary, 'open' | 'show'>;
   /** Голос в текст (ai/speech.ts). */
   speech?: Speech;
+  /** На тарифе ли аккаунт (skills/plan.ts); нет — открыто всё. */
+  fullPlan?: (userId: string) => boolean;
   siteUrl: () => string;
   now?: () => number;
 }
+
+/** Без тарифа их нет: ни поручением, ни кнопкой. Кнопки остатков и поручений правят уже созданное. */
+const PLAN_COMMANDS: readonly RoutedCommand['by'][] = [
+  'offer',
+  'files',
+  'reviews',
+  'stock',
+  'staff',
+];
+const PLAN_BUTTONS = ['g', 'h', 'i', 'o'];
 
 const CANNOT = 'Такого я пока не умею. Вот что могу:';
 
@@ -374,6 +387,7 @@ export class OwnerCommands {
       return this.menu('Сегодня поручений уже много. Кнопки ниже работают, а текстом — завтра.');
     }
     const [saved, agents] = await Promise.all([scenarios.list(userId), this.agents(userId)]);
+    const skills = this.deps.deals?.().open(userId) ?? false;
     const found = await routeCommand({
       gateway,
       caller,
@@ -381,11 +395,11 @@ export class OwnerCommands {
       message,
       context: { scenarios: saved.map(({ name }) => name), agents: agents.map(({ name }) => name) },
       ledger: this.deps.ledger?.().open(userId) ? this.today(userId, agents) : null,
-      deals: this.deps.deals?.().open(userId) ?? false,
+      deals: skills,
       offers: this.deps.offers?.().open(userId) ?? false,
       files: this.deps.files?.().open(userId) ?? false,
       debts: this.deps.debts?.().open(userId) ?? false,
-      reviews: this.deps.reviews?.().open(userId) ?? false,
+      reviews: this.deps.reviews?.().open(userId) || (skills && !this.full(userId)),
       sales: this.deps.sales?.().open(userId) ?? false,
       staff: this.deps.staff?.().open(userId) ? () => this.deps.staff!().context(userId) : null,
       stock: this.deps.stock?.().open(userId) ? () => this.deps.stock!().items(userId) : null,
@@ -393,6 +407,7 @@ export class OwnerCommands {
     for (const code of [...found.failed, ...(found.ok ? [] : [found.code])]) {
       console.warn(`[commands] поручение не разобрано (${code})`);
     }
+    if (found.ok && PLAN_COMMANDS.includes(found.by) && !this.full(userId)) return this.needsPlan();
     return found.ok
       ? { found, saved, agents }
       : this.menu('Не получилось разобрать. Напишите ещё раз или выберите:');
@@ -486,6 +501,7 @@ export class OwnerCommands {
     userId: string,
     file: { content: Buffer; fileId: string },
   ): Promise<CommandReply | null> {
+    if (!this.full(userId)) return this.needsPlan();
     const today = this.today(userId, await this.agents(userId));
     return (await this.deps.papers?.().file(userId, file, today)) ?? null;
   }
@@ -493,6 +509,10 @@ export class OwnerCommands {
   /** Кнопка: данные — от бота, а право — по владельцу сценария. */
   async button(userId: string, data: string): Promise<CommandReply | null> {
     const [, action, value = '', ...rest] = data.split(':');
+    const remind = action === 'u' && value === 'r';
+    if ((remind || PLAN_BUTTONS.includes(action ?? '')) && !this.full(userId)) {
+      return this.needsPlan();
+    }
     // У «Продаж» свой выключатель: сценарии могут быть закрыты.
     if (action === 'd') return (await this.deps.deals?.().button(userId, [value, ...rest])) ?? null;
     if (action === 'k') {
@@ -596,13 +616,22 @@ export class OwnerCommands {
     return dayOf(this.now(), this.zone(userId, agents));
   }
 
+  private full(userId: string): boolean {
+    return this.deps.fullPlan?.(userId) ?? true;
+  }
+
+  private needsPlan(): CommandReply {
+    return planReply(PLAN_NEEDED, this.url('/pricing'));
+  }
+
   /** `userId` — добавить примеры об умениях, если они открыты. */
   private menu(lead: string, userId?: string): CommandReply {
     const deals = userId !== undefined && this.deps.deals?.().open(userId);
     const ledger = userId !== undefined && this.deps.ledger?.().open(userId);
-    const offers = userId !== undefined && this.deps.offers?.().open(userId);
-    const stock = userId !== undefined && this.deps.stock?.().open(userId);
-    const staff = userId !== undefined && this.deps.staff?.().open(userId);
+    const full = userId !== undefined && this.full(userId);
+    const offers = full && this.deps.offers?.().open(userId);
+    const stock = full && this.deps.stock?.().open(userId);
+    const staff = full && this.deps.staff?.().open(userId);
     return {
       html: [
         escapeHtml(lead),

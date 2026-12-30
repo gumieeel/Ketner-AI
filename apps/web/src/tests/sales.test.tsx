@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuth } from '@/features/auth/auth-store';
 import type { Board, CrmView, Deal, SalesTotals } from '@/features/deals/api';
+import type { SkillsPlan } from '@/features/plan/api';
 import { setSiteFeatures } from '@/lib/features';
 import { dayName, money, readAmount, today } from '@/pages/sales/format';
 import { renderRoute, resetAuth, resetPreferences } from './test-utils';
@@ -42,6 +43,7 @@ function stubServer(
     refuse?: string;
     crm?: CrmView;
     totals?: Partial<SalesTotals>;
+    plan?: SkillsPlan;
   } = {},
 ) {
   const calls: Array<{ key: string; body: unknown }> = [];
@@ -91,6 +93,8 @@ function stubServer(
           before: { leads: 0, paid: { count: 0, unpriced: 0, sums: [] } },
           ...options.totals,
         });
+      case 'GET /skills/plan':
+        return json(200, options.plan ?? { full: true });
       case 'GET /winback':
         return json(200, { enabled: false, days: 45, pairs: [] });
       case 'PUT /winback':
@@ -172,6 +176,26 @@ describe('Продажи', () => {
     expect(screen.queryByRole('button', { name: 'Включить' })).toBeNull();
   });
 
+  it('без тарифа — сколько сделок занято и ссылка на тарифы; на тарифе строки нет', async () => {
+    const full = { used: 20, limit: 20 };
+    const { calls } = stubServer({ plan: { full: false, deals: full, ledger: full } });
+    const { unmount } = renderRoute('/sales');
+    expect(await screen.findByText(/до 20 открытых сделок, сейчас 20/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Посмотреть тарифы' })).toHaveAttribute(
+      'href',
+      '/pricing',
+    );
+    unmount();
+    calls.length = 0;
+    const paid = stubServer({ plan: { full: true } });
+    renderRoute('/sales');
+    await waitFor(() =>
+      expect(paid.calls.some(({ key }) => key === 'GET /skills/plan')).toBe(true),
+    );
+    expect(await button('Добавить сделку')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Посмотреть тарифы' })).toBeNull();
+  });
+
   it('включение: сначала — что будет, потом доска; прошлое ещё раскладывается', async () => {
     const { bodyOf } = stubServer({
       board: { enabled: false, ready: false, deals: [], totals: [] },
@@ -248,9 +272,13 @@ describe('Продажи', () => {
     await waitFor(() =>
       expect(bodyOf('PATCH /deals/dl1')).toEqual({ version: 3, stage: 'agreed' }),
     );
-    // Итоги перечитываются вслед за доской.
-    const last = () => calls.filter(({ key }) => key !== 'GET /deals/totals').at(-1)?.key;
-    await waitFor(() => expect(last()).toBe('GET /deals'));
+    // Доска перечитана после правки; вслед за ней — итоги и тариф, их порядок не важен.
+    const asked = () => calls.map(({ key }) => key);
+    await waitFor(() =>
+      expect(asked().lastIndexOf('GET /deals')).toBeGreaterThan(
+        asked().lastIndexOf('PATCH /deals/dl1'),
+      ),
+    );
     const before = calls.filter(({ key }) => key.startsWith('PATCH')).length;
     fireEvent.drop(await column('Предложили'), drag('dl1'));
     fireEvent.drop(await column('Не купили'), drag('dl1'));

@@ -119,6 +119,7 @@ async function setup(t: test.TestContext) {
     salesOpen: false,
     stockOpen: false,
     staffOpen: false,
+    fullPlan: true,
     staff: [] as unknown[][],
     stock: [] as unknown[][],
     debts: [] as unknown[][],
@@ -198,6 +199,7 @@ async function setup(t: test.TestContext) {
       open: () => state.salesOpen,
       show: async (_userId, period) => ({ html: `итоги ${period}`, buttons: [] }),
     }),
+    fullPlan: () => state.fullPlan,
     staff: () => ({
       open: () => state.staffOpen,
       context: async () => ({
@@ -789,4 +791,47 @@ test('«Итоги продаж за прошлый месяц» — без мо
   );
   assert.equal(h.state.calls, 0);
   assert.equal((await h.commands.button('u-a', 'cm:t:week'))!.html, 'итоги week');
+});
+
+test('без тарифа: остатки, поручения и сообщения клиентам — на тарифе, деньги работают', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  const { state, commands } = h;
+  Object.assign(state, {
+    fullPlan: false,
+    stockOpen: true,
+    staffOpen: true,
+    ledgerOpen: true,
+    dealsOpen: true,
+    debtsOpen: true,
+  });
+  const onPlan = /Это входит в любой тариф/;
+  state.reply = JSON.stringify({ do: 'task', staff: 1, text: 'Пересчитать шампуни' });
+  assert.match((await commands.text('u-a', 'Асель, пересчитай шампуни', 'tg:1:1'))!.html, onPlan);
+  state.heard = 'Асель, пересчитай шампуни';
+  const voice = { audio: Buffer.from('OggS0000'), key: 'tg:1:2', question: undefined };
+  const heard = (await commands.voice('u-a', voice))!;
+  assert.match(heard.html, onPlan);
+  assert.deepEqual(data(heard), ['https://example.com/pricing'], 'подтверждать нечего');
+  assert.equal(state.staff.length, 0);
+
+  const file = { content: Buffer.from('x'), fileId: 'f1' };
+  assert.match((await commands.paper('u-a', file))!.html, onPlan);
+  for (const button of ['cm:g:s:n1', 'cm:h:1', 'cm:i:y:p1', 'cm:o:d:d1', 'cm:u:r:d1']) {
+    assert.match((await commands.button('u-a', button))!.html, onPlan, button);
+  }
+  // Уже созданное правится, долги видны.
+  assert.equal((await commands.button('u-a', 'cm:y:x:st1'))!.html, 'поручение x|st1');
+  assert.equal((await commands.button('u-a', 'cm:j:x:sm1'))!.html, 'остатки x|sm1');
+  assert.doesNotMatch((await commands.button('u-a', 'cm:u:o:d1'))!.html, onPlan);
+
+  const spent = { kind: 'expense', amount: 5000, category: 'salary', date: null, customer: null };
+  state.reply = JSON.stringify({ do: 'entries', entries: [spent] });
+  state.calls = 0;
+  assert.equal((await commands.text('u-a', 'потратил 5 000', 'tg:1:3'))!.html, 'записал');
+
+  state.reply = JSON.stringify({ do: 'unknown' });
+  const menu = (await commands.text('u-a', 'спой песню', 'tg:1:4'))!.html;
+  assert.match(menu, /Потратил 15 000/);
+  assert.doesNotMatch(menu, /Пришло 20 шампуней|перезвони Марату|Сделай КП/);
 });

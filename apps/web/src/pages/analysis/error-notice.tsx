@@ -6,7 +6,7 @@ import { AllowanceLine } from '@/pages/solutions/allowance-line';
 /**
  * Понятный отказ API анализа: что случилось и что можно сделать (войти). Текст сервера
  * используется, когда он есть: сервер знает точную причину. Бесплатный лимит исчерпан — под
- * отказом строка «Бесплатный лимит месяца: использовано N%».
+ * отказом строка «Бесплатный лимит месяца: использовано N%». Нужен тариф — ссылка на тарифы.
  */
 export function ErrorNotice({ error, redirect }: { error: unknown; redirect: string }) {
   const { t } = useTranslation();
@@ -24,6 +24,14 @@ export function ErrorNotice({ error, redirect }: { error: unknown; redirect: str
     >
       <p>{message}</p>
       {code === 'build_allowance_exhausted' ? <AllowanceLine className="mt-1" /> : null}
+      {code === 'tier_required' || code === 'plan_limit' ? (
+        <Link
+          to="/pricing"
+          className="mt-1 inline-block font-medium text-text underline underline-offset-4"
+        >
+          {t('plan.note.link')}
+        </Link>
+      ) : null}
       {code === 'login_required' ? (
         <Link
           to={loginHref}

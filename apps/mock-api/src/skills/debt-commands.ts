@@ -4,6 +4,7 @@
  * (nudges.ts).
  */
 
+import { ledgerFull, planReply } from './plan.js';
 import { escapeHtml } from '../builder/lead-notify.js';
 import type { CommandButton, CommandReply } from '../owner-commands/run.js';
 import type { DebtStore } from './debt-store.js';
@@ -28,6 +29,8 @@ export interface DebtCommandsDeps {
   deals: () => Pick<DealStore, 'get'> | null;
   nudges: () => Pick<Nudges, 'remind'>;
   link: (path: string) => CommandButton[];
+  /** Сколько ещё записей можно сделать в этом месяце (plan.ts); нет — без предела. */
+  ledgerRoom?: (userId: string) => Promise<number>;
 }
 
 const safe = (value: string | null, max: number) => escapeHtml(dealText(value, max) ?? '');
@@ -210,6 +213,9 @@ export class DebtCommands {
     amount: number,
     today: string,
   ): Promise<CommandReply> {
+    if (((await this.deps.ledgerRoom?.(userId)) ?? 1) <= 0) {
+      return planReply(ledgerFull(0), this.deps.link('/pricing'));
+    }
     const entry = await this.write(userId, debt, amount, today);
     const deal = debt.dealId ? await this.deps.deals()?.get(userId, debt.dealId) : null;
     return {
