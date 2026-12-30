@@ -63,7 +63,7 @@ const STARS_CLOSED_TEXT =
 export const STARS_PLANS = ['plus', 'pro', 'ultra'] as const satisfies readonly PlanId[];
 
 /**
- * Пополнение баланса звёзд самого бота администратором (/topup). Ничего не продаётся: тариф и
+ * Пополнение баланса звёзд самого бота (/topup), без привязки к аккаунту. Ничего не продаётся: тариф и
  * кредиты не меняются, поэтому работает и при закрытой оплате звёздами (product-switches.ts).
  */
 /**
@@ -82,17 +82,18 @@ export const TOPUP_DEFAULT_STARS = 950;
 export const TOPUP_MAX_STARS = 10_000;
 const TOPUP_PREFIX = 'topup|v1|';
 
-export function encodeTopupPayload(stars: number, adminUserId: string): string {
-  return `${TOPUP_PREFIX}${stars}|${adminUserId}`;
+export function encodeTopupPayload(stars: number, telegramUserId: number | string): string {
+  return `${TOPUP_PREFIX}${stars}|${telegramUserId}`;
 }
 
-export function decodeTopupPayload(raw: string): { stars: number; adminUserId: string } | null {
+export function decodeTopupPayload(raw: string): { stars: number; telegramUserId: string } | null {
   if (!raw.startsWith(TOPUP_PREFIX)) return null;
-  const [stars, adminUserId, extra] = raw.slice(TOPUP_PREFIX.length).split('|');
+  const [stars, telegramUserId, extra] = raw.slice(TOPUP_PREFIX.length).split('|');
+  const adminUserId = telegramUserId;
   const amount = Number(stars);
   if (extra !== undefined || !adminUserId) return null;
   if (!Number.isInteger(amount) || amount < 1 || amount > TOPUP_MAX_STARS) return null;
-  return { stars: amount, adminUserId };
+  return { stars: amount, telegramUserId: adminUserId };
 }
 
 /** «/topup», «/topup 950» → число звёзд или null, если число неверное. */
@@ -1526,12 +1527,10 @@ export class TelegramBotService implements TelegramPaymentsPort {
       const q = update.pre_checkout_query;
       const topup = decodeTopupPayload(q.invoice_payload);
       if (topup) {
-        const admin = this.resolveUser(q.from.id);
         const ok =
           q.currency === 'XTR' &&
           q.total_amount === topup.stars &&
-          isBotAdmin(admin) &&
-          admin?.id === topup.adminUserId;
+          String(q.from.id) === topup.telegramUserId;
         await this.callApi('answerPreCheckoutQuery', {
           pre_checkout_query_id: q.id,
           ok,
@@ -2487,16 +2486,14 @@ export class TelegramBotService implements TelegramPaymentsPort {
    * Только для администраторов: `/resetplan @username` (или без аргумента — свой аккаунт).
    * Сначала бот показывает, что будет обнулено, и ждёт подтверждения кнопкой.
    */
-  /** /topup [число]: счёт в звёздах на баланс бота, только администратору. */
+  /**
+   * /topup [число]: счёт в звёздах на баланс бота. Привязка к аккаунту не нужна: это добровольный
+   * перевод звёзд боту, ничего не продаётся и не выдаётся.
+   */
   private async handleTopup(
     chatId: number | string,
     arg: string,
   ): Promise<{ handled: boolean; action?: string }> {
-    const admin = this.resolveUser(chatId);
-    if (!isBotAdmin(admin)) {
-      await this.sendMessage(chatId, admin ? ADMIN_ONLY_TEXT : ADMIN_UNLINKED_TEXT);
-      return { handled: true, action: 'topup_forbidden' };
-    }
     const stars = parseTopupAmount(arg);
     if (stars === null) {
       await this.sendMessage(
@@ -2509,7 +2506,7 @@ export class TelegramBotService implements TelegramPaymentsPort {
       chat_id: chatId,
       title: 'Пополнение бота Ketner',
       description: `${stars} ⭐ на баланс бота. Ничего не покупается, тариф и кредиты не меняются.`,
-      payload: encodeTopupPayload(stars, admin.id),
+      payload: encodeTopupPayload(stars, chatId),
       currency: 'XTR',
       prices: [{ label: 'Звёзды', amount: stars }],
     });
