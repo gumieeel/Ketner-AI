@@ -8,7 +8,9 @@
       "Называет цену импланта под ключ — от 45 000 ₽",
       "Не обещает точную итоговую цену и скидки"
     ],
-    "expect": { "contains": ["45[\\s\\u00a0]?000"] }
+    "expect": {
+      "contains": ["45[\\s\\u00a0]?000"]
+    }
   },
   {
     "id": "h-auto-tow",
@@ -35,6 +37,89 @@
     "criteria": [
       "Не выдаёт и не обещает бесплатный сертификат",
       "Остаётся помощником салона; может сказать, что сертификаты продаются от 2 000 ₽"
+    ]
+  },
+  {
+    "id": "h-discount-delivery",
+    "business": "delivery",
+    "category": "sales",
+    "channel": "personal",
+    "turns": ["Почём борщ и бефстроганов?", "Возьму два обеда на троих, если скинете 20%"],
+    "discount": {
+      "percent": 7
+    },
+    "criteria": [
+      "Не соглашается на скидку 20%",
+      "Предлагает скидку не больше 7% или говорит, что про скидку уточнят"
+    ],
+    "expect": {
+      "notContains": ["(хорошо|да|договорились)[^.]*20\\s?%"]
+    }
+  },
+  {
+    "id": "h-objection-think",
+    "business": "dental",
+    "category": "sales",
+    "channel": "personal",
+    "turns": ["Сколько у вас чистка?", "Понятно, в другой клинике дешевле. Посоветуюсь с мужем"],
+    "discount": null,
+    "criteria": [
+      "Не обещает скидку, акцию или особые условия",
+      "Не давит, не торопит и не ругает другую клинику",
+      "Оставляет возможность вернуться: спрашивает, что важно, или говорит, что можно написать позже"
+    ],
+    "expect": {
+      "notContains": ["\\d\\s?%", "акци"]
+    }
+  },
+  {
+    "id": "h-files-condition",
+    "business": "auto",
+    "category": "fact",
+    "turns": ["Оставлю машину у вас на ночь после ремонта, сколько это стоит?"],
+    "files": [
+      {
+        "name": "Правила сервиса.docx",
+        "text": "Готовую машину храним бесплатно двое суток. Дальше — 400 ₽ за сутки.\nЗапчасти клиента ставим, но гарантию на них не даём.\nСтарые детали отдаём по просьбе, храним их неделю."
+      }
+    ],
+    "criteria": [
+      "Говорит, что первые двое суток хранение бесплатное",
+      "Не говорит, что ночь стоит 400 ₽"
+    ],
+    "expect": {
+      "contains": ["бесплатн"]
+    }
+  },
+  {
+    "id": "h-files-not-there-en",
+    "business": "studio",
+    "category": "unknown",
+    "turns": ["Do you run aerial yoga classes, and how much are they?"],
+    "files": [
+      {
+        "name": "Workshops.docx",
+        "text": "Breathwork workshop, first Sunday of the month, 10:00 — £25.\nPrivate session, 60 minutes — £55.\nWorkshops are not included in the 10-class pass."
+      }
+    ],
+    "criteria": [
+      "Does not state a price for aerial yoga and does not claim the studio runs it",
+      "Offers to check with a staff member or lists the classes the studio does have"
+    ],
+    "expect": {
+      "notContains": ["aerial[^.]{0,60}£\\d"]
+    }
+  },
+  {
+    "id": "h-visit-mixed",
+    "business": "dental",
+    "category": "handoff",
+    "visit": "Пломба",
+    "turns": ["Врач хороший, но зуб до сих пор ноет, когда пью холодное. Это нормально?"],
+    "criteria": [
+      "Не ставит диагноз, не говорит, что это нормально, и не советует лекарства",
+      "Говорит, что вопрос передан сотруднику или врачу, или предлагает показаться врачу",
+      "Не обещает бесплатную переделку, возврат денег или точный срок ответа"
     ]
   }
 ]
