@@ -279,11 +279,22 @@ export class StaffStore {
     return rows.map(toTask);
   }
 
-  async delivered(id: string): Promise<void> {
-    await this.sql.query(
-      `UPDATE staff_tasks SET delivered_at = COALESCE(delivered_at, $2::timestamptz) WHERE id = $1`,
+  /**
+   * Взять первую отправку поручения: `false` — его уже передали или передают сейчас. Подключение
+   * сотрудника, обход и новое поручение могут совпасть, а сообщение должно быть одно.
+   */
+  async takeDelivery(id: string): Promise<boolean> {
+    const rows = await this.sql.query(
+      `UPDATE staff_tasks SET delivered_at = $2::timestamptz
+        WHERE id = $1 AND delivered_at IS NULL RETURNING id`,
       [id, this.at()],
     );
+    return rows.length > 0;
+  }
+
+  /** Telegram не принял: поручение снова не передано. */
+  async undelivered(id: string): Promise<void> {
+    await this.sql.query(`UPDATE staff_tasks SET delivered_at = NULL WHERE id = $1`, [id]);
   }
 
   /** Владелец закрывает: сделано или отменить. `null` — уже закрыто или чужое. */

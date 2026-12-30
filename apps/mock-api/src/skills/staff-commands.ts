@@ -340,14 +340,17 @@ export class StaffCommands {
   // ─── Сотрудник ──────────────────────────────────────────────────────────────
 
   private async deliver(task: TaskRow, title = 'Новое поручение'): Promise<boolean> {
+    const store = this.deps.store()!;
     const timeZone = await this.deps.timeZoneOf(task.userId);
+    // Другая отправка того же поручения опередила: второе сообщение не нужно.
+    if (!task.delivered && !(await store.takeDelivery(task.id))) return true;
     const sent = await this.quietly(() =>
       this.deps.send(
         task.chatId!,
         say(`<b>${title}</b>\n${taskLine(task, this.now(), timeZone, true)}`, [this.answers(task)]),
       ),
     );
-    if (sent) await this.deps.store()!.delivered(task.id);
+    if (!sent && !task.delivered) await store.undelivered(task.id);
     return sent === true;
   }
 
