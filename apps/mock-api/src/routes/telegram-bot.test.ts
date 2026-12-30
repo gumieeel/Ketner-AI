@@ -1383,40 +1383,23 @@ test('админ: /resetplan @username обнуляет тариф только 
   assert.match(String(h.bot.last('editMessageText')?.body.text), /обнулён/);
 });
 
-test('администратор бота — и по флагу, и по адресу из ADMIN_EMAILS; непривязанному — подсказка', async (t) => {
+test('администратор бота — и по флагу, и по адресу из ADMIN_EMAILS', () => {
   assert.equal(isBotAdmin({ isAdmin: false, email: 'test-admin@example.com' }), true);
   assert.equal(isBotAdmin({ isAdmin: true, email: 'someone@example.com' }), true);
   assert.equal(isBotAdmin({ isAdmin: false, email: 'someone@example.com' }), false);
   assert.equal(isBotAdmin(null), false);
-
-  const h = await harness();
-  t.after(() => h.server.close());
-  const before = h.bot.all('sendInvoice').length;
-  await h.message(7941, '/topup');
-  assert.equal(h.bot.all('sendInvoice').length, before);
-  const reply = h.bot
-    .all('sendMessage')
-    .filter((call) => call.body.chat_id === 7941)
-    .at(-1)!;
-  assert.match(String(reply.body.text), /не привязан к аккаунту Ketner/);
 });
 
-test('админ: /topup выставляет счёт в звёздах на баланс бота, тариф не меняется', async (t) => {
+test('/topup: счёт в звёздах на баланс бота без привязки к аккаунту, тариф не меняется', async (t) => {
   const h = await harness();
   t.after(() => h.server.close());
-  const admin = await h.linkedBuyer(7931);
-  h.userStore.setAdmin(admin.buyer.user.id, true);
-  await h.linkedBuyer(7932);
-
-  // Не администратор: счёта нет.
-  const before = h.bot.all('sendInvoice').length;
-  await h.message(7932, '/topup 950');
-  assert.equal(h.bot.all('sendInvoice').length, before);
 
   // Неверное число: подсказка, счёта нет.
+  const before = h.bot.all('sendInvoice').length;
   await h.message(7931, '/topup abc');
   assert.equal(h.bot.all('sendInvoice').length, before);
 
+  // Telegram не привязан ни к какому аккаунту — счёт всё равно приходит.
   await h.message(7931, '/topup');
   const invoice = h.bot.last('sendInvoice')!;
   assert.equal(invoice.body.chat_id, 7931);
@@ -1424,7 +1407,7 @@ test('админ: /topup выставляет счёт в звёздах на б
   assert.deepEqual(invoice.body.prices, [{ label: 'Звёзды', amount: 950 }]);
   const payload = String(invoice.body.payload);
 
-  // Окно оплаты: принимается даже при закрытой оплате звёздами, но только у этого администратора.
+  // Окно оплаты: только тот, кому выставлен счёт, и только на эту сумму.
   await h.send({
     pre_checkout_query: {
       id: 'pcq-topup-other',
@@ -1458,15 +1441,21 @@ test('админ: /topup выставляет счёт в звёздах на б
   assert.equal(answer.body.pre_checkout_query_id, 'pcq-topup');
   assert.equal(answer.body.ok, true);
 
-  const planBefore = h.subscriptionStore.get(admin.buyer.user.id).plan;
   await h.pay(7931, payload, 950, 'tg-topup-1');
-  assert.equal(h.subscriptionStore.get(admin.buyer.user.id).plan, planBefore);
-  assert.equal(h.billingService.paymentsOf(admin.buyer.user.id).length, 0, 'это не покупка');
   const reply = h.bot
     .all('sendMessage')
     .filter((call) => call.body.chat_id === 7931)
     .at(-1)!;
   assert.match(String(reply.body.text), /зачислено 950 ⭐/);
+
+  // У привязанного аккаунта тариф и история платежей не меняются.
+  const { buyer } = await h.linkedBuyer(7933);
+  const planBefore = h.subscriptionStore.get(buyer.user.id).plan;
+  await h.message(7933, '/topup 5');
+  const own = String(h.bot.last('sendInvoice')!.body.payload);
+  await h.pay(7933, own, 5, 'tg-topup-2');
+  assert.equal(h.subscriptionStore.get(buyer.user.id).plan, planBefore);
+  assert.equal(h.billingService.paymentsOf(buyer.user.id).length, 0, 'это не покупка');
 });
 
 test('удалить чек из истории может только администратор', async (t) => {
