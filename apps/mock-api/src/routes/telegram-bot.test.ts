@@ -1382,6 +1382,74 @@ test('админ: /resetplan @username обнуляет тариф только 
   assert.match(String(h.bot.last('editMessageText')?.body.text), /обнулён/);
 });
 
+test('админ: /topup выставляет счёт в звёздах на баланс бота, тариф не меняется', async (t) => {
+  const h = await harness();
+  t.after(() => h.server.close());
+  const admin = await h.linkedBuyer(7931);
+  h.userStore.setAdmin(admin.buyer.user.id, true);
+  await h.linkedBuyer(7932);
+
+  // Не администратор: счёта нет.
+  const before = h.bot.all('sendInvoice').length;
+  await h.message(7932, '/topup 950');
+  assert.equal(h.bot.all('sendInvoice').length, before);
+
+  // Неверное число: подсказка, счёта нет.
+  await h.message(7931, '/topup abc');
+  assert.equal(h.bot.all('sendInvoice').length, before);
+
+  await h.message(7931, '/topup');
+  const invoice = h.bot.last('sendInvoice')!;
+  assert.equal(invoice.body.chat_id, 7931);
+  assert.equal(invoice.body.currency, 'XTR');
+  assert.deepEqual(invoice.body.prices, [{ label: 'Звёзды', amount: 950 }]);
+  const payload = String(invoice.body.payload);
+
+  // Окно оплаты: принимается даже при закрытой оплате звёздами, но только у этого администратора.
+  await h.send({
+    pre_checkout_query: {
+      id: 'pcq-topup-other',
+      from: { id: 7932, first_name: 'Ivan' },
+      currency: 'XTR',
+      total_amount: 950,
+      invoice_payload: payload,
+    },
+  });
+  assert.equal(h.bot.last('answerPreCheckoutQuery')!.body.ok, false);
+  await h.send({
+    pre_checkout_query: {
+      id: 'pcq-topup-amount',
+      from: { id: 7931, first_name: 'Ivan' },
+      currency: 'XTR',
+      total_amount: 1,
+      invoice_payload: payload,
+    },
+  });
+  assert.equal(h.bot.last('answerPreCheckoutQuery')!.body.ok, false);
+  await h.send({
+    pre_checkout_query: {
+      id: 'pcq-topup',
+      from: { id: 7931, first_name: 'Ivan' },
+      currency: 'XTR',
+      total_amount: 950,
+      invoice_payload: payload,
+    },
+  });
+  const answer = h.bot.last('answerPreCheckoutQuery')!;
+  assert.equal(answer.body.pre_checkout_query_id, 'pcq-topup');
+  assert.equal(answer.body.ok, true);
+
+  const planBefore = h.subscriptionStore.get(admin.buyer.user.id).plan;
+  await h.pay(7931, payload, 950, 'tg-topup-1');
+  assert.equal(h.subscriptionStore.get(admin.buyer.user.id).plan, planBefore);
+  assert.equal(h.billingService.paymentsOf(admin.buyer.user.id).length, 0, 'это не покупка');
+  const reply = h.bot
+    .all('sendMessage')
+    .filter((call) => call.body.chat_id === 7931)
+    .at(-1)!;
+  assert.match(String(reply.body.text), /зачислено 950 ⭐/);
+});
+
 test('удалить чек из истории может только администратор', async (t) => {
   const h = await harness();
   t.after(() => h.server.close());
