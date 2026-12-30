@@ -4567,6 +4567,15 @@ export const en: Record<TranslationKey, string> = {
   'sales.deal.history': 'History',
   'sales.deal.byAi': 'AI',
   'sales.deal.notADeal': 'Not a deal',
+  'sales.erase': 'Erase customer data',
+  'sales.erase.deal':
+    'In every deal with this contact we erase the name, contact, title and next step, along with the conversation with the agent, the request, payment notes and the text of documents. An open deal is closed and its debt leaves the list. This can’t be undone.',
+  'sales.erase.document':
+    'We erase the customer’s name, the text of the document and its link, and the document leaves the list. If it belongs to a deal, the customer is erased there too. This can’t be undone.',
+  'sales.erase.rest':
+    'Amounts, dates and numbers stay. If you need the PDF for accounting, download it first. Check bookings, emails, your CRM and your spreadsheet separately: copies stay there.',
+  'sales.erase.sure': 'Erase forever',
+  'sales.erase.no': 'Keep',
   'sales.deal.notADealHint':
     '“Not a deal” removes it from the board. This conversation will not become a deal again.',
   'scenarios.title': 'My scenarios',

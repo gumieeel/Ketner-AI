@@ -135,6 +135,9 @@ function stubServer(
             { stage: 'offered', at: '2027-01-13T10:00:00.000Z', ai: true },
           ],
         });
+      case 'DELETE /deals/dl1/customer':
+        board.deals = [];
+        return json(200, { deals: 1, documents: 0, conversations: 1 });
       case 'POST /deals':
       case 'PATCH /deals/dl1':
         return json(200, { deal: board.deals[0] });
@@ -325,6 +328,24 @@ describe('Продажи', () => {
         lostReason: 'not_a_deal',
       }),
     );
+  });
+
+  it('стереть клиента: сначала — что исчезнет, со второго нажатия — навсегда', async () => {
+    const { calls } = stubServer();
+    renderRoute('/sales');
+    fireEvent.click(await button(/Ремонт ванной/));
+    const dialog = await screen.findByRole('dialog');
+    const erase = () => calls.filter(({ key }) => key.startsWith('DELETE')).map(({ key }) => key);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Стереть данные клиента' }));
+    expect(dialog).toHaveTextContent('Вернуть будет нельзя');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Не стирать' }));
+    expect(within(dialog).queryByRole('button', { name: 'Стереть навсегда' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Стереть данные клиента' }));
+    expect(erase()).toEqual([]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Стереть навсегда' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(erase()).toEqual(['DELETE /deals/dl1/customer']);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Ремонт ванной/ })).toBeNull());
   });
 
   it('своя сделка: оплаченной сразу не заводим', async () => {

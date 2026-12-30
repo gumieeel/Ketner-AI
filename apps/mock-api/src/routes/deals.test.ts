@@ -5,6 +5,7 @@ import express from 'express';
 import { runMigrations } from '../db/migrate.js';
 import { MIGRATIONS } from '../db/migration-list.js';
 import { ScenarioStore } from '../scenarios/store.js';
+import { CustomerErase, ERASED_TITLE } from '../skills/customer-erase.js';
 import { DealStore } from '../skills/deal-store.js';
 import { moved, newDeal, ownerEdited, type Deal } from '../skills/deals.js';
 import { SalesSummary } from '../skills/sales-totals.js';
@@ -52,7 +53,7 @@ async function setup(t: TestContext) {
     );
   }
   const store = new DealStore(sql.runner, () => NOW);
-  const state = { enabled: true, store: true, crm: [] as unknown[] };
+  const state = { enabled: true, store: true, crm: [] as unknown[], erase: true };
   const app = express();
   app.use(express.json());
   app.use((request, _response, next) => {
@@ -89,6 +90,14 @@ async function setup(t: TestContext) {
         link: () => [],
         now: () => NOW,
       }),
+      erase: () =>
+        state.erase
+          ? new CustomerErase({
+              sql: sql.runner,
+              dropConversation: async () => undefined,
+              now: () => NOW,
+            })
+          : null,
       now: () => NOW,
     }),
   );
@@ -302,6 +311,24 @@ test('CRM: маршрут не путается со сделкой, лишни�
   const saved = await h.call('PUT', '/crm', { enabled: true, pipelineId: 1, stages });
   assert.equal(saved.json.enabled, true);
   assert.deepEqual(h.state.crm, [['u-a', { enabled: true, pipelineId: 1, stages }]]);
+});
+
+test('стереть клиента: только свой, после входа; сделка остаётся без имени', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  const mine = deal();
+  await h.store.create(mine);
+  const path = `/${mine.id}/customer`;
+  assert.equal((await h.call('DELETE', path, undefined, null)).status, 401);
+  assert.equal((await h.call('DELETE', path, undefined, 'u-b')).status, 404);
+  assert.equal((await h.store.get('u-a', mine.id))!.customerName, 'Марат');
+  h.state.erase = false;
+  assert.equal((await h.call('DELETE', path)).status, 503);
+  h.state.erase = true;
+  const { status, json } = await h.call('DELETE', path);
+  assert.deepEqual([status, json], [200, { deals: 1, documents: 0, conversations: 0 }]);
+  const after = (await h.call('GET', `/${mine.id}`)).json.deal;
+  assert.deepEqual([after.title, after.customerName, after.stage], [ERASED_TITLE, null, 'lost']);
 });
 
 test('итоги: свои сделки за период, вход и выключатель', async (t) => {

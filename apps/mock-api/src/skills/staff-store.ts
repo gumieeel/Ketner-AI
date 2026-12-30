@@ -16,6 +16,8 @@ import {
 
 type Row = Record<string, unknown>;
 const DAY = 86_400_000;
+/** Как у контакта в закрытой сделке. */
+const KEEP_MONTHS = 12;
 
 const MEMBER = 'id, name, telegram_chat_id, invite_until';
 const TASK = `t.id, t.user_id, t.staff_id, t.text, t.due_at, t.status, t.trouble_at, t.delivered_at,
@@ -175,6 +177,13 @@ export class StaffStore {
       [chatId, this.at()],
     );
     return rows.map((row) => ({ userId: String(row.user_id), name: String(row.name) }));
+  }
+
+  /** Срок хранения: убранные сотрудники с поручениями и закрытые поручения — 12 месяцев. */
+  async purge(): Promise<void> {
+    const over = `< $1::timestamptz - make_interval(months => ${KEEP_MONTHS})`;
+    await this.sql.query(`DELETE FROM staff_members WHERE removed_at ${over}`, [this.at()]);
+    await this.sql.query(`DELETE FROM staff_tasks WHERE finished_at ${over}`, [this.at()]);
   }
 
   // ─── Поручения ──────────────────────────────────────────────────────────────

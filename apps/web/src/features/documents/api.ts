@@ -99,6 +99,7 @@ export const outgoingApi = {
   list: () => callApi<{ documents: OwnerDocument[] }>('/documents'),
   edit: (id: string, patch: DocumentPatch) => callApi<One>(at(id), send('PATCH', patch)),
   remove: (id: string) => callApi<{ ok: true }>(at(id), send('DELETE')),
+  erase: (id: string) => callApi<{ ok: true }>(at(id, '/customer'), send('DELETE')),
   approve: (id: string) => callApi<One>(at(id, '/approve'), send('POST')),
   pdf: (id: string) => downloadFile(at(id, '/pdf'), 'document.pdf'),
   openLink: (id: string) => callApi<One>(at(id, '/link'), send('POST')),

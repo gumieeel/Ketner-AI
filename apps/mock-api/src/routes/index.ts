@@ -161,6 +161,7 @@ import { createScenarioRuntime, startScenarioSweep } from '../scenarios/runtime.
 import { scenariosEnabledFor, scenariosMode } from '../scenarios/switch.js';
 import type { DealDeps } from '../scenarios/crm-deal.js';
 import { crmLink } from '../skills/crm-link.js';
+import { CustomerErase } from '../skills/customer-erase.js';
 import { StaffCommands } from '../skills/staff-commands.js';
 import { StockCommands } from '../skills/stock-commands.js';
 import { SalesSummary } from '../skills/sales-totals.js';
@@ -256,7 +257,7 @@ import {
   type AccountTiers,
 } from '../billing/account-tiers.js';
 import { TierUsage, tierEnforced } from '../billing/tier-usage.js';
-import { getDiscoveryStores } from '../discovery/runtime.js';
+import { getDiscoverySql, getDiscoveryStores } from '../discovery/runtime.js';
 import { allowanceOver, budgetAlertText } from '../billing/build-allowance.js';
 
 /** Зависимости роутеров: подменяются в тестах. */
@@ -1244,6 +1245,12 @@ export function createApiRouter(deps: ApiDeps): Router {
   let events: BusinessEvents | null = null;
   let reviews: Reviews | null = null;
   let learn: ((edit: OwnerEdit) => Promise<void>) | null = null;
+  /** Разговор удалён: чат клиента в канале больше ни к чему не привязан. */
+  const forgetChats = async (conversationId: string) => {
+    await (deps.telegramChatStore ?? defaultTelegramChatStore).forgetConversation(conversationId);
+    await (deps.whatsappChatStore ?? defaultWhatsAppChatStore).forgetConversation(conversationId);
+    await platformStores()?.businessChats?.forgetConversation(conversationId);
+  };
   // Builder (этап 6): помощники и боты для клиентов — после входа, за тем же флагом. Один runtime
   // на оба роутера: кабинет владельца (/solutions) и публичная страница бота (/b).
   const builderRuntime = createBuilderRuntime({
@@ -1328,11 +1335,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     onSolutionDeleted: async (userId, solutionId) => {
       await n8nTemplates?.service.forgetSolution(userId, solutionId);
     },
-    onConversationDeleted: async (conversationId) => {
-      await (deps.telegramChatStore ?? defaultTelegramChatStore).forgetConversation(conversationId);
-      await (deps.whatsappChatStore ?? defaultWhatsAppChatStore).forgetConversation(conversationId);
-      await platformStores()?.businessChats?.forgetConversation(conversationId);
-    },
+    onConversationDeleted: forgetChats,
     // Схема бота: Google Таблица подключена, требует действия или на паузе из-за тарифа.
     googleSheetState: (userId) => {
       const connection = activeGoogleStore.get(userId);
@@ -1926,6 +1929,20 @@ export function createApiRouter(deps: ApiDeps): Router {
     }),
   );
   router.use(createSkillsPlanRouter({ plan: skillsPlan, enabledFor: skillsEnabledFor }));
+  /** «Стереть данные клиента»: разговор удаляется так же, как кнопкой в кабинете агента. */
+  const customerErase = () => {
+    const sql = getDiscoverySql();
+    const builder = platformStores()?.builder;
+    if (!sql || !builder) return null;
+    return new CustomerErase({
+      sql,
+      dropConversation: async (userId, agentId, conversationId) => {
+        if (await builder.deleteConversation(userId, agentId, conversationId)) {
+          await forgetChats(conversationId);
+        }
+      },
+    });
+  };
   router.use(
     createDealsRouter({
       enabledFor: skillsEnabledFor,
@@ -1933,6 +1950,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       solutions: () => platformStores()?.builder ?? null,
       crm: new CrmSetup(dealCrm),
       totals: salesSummary,
+      erase: customerErase,
     }),
   );
   router.use(
@@ -1991,6 +2009,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       store: () => platformStores()?.outgoing ?? null,
       today: async (userId) => dayOf(Date.now(), await zoneOf(userId)),
       url: (path) => `${siteUrl()}${path}`,
+      erase: customerErase,
     }),
   );
   router.use(

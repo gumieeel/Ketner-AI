@@ -5,6 +5,7 @@
  *   GET    /api/documents              — последние 100, без убранных
  *   PATCH  /api/documents/:id          — `{ customer, lines, fields }`; готовый снова становится черновиком
  *   DELETE /api/documents/:id          — убрать черновик
+ *   DELETE /api/documents/:id/customer — стереть данные клиента (skills/customer-erase.ts)
  *   POST   /api/documents/:id/approve  — «Готово»: день, срок, ссылка, этап сделки
  *   POST   /api/documents/:id/link     — новая ссылка; DELETE — отозвать
  *   GET    /api/documents/:id/pdf      — файл; у черновика — без даты и срока
@@ -31,6 +32,7 @@ import {
   filledByCode,
   missingFields,
 } from '../skills/doc-templates.js';
+import type { CustomerErase } from '../skills/customer-erase.js';
 import type { OfferCommands } from '../skills/offer-commands.js';
 import { documentFileName, documentPdf, printedOffer } from '../skills/offer-pdf.js';
 import {
@@ -53,6 +55,7 @@ export interface DocumentsDeps {
   /** Сегодня по часам владельца, `2027-01-13`. */
   today: (userId: string) => Promise<string>;
   url: (path: string) => string;
+  erase?: () => Pick<CustomerErase, 'byDeal' | 'byDocument'> | null;
   now?: () => number;
 }
 
@@ -240,6 +243,19 @@ export function createDocumentsRouter(deps: DocumentsDeps): Router {
     onOne(async (offer, store, _request, response) =>
       send(response, await store.openLink(offer.userId, offer.id)),
     ),
+  );
+  /** Готовый документ без сделки: клиента стираем в нём самом, у сделки — в сделке. */
+  router.delete(
+    `${base}/:id/customer`,
+    onOne(async (offer, _store, _request, response) => {
+      const erase = deps.erase?.();
+      if (!erase) {
+        return sendError(response, 503, 'documents_unavailable', 'Документы сейчас недоступны.');
+      }
+      if (offer.dealId) await erase.byDeal(offer.userId, offer.dealId);
+      else await erase.byDocument(offer.userId, offer.id);
+      response.json({ ok: true });
+    }),
   );
   router.delete(
     `${base}/:id/link`,

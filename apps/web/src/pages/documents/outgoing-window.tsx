@@ -6,6 +6,7 @@ import { Modal, ModalHeader } from '@/components/ui/modal';
 import { outgoingApi, type DocumentPatch, type OwnerDocument } from '@/features/documents/api';
 import { useTranslation } from '@/i18n';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
+import { EraseCustomer } from '@/pages/sales/erase-customer';
 import { Labelled } from '@/pages/money/entry-window';
 import { dayName, money, readAmount } from '@/pages/sales/format';
 
@@ -312,6 +313,13 @@ export function OutgoingWindow({
             </Button>
           ) : null}
         </div>
+        {item.ready ? (
+          <EraseCustomer
+            about="document"
+            erase={() => outgoingApi.erase(item.id)}
+            onErased={onRemoved}
+          />
+        ) : null}
       </form>
     </Modal>
   );
