@@ -357,6 +357,52 @@ test('сроки: за час — сотруднику, в срок — влад
   );
 });
 
+test('подключился в ту же минуту, когда пора напомнить, — одно сообщение; не ушло — не передано', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  const invited = (await h.commands.run('u-a', { do: 'add', name: 'Асель' }, null))!;
+  const [member] = await h.store.members('u-a');
+  await h.say({ staffId: member!.id, text: 'Звонок', due: { date: null, time: '16:00' } });
+  h.sent.length = 0;
+  h.state.now = NOW + 1.1 * HOUR;
+  const toStaff = () => h.sent.filter(({ to }) => to === '100').length;
+
+  h.state.reaches = false;
+  await h.commands.join('100', h.secretOf(invited), null);
+  await h.settle();
+  assert.equal((await h.store.open('u-a'))[0]!.delivered, false);
+  h.state.reaches = true;
+
+  // Обе отправки прочитали поручение, пока оно не передано.
+  const [waiting] = await h.store.ofChat('100');
+  assert.equal(waiting!.delivered, false);
+  assert.deepEqual(
+    (
+      await Promise.all([h.store.takeDelivery(waiting!.id), h.store.takeDelivery(waiting!.id)])
+    ).sort(),
+    [false, true],
+  );
+  await h.store.undelivered(waiting!.id);
+  await Promise.all([h.commands.sweep(), h.commands.sweep()]);
+  assert.equal(toStaff(), 1);
+  assert.equal((await h.store.open('u-a'))[0]!.delivered, true);
+});
+
+test('подключение и обход вместе: поручение приходит один раз', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  const invited = (await h.commands.run('u-a', { do: 'add', name: 'Асель' }, null))!;
+  const [member] = await h.store.members('u-a');
+  await h.say({ staffId: member!.id, text: 'Звонок', due: { date: null, time: '16:00' } });
+  h.sent.length = 0;
+  h.state.now = NOW + 1.1 * HOUR;
+  // Поручения для «сразу после приветствия» прочитаны, а отправка ещё впереди.
+  await h.commands.join('100', h.secretOf(invited), null);
+  await h.commands.sweep();
+  await h.settle();
+  assert.equal(h.sent.filter(({ to }) => to === '100').length, 1);
+});
+
 test('срок хранения: через 12 месяцев нет ни убранного сотрудника, ни закрытых поручений', async (t) => {
   const h = await setup(t);
   if (!h) return;
