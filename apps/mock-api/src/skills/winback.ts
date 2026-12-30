@@ -29,8 +29,6 @@ export interface WinbackSettings {
   /** «Давно не был» — столько дней. */
   days: number;
   pairs: ServicePair[];
-  /** Когда владелец подтвердил согласие клиентов; `null` — выключено. */
-  consentAt: string | null;
 }
 
 /** `back` — давно не был; `more` — после услуги предложить другую. */
@@ -90,7 +88,7 @@ export function pickWinbacks(
   settings: WinbackSettings,
   now: number,
 ): Winback[] {
-  if (!settings.enabled || settings.consentAt === null) return [];
+  if (!settings.enabled) return [];
   const taken = new Set(people.flatMap((item) => (item.blocked ? (item.contactKey ?? []) : [])));
   return people
     .flatMap((person) => winbackOf(person, settings, now) ?? [])
