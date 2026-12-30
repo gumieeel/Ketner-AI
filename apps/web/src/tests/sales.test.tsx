@@ -275,9 +275,13 @@ describe('Продажи', () => {
     await waitFor(() =>
       expect(bodyOf('PATCH /deals/dl1')).toEqual({ version: 3, stage: 'agreed' }),
     );
-    // Итоги перечитываются вслед за доской.
-    const last = () => calls.filter(({ key }) => key !== 'GET /deals/totals').at(-1)?.key;
-    await waitFor(() => expect(last()).toBe('GET /deals'));
+    // Доска перечитана после правки; вслед за ней — итоги и тариф, их порядок не важен.
+    const asked = () => calls.map(({ key }) => key);
+    await waitFor(() =>
+      expect(asked().lastIndexOf('GET /deals')).toBeGreaterThan(
+        asked().lastIndexOf('PATCH /deals/dl1'),
+      ),
+    );
     const before = calls.filter(({ key }) => key.startsWith('PATCH')).length;
     fireEvent.drop(await column('Предложили'), drag('dl1'));
     fireEvent.drop(await column('Не купили'), drag('dl1'));
