@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import test, { type TestContext } from 'node:test';
+import { setTimeout as pause } from 'node:timers/promises';
 import express from 'express';
 import { runMigrations } from '../db/migrate.js';
 import { MIGRATIONS } from '../db/migration-list.js';
@@ -94,6 +95,9 @@ test('документ и PDF по ссылке; служебного в отв�
     own: false,
   });
   await h.get(offer.link!);
+  // Отметка — после ответа клиенту: ждём её, а потом ещё немного — второй быть не должно.
+  for (let left = 200; h.state.seen.length === 0 && left > 0; left -= 1) await pause(10);
+  await pause(50);
   assert.deepEqual(h.state.seen, [offer.id]);
 
   const file = await h.get(`${offer.link}/pdf`);
