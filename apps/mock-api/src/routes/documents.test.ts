@@ -4,6 +4,7 @@ import test, { type TestContext } from 'node:test';
 import express from 'express';
 import { runMigrations } from '../db/migrate.js';
 import { MIGRATIONS } from '../db/migration-list.js';
+import { CustomerErase } from '../skills/customer-erase.js';
 import { DealStore } from '../skills/deal-store.js';
 import { newDeal } from '../skills/deals.js';
 import { OfferCommands } from '../skills/offer-commands.js';
@@ -66,6 +67,12 @@ async function setup(t: TestContext) {
       store: () => store,
       today: async () => TODAY,
       url,
+      erase: () =>
+        new CustomerErase({
+          sql: sql.runner,
+          dropConversation: async () => undefined,
+          now: () => NOW,
+        }),
       now: () => NOW,
     }),
   );
@@ -198,6 +205,39 @@ test('поля шаблона: спрашиваем только незапол�
   const saved = (await h.store.get('u-a', id))!;
   assert.deepEqual(saved.fields, { 'адрес объекта': 'Абая 1' });
   assert.equal((await h.call('u-a', 'POST', `/${id}/approve`)).status, 200);
+});
+
+test('стереть клиента: чужой документ — 404; документ сделки стирает клиента и в ней', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  const deal = newDeal(
+    'u-a',
+    {
+      at: new Date(NOW).toISOString(),
+      agentId: null,
+      conversationId: null,
+      sourceKey: null,
+      source: 'manual',
+      title: 'Окна',
+      name: 'Марат',
+      contact: null,
+    },
+    'talking',
+    'owner',
+  );
+  await h.deals.create(deal);
+  await h.add('offer');
+  await h.add('invoice', { dealId: deal.id });
+  const [first, second] = await h.store.list('u-a');
+  const loose = [first!, second!].find(({ dealId }) => dealId === null)!;
+  const linked = [first!, second!].find(({ dealId }) => dealId !== null)!;
+  assert.equal((await h.call('u-b', 'DELETE', `/${loose.id}/customer`)).status, 404);
+  assert.equal((await h.store.list('u-a')).length, 2);
+  assert.equal((await h.call('u-a', 'DELETE', `/${loose.id}/customer`)).status, 200);
+  assert.equal((await h.deals.get('u-a', deal.id))!.customerName, 'Марат');
+  assert.equal((await h.call('u-a', 'DELETE', `/${linked.id}/customer`)).status, 200);
+  assert.equal((await h.deals.get('u-a', deal.id))!.customerName, null);
+  assert.deepEqual(await h.store.list('u-a'), []);
 });
 
 test('чужое, закрытое и неверное', async (t) => {

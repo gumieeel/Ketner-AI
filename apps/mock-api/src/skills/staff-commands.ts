@@ -37,6 +37,7 @@ export const STAFF_CHAT_BUTTON = 'sf:';
 export const EVENING_HOUR = 19;
 const EVENING_EVERY = 10 * 60_000;
 const DUE_BATCH = 50;
+const PURGE_EVERY_MS = 60 * 60_000;
 const ACCOUNTS = 1_000;
 const LIST = 20;
 const CHOICES = 8;
@@ -77,6 +78,7 @@ export class StaffCommands {
   private readonly now: () => number;
   private readonly pending: Waiting<Pending>;
   private busy = false;
+  private purgedAt = 0;
   private eveningAt = 0;
 
   constructor(private readonly deps: StaffCommandsDeps) {
@@ -491,6 +493,10 @@ export class StaffCommands {
         await this.quietly(() => (late ? this.tellLate(task) : this.remind(task)));
       }
       await this.evening(store);
+      if (this.now() - this.purgedAt >= PURGE_EVERY_MS) {
+        await store.purge();
+        this.purgedAt = this.now();
+      }
     } finally {
       this.busy = false;
     }

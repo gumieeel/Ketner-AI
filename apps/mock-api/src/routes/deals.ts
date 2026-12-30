@@ -10,6 +10,7 @@
  *   PUT   /api/deals/crm          — включить, выключить, этапы
  *   GET   /api/deals/:id          — сделка и её история
  *   PATCH /api/deals/:id          — правка владельца; `version` — та, что он видел
+ *   DELETE /api/deals/:id/customer — стереть данные клиента (skills/customer-erase.ts)
  *
  * Только вошедшему, которому открыты умения (skills/switch.ts). Владелец — в каждом запросе к базе.
  */
@@ -28,6 +29,7 @@ import { sendError } from '../middleware/errors.js';
 import { RateLimiter } from '../middleware/rate-limit.js';
 import { crmUrl } from '../skills/crm-link.js';
 import type { CrmSetup } from '../skills/crm-setup.js';
+import type { CustomerErase } from '../skills/customer-erase.js';
 import type { DealStore } from '../skills/deal-store.js';
 import {
   CUSTOMER_MAX,
@@ -55,6 +57,7 @@ export interface DealsRouterDeps {
   crm?: Pick<CrmSetup, 'view' | 'stages' | 'save'>;
   /** Итоги продаж (skills/sales-totals.ts). */
   totals?: Pick<SalesSummary, 'view'>;
+  erase?: () => Pick<CustomerErase, 'byDeal'> | null;
   now?: () => number;
 }
 
@@ -324,6 +327,19 @@ export function createDealsRouter(deps: DealsRouterDeps): Router {
           ? ['chat_has_deal', 'В этом разговоре уже есть новая сделка. Продолжите в ней.']
           : ['deal_changed', 'Сделку уже изменили. Обновите страницу.'];
       sendError(response, 409, code, message);
+    }),
+  );
+
+  router.delete(
+    `${base}/:id/customer`,
+    on(async (userId, _store, request, response) => {
+      const erase = deps.erase?.();
+      if (!erase) {
+        return sendError(response, 503, 'deals_unavailable', '«Продажи» сейчас недоступны.');
+      }
+      const erased = await erase.byDeal(userId, String(request.params.id));
+      if (!erased) return missing(response);
+      response.json(erased);
     }),
   );
 

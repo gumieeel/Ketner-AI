@@ -137,6 +137,8 @@ export const dealsApi = {
   get: (id: string) =>
     callApi<{ deal: Deal; history: Array<{ stage: DealStage; at: string; ai: boolean }> }>(at(id)),
   change: (id: string, input: DealChange) => callApi<{ deal: Deal }>(at(id), send('PATCH', input)),
+  /** Стереть клиента во всех сделках с этим контактом. */
+  erase: (id: string) => callApi<unknown>(`${at(id)}/customer`, { method: 'DELETE' }),
   totals: (period: TotalPeriod) => callApi<SalesTotals>(`/deals/totals?period=${period}`),
   crm: () => callApi<CrmView>('/deals/crm'),
   crmStages: () => callApi<CrmStages>('/deals/crm/stages'),

@@ -357,6 +357,30 @@ test('сроки: за час — сотруднику, в срок — влад
   );
 });
 
+test('срок хранения: через 12 месяцев нет ни убранного сотрудника, ни закрытых поручений', async (t) => {
+  const h = await setup(t);
+  if (!h) return;
+  const asel = await h.hire('Асель', '100');
+  const oleg = await h.hire('Олег', '200');
+  await h.say({ staffId: asel, text: 'Сделанное' });
+  await h.say({ staffId: asel, text: 'Открытое' });
+  await h.say({ staffId: oleg, text: 'Поручение Олегу' });
+  const done = (await h.store.open('u-a')).find(({ text }) => text === 'Сделанное')!;
+  await h.store.close('u-a', done.id, 'done');
+  await h.store.remove('u-a', oleg);
+  const left = async (days: number) => {
+    h.state.now = NOW + days * 24 * HOUR;
+    await h.commands.sweep();
+    const [row] = await h.sql.runner.query<{ people: string; tasks: string }>(
+      `SELECT (SELECT string_agg(name, ',') FROM staff_members) AS people,
+              (SELECT string_agg(text, ',' ORDER BY text) FROM staff_tasks) AS tasks`,
+    );
+    return [row!.people.split(',').sort(), row!.tasks];
+  };
+  assert.deepEqual(await left(360), [['Асель', 'Олег'], 'Открытое,Поручение Олегу,Сделанное']);
+  assert.deepEqual(await left(370), [['Асель'], 'Открытое']);
+});
+
 test('вечером — один итог: сделано сегодня и просрочено', async (t) => {
   const h = await setup(t);
   if (!h) return;

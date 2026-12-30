@@ -18,6 +18,7 @@ import { useTranslation } from '@/i18n';
 import { formatDateTime } from '@/lib/format-date';
 import { safeHref } from '@/lib/safe-url';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
+import { EraseCustomer } from './erase-customer';
 import { CRM_NAMES, readAmount, selectClass } from './format';
 
 function Labelled({ label, children }: { label: string; children: ReactNode }) {
@@ -279,6 +280,9 @@ export function DealWindow({
         </div>
         {deal ? (
           <p className="text-[13px] leading-5 text-muted">{t('sales.deal.notADealHint')}</p>
+        ) : null}
+        {deal ? (
+          <EraseCustomer about="deal" erase={() => dealsApi.erase(deal.id)} onErased={onSaved} />
         ) : null}
       </form>
     </Modal>

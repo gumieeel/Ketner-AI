@@ -62,7 +62,7 @@ function stubServer(first: TemplateList, closed = false, documents: OwnerDocumen
     if (key === 'DELETE /documents/od1/link') {
       return json(200, { document: { ...documents[0]!, ready: true, link: null } });
     }
-    if (key === 'DELETE /documents/od1') {
+    if (key === 'DELETE /documents/od1' || key === 'DELETE /documents/od1/customer') {
       documents = [];
       return json(200, { ok: true });
     }
@@ -208,6 +208,21 @@ describe('Документы', () => {
     expect(within(dialog).getByLabelText('Название')).toHaveValue('');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Убрать' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByText(/Пока пусто/)).toBeInTheDocument();
+  });
+
+  it('клиента можно стереть только из готового документа: черновик просто убирают', async () => {
+    const calls = stubServer(list(), false, [invoice({ ready: true, day: '2027-01-13' })]);
+    renderRoute('/documents');
+    const items = await screen.findByRole('list', { name: 'Для клиентов' });
+    fireEvent.click(within(items).getByRole('button'));
+    const dialog = await screen.findByRole('dialog', { name: 'Счёт № 2' });
+    expect(within(dialog).queryByRole('button', { name: 'Убрать' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Стереть данные клиента' }));
+    expect(dialog).toHaveTextContent('сначала скачайте');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Стереть навсегда' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls.some(({ key }) => key === 'DELETE /documents/od1/customer')).toBe(true);
     expect(await screen.findByText(/Пока пусто/)).toBeInTheDocument();
   });
 

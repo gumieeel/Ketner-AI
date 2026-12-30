@@ -7,6 +7,7 @@
 import type { SqlRunner } from '../code/postgres-driver.js';
 import type { ActionOutcome } from '../scenarios/store.js';
 import type { CrmKind, CrmMark, CrmSettings } from './crm-stages.js';
+import { ERASED_TITLE } from './customer-erase.js';
 import { DEAL_COLUMNS, toDeal } from './deal-store.js';
 import type { Deal } from './deals.js';
 
@@ -77,7 +78,7 @@ export class CrmStore {
     const rows = await this.sql.query<Row>(
       `SELECT ${DEAL_COLUMNS} FROM deals d
         WHERE d.user_id = $1 AND d.crm IS NULL AND d.created_at >= $2::timestamptz
-          AND d.stage <> 'lost'
+          AND d.stage <> 'lost' AND d.title <> $7
           AND (d.conversation_id IS NULL OR d.read_until IS NOT NULL
             OR d.customer_contact IS NOT NULL OR d.created_at <= $3::timestamptz)
           AND NOT EXISTS (
@@ -89,7 +90,15 @@ export class CrmStore {
                AND r.created_at > $5::timestamptz
                AND (r.conversation_id = d.conversation_id OR r.event_key = d.source_key))
         ORDER BY d.created_at LIMIT $6`,
-      [userId, since, this.at(-READ_WAIT_MS), this.at(-pauseMs), this.at(-SCENARIO_WAIT_MS), limit],
+      [
+        userId,
+        since,
+        this.at(-READ_WAIT_MS),
+        this.at(-pauseMs),
+        this.at(-SCENARIO_WAIT_MS),
+        limit,
+        ERASED_TITLE,
+      ],
     );
     return rows.map(toDeal);
   }
