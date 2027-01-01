@@ -11,6 +11,7 @@ import {
 import { discoverySystemPrompt, planSystemPrompt } from '../discovery/prompts.js';
 import { opportunityOutputSchema } from '../discovery/schemas.js';
 import { discoveryTemplate } from '../discovery/templates.js';
+import { isOwnService } from '../discovery/own-services.js';
 import { setRolloutForTests } from '../services/rollout.js';
 import {
   galleryTemplates,
@@ -49,7 +50,8 @@ test('тип хранения шаблона соответствует его �
 
 test('рецепты анализа, создающие решения, есть в реестре шаблонов', () => {
   // weekly_content пока не реализован (available: false в analysis-map.ts) — шаблона нет.
-  for (const recipe of RECIPE_IDS.filter((id) => id !== 'weekly_content')) {
+  // Разделы Ketner (own-services.ts) ничего не создают: их открывают.
+  for (const recipe of RECIPE_IDS.filter((id) => id !== 'weekly_content' && !isOwnService(id))) {
     assert.ok(isTemplateId(recipe), recipe);
   }
 });

@@ -37,6 +37,7 @@ import {
   type ModelRegistry,
 } from '../ai/model-registry.js';
 import { callCost, toCreditRange, CONFIRM_ABOVE_CREDITS } from '../discovery/model-policy.js';
+import { OWN_SERVICES, isOwnService } from '../discovery/own-services.js';
 import { runStructuredTask, type TaskCaller } from '../discovery/run-task.js';
 import { realModelName } from '../discovery/service.js';
 import type { DiscoveryStore } from '../discovery/store.js';
@@ -560,6 +561,20 @@ export class BuilderService {
           language,
           'Ketner пока не умеет этого, поэтому решение здесь не создаётся.',
           'Ketner cannot do this yet, so no solution is created here.',
+        ),
+      };
+    }
+    // Раздел Ketner (CRM, деньги, документы…) уже готов: его открывают, а не создают.
+    if (isOwnService(opportunity.recipe)) {
+      const { name, path } = OWN_SERVICES[opportunity.recipe];
+      return {
+        ok: false,
+        status: 409,
+        code: 'own_section',
+        message: text(
+          language,
+          `Это раздел Ketner «${name.ru}»: создавать ничего не нужно, откройте ${path}.`,
+          `This is the Ketner “${name.en}” section: there is nothing to create, open ${path}.`,
         ),
       };
     }

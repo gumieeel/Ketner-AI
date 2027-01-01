@@ -11,6 +11,7 @@
 import type { Language } from '../types.js';
 import type { RecipeId } from './analysis-map.js';
 import type { CapabilityId } from './capabilities.js';
+import { OWN_SERVICE_IDS, OWN_SERVICES, type OwnServiceId } from './own-services.js';
 
 type Texts = { ru: string; en: string };
 
@@ -27,7 +28,13 @@ const HOURS: Texts = {
   en: 'Address, opening hours and terms',
 };
 
+/** Разделы Ketner: что нужно от владельца, — рядом с описанием раздела. */
+const OWN = Object.fromEntries(
+  OWN_SERVICE_IDS.map((id) => [id, [...OWN_SERVICES[id].needs]]),
+) as Record<OwnServiceId, Texts[]>;
+
 const BY_RECIPE: Record<RecipeId, Texts[]> = {
+  ...OWN,
   customer_bot: [FAQ, PRICES, HOURS],
   personal_assistant: [
     {
@@ -47,6 +54,7 @@ const BY_RECIPE: Record<RecipeId, Texts[]> = {
 };
 
 const BY_CAPABILITY: Partial<Record<CapabilityId, Texts[]>> = {
+  ...OWN,
   customer_bot_page: [FAQ, PRICES, HOURS],
   personal_assistant: BY_RECIPE.personal_assistant,
   auto_posting: [

@@ -15,6 +15,8 @@ import { MemoryCounterStore } from '../billing/cost-counters.js';
 import { setProductSwitchForTests } from '../product-switches.js';
 import { analysisV2Enabled, setAnalysisV2ForTests } from './pilot.js';
 import type { TierId } from '../services/tiers.js';
+import { PricingService } from '../pricing/service.js';
+import { MemoryPricingStore } from '../pricing/store.js';
 
 /** Политика этапов, как у сервиса: анализ v2 (B7) — поиск возможностей на Sonnet. */
 const V2 = {
@@ -183,6 +185,8 @@ function setup(
     /** Уже потрачено на анализы по тарифу в этом месяце, $ (месячный предохранитель). */
     analysesSpent?: Record<string, number>;
     discoveryModel?: PolicyOptions['discoveryModel'];
+    /** Разделы Ketner открыты всем. */
+    ownServices?: boolean;
   } = {},
 ) {
   const store = new MemoryDiscoveryStore();
@@ -212,6 +216,7 @@ function setup(
     budgetTimeZone: 'UTC',
     ...(options.now ? { now: options.now } : {}),
     ...(options.discoveryModel ? { discoveryModel: options.discoveryModel } : {}),
+    ...(options.ownServices ? { ownServicesOpen: () => true } : {}),
   });
   return { store, budget, service, requests: fake.requests, allowance };
 }
@@ -1407,6 +1412,58 @@ test('анализ v2: ценная автоматизация, которой K
   assert.ok(crm, 'возможность «скоро» осталась в отчёте');
   assert.equal(crm.feasibilityStatus, 'not_supported');
   assert.equal(crm.recipe, null, 'без рецепта — без кнопки запуска');
+});
+
+test('раздел Ketner от модели: рецепт остаётся, сметы нет, план — только когда раздел открыт', async () => {
+  const own = JSON.parse(DISCOVERY) as { opportunities: Array<Record<string, unknown>> };
+  own.opportunities.push({
+    title: 'Своя клиентская база',
+    area: 'sales',
+    recipe: 'own_crm',
+    problem: 'Клиенты записаны в тетради',
+    solution: 'Клиенты, сделки и долги в одном месте',
+    requires: ['text_generation'],
+    dataNeeded: [],
+    effort: 'low',
+    valueRank: 1,
+    impact: { taskId: null, automationShare: 'medium', benefit: 'Никто не потерян' },
+  });
+  const script = { context: CONTEXT_NO_QUESTIONS, discovery: JSON.stringify(own) };
+  for (const open of [false, true]) {
+    const { service, requests } = setup({ script, ownServices: open });
+    const caller = account('pilot-owner', { plan: 'free' });
+    const created = await create(service, caller, { text: LONG });
+    if (!created.ok) return assert.fail('не создан');
+    await service.whenIdle();
+    const view = await service.get(caller.userId, created.analysis.id);
+    const crm = view?.opportunities.find((item) => item.title === 'Своя клиентская база');
+    assert.equal(crm?.recipe, 'own_crm');
+    assert.deepEqual(crm?.requires, ['text_generation', 'own_crm']);
+    assert.equal(crm?.feasibilityStatus, 'ready', 'в базе раздел записан готовым');
+    assert.match(crm?.dataNeeded[0] ?? '', /Список клиентов/);
+
+    const pricing = new PricingService({ store: new MemoryPricingStore() });
+    const rows = await pricing.estimatesFor(view!.analysis, view!.opportunities);
+    assert.ok(rows && rows.length > 0);
+    assert.ok(!rows.some((row) => row.opportunityIds.includes(crm!.id)), 'сметы у раздела нет');
+    assert.deepEqual(await pricing.estimatesFor(view!.analysis, [crm!]), []);
+
+    const plan = await service.createPlan({
+      caller,
+      analysisId: created.analysis.id,
+      opportunityId: crm!.id,
+    });
+    assert.equal(plan.ok, open);
+    if (!plan.ok) {
+      assert.equal(plan.code, 'opportunity_not_supported');
+      continue;
+    }
+    await service.whenIdle();
+    assert.match(
+      requests.at(-1)!.messages[0].content,
+      /"readySection":\{"name":"Клиенты и продажи"/,
+    );
+  }
 });
 
 test('проверки сервера после поиска: каналы клиента, которых нет, и личный помощник при закрытом чате', async () => {

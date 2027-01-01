@@ -106,6 +106,7 @@ import type {
   SiteSource,
   StageRun,
 } from './types.js';
+import { OWN_SERVICES, isOwnService, withOwnAccess, withOwnService } from './own-services.js';
 import { customerBotOffer, unsupportedMessagingChannels } from './customer-bot-offer.js';
 import { withLeadTemplates } from './lead-templates.js';
 import { launchNeeds, simplerOption } from './honesty.js';
@@ -129,6 +130,8 @@ export interface DiscoveryServiceDeps {
    */
   allowance?: BuildAllowance;
   userCapabilities: (caller: DiscoveryCaller) => UserCapabilities;
+  /** Открыты ли аккаунту разделы Ketner (skills/switch.ts). Нет — план по ним не составляется. */
+  ownServicesOpen?: (caller: DiscoveryCaller) => boolean;
   freeDailyUsd: number;
   budgetTimeZone: string;
   registry?: ModelRegistry;
@@ -1138,9 +1141,11 @@ export class DiscoveryService {
         ),
       };
     }
-    const opportunity = (await this.deps.store.opportunities(caller.userId, analysisId)).find(
+    const stored = (await this.deps.store.opportunities(caller.userId, analysisId)).find(
       (item) => item.id === opportunityId,
     );
+    const opportunity =
+      stored && withOwnAccess(stored, this.deps.ownServicesOpen?.(caller) ?? false, language);
     if (!opportunity) {
       return {
         ok: false,
@@ -1558,6 +1563,12 @@ export class DiscoveryService {
           opportunity.recipe && galleryTemplates().some((item) => item.id === opportunity.recipe)
             ? opportunity.recipe
             : null,
+        readySection: isOwnService(opportunity.recipe)
+          ? {
+              name: OWN_SERVICES[opportunity.recipe].name[language],
+              does: OWN_SERVICES[opportunity.recipe].forPrompt[language],
+            }
+          : undefined,
       }),
       schema: planOutputSchema,
       templateOutput: planTemplate(language),
@@ -1940,7 +1951,9 @@ export class DiscoveryService {
       );
     // Агент для клиентов с «заявка → таблица / менеджер» — готовая автоматизация (lead-templates.ts).
     const guarded = output.opportunities.map((item) =>
-      withLeadTemplates(this.guardOpportunity(item, user, analysis.language)),
+      withLeadTemplates(
+        this.guardOpportunity(withOwnService(item, analysis), user, analysis.language),
+      ),
     );
     const serverBot =
       channels.length > 0 && !offersBot(guarded)
@@ -2092,7 +2105,7 @@ export function inferSolutionType(
   recipe: string | null,
   requires: readonly string[],
 ): SolutionType {
-  if (recipe === 'study_assistant') return 'tool';
+  if (recipe === 'study_assistant' || isOwnService(recipe)) return 'tool';
   if (recipe) return 'assistant';
   if (
     requires.includes('scheduled_runs') ||

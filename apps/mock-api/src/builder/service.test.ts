@@ -143,6 +143,7 @@ async function setup(
   await discovery.setOpportunities('alice', 'an-1', [
     opportunity('o-ok', 'alice', 'ready'),
     opportunity('o-no', 'alice', 'not_supported'),
+    { ...opportunity('o-own', 'alice', 'ready'), recipe: 'own_documents' },
     { ...opportunity('o-bot', 'alice', 'ready'), recipe: 'customer_bot' },
     { ...opportunity('o-bot-2', 'alice', 'ready'), recipe: 'customer_bot' },
     {
@@ -205,6 +206,17 @@ test('черновик из возможности: цена и согласие
   });
   assert.equal(refused.ok, false);
   if (!refused.ok) assert.equal(refused.code, 'opportunity_not_supported');
+  // Раздел Ketner уже готов: помощника из него не создаём, говорим, куда идти.
+  const section = await service.createFromOpportunity(alice, {
+    analysisId: 'an-1',
+    opportunityId: 'o-own',
+    confirm: true,
+  });
+  assert.equal(section.ok, false);
+  if (!section.ok) {
+    assert.equal(section.code, 'own_section');
+    assert.match(section.message, /«Документы».*\/documents/);
+  }
 
   const quote = service.draftQuote('ru');
   assert.equal(quote.model, 'MiMo-V2.6 Pro');

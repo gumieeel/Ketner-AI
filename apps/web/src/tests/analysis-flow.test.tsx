@@ -239,6 +239,7 @@ function installDiscoveryApi(options: {
   createError?: { status: number; code: string; message: string; details?: unknown };
   plans?: PlansSummary | null;
   suggested?: unknown[];
+  paidTier?: boolean;
 }) {
   const calls: Call[] = [];
   const state: { view: AnalysisView | null; plan: PlanView | null } = {
@@ -299,6 +300,7 @@ function installDiscoveryApi(options: {
     if (path === `/${view.id}` && method === 'GET') {
       return json(200, {
         analysis: view,
+        paidTier: options.paidTier ?? false,
         rerun: options.rerun ?? null,
         retry: options.retry ?? null,
         plans: options.plans
@@ -1011,6 +1013,104 @@ describe('анализ задачи: начало, вопросы, резуль�
     renderRoute('/analyses/a1');
     await screen.findByRole('button', { name: 'Сохранить анализ' });
     expect(screen.queryByRole('region', { name: 'Что можно поручить ИИ сразу' })).toBeNull();
+  });
+
+  it('разделы Ketner: причина, цена «от $10», кнопка раздела; закрыты — «Скоро» без кнопки; на тарифе — «уже входит»', async () => {
+    const [draftsCard] = READY_PATCH.opportunities ?? [];
+    const report = (launch: 'now' | 'soon', guest = false) =>
+      analysis({
+        ...READY_PATCH,
+        guest,
+        opportunities: [
+          {
+            ...draftsCard!,
+            id: 'own-docs',
+            title: 'КП и договор за минуту',
+            area: 'documents',
+            recipe: 'own_documents',
+            section: { name: 'Документы', path: '/documents' },
+            requires: ['own_documents'],
+            launch,
+            group: 'main',
+            valueRank: 1,
+            feasibilityStatus: launch === 'now' ? 'ready' : 'not_supported',
+            feasibility: {
+              status: launch === 'now' ? 'ready' : 'not_supported',
+              available: [],
+              blockers:
+                launch === 'now'
+                  ? []
+                  : [
+                      {
+                        capability: 'own_documents',
+                        label: 'Раздел Ketner «Документы»',
+                        hint: 'Раздел готов и скоро откроется всем.',
+                        status: 'not_supported',
+                      },
+                    ],
+            },
+          },
+        ],
+        ownServices: [
+          {
+            id: 'own_crm',
+            path: '/customers',
+            name: 'Клиенты и продажи',
+            does: 'Загрузите клиентов из Excel.',
+            reason: 'Записи у вас на бумаге.',
+            launch,
+          },
+        ],
+      });
+
+    installDiscoveryApi({ view: report('now') });
+    const open = renderRoute('/analyses/a1');
+    const block = await screen.findByRole('region', { name: 'Что можно вести прямо в Ketner' });
+    expect(block).toHaveTextContent('Все разделы входят в любой тариф, от $10 в месяц.');
+    expect(block).toHaveTextContent('можно начать без тарифа');
+    expect(within(block).getByRole('link', { name: 'Тарифы' })).toHaveAttribute('href', '/pricing');
+    const crm = within(block).getByRole('listitem', { name: 'Клиенты и продажи' });
+    expect(crm).toHaveTextContent('Записи у вас на бумаге.');
+    expect(
+      within(crm).getByRole('link', { name: 'Открыть раздел «Клиенты и продажи»' }),
+    ).toHaveAttribute('href', '/customers');
+    // Возможность от модели про раздел: та же кнопка и цена, помощника не создаём.
+    const docs = screen.getByRole('heading', { name: 'КП и договор за минуту' }).closest('li')!;
+    expect(within(docs).getByRole('link', { name: 'Открыть раздел «Документы»' })).toHaveAttribute(
+      'href',
+      '/documents',
+    );
+    expect(docs).toHaveTextContent('Раздел «Документы». Входит в любой тариф, от $10 в месяц.');
+    expect(within(docs).getByText('Раздел Ketner')).toBeVisible();
+    expect(within(docs).queryByText('Можно сделать самим в Ketner')).toBeNull();
+    expect(within(docs).queryByRole('link', { name: /приступить/i })).toBeNull();
+    open.unmount();
+
+    // Гость: вход и тот же раздел.
+    installDiscoveryApi({ view: report('now', true) });
+    const guest = renderRoute('/analyses/a1');
+    expect(
+      await screen.findByRole('link', { name: 'Войти и открыть раздел «Клиенты и продажи»' }),
+    ).toHaveAttribute('href', '/login?redirect=%2Fcustomers');
+    guest.unmount();
+
+    installDiscoveryApi({ view: report('soon') });
+    const closed = renderRoute('/analyses/a1');
+    const soon = await screen.findByRole('region', { name: 'Что можно вести прямо в Ketner' });
+    expect(soon).toHaveTextContent('скоро откроются');
+    expect(within(soon).getByText('Скоро')).toBeVisible();
+    expect(within(soon).queryByRole('link', { name: /Открыть/ })).toBeNull();
+    const later = screen.getByRole('heading', { name: 'КП и договор за минуту' }).closest('li')!;
+    expect(later).toHaveTextContent('Готов и скоро откроется.');
+    expect(later).not.toHaveTextContent('Ketner пока не умеет');
+    expect(within(later).queryByText('Рекомендуем начать')).toBeNull();
+    closed.unmount();
+
+    installDiscoveryApi({ view: report('now'), paidTier: true });
+    renderRoute('/analyses/a1');
+    const paid = await screen.findByRole('region', { name: 'Что можно вести прямо в Ketner' });
+    expect(paid).toHaveTextContent('Все разделы уже входят в ваш тариф.');
+    expect(paid).not.toHaveTextContent('$10');
   });
 
   it('«Сохранить анализ»: в аккаунте — переключатель, гостю — вход', async () => {

@@ -4956,4 +4956,23 @@ export const en: Record<TranslationKey, string> = {
   'customers.import.same': 'Already there',
   'customers.import.empty': 'Rows without a name or contact',
   'customers.import.over': 'Did not fit',
+  'analysis.type.section': 'Ketner section',
+  'analysis.own.title': 'What you can run right in Ketner',
+  'analysis.own.lead':
+    'You need no separate software for this. Every section is included in any plan, from {price} a month.',
+  'analysis.own.leadIncluded':
+    'You need no separate software for this. Every section is already included in your plan.',
+  'analysis.own.leadSoon':
+    'These sections are built and open soon. They will be included in any plan, from {price} a month.',
+  'analysis.own.tryFree': 'You can start customers, deals and money tracking without a plan.',
+  'analysis.own.pricing': 'Plans',
+  'analysis.own.open': 'Open section',
+  'analysis.own.loginToOpen': 'Sign in to open section',
+  'analysis.own.section': 'The {name} section.',
+  'analysis.own.notePrice': 'Included in any plan, from {price} a month.',
+  'analysis.own.noteIncluded': 'Already included in your plan.',
+  'analysis.own.noteSoon':
+    'Built and opening soon. It will be included in any plan, from {price} a month.',
+  'analysis.own.openNamed': 'Open section {name}',
+  'analysis.own.loginToOpenNamed': 'Sign in to open section {name}',
 };
