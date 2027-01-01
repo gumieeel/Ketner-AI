@@ -13,7 +13,7 @@ import { sendError } from '../middleware/errors.js';
 import type { CommandReply } from '../owner-commands/run.js';
 import type { CounterStore } from '../billing/cost-counters.js';
 import { SCENARIOS_PILOT_ACCOUNTS } from '../scenarios/switch.js';
-import type { TierId } from '../services/tiers.js';
+import { SUBSCRIPTION_TRIAL_DAYS, type TierId } from '../services/tiers.js';
 import type { DealStore } from './deal-store.js';
 import type { LedgerStore } from './ledger-store.js';
 
@@ -22,6 +22,11 @@ export const FREE_LEDGER_MONTH = 50;
 
 export const PLAN_NEEDED =
   'Это входит в любой тариф: документы, «Кому написать сегодня», сообщения клиентам, остатки и поручения. Без тарифа работают сделки и учёт денег.';
+/** С пробным периодом впереди — сразу о нём: попробовать можно без оплаты. */
+export const planNeeded = (trialAvailable: boolean): string =>
+  trialAvailable
+    ? `${PLAN_NEEDED} Первые ${SUBSCRIPTION_TRIAL_DAYS} дней — бесплатно, карта не нужна.`
+    : PLAN_NEEDED;
 export const DEALS_FULL = `Без тарифа — до ${FREE_OPEN_DEALS} открытых сделок, и они уже заняты. Закройте ненужные или выберите тариф: там предела нет.`;
 export const ledgerFull = (left: number) =>
   `Без тарифа — ${FREE_LEDGER_MONTH} записей учёта в месяц. ${
@@ -34,6 +39,8 @@ export interface SkillsPlanDeps {
   ledger: () => Pick<LedgerStore, 'addedThisMonth'> | null;
   claims: () => Pick<CounterStore, 'claim' | 'release'> | null;
   tellOwner: (userId: string, subject: string, text: string) => Promise<boolean>;
+  /** Можно ли ещё начать пробный период (billing/trials.ts). */
+  trialAvailable?: (userId: string) => boolean;
   pilot?: readonly string[];
   now?: () => number;
 }
@@ -46,6 +53,10 @@ export class SkillsPlan {
     !tierEnforced() ||
     (this.deps.pilot ?? SCENARIOS_PILOT_ACCOUNTS).includes(userId) ||
     this.deps.tierOf(userId) !== null;
+
+  /** Почему не вышло без тарифа — и что можно попробовать бесплатно. */
+  readonly needed = (userId: string): string =>
+    planNeeded(this.deps.trialAvailable?.(userId) ?? false);
 
   /** Сколько ещё сделок можно открыть. */
   readonly dealRoom = async (userId: string): Promise<number> => {
@@ -144,7 +155,7 @@ export function createSkillsPlanRouter(deps: {
       next();
       return;
     }
-    refuse(response, 'tier_required', PLAN_NEEDED);
+    refuse(response, 'tier_required', plan.needed(userId));
   });
 
   const room =

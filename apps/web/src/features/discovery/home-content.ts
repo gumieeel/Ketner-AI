@@ -1,4 +1,7 @@
 import { STARTING_PRICE } from '@/features/billing/tiers';
+import planFacts from '@/features/billing/plan-facts.json';
+
+const TRIAL_DAYS = planFacts.tiers.trialDays;
 import type { Language } from '@/features/preferences/preferences-store';
 
 /**
@@ -111,8 +114,8 @@ export const HOME_FAQ: readonly HomeQuestion[] = [
     id: 'price',
     q: { ru: 'Сколько это стоит?', en: 'How much does it cost?' },
     a: {
-      ru: `Анализ бизнеса, создание и проверка помощников и ботов — бесплатно: один анализ в день без регистрации, создание — в пределах бесплатного лимита. Платите только за работающие решения: тариф на аккаунт от ${STARTING_PRICE} в месяц.`,
-      en: `Business analysis, building and testing assistants and bots are free: one analysis a day without signing up, building within the free allowance. You pay only for solutions that run: a plan per account from ${STARTING_PRICE} a month.`,
+      ru: `Анализ бизнеса, создание и проверка помощников и ботов — бесплатно: один анализ в день без регистрации, создание — в пределах бесплатного лимита. Платите только за работающие решения: первые ${TRIAL_DAYS} дней тарифа бесплатно и без карты, дальше от ${STARTING_PRICE} в месяц на аккаунт.`,
+      en: `Business analysis, building and testing assistants and bots are free: one analysis a day without signing up, building within the free allowance. You pay only for solutions that run: the first ${TRIAL_DAYS} days of a plan are free with no card, then from ${STARTING_PRICE} a month per account.`,
     },
   },
   {

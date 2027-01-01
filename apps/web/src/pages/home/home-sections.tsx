@@ -6,6 +6,7 @@ import { HOME_FAQ, HOW_IT_WORKS, IMPLEMENTATION } from '@/features/discovery/hom
 import { INDUSTRIES } from '@/features/discovery/industries';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { STARTING_PRICE } from '@/features/billing/tiers';
+import { TRIAL_DAYS } from '@/features/billing/trial';
 import { DemoAgentsSection } from './demo-agents-section';
 
 /**
@@ -92,7 +93,7 @@ export function HomeSections() {
       <HomeSection id="pricing" titleKey="discoveryHome.pricingTitle">
         <p className="t-headline">{t('discoveryHome.pricingFigure', { price: STARTING_PRICE })}</p>
         <p className="mt-4 max-w-[38rem] text-[17px] leading-7 text-muted">
-          {t('discoveryHome.pricingLead')}
+          {t('discoveryHome.pricingLead', { days: TRIAL_DAYS })}
         </p>
         <Link
           to="/pricing"

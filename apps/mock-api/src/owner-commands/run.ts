@@ -4,7 +4,7 @@
  * и запомнить — после нажатия кнопки. Сделки и деньги — skills/*-commands.ts. Всё — по аккаунту, привязанному к чату.
  */
 
-import { PLAN_NEEDED, planReply } from '../skills/plan.js';
+import { planNeeded, planReply } from '../skills/plan.js';
 import { randomUUID } from 'node:crypto';
 import type { AIGateway } from '../ai/gateway.js';
 import { isOgg, type Speech } from '../ai/speech.js';
@@ -154,6 +154,8 @@ export interface OwnerCommandsDeps {
   speech?: Speech;
   /** На тарифе ли аккаунт (skills/plan.ts); нет — открыто всё. */
   fullPlan?: (userId: string) => boolean;
+  /** Пробный период ещё можно начать (billing/trials.ts). */
+  trialAvailable?: (userId: string) => boolean;
   siteUrl: () => string;
   now?: () => number;
 }
@@ -411,7 +413,8 @@ export class OwnerCommands {
     for (const code of [...found.failed, ...(found.ok ? [] : [found.code])]) {
       console.warn(`[commands] поручение не разобрано (${code})`);
     }
-    if (found.ok && PLAN_COMMANDS.includes(found.by) && !this.full(userId)) return this.needsPlan();
+    if (found.ok && PLAN_COMMANDS.includes(found.by) && !this.full(userId))
+      return this.needsPlan(userId);
     return found.ok
       ? { found, saved, agents }
       : this.menu('Не получилось разобрать. Напишите ещё раз или выберите:');
@@ -507,7 +510,7 @@ export class OwnerCommands {
     userId: string,
     file: { content: Buffer; fileId: string },
   ): Promise<CommandReply | null> {
-    if (!this.full(userId)) return this.needsPlan();
+    if (!this.full(userId)) return this.needsPlan(userId);
     const today = this.today(userId, await this.agents(userId));
     return (await this.deps.papers?.().file(userId, file, today)) ?? null;
   }
@@ -517,7 +520,7 @@ export class OwnerCommands {
     const [, action, value = '', ...rest] = data.split(':');
     const remind = action === 'u' && value === 'r';
     if ((remind || PLAN_BUTTONS.includes(action ?? '')) && !this.full(userId)) {
-      return this.needsPlan();
+      return this.needsPlan(userId);
     }
     // У «Продаж» свой выключатель: сценарии могут быть закрыты.
     if (action === 'd') return (await this.deps.deals?.().button(userId, [value, ...rest])) ?? null;
@@ -626,8 +629,8 @@ export class OwnerCommands {
     return this.deps.fullPlan?.(userId) ?? true;
   }
 
-  private needsPlan(): CommandReply {
-    return planReply(PLAN_NEEDED, this.url('/pricing'));
+  private needsPlan(userId: string): CommandReply {
+    return planReply(planNeeded(this.deps.trialAvailable?.(userId) ?? false), this.url('/pricing'));
   }
 
   /** `userId` — добавить примеры об умениях, если они открыты. */

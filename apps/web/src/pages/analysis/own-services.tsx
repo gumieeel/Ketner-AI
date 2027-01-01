@@ -1,7 +1,9 @@
 import { Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { buttonClasses } from '@/components/ui/button-classes';
+import { TrialStart } from '@/components/billing-trial';
 import { STARTING_PRICE } from '@/features/billing/tiers';
+import { TRIAL_DAYS, trialOnOffer, useTrial } from '@/features/billing/trial';
 import type { AnalysisView, LaunchStatus } from '@/features/discovery/api';
 import { useTranslation } from '@/i18n';
 
@@ -47,6 +49,7 @@ export function SectionNote({
   paidTier: boolean;
 }) {
   const { t } = useTranslation();
+  const trial = trialOnOffer(useTrial());
   return (
     <p data-testid="section-note" className="mt-3 text-[15px] leading-6 text-muted">
       <span className="font-medium text-text">{t('analysis.own.section', { name })}</span>{' '}
@@ -54,7 +57,10 @@ export function SectionNote({
         ? t('analysis.own.noteSoon', { price: STARTING_PRICE })
         : paidTier
           ? t('analysis.own.noteIncluded')
-          : t('analysis.own.notePrice', { price: STARTING_PRICE })}
+          : t(trial ? 'analysis.own.noteTrial' : 'analysis.own.notePrice', {
+              price: STARTING_PRICE,
+              days: TRIAL_DAYS,
+            })}
     </p>
   );
 }
@@ -65,10 +71,21 @@ export function SectionNote({
  */
 export function OwnServices({ analysis, paidTier }: { analysis: AnalysisView; paidTier: boolean }) {
   const { t } = useTranslation();
+  const reply = useTrial();
   const items = analysis.ownServices ?? [];
   if (items.length === 0) return null;
   const open = items.every((item) => item.launch === 'now');
-  const tryFree = open && !paidTier && items.some((item) => FREE_TO_TRY.includes(item.id));
+  const trial = open && !paidTier && trialOnOffer(reply);
+  const active = open && !paidTier && reply?.trial.state === 'active';
+  const tryFree =
+    open && !paidTier && !trial && !active && items.some((item) => FREE_TO_TRY.includes(item.id));
+  const lead = !open
+    ? 'analysis.own.leadSoon'
+    : trial
+      ? 'analysis.own.leadTrial'
+      : active
+        ? 'analysis.own.leadActive'
+        : 'analysis.own.lead';
   return (
     <section aria-labelledby="own-services-title" data-testid="own-services">
       <h2 id="own-services-title" className="t-section">
@@ -79,7 +96,7 @@ export function OwnServices({ analysis, paidTier }: { analysis: AnalysisView; pa
           t('analysis.own.leadIncluded')
         ) : (
           <>
-            {t(open ? 'analysis.own.lead' : 'analysis.own.leadSoon', { price: STARTING_PRICE })}{' '}
+            {t(lead, { price: STARTING_PRICE, days: TRIAL_DAYS })}{' '}
             {tryFree ? `${t('analysis.own.tryFree')} ` : null}
             <Link to="/pricing" className="text-accent underline underline-offset-4">
               {t('analysis.own.pricing')}
@@ -87,6 +104,11 @@ export function OwnServices({ analysis, paidTier }: { analysis: AnalysisView; pa
           </>
         )}
       </p>
+      {trial ? (
+        <div className="mt-4 flex">
+          <TrialStart from={`/analyses/${analysis.id}`} />
+        </div>
+      ) : null}
       <ul className="ruled mt-3">
         {items.map((item) => (
           <li

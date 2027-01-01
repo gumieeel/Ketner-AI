@@ -29,7 +29,7 @@ export interface PaymentSubscriptionView {
 
 export interface PaymentSubscriptionState {
   tier: TierId | null;
-  source: 'admin' | 'subscription' | null;
+  source: 'admin' | 'subscription' | 'trial' | null;
   subscriptions: PaymentSubscriptionView[];
   payments: PaymentsConfig;
 }

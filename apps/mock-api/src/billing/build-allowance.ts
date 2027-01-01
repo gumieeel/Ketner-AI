@@ -12,6 +12,7 @@
 import {
   NO_TIER_BUILD_ALLOWANCE,
   TIER_ANALYSIS_BUDGET_SHARE,
+  TRIAL_ANALYSIS_BUDGET_USD,
   tierById,
   type TierId,
 } from '../services/tiers.js';
@@ -55,6 +56,11 @@ export interface BuildAllowanceDeps {
   counters: () => CounterStore;
   /** Тариф аккаунта (P3); до P3 — у всех «без тарифа». */
   tierOf?: (userId: string) => TierId | null;
+  /**
+   * Тариф — пробный период (billing/trials.ts): модели платит сервис, поэтому создание и проверка — в
+   * пределах бесплатного лимита, а анализы — до `TRIAL_ANALYSIS_BUDGET_USD`.
+   */
+  onTrial?: (userId: string) => boolean;
   now?: () => Date;
   log?: (message: string, error: unknown) => void;
   /**
@@ -95,7 +101,7 @@ export class BuildAllowance {
 
   /** Счётчики аккаунта с лимитами на текущий момент. */
   private limits(userId: string, at: Date): Array<CounterLimit & { scope: AllowanceScope }> {
-    const tier = this.deps.tierOf?.(userId) ?? null;
+    const tier = this.onServiceMoney(userId) ? null : this.tierOf(userId);
     const month = {
       scope: 'month' as const,
       key: `acct:${userId}:${monthOf(at)}`,
@@ -115,6 +121,11 @@ export class BuildAllowance {
     ];
   }
 
+  /** Создание и проверку платит сервис: тарифа нет или идёт пробный период. */
+  onServiceMoney(userId: string): boolean {
+    return this.tierOf(userId) === null || (this.deps.onTrial?.(userId) ?? false);
+  }
+
   /** Тариф аккаунта (P3): без тарифа — null. */
   tierOf(userId: string): TierId | null {
     return this.deps.tierOf?.(userId) ?? null;
@@ -130,7 +141,9 @@ export class BuildAllowance {
     return {
       scope: 'analyses',
       key: `analyses:${userId}:${monthOf(at)}`,
-      limitUsd: Math.round(tierById(tier).priceUsd * TIER_ANALYSIS_BUDGET_SHARE * 1e6) / 1e6,
+      limitUsd: this.deps.onTrial?.(userId)
+        ? TRIAL_ANALYSIS_BUDGET_USD
+        : Math.round(tierById(tier).priceUsd * TIER_ANALYSIS_BUDGET_SHARE * 1e6) / 1e6,
     };
   }
 

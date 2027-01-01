@@ -13,7 +13,7 @@ import { packListStars } from './margin.js';
 import { draftQuote } from '../builder/service.js';
 import { realModelName } from '../discovery/service.js';
 import { PLATFORM_LIMITS } from './discovery-limits.js';
-import { GRACE_RATE, TIERS, WARN_RATE } from './tiers.js';
+import { GRACE_RATE, SUBSCRIPTION_TRIAL_DAYS, TIERS, TRIAL_TIER, WARN_RATE } from './tiers.js';
 import {
   CREDIT_PACKS,
   CREDIT_PACK_VALID_DAYS,
@@ -200,10 +200,18 @@ test('тарифы на сайте совпадают с services/tiers.ts', (t)
     return;
   }
   const facts = JSON.parse(readFileSync(factsPath, 'utf8')) as {
-    tiers: { graceRate: number; warnRate: number; items: unknown[] };
+    tiers: {
+      graceRate: number;
+      warnRate: number;
+      trialDays: number;
+      trialTier: string;
+      items: unknown[];
+    };
   };
   assert.equal(facts.tiers.graceRate, GRACE_RATE);
   assert.equal(facts.tiers.warnRate, WARN_RATE);
+  assert.equal(facts.tiers.trialDays, SUBSCRIPTION_TRIAL_DAYS);
+  assert.equal(facts.tiers.trialTier, TRIAL_TIER);
   // Внутренний бесплатный лимит в кредитах (buildAllowanceCredits) клиенту не показывается.
   assert.deepEqual(
     facts.tiers.items,

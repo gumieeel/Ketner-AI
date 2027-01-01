@@ -1191,7 +1191,7 @@ export class BuilderService {
    */
   autoCheckOn(ownerId: string, bot: BotSettings | null): boolean {
     if (isCanaryBot(bot, this.deps.canaryBotSlug ?? appConfig.canaryBotSlug)) return false;
-    return autoCheckEnabled(bot, this.allowance.tierOf(ownerId) !== null);
+    return autoCheckEnabled(bot, !this.allowance.onServiceMoney(ownerId));
   }
 
   /** Отпечаток моделей Auto сейчас: бот сверяет его с отпечатком последнего прогона. */
@@ -1264,7 +1264,7 @@ export class BuilderService {
     if (count >= AUTO_CHECKS_PER_DAY) return 'daily_limit';
     // Без тарифа прогон идёт из общего бюджета сервиса: автопрогон не берёт его вторую половину.
     // Владельцу — без ошибки (только строка в лог); ручной «Запустить» — по обычным правилам.
-    if (this.allowance.tierOf(caller.userId) === null) {
+    if (this.allowance.onServiceMoney(caller.userId)) {
       const pool = await this.allowance.serviceStatus();
       if (1 - pool.share < AUTO_CHECK_MIN_SERVICE_POOL_LEFT) return 'service_pool_low';
     }

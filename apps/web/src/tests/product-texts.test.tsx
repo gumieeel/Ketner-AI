@@ -116,7 +116,10 @@ describe('тексты о продукте', () => {
   });
 
   it('«Что нового»: «Проверка агента», «Границы», оценка ответов, вопросы без ответа в сводке', () => {
-    const [check, boundaries, ratings, latest, summary] = RELEASES;
+    const [trial, check, boundaries, ratings, latest, summary] = RELEASES;
+    expect(trial?.title).toBe('7 дней бесплатно');
+    expect(trial!.items.map((item) => item.text).join(' ')).toMatch(/без карты и без списаний/);
+    expect(ROADMAP.join(' ')).not.toMatch(/Пробный период/);
     expect(check?.date).toBe('2026-12-11');
     expect(check?.title).toBe('«Проверка агента» после каждого изменения');
     const checkText = check!.items.map((item) => item.text).join(' ');

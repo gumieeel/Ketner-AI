@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { buttonClasses } from '@/components/ui/button-classes';
 import { useAuth } from '@/features/auth/auth-store';
 import { STARTING_PRICE, TIERS } from '@/features/billing/tiers';
+import { TRIAL_DAYS } from '@/features/billing/trial';
 import {
   findNiche,
   nicheList,
@@ -177,7 +178,7 @@ function Pricing() {
           {t('niche.pricingTitle')}
         </h2>
         <p className="max-w-[70ch] text-[15px] leading-7 text-muted">
-          {t('niche.pricingText', { price: STARTING_PRICE })}
+          {t('niche.pricingText', { price: STARTING_PRICE, days: TRIAL_DAYS })}
         </p>
       </div>
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

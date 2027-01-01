@@ -400,6 +400,8 @@ export interface AnalysisResponse {
    * отчёте нет (решение владельца от 27.11.2026): сервер их считает, но в ответ не отдаёт.
    */
   paidTier?: boolean;
+  /** Этот тариф — пробный период: помощь команды в него не входит. */
+  trial?: boolean;
 }
 
 export function fetchAnalysis(id: string): Promise<AnalysisResponse> {

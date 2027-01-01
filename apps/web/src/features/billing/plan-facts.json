@@ -314,6 +314,8 @@
     "$comment": "Тарифы на работающие решения (services/tiers.ts). Сверяет plan-facts.test.ts.",
     "graceRate": 0.1,
     "warnRate": 0.8,
+    "trialDays": 7,
+    "trialTier": "start",
     "items": [
       {
         "id": "start",

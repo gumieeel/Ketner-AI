@@ -1,6 +1,7 @@
 import { render } from '@testing-library/react';
 import { RouterProvider, createMemoryRouter, type RouteObject } from 'react-router-dom';
 import { ThemeSync } from '@/app/theme-sync';
+import { useTrialStore } from '@/features/billing/trial';
 import { useAuth } from '@/features/auth/auth-store';
 import { useBilling } from '@/features/billing/billing-store';
 import { useChat } from '@/features/chat/chat-store';
@@ -72,6 +73,7 @@ export function resetChat(): void {
 
 /** Сбрасывает состояние авторизации к гостевому. */
 export function resetAuth(): void {
+  useTrialStore.setState({ reply: null, owner: null });
   useAuth.setState({
     user: null,
     token: null,

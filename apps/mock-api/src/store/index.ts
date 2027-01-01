@@ -29,6 +29,7 @@ import { DocStore } from './doc-store.js';
 import type { NotionStateDoc } from '../n8n/notion-state-store.js';
 import { n8nAdapter, n8nPurgeQueue } from '../n8n/runtime.js';
 import { accountErasure } from '../platform/account-erasure.js';
+import { accountTrialStore } from '../billing/trials.js';
 import { paymentSubscriptions } from '../payments/subscriptions.js';
 import { cancelAtServerProvider } from '../payments/runtime.js';
 import { registerAccountErasure } from '../platform/account-erasure-setup.js';
@@ -147,6 +148,7 @@ export const n8nDeployments = createDeployments({
 registerAccountErasure(accountErasure, {
   google: { store: googleConnectionStore, verifiers: googleVerifierStore, prefs: googlePrefsStore },
   waitlist: waitlistStore,
+  trials: accountTrialStore,
   telegramChannels: telegramChannelStore,
   whatsappChannels: whatsappChannelStore,
   n8n: {

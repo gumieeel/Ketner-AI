@@ -10,12 +10,16 @@
  * Тариф аккаунта (`tierOf`) — тариф от администратора, а без него — тариф оплаченной подписки
  * (payments/subscriptions.ts, docs/PAYMENTS_CORE.md, раздел 5). Все проверки тарифа на сервере идут
  * через `tierOf`, поэтому подписка действует везде, где действует тариф от администратора.
+ *
+ * Пробный период (billing/trials.ts) — последний источник: нет ни тарифа, ни подписки — `tierOf` отвечает
+ * его тарифом, пока он идёт. Где важно, платит ли аккаунт (кто оплачивает модели), — `paidTierOf`.
  */
 
 import { fileURLToPath } from 'node:url';
 import { DocStore } from '../store/doc-store.js';
 import { isTierId, type TierId } from '../services/tiers.js';
 import { paymentSubscriptions, type SubscriptionView } from '../payments/subscriptions.js';
+import { accountTrials, type AccountTrials } from './trials.js';
 
 export interface AccountTier {
   /** id аккаунта. */
@@ -72,17 +76,34 @@ export class AccountTiers {
     private readonly now: () => Date = () => new Date(),
     /** Без источника — только тарифы от администратора (как до платежей). */
     private readonly subscriptions: SubscriptionTierSource | null = null,
+    /** Без источника — пробного периода нет. */
+    readonly trials: AccountTrials | null = null,
   ) {}
 
-  /** Тариф аккаунта: от администратора (пилот, исключение) сильнее подписки. */
+  /** Тариф аккаунта: от администратора (пилот, исключение) сильнее подписки, она — пробного. */
   tierOf(userId: string): TierId | null {
+    return this.paidTierOf(userId) ?? this.trialTierOf(userId);
+  }
+
+  /** Тариф без пробного периода: от администратора или по подписке. */
+  paidTierOf(userId: string): TierId | null {
     return this.adminTierOf(userId) ?? this.subscriptionTierOf(userId);
   }
 
+  /** Пробный период идёт и ничем не перекрыт. */
+  onTrial(userId: string): boolean {
+    return this.paidTierOf(userId) === null && this.trialTierOf(userId) !== null;
+  }
+
+  private trialTierOf(userId: string): TierId | null {
+    return this.trials?.tierOf(userId) ?? null;
+  }
+
   /** Откуда тариф: `admin` перекрывает подписку (/admin, «Тариф» — шаг 3 платежей). */
-  tierSource(userId: string): 'admin' | 'subscription' | null {
+  tierSource(userId: string): 'admin' | 'subscription' | 'trial' | null {
     if (this.adminTierOf(userId)) return 'admin';
-    return this.subscriptionTierOf(userId) ? 'subscription' : null;
+    if (this.subscriptionTierOf(userId)) return 'subscription';
+    return this.trialTierOf(userId) ? 'trial' : null;
   }
 
   /** Только тариф оплаченной подписки (без тарифа от администратора). */
@@ -158,4 +179,5 @@ export const accountTiers = new AccountTiers(
   accountTierStore,
   () => new Date(),
   paymentSubscriptions,
+  accountTrials,
 );

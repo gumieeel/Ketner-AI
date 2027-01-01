@@ -85,7 +85,7 @@ function AnalysisScreen({ id }: { id: string }) {
         <Report
           analysis={analysis}
           plans={load.plans}
-          paidTier={load.paidTier ?? false}
+          paidTier={(load.paidTier ?? false) && !load.trial}
           onChanged={refresh}
         >
           <details className="border-t border-rule pt-3">

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { TrialPanel } from '@/components/billing-trial';
 import { buttonClasses } from '@/components/ui/button-classes';
 import {
   EXTERNAL_SERVICES_LIVE,
@@ -8,6 +9,7 @@ import {
   TIER_WARN_RATE,
 } from '@/features/billing/tiers';
 import { paymentsApi } from '@/features/billing/payments';
+import { useTrial } from '@/features/billing/trial';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { pluralForm } from '@/lib/format-date';
 
@@ -33,6 +35,7 @@ export function PricingPage() {
         </p>
       </div>
 
+      <TrialPanel from="/pricing" />
       <FreeSection />
       <TiersSection />
       <RulesSection />
@@ -85,6 +88,8 @@ function TiersSection() {
   // Кнопки оплаты — только когда оплата включена (`PAYMENTS`, docs/PAYMENTS_CORE.md, раздел 9);
   // при пререндере и выключенной оплате их нет. Выбор тарифа и оплата — на странице «Тариф».
   const [payments, setPayments] = useState(false);
+  // Разделы (клиенты, деньги, документы…) называем, только когда они открыты тому, кто смотрит.
+  const sections = useTrial()?.sections ?? false;
   useEffect(() => {
     let cancelled = false;
     paymentsApi
@@ -125,6 +130,7 @@ function TiersSection() {
                 )}
               </li>
               <li>{t('pricing.tier.requests', { count: number(tier.monthlyRequests) })}</li>
+              {sections ? <li>{t('pricing.tier.sections')}</li> : null}
               <li>
                 {t(
                   `pricing.tier.analyses.${pluralForm(tier.analysesPerDay, language)}` as TranslationKey,

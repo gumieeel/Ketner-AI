@@ -22,8 +22,8 @@ export const LEGAL_UPDATED: Record<LegalPageId, string> = {
   privacy: '2026-12-24',
   // Агенты для ваших клиентов: кто отвечает за их данные, правила канала (раздел 7) — 17.12.2026.
   terms: '2026-12-17',
-  // Тарифы вместо пакетов кредитов (задача 0b).
-  'payment-terms': '2026-11-20',
+  // Тарифы вместо пакетов кредитов (задача 0b) — 20.11.2026; пробный период — 01.01.2027.
+  'payment-terms': '2027-01-01',
   // Страница для проверки приложений Google и Meta (очередь F).
   // Почта и личный Telegram — 24.12.2026.
   'data-deletion': '2026-12-24',
@@ -43,6 +43,7 @@ export const OPERATOR: { name: string; country: string } = { name: '', country: 
 const VALID_DAYS = planFacts.packValidDays;
 const WARN_PERCENT = Math.round(TIER_WARN_RATE * 100);
 const GRACE_PERCENT = Math.round(TIER_GRACE_RATE * 100);
+const TRIAL_DAYS = planFacts.tiers.trialDays;
 
 /** «1 активное решение» / «3 активных решения» / «5 активных решений». */
 function solutionsWord(count: number, language: Language): string {
@@ -382,6 +383,7 @@ const RU: Record<LegalPageId, LegalContent> = {
         title: '2. Как подключить тариф',
         paragraphs: [
           'Оплаты тарифа на сайте пока нет. Тариф подключает команда Ketner по вашей заявке: напишите нам на странице «Контакты» (тема «Оплата и возврат») или на почту ниже. Способ и срок оплаты мы согласуем с вами при подключении. Мы не получаем и не храним реквизиты ваших карт и кошельков.',
+          `Пробный период — ${TRIAL_DAYS} дней, один раз на аккаунт. Он начинается, когда вы нажмёте «Начать», и открывает то, что входит в тариф Start. Карта не нужна: период заканчивается сам, в платный тариф не превращается, списаний нет. После него аккаунт работает на бесплатных условиях, а то, что вы внесли, остаётся у вас.`,
         ],
       },
       {
@@ -769,6 +771,7 @@ const EN: Record<LegalPageId, LegalContent> = {
         title: '2. How to get a plan',
         paragraphs: [
           'Paying for a plan on the site is not available yet. The Ketner team connects your plan on request: write to us on the Contacts page (topic “Payments and refunds”) or to the email below. We agree the payment method and date with you when connecting the plan. We do not receive or store your card or wallet details.',
+          `The trial lasts ${TRIAL_DAYS} days, once per account. It begins when you press “Start” and opens what the Start plan includes. No card is needed: the trial ends by itself, does not turn into a paid plan and nothing is charged. After it your account works on the free terms, and what you added stays yours.`,
         ],
       },
       {

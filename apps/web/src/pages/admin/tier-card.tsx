@@ -23,7 +23,7 @@ export interface AdminTierInfo {
   /** Дата окончания прошла: тариф больше не действует. */
   expired?: boolean;
   /** Откуда тариф: назначен вручную (сильнее подписки) или оплаченная подписка. */
-  source?: 'admin' | 'subscription' | null;
+  source?: 'admin' | 'subscription' | 'trial' | null;
   /** Подписки Dodo аккаунта (docs/PAYMENTS_CORE.md, раздел 9), новые сверху. */
   subscriptions?: PaymentSubscriptionView[];
 }

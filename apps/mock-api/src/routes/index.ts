@@ -184,7 +184,7 @@ import { REVIEW_BUTTON, Reviews } from '../skills/reviews.js';
 import { DealReading } from '../skills/deal-reading.js';
 import { Nudges, businessCalendar } from '../skills/nudges.js';
 import { createSkillsPlanRouter, SkillsPlan } from '../skills/plan.js';
-import { skillsEnabledFor } from '../skills/switch.js';
+import { skillsEnabledFor, skillsOpenTo } from '../skills/switch.js';
 import { createTelegramBusinessRouter } from './telegram-business.js';
 import { notifyBrokenChannel } from '../telegram-channel/notices.js';
 import type { WhatsAppChannelStore } from '../whatsapp-channel/channel-store.js';
@@ -198,6 +198,10 @@ import {
 import { notifyBrokenWhatsApp } from '../whatsapp-channel/notices.js';
 import { createWhatsAppChannelRouter } from './whatsapp-channel.js';
 import { createPaymentsRouter } from './payments.js';
+import { createTrialRouter } from './trial.js';
+import { TrialDesk } from '../billing/trials.js';
+import { startTrialReminders } from '../billing/trial-reminders.js';
+import { escapeHtml } from '../builder/lead-notify.js';
 import type { PaymentService } from '../payments/service.js';
 import { createServerPaymentService } from '../payments/runtime.js';
 import { paymentSubscriptions } from '../payments/subscriptions.js';
@@ -643,6 +647,7 @@ export function createApiRouter(deps: ApiDeps): Router {
   const platformStores = () => (deps.discovery?.stores ?? getDiscoveryStores)();
   const allowance = allowanceOver(platformStores, {
     tierOf: (userId) => activeAccountTiers.tierOf(userId),
+    onTrial: (userId) => activeAccountTiers.onTrial(userId),
     onServiceBudgetHigh: async (status) => {
       const text = budgetAlertText(status);
       console.warn(`[allowance] ${text}`);
@@ -798,6 +803,24 @@ export function createApiRouter(deps: ApiDeps): Router {
     });
   deps.onPaymentService?.(paymentService);
   router.use(createPaymentsRouter({ service: paymentService, tiers: activeAccountTiers }));
+  // Пробный период (billing/trials.ts): 7 дней тарифа Start, один раз на аккаунт.
+  const { trials } = activeAccountTiers;
+  const trialDesk =
+    trials &&
+    new TrialDesk({
+      trials,
+      tiers: activeAccountTiers,
+      users: activeUserStore,
+      onStarted: async (userId, trial) => {
+        const email = activeUserStore.findById(userId)?.email ?? userId;
+        await (deps.botService ?? telegramBotService).notifyAdminsText(
+          `🆕 <b>Начат пробный период</b>\n${escapeHtml(email)} — до ${trial.endsAt.slice(0, 10)}.`,
+        );
+      },
+    });
+  if (trialDesk) {
+    router.use(createTrialRouter({ desk: trialDesk, sectionsOpen: skillsOpenTo }));
+  }
   router.use(createStatusRouter());
   router.use(createMetaRouter());
   router.use(
@@ -1546,7 +1569,17 @@ export function createApiRouter(deps: ApiDeps): Router {
     ledger: () => platformStores()?.ledger ?? null,
     claims: () => platformStores()?.counters ?? null,
     tellOwner: scenarios.tellOwner,
+    trialAvailable: (userId) => trialDesk?.available(userId) ?? false,
   });
+  if (trials) {
+    startTrialReminders({
+      trials: () => trials.all(),
+      paidTierOf: (userId) => activeAccountTiers.paidTierOf(userId),
+      tellOwner: scenarios.tellOwner,
+      claims: () => platformStores()?.counters ?? null,
+      siteUrl,
+    });
+  }
   const onPlan = (userId: string) => skillsEnabledFor(userId) && skillsPlan.full(userId);
   const { dealRoom, ledgerRoom } = skillsPlan;
   const visitReviews = (reviews = new Reviews({
@@ -1896,6 +1929,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       reviews: () => visitReviews,
       sales: () => salesSummary,
       fullPlan: skillsPlan.full,
+      trialAvailable: (userId) => trialDesk?.available(userId) ?? false,
       stock: () => stockCommands,
       staff: () => staffCommands,
       nudges: () => nudges,

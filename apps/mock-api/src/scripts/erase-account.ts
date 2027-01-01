@@ -23,6 +23,7 @@ import { createGooglePrefsStore } from '../google/prefs.js';
 import { createMailStyleStore } from '../mail/style.js';
 import { createGoogleVerifierStore } from '../google/verifier-store.js';
 import { createWaitlistStore } from '../discovery/waitlist.js';
+import type { AccountTrial } from '../billing/trials.js';
 import { attachDocStoreSql } from '../store/doc-store-sql.js';
 import { createIntegrationConnectionStore } from '../n8n/connection-store.js';
 import { attachIntegrationConnectionStore, sqlPurgeQueue } from '../n8n/db.js';
@@ -86,6 +87,8 @@ export async function runEraseAccount(
   await attachDocStoreSql(deps.sql, mailStyles.docs);
   const waitlist = createWaitlistStore();
   await attachDocStoreSql(deps.sql, waitlist.docs);
+  const trials = new DocStore<AccountTrial>('account_trials');
+  await attachDocStoreSql(deps.sql, trials);
   const telegramChannels = createTelegramChannelStore({ secret: deps.secret });
   await attachTelegramChannelStore(deps.sql, telegramChannels);
   const whatsappChannels = createWhatsAppChannelStore();
@@ -164,6 +167,7 @@ export async function runEraseAccount(
   registerAccountErasure(registry, {
     google: { store: connections, verifiers, prefs, fetchImpl: deps.fetchImpl, log: deps.log },
     waitlist,
+    trials,
     telegramChannels,
     whatsappChannels,
     n8n,

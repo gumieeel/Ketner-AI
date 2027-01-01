@@ -293,6 +293,7 @@ test('удаление аккаунта стирает его отметки, ч
       store: createGoogleConnectionStore({ secret: 'test-secret-for-ci-at-least-32-chars-long' }),
     },
     waitlist,
+    trials: null,
     telegramChannels: null,
     whatsappChannels: null,
     n8n: null,
