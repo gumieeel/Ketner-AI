@@ -15,6 +15,8 @@ import {
 import { dealsApi, type Deal } from '@/features/deals/api';
 import { ledgerApi, type Ledger } from '@/features/ledger/api';
 import { scenariosApi, type ScenarioAction } from '@/features/scenarios/api';
+import { tourSeen, useTour } from '@/features/tour/store';
+import { useAuth } from '@/features/auth/auth-store';
 import { waitingCount } from '@/features/workspace/store';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -102,6 +104,8 @@ function Today() {
           </h1>
           <p className="mt-1 text-[17px] text-muted">{day}</p>
         </div>
+
+        <TourOffer />
 
         {agents?.length === 0 ? <FirstSteps /> : null}
         <TrialToday />
@@ -207,6 +211,33 @@ function Waiting({ inbox }: { inbox: InboxView }) {
         </ul>
       )}
     </Block>
+  );
+}
+
+/** Обзор кабинета предлагаем один раз: посмотрел или отказался — больше не спрашиваем. */
+function TourOffer() {
+  const { t } = useTranslation();
+  const userId = useAuth((state) => state.user?.id);
+  const { open, seen, start, finish } = useTour();
+  if (!userId || open || tourSeen(seen, userId)) return null;
+  return (
+    <section
+      aria-labelledby="tour-offer"
+      className="flex flex-col gap-4 rounded-md bg-bar p-5 md:flex-row md:items-center md:justify-between"
+    >
+      <div>
+        <h2 id="tour-offer" className="text-[20px] leading-7 font-semibold">
+          {t('tour.offer.title')}
+        </h2>
+        <p className="mt-0.5 text-[16px] leading-6">{t('tour.offer.text')}</p>
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <Button onClick={start}>{t('tour.offer.start')}</Button>
+        <Button variant="ghost" onClick={() => finish(userId)}>
+          {t('tour.offer.skip')}
+        </Button>
+      </div>
+    </section>
   );
 }
 

@@ -5006,4 +5006,49 @@ export const en: Record<TranslationKey, string> = {
   'trial.tab.one': '{count} free day left',
   'trial.tab.few': '{count} free days left',
   'trial.tab.many': '{count} free days left',
+  'tour.offer.title': 'First time here?',
+  'tour.offer.text': 'In a minute we will show you what is where and what the bot can do for you.',
+  'tour.offer.start': 'Show me',
+  'tour.offer.skip': 'No, thanks',
+  'tour.replay': 'Show me around',
+  'tour.close': 'Close the tour',
+  'tour.back': 'Back',
+  'tour.next': 'Next',
+  'tour.done': 'Done',
+  'tour.progress': '{at} of {of}',
+  'tour.say': 'Or write to the bot:',
+  'tour.today':
+    'Your day starts here: what is waiting for your decision, who to write to and how much came in this month.',
+  'tour.inbox':
+    'This is what the agent does not decide without you: a request, a draft reply, a new booking. Decide, and the card is gone.',
+  'tour.sales':
+    'Every request becomes a deal. The stages show who is thinking about the price and who has already agreed.',
+  'tour.money': 'Income, expenses and who owes you. Ketner works out the month for you.',
+  'tour.customers':
+    'Your customer base. Import it from Excel or phone contacts, and each customer shows purchases, debt and agreements.',
+  'tour.documents':
+    'Quotes, invoices, certificates and contracts from your sample: a ready PDF and a link for the customer.',
+  'tour.solutions':
+    'This is the agent that answers your customers. Build it from a template and test it with your own questions.',
+  'tour.analyses': 'Describe your business, and Ketner works out what AI can take over.',
+  'tour.bot.title': 'You can just write',
+  'tour.bot':
+    'You do not have to go through the sections. Write or say it to the Ketner bot in Telegram in plain words, and it is done.',
+  'tour.bot.titleShort': 'Telegram',
+  'tour.bot.short':
+    'Link the Ketner bot: requests and questions the agent could not settle without you arrive there at once.',
+  'tour.bot.link': 'Link Telegram',
+  'tour.bot.open': 'Open the bot',
+  'tour.say.deal': '“Marat’s deal: agreed”',
+  'tour.say.spent': '“Spent 15,000 on materials”',
+  'tour.say.customer': '“Customer Marat”',
+  'tour.say.invoice': '“Invoice Marat”',
+  'tour.say.leads': '“How many requests today?”',
+  'tour.say.debts': '“Who owes me?”',
+  'tour.say.stock': '“20 shampoos arrived”',
+  'tour.say.task': '“Asel, call Marat back by 3 pm”',
+  'tour.say.tomorrow': '“Who is booked for tomorrow?”',
+  'tour.say.remember': '“Remember: parking is free”',
+  'tour.example': 'For example:',
+  'tour.inMore': 'The section is at the bottom, under “More”.',
 };
