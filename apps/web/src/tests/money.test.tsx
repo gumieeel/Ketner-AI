@@ -161,7 +161,8 @@ describe('Деньги', () => {
     const card = await screen.findByRole('region', { name: 'Выгрузка' });
     fireEvent.click(within(card).getByRole('button', { name: 'Скачать файл' }));
     await waitFor(() => expect(saved).toEqual(['ketner-dengi-x.csv']));
-    expect(calls.at(-1)!.key).toBe('GET /exports/ledger.csv?period=month&lang=ru');
+    // Состояние таблицы карточка перечитывает сама: её запрос может прийти позже файла.
+    expect(calls.map((call) => call.key)).toContain('GET /exports/ledger.csv?period=month&lang=ru');
     fireEvent.click(await within(card).findByRole('button', { name: 'Включить' }));
     expect(await within(card).findByText(/^Обновлено 13 янв/)).toBeInTheDocument();
     expect(within(card).getByRole('link', { name: 'Открыть таблицу' })).toBeInTheDocument();
