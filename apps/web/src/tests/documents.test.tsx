@@ -167,7 +167,7 @@ describe('Документы', () => {
     const calls = stubServer(list(), false, [invoice()]);
     renderRoute('/documents');
     const items = await screen.findByRole('list', { name: 'Для клиентов' });
-    expect(items).toHaveTextContent(`Счёт № 2 · ${HOSTILE}черновик`);
+    expect(items).toHaveTextContent(`Счёт № 2, ${HOSTILE}черновик`);
     fireEvent.click(within(items).getByRole('button'));
     const dialog = await screen.findByRole('dialog', { name: 'Счёт № 2' });
     const price = within(dialog).getByLabelText('Цена');

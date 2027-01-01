@@ -135,7 +135,7 @@ export function TelegramAuthDialog({
               {t('tgAuth.openTelegram')}
             </a>
             <div className="hidden flex-col items-center gap-2 sm:flex">
-              <p className="text-[13px] text-muted">{t('tgAuth.orScan')}</p>
+              <p className="text-[14px] text-muted">{t('tgAuth.orScan')}</p>
               <QrCode
                 value={phase.request.botUrl}
                 size={168}
@@ -148,7 +148,7 @@ export function TelegramAuthDialog({
             </ol>
             <p
               role="status"
-              className="flex items-center gap-2 rounded-lg bg-surface-2 px-3 py-2.5 text-[13px] text-muted"
+              className="flex items-center gap-2 rounded-lg bg-surface-2 px-3 py-2.5 text-[14px] text-muted"
             >
               <Spinner className="size-3.5 shrink-0" />
               <span className="flex-1">{t('tgAuth.waiting')}</span>

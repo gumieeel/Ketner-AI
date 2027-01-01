@@ -28,7 +28,7 @@ function InviteLink({ link }: { link: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-[14px] leading-6 text-muted">{t('staff.invite.how')}</p>
+      <p className="text-[15px] leading-6 text-muted">{t('staff.invite.how')}</p>
       <Input readOnly value={link} aria-label={t('staff.invite.link')} />
       <div>
         <Button size="sm" onClick={() => void copyText(link).then(setCopied)}>
@@ -96,12 +96,12 @@ export function MemberWindow({ member, onClose }: { member: StaffMember; onClose
       <div className="flex flex-col gap-6 overflow-y-auto px-5 py-4">
         {error ? <ErrorNotice error={error} redirect="/staff" /> : null}
         {member.joined ? (
-          <p className="text-[14px] leading-6 text-muted">{t('staff.joined.how')}</p>
+          <p className="text-[15px] leading-6 text-muted">{t('staff.joined.how')}</p>
         ) : link ? (
           <InviteLink link={link} />
         ) : (
           <div className="flex flex-col items-start gap-3">
-            <p className="text-[14px] leading-6 text-muted">{t('staff.waiting.how')}</p>
+            <p className="text-[15px] leading-6 text-muted">{t('staff.waiting.how')}</p>
             <Button
               size="sm"
               loading={busy}
@@ -147,7 +147,7 @@ export function MemberWindow({ member, onClose }: { member: StaffMember; onClose
             </Button>
           </div>
           {asking ? (
-            <p className="text-[13px] leading-5 text-muted">{t('staff.remove.how')}</p>
+            <p className="text-[14px] leading-5 text-muted">{t('staff.remove.how')}</p>
           ) : null}
         </form>
       </div>
@@ -219,7 +219,7 @@ export function NewTaskWindow({
           />
         </Labelled>
         {past ? (
-          <p role="alert" className="-mt-2 text-[13px] text-danger">
+          <p role="alert" className="-mt-2 text-[14px] text-danger">
             {t('staff.past')}
           </p>
         ) : null}

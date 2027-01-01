@@ -18,9 +18,7 @@ export function CheckoutSuccessPage() {
         <CheckIcon className="size-10 text-accent" />
       </div>
       <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight text-balance text-text md:text-3xl">
-          {t('checkout.successTitle')}
-        </h1>
+        <h1 className="t-page text-balance">{t('checkout.successTitle')}</h1>
         <p className="text-sm text-muted">{t('checkout.successMessage')}</p>
       </div>
       <div className="flex w-full flex-col gap-3 pt-2 sm:flex-row">

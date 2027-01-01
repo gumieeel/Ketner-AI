@@ -61,10 +61,10 @@ export function FilesSection() {
 
   return (
     <section aria-labelledby="files-title" className="mt-10">
-      <h2 id="files-title" className="text-[17px] font-medium text-text">
+      <h2 id="files-title" className="t-section">
         {t('documents.files')}
       </h2>
-      <p className="mt-1 text-[14px] leading-6 text-muted">{t('documents.files.lead')}</p>
+      <p className="mt-1 text-[15px] leading-6 text-muted">{t('documents.files.lead')}</p>
       {!list ? (
         error ? null : (
           <p className="mt-3 flex items-center gap-2 text-[14px] text-muted">
@@ -72,23 +72,20 @@ export function FilesSection() {
           </p>
         )
       ) : list.files.length > 0 ? (
-        <ul aria-labelledby="files-title" className="mt-4 flex flex-col gap-2">
+        <ul aria-labelledby="files-title" className="mt-4 ruled flex flex-col border-y border-rule">
           {list.files.map((file) => (
-            <li
-              key={file.id}
-              className="flex items-center justify-between gap-3 rounded-xl border border-stroke bg-surface px-4 py-3"
-            >
+            <li key={file.id} className="flex items-center justify-between gap-3 py-3">
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-[15px] break-words text-text">{file.name}</span>
-                <span className="text-[13px] leading-5 text-muted">
+                <span className="text-[14px] leading-5 text-muted">
                   {t('documents.files.added', {
                     day: dayName(file.createdAt.slice(0, 10), language),
                   })}
                 </span>
-                <label className="mt-1 flex min-h-6 w-fit items-center gap-2 text-[14px] leading-6 text-text">
+                <label className="mt-1 flex min-h-6 w-fit items-center gap-2 text-[15px] leading-6 text-text">
                   <input
                     type="checkbox"
-                    className="size-4 shrink-0 accent-[var(--accent)]"
+                    className="size-4 shrink-0 "
                     checked={file.forCustomers}
                     disabled={busy !== null}
                     aria-label={`${t('documents.files.open')}: ${file.name}`}
@@ -144,12 +141,12 @@ export function FilesSection() {
         >
           {t('documents.files.add')}
         </Button>
-        <span role="status" className="text-[14px] leading-6 text-muted">
+        <span role="status" className="text-[15px] leading-6 text-muted">
           {note ? t(`documents.files.note.${note}`) : ''}
         </span>
       </div>
       {problem ? (
-        <p role="alert" className="mt-3 text-[14px] leading-6 text-danger">
+        <p role="alert" className="mt-3 text-[15px] leading-6 text-danger">
           {t(EXTRACT_ERRORS[problem], {
             max: formatFileSize(MATERIAL_LIMITS.fileBytes),
             pages: MATERIAL_LIMITS.materialSections,

@@ -137,7 +137,7 @@ function ConnectionsStep({
           lead={t('wizard.connections.services.lead')}
         >
           {sheetAutomation ? (
-            <p className="text-[13px] leading-5 text-subtle" data-testid="sheet-needed">
+            <p className="text-[14px] leading-5 text-subtle" data-testid="sheet-needed">
               {sheetAutomation.enabled
                 ? t('wizard.connections.sheet.needed')
                 : t('wizard.connections.sheet.notNeeded')}
@@ -187,12 +187,12 @@ function ConnectionsStep({
             }
           >
             {channels.telegram && !telegramLinked ? (
-              <Link to="/settings" className="text-accent underline-offset-4 hover:underline">
+              <Link to="/settings" className="text-accent underline underline-offset-4">
                 {t('builder.bot.notify.link')}
               </Link>
             ) : null}
           </ConnectionCard>
-          <p className="text-[13px] leading-5 text-subtle">
+          <p className="text-[14px] leading-5 text-subtle">
             {t('wizard.connections.notify.change')}{' '}
             <Link to={step2} className="underline underline-offset-4 hover:text-text">
               {t('wizard.step.setup')}
@@ -220,7 +220,7 @@ function ConnectionsStep({
                 href={overview.publicUrl}
                 target="_blank"
                 rel="noopener"
-                className="break-all text-accent underline-offset-4 hover:underline"
+                className="break-all text-accent underline underline-offset-4"
               >
                 {overview.publicUrl}
               </a>

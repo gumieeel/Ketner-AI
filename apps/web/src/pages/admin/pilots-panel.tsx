@@ -81,7 +81,7 @@ export function PilotsPanel({
     <Card className="flex flex-col gap-4 rounded-2xl p-4 sm:p-5">
       <section aria-labelledby="admin-pilots-title" className="flex flex-col gap-3">
         <div>
-          <h2 id="admin-pilots-title" className="text-base font-semibold tracking-tight text-text">
+          <h2 id="admin-pilots-title" className="t-section">
             {t('admin.pilots.title')}
           </h2>
           <p className="mt-1 text-sm text-muted">{t('admin.pilots.hint')}</p>
@@ -110,7 +110,7 @@ export function PilotsPanel({
                       pilot.note,
                     ]
                       .filter(Boolean)
-                      .join(' · ')}
+                      .join(', ')}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">

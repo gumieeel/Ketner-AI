@@ -1,20 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import {
-  ArrowRightIcon,
-  BoltIcon,
-  BookmarkIcon,
-  ChartIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  ClockIcon,
-  EditIcon,
-  FileTextIcon,
-  InfoIcon,
-  MapIcon,
-  MessagesIcon,
-  RocketIcon,
-  SparkleIcon,
-} from '@/components/icons';
+import { CheckIcon, ChevronDownIcon } from '@/components/icons';
 import { Link, useNavigate } from 'react-router-dom';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -216,8 +201,8 @@ export function Report({
   };
 
   return (
-    <div className="mt-8 grid gap-6 xl:grid-cols-[minmax(0,1fr)_21rem] xl:items-start">
-      <div className="flex min-w-0 flex-col gap-8">
+    <div className="mt-10 grid gap-x-14 gap-y-12 xl:grid-cols-[minmax(0,1fr)_19rem] xl:items-start">
+      <div className="flex min-w-0 flex-col gap-12">
         <SummaryCard analysis={analysis} />
         <SiteReview analysis={analysis} />
         {builder.authenticated ? <AnalysisScenarios analysisId={analysis.id} /> : null}
@@ -246,17 +231,13 @@ export function Report({
           </>
         ) : (
           <section aria-labelledby="result-title">
-            <h2
-              id="result-title"
-              className="flex items-center gap-2.5 text-[20px] font-medium tracking-[-0.01em] text-text"
-            >
-              <SparkleIcon aria-hidden="true" className="size-5 text-accent" />
+            <h2 id="result-title" className="t-section">
               {t('analysis.ready.title')}
             </h2>
             {listed.length === 0 ? (
               <p className="mt-3 text-[15px] leading-6 text-muted">{t('analysis.ready.empty')}</p>
             ) : (
-              <ul className="mt-4 flex flex-col gap-3">
+              <ul className="ruled mt-3">
                 {visible.map((item) => {
                   const featured = item.id === featuredId;
                   const actions = actionsFor(item, featured);
@@ -294,10 +275,9 @@ export function Report({
               </button>
             ) : null}
             {listed.length > 0 ? (
-              <div className="mt-4 flex items-start gap-3 rounded-2xl border border-stroke bg-surface px-5 py-4">
-                <InfoIcon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-accent" />
-                <p className="text-[14px] leading-6 text-text">{t('analysis.result.choose')}</p>
-              </div>
+              <p className="mt-5 max-w-[40rem] text-[15px] leading-6 text-muted">
+                {t('analysis.result.choose')}
+              </p>
             ) : null}
           </section>
         )}
@@ -312,11 +292,10 @@ export function Report({
 
       <aside
         aria-label={t('analysis.result.asideLabel')}
-        className="flex flex-col gap-4 xl:sticky xl:top-24"
+        className="flex flex-col gap-10 xl:sticky xl:top-10"
       >
         <PlanCard analysis={analysis} plans={plans} steps={startWith} />
         <SideCard
-          icon={<BookmarkIcon className="size-5" />}
           titleId="save-title"
           title={t('analysis.result.saveTitle')}
           text={t('analysis.result.saveText')}
@@ -324,7 +303,6 @@ export function Report({
           <SaveControl analysis={analysis} onChanged={onChanged} block />
         </SideCard>
         <SideCard
-          icon={<RocketIcon className="size-5" />}
           titleId="next-title"
           title={t('analysis.result.nextTitle')}
           text={t('analysis.result.nextText')}
@@ -335,7 +313,6 @@ export function Report({
               className={buttonClasses({ variant: 'primary', size: 'md', fullWidth: true })}
             >
               {t('analysis.result.toSolutions')}
-              <ArrowRightIcon aria-hidden="true" className="size-4" />
             </Link>
           ) : (
             <Link
@@ -376,12 +353,11 @@ function SummaryCard({ analysis }: { analysis: AnalysisView }) {
   return (
     <section
       aria-labelledby="summary-title"
-      className="grid gap-5 rounded-2xl border border-stroke bg-surface px-5 py-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-0"
+      className="panel grid gap-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-0"
     >
-      <div className="flex gap-4 sm:pr-6">
-        <SparkleIcon aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-accent" />
+      <div className="sm:pr-8">
         <div className="min-w-0">
-          <h2 id="summary-title" className="text-[18px] font-medium text-text">
+          <h2 id="summary-title" className="t-section">
             {t('analysis.result.summaryTitle')}
           </h2>
           <p className="mt-2 text-[15px] leading-6 text-muted">
@@ -397,32 +373,31 @@ function SummaryCard({ analysis }: { analysis: AnalysisView }) {
           ) : null}
           {/* Только администраторам (решает сервер): какая модель искала возможности. */}
           {analysis.showModel && analysis.stages.discovery?.model ? (
-            <p className="mt-2 text-[13px] text-subtle" data-testid="discovery-model">
+            <p className="mt-2 text-[14px] text-subtle" data-testid="discovery-model">
               {t('analysis.result.discoveryModel', { model: analysis.stages.discovery.model.name })}
             </p>
           ) : null}
         </div>
       </div>
-      <div className="flex gap-3 border-stroke max-sm:border-t max-sm:pt-4 sm:min-w-[13rem] sm:border-l sm:pl-6">
-        <ClockIcon aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-muted" />
+      <div className="border-rule max-sm:border-t max-sm:pt-4 sm:min-w-[13rem] sm:border-l sm:pl-8">
         {hours ? (
           <div>
-            <p className="text-[13px] leading-5 text-subtle">{t('analysis.result.savingTitle')}</p>
-            <p className="mt-1 text-[24px] font-medium tracking-[-0.01em] text-text">
+            <p className="text-[14px] leading-5 text-subtle">{t('analysis.result.savingTitle')}</p>
+            <p className="t-figure mt-1">
               {t('analysis.ready.hours', { from: round(hours[0]), to: round(hours[1]) })}
             </p>
-            <p className="text-[13px] leading-5 text-subtle">{t('analysis.result.savingNote')}</p>
+            <p className="text-[14px] leading-5 text-subtle">{t('analysis.result.savingNote')}</p>
           </div>
         ) : (
           <div>
-            <p className="text-[13px] leading-5 text-subtle">{t('analysis.result.readyTitle')}</p>
-            <p className="mt-1 text-[24px] font-medium tracking-[-0.01em] text-text">
+            <p className="text-[14px] leading-5 text-subtle">{t('analysis.result.readyTitle')}</p>
+            <p className="t-figure mt-1">
               {t('analysis.result.readyCount', {
                 ready: readyNow,
                 total: analysis.opportunities.length,
               })}
             </p>
-            <p className="text-[13px] leading-5 text-subtle">{t('analysis.result.readyNote')}</p>
+            <p className="text-[14px] leading-5 text-subtle">{t('analysis.result.readyNote')}</p>
           </div>
         )}
       </div>
@@ -444,31 +419,21 @@ function PlanCard({
   const existing = plans?.items[0] ?? null;
   if (steps.length === 0 && !existing) return null;
   return (
-    <SideCard
-      icon={<MapIcon className="size-5" />}
-      titleId="start-title"
-      title={t('analysis.report.startTitle')}
-    >
-      <ol className="flex flex-col">
+    <SideCard titleId="start-title" title={t('analysis.report.startTitle')}>
+      <ol className="ruled">
         {steps.map((item, index) => (
-          <li key={item.id} className="relative flex gap-3 pb-4 last:pb-0">
-            {index < steps.length - 1 ? (
-              <span
-                aria-hidden="true"
-                className="absolute top-7 bottom-0 left-[0.8125rem] w-px bg-accent/40"
-              />
-            ) : null}
+          <li key={item.id} className="flex gap-3 py-2.5">
             <span
               aria-hidden="true"
-              className="flex size-[1.625rem] shrink-0 items-center justify-center rounded-full bg-accent-soft text-[13px] font-medium text-accent"
+              className="w-4 shrink-0 font-display text-[22px] leading-6 text-success"
             >
               {index + 1}
             </span>
-            <span className="min-w-0 pt-0.5">
-              <span className="block text-[14px] leading-5 font-medium text-text">
+            <span className="min-w-0">
+              <span className="block text-[15px] leading-6 font-medium text-text">
                 {item.firstStep}
               </span>
-              <span className="mt-0.5 block text-[13px] leading-5 text-subtle">{item.title}</span>
+              <span className="mt-0.5 block text-[14px] leading-5 text-subtle">{item.title}</span>
             </span>
           </li>
         ))}
@@ -484,7 +449,6 @@ function PlanCard({
           })}
         >
           {t('analysis.plan.open')}
-          <ArrowRightIcon aria-hidden="true" className="size-4" />
         </Link>
       ) : null}
     </SideCard>
@@ -492,43 +456,26 @@ function PlanCard({
 }
 
 function SideCard({
-  icon,
   titleId,
   title,
   text,
   children,
 }: {
-  icon: ReactNode;
   titleId: string;
   title: string;
   text?: string;
   children: ReactNode;
 }) {
   return (
-    <section aria-labelledby={titleId} className="rounded-2xl border border-stroke bg-surface p-5">
-      <div className="flex gap-3">
-        <span aria-hidden="true" className="mt-0.5 text-accent">
-          {icon}
-        </span>
-        <div className="min-w-0">
-          <h3 id={titleId} className="text-[16px] font-medium text-text">
-            {title}
-          </h3>
-          {text ? <p className="mt-1 text-[14px] leading-5 text-muted">{text}</p> : null}
-        </div>
-      </div>
-      <div className="mt-4">{children}</div>
+    <section aria-labelledby={titleId} className="panel">
+      <h3 id={titleId} className="t-section">
+        {title}
+      </h3>
+      {text ? <p className="mt-1 text-[15px] leading-6 text-muted">{text}</p> : null}
+      <div className="mt-3">{children}</div>
     </section>
   );
 }
-
-const AREA_ICON: Record<NonNullable<OpportunityView['area']>, typeof SparkleIcon> = {
-  clients: MessagesIcon,
-  sales: ChartIcon,
-  content: EditIcon,
-  documents: FileTextIcon,
-  routine: BoltIcon,
-};
 
 function SaveControl({
   analysis,
@@ -591,21 +538,18 @@ function SaveControl({
 function TeamBox({ paidTier }: { paidTier: boolean }) {
   const { t } = useTranslation();
   return (
-    <div
-      data-testid="team-work"
-      className="mt-3 rounded-xl border border-stroke bg-surface-2/60 px-4 py-3"
-    >
+    <div data-testid="team-work" className="mt-4">
       <p className="text-[15px] font-medium text-text">{t('analysis.team.title')}</p>
-      <p className="mt-0.5 text-[14px] leading-6 text-muted">{t('analysis.team.body')}</p>
+      <p className="mt-0.5 text-[15px] leading-6 text-muted">{t('analysis.team.body')}</p>
       <div className="mt-2">
         {paidTier ? (
           <Link to="/contacts" className={buttonClasses({ variant: 'outline', size: 'sm' })}>
             {t('analysis.team.discuss')}
           </Link>
         ) : (
-          <p className="text-[14px] leading-6 text-text">
+          <p className="text-[15px] leading-6 text-text">
             {t('analysis.team.paidOnly')}{' '}
-            <Link to="/pricing" className="text-accent underline-offset-4 hover:underline">
+            <Link to="/pricing" className="text-accent underline underline-offset-4">
               {t('analysis.team.pricing')}
             </Link>
           </p>
@@ -634,13 +578,10 @@ function GroupSection({
   const { t } = useTranslation();
   return (
     <section aria-labelledby={`${id}-title`}>
-      <h2
-        id={`${id}-title`}
-        className="flex items-center gap-2.5 text-[20px] font-medium tracking-[-0.01em] text-text"
-      >
+      <h2 id={`${id}-title`} className="t-section flex items-center gap-2.5">
         {title}
       </h2>
-      {collapsed ? null : <ul className="mt-4 flex flex-col gap-3">{children}</ul>}
+      {collapsed ? null : <ul className="ruled mt-3">{children}</ul>}
       {onToggle ? (
         <button
           type="button"
@@ -710,12 +651,12 @@ function WaitlistBox({
             <CheckIcon aria-hidden="true" className="size-4 text-accent" />
             {t('analysis.waitlist.inList')}
           </p>
-          <p className="text-[13px] leading-5 text-muted">{t('analysis.waitlist.note')}</p>
+          <p className="text-[14px] leading-5 text-muted">{t('analysis.waitlist.note')}</p>
           <button
             type="button"
             disabled={busy}
             onClick={() => void toggle()}
-            className="self-start text-[13px] text-subtle underline underline-offset-4 hover:text-text"
+            className="self-start text-[14px] text-subtle underline underline-offset-4 hover:text-text"
           >
             {t('analysis.waitlist.leave')}
           </button>
@@ -732,7 +673,7 @@ function WaitlistBox({
         </Button>
       )}
       {failed ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-[14px] text-danger">
           {t('analysis.waitlist.failed')}
         </p>
       ) : null}
@@ -760,19 +701,19 @@ function LostNowLine({
         })()
       : null;
   return (
-    <p className="mt-2 text-[14px] leading-6 text-text" data-testid="lost-now">
+    <p className="mt-2 text-[15px] leading-6 text-text" data-testid="lost-now">
       {t('analysis.report.lostNow', { text: withoutEndPunctuation(lost.text) })}{' '}
       {link ? (
         <a
           href={link}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-[13px] text-subtle underline underline-offset-4 hover:text-text"
+          className="text-[14px] text-subtle underline underline-offset-4 hover:text-text"
         >
           {lost.page === '/' ? t('analysis.siteReview.home') : lost.page}
         </a>
       ) : lost.source === 'site' ? null : (
-        <span className="text-[13px] text-subtle">{t('analysis.report.lostNowYourWords')}</span>
+        <span className="text-[14px] text-subtle">{t('analysis.report.lostNowYourWords')}</span>
       )}
     </p>
   );
@@ -813,48 +754,34 @@ function OpportunityCard({
   return (
     <li
       aria-labelledby={headingId}
-      className={cn(
-        'relative rounded-2xl border bg-surface px-5 py-5',
-        featured ? 'border-accent/60 shadow-sm' : 'border-stroke',
-      )}
+      className={cn('py-6', featured && '-mx-4 rounded-md bg-bar px-4')}
     >
-      {featured ? (
-        <span className="absolute -top-3 left-4 rounded-md bg-accent px-2 py-0.5 text-[12px] font-medium text-canvas">
-          {t('analysis.result.recommended')}
-        </span>
-      ) : null}
       <div className="flex flex-col gap-4 md:flex-row md:items-start">
-        <div className="flex min-w-0 flex-1 gap-4">
-          <span
-            aria-hidden="true"
-            className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent max-sm:size-11"
-          >
-            <AreaIconView area={item.area} />
-          </span>
-          <div className="min-w-0">
-            {item.area ? (
-              <p className="mb-0.5 text-[13px] text-subtle">
-                {t(`analysis.map.area.${item.area}` as TranslationKey)}
-              </p>
-            ) : null}
+        <div className="min-w-0 flex-1">
+          <div className="min-w-0 max-w-[44rem]">
             <h4
               id={headingId}
               className={cn(
-                'leading-6 font-medium text-text',
-                featured ? 'text-[18px]' : 'text-[16px]',
+                'font-semibold text-text',
+                featured ? 'text-[20px] leading-7' : 'text-[18px] leading-6',
               )}
             >
               {item.title}
             </h4>
+            {featured ? (
+              <p className="mt-1 text-[15px] leading-6 font-medium text-success">
+                {t('analysis.result.recommended')}
+              </p>
+            ) : null}
             {item.group === 'main' && item.valueReason ? (
-              <p className="mt-0.5 text-[13px] leading-5 text-accent" data-testid="value-reason">
+              <p className="mt-1 text-[15px] leading-6 text-success" data-testid="value-reason">
                 {item.valueReason}
               </p>
             ) : null}
-            <p className="mt-1 text-[14px] leading-6 text-muted">{item.solution}</p>
+            <p className="mt-1 text-[15px] leading-6 text-muted">{item.solution}</p>
             {item.lostNow ? <LostNowLine lost={item.lostNow} siteUrl={siteUrl} /> : null}
             {item.flow ? (
-              <p className="mt-2 text-[14px] leading-6 text-text" data-testid="flow">
+              <p className="mt-2 text-[15px] leading-6 text-text" data-testid="flow">
                 <span className="font-medium">{t('analysis.report.flow')}</span>{' '}
                 {[item.flow.trigger, ...item.flow.steps, item.flow.result]
                   .map((part) => withoutEndPunctuation(part))
@@ -863,28 +790,22 @@ function OpportunityCard({
             ) : null}
             {/* Честность анализа: что нужно от владельца — на виду, и простой путь без ИИ, если его хватит. */}
             {item.dataNeeded.length > 0 ? (
-              <p className="mt-2 text-[14px] leading-6 text-text" data-testid="launch-needs">
+              <p className="mt-2 text-[15px] leading-6 text-text" data-testid="launch-needs">
                 <span className="font-medium">{t('analysis.report.launchNeeds')}</span>{' '}
                 {item.dataNeeded.map((need) => withoutEndPunctuation(need)).join(', ')}
               </p>
             ) : null}
             {item.simplerOption ? (
-              <p
-                className="mt-2 rounded-lg bg-surface-2 px-3 py-2 text-[14px] leading-6 text-text"
-                data-testid="simpler-option"
-              >
+              <p className="mt-2 text-[15px] leading-6 text-text" data-testid="simpler-option">
                 <span className="font-medium">{t('analysis.report.simpler')}</span>{' '}
                 {item.simplerOption}
               </p>
             ) : null}
-            <ul className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-muted">
-              <li className="inline-flex items-center gap-1.5">
-                <ChartIcon aria-hidden="true" className="size-4 text-accent" />
-                {t(`analysis.report.effort.${item.effort}` as TranslationKey)}
-              </li>
+            <ul className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[14px] text-muted">
+              {item.area ? <li>{t(`analysis.map.area.${item.area}` as TranslationKey)}</li> : null}
+              <li>{t(`analysis.report.effort.${item.effort}` as TranslationKey)}</li>
               {item.impact.kind === 'estimate' ? (
-                <li className="inline-flex items-center gap-1.5">
-                  <ClockIcon aria-hidden="true" className="size-4" />
+                <li>
                   {t('analysis.report.estimateHours', {
                     from: item.impact.hoursPerWeek[0],
                     to: item.impact.hoursPerWeek[1],
@@ -902,7 +823,7 @@ function OpportunityCard({
               </li>
             </ul>
             {status === 'soon' && item.feasibilityStatus === 'not_supported' ? (
-              <p className="mt-2 text-[14px] leading-6 text-muted">
+              <p className="mt-2 text-[15px] leading-6 text-muted">
                 {t('analysis.report.notSupported', {
                   what: item.feasibility.blockers
                     .map((blocker) => withoutEndPunctuation(blocker.label))
@@ -911,13 +832,10 @@ function OpportunityCard({
               </p>
             ) : null}
             {status === 'now' ? (
-              <div
-                data-testid="self-service"
-                className="mt-3 rounded-xl border border-stroke bg-surface-2/60 px-4 py-3"
-              >
-                <p className="text-[15px] font-medium text-text">{t('estimate.self.title')}</p>
-                <p className="mt-0.5 text-[14px] leading-6 text-muted">{t('estimate.self.body')}</p>
-              </div>
+              <p data-testid="self-service" className="mt-3 text-[15px] leading-6 text-muted">
+                <span className="font-medium text-text">{t('estimate.self.title')}</span>{' '}
+                {t('estimate.self.body')}
+              </p>
             ) : null}
             {status === 'team' ? <TeamBox paidTier={paidTier} /> : null}
             {status === 'soon' && item.waitlist ? (
@@ -959,9 +877,9 @@ function OpportunityCard({
         </div>
       </div>
 
-      <div id={detailsId} hidden={!open} className="mt-4 border-t border-stroke pt-4">
+      <div id={detailsId} hidden={!open} className="mt-5 border-t border-rule pt-5">
         {moreActions ? <div className="mb-5">{moreActions}</div> : null}
-        <dl className="flex flex-col gap-4 text-[14px] leading-6">
+        <dl className="flex flex-col gap-4 text-[15px] leading-6">
           <Field label={t('analysis.report.problem')}>{item.problem}</Field>
           <Field label={t('analysis.report.needs')}>
             <ul className="flex flex-col gap-2">
@@ -1021,11 +939,6 @@ function OpportunityCard({
       </div>
     </li>
   );
-}
-
-function AreaIconView({ area }: { area: OpportunityView['area'] }) {
-  const Icon = area ? AREA_ICON[area] : SparkleIcon;
-  return <Icon className="size-6" />;
 }
 
 /**
@@ -1093,7 +1006,7 @@ function PlanAction({
           >
             {t('analysis.plan.makeFree')}
           </Button>
-          <p className="text-[13px] text-subtle">{t('analysis.plan.freeNote')}</p>
+          <p className="text-[14px] text-subtle">{t('analysis.plan.freeNote')}</p>
         </>
       ) : paid.loginRequired ? (
         <Link
@@ -1111,7 +1024,7 @@ function PlanAction({
           >
             {t('analysis.plan.fullOnTier')}
           </Link>
-          <p className="text-[13px] text-subtle">{t('analysis.plan.fullOnTierNote')}</p>
+          <p className="text-[14px] text-subtle">{t('analysis.plan.fullOnTierNote')}</p>
         </>
       ) : (
         <>
@@ -1125,7 +1038,7 @@ function PlanAction({
           >
             {t('analysis.plan.makeFull')}
           </Button>
-          <p className="text-[13px] text-subtle">{t('analysis.plan.fullIncluded')}</p>
+          <p className="text-[14px] text-subtle">{t('analysis.plan.fullIncluded')}</p>
         </>
       )}
       {error ? <ErrorNotice error={error} redirect={base} /> : null}
@@ -1262,9 +1175,9 @@ function SolutionAction({
               ? t('builder.report.start')
               : t('builder.report.create')}
       </Button>
-      {tool ? <p className="text-[13px] text-subtle">{t('builder.report.toolNote')}</p> : null}
+      {tool ? <p className="text-[14px] text-subtle">{t('builder.report.toolNote')}</p> : null}
       {!tool && builder.quote ? (
-        <p className="text-[13px] text-subtle">
+        <p className="text-[14px] text-subtle">
           {t('builder.report.draftNote', {
             price: t('allowance.included'),
           })}
@@ -1283,7 +1196,7 @@ function SourceNote({ analysis }: { analysis: AnalysisView }) {
   const site = siteName(source.url);
   const pages = source.ok ? (source.pages?.length ?? 0) : 0;
   return (
-    <p className="mt-1 text-[13px] text-subtle">
+    <p className="mt-1 text-[14px] text-subtle">
       {!source.ok
         ? t('analysis.source.failed', { site })
         : pages > 1
@@ -1306,14 +1219,11 @@ function SiteReview({ analysis }: { analysis: AnalysisView }) {
     }
   };
   return (
-    <section
-      aria-labelledby="site-review-title"
-      className="rounded-2xl border border-stroke bg-surface px-5 py-5"
-    >
-      <h2 id="site-review-title" className="text-[18px] font-medium text-text">
+    <section aria-labelledby="site-review-title" className="panel">
+      <h2 id="site-review-title" className="t-section">
         {t('analysis.siteReview.title')}
       </h2>
-      <p className="mt-1 text-[14px] leading-6 text-muted">
+      <p className="mt-1 text-[15px] leading-6 text-muted">
         {t('analysis.siteReview.lead', { site: siteName(source.url) })}
       </p>
       <ul className="mt-3 flex flex-col gap-2">
@@ -1324,7 +1234,7 @@ function SiteReview({ analysis }: { analysis: AnalysisView }) {
               href={pageUrl(finding.page)}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[13px] text-subtle underline underline-offset-4 hover:text-text"
+              className="text-[14px] text-subtle underline underline-offset-4 hover:text-text"
             >
               {finding.page === '/' ? t('analysis.siteReview.home') : finding.page}
             </a>
@@ -1353,16 +1263,13 @@ const COVERAGE_TONE: Record<AreaCoverage['status'], BadgeTone> = {
 function AnalysisMap({ coverage }: { coverage: AreaCoverage[] }) {
   const { t } = useTranslation();
   return (
-    <section aria-labelledby="map-title" className="mt-8">
-      <h3 id="map-title" className="text-[18px] font-medium text-text">
+    <section aria-labelledby="map-title" className="panel">
+      <h2 id="map-title" className="t-section">
         {t('analysis.map.title')}
-      </h3>
-      <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+      </h2>
+      <ul className="bars mt-3">
         {coverage.map((item) => (
-          <li
-            key={item.area}
-            className="flex flex-col gap-1 rounded-xl border border-stroke px-4 py-3"
-          >
+          <li key={item.area} className="flex flex-col gap-0.5 px-3 py-2.5">
             <span className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[15px] font-medium text-text">
                 {t(`analysis.map.area.${item.area}` as TranslationKey)}
@@ -1373,7 +1280,7 @@ function AnalysisMap({ coverage }: { coverage: AreaCoverage[] }) {
                   : t(`analysis.map.${item.status}` as TranslationKey)}
               </Badge>
             </span>
-            {item.note ? <span className="text-[13px] text-subtle">{item.note}</span> : null}
+            {item.note ? <span className="text-[14px] text-subtle">{item.note}</span> : null}
           </li>
         ))}
       </ul>
@@ -1392,7 +1299,7 @@ function NeedRow({ need }: { need: FeasibilityItem }) {
         </Badge>
       </span>
       {need.status !== 'ready' && need.hint ? (
-        <span className="text-[13px] text-subtle">{need.hint}</span>
+        <span className="text-[14px] text-subtle">{need.hint}</span>
       ) : null}
     </li>
   );
@@ -1443,7 +1350,7 @@ function ImpactDetails({ item }: { item: OpportunityView }) {
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <dt className="text-[13px] font-medium text-subtle">{label}</dt>
+      <dt className="text-[14px] font-medium text-subtle">{label}</dt>
       <dd className="mt-1 text-text">{children}</dd>
     </div>
   );

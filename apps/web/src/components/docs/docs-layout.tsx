@@ -84,7 +84,7 @@ export function DocsLayout({ nav, toc, activeId, children, className }: DocsLayo
                       href={`#${item.id}`}
                       aria-current={isActive ? 'true' : undefined}
                       className={cn(
-                        'flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors',
+                        'flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 text-[14px] font-medium transition-colors',
                         isActive
                           ? 'bg-surface-2 text-text ring-1 ring-stroke ring-inset'
                           : 'text-muted hover:bg-surface hover:text-text',
@@ -126,7 +126,7 @@ export function DocsLayout({ nav, toc, activeId, children, className }: DocsLayo
                         href={`#${item.id}`}
                         aria-current={isActive ? 'true' : undefined}
                         className={cn(
-                          '-ml-px block border-l-2 py-1.5 text-[13px] leading-5 transition-colors',
+                          '-ml-px block border-l-2 py-1.5 text-[14px] leading-5 transition-colors',
                           item.level === 3 ? 'pl-6' : 'pl-3',
                           isActive
                             ? 'border-accent font-medium text-accent'

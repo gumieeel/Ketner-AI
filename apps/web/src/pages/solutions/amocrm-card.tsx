@@ -195,7 +195,7 @@ export function AmocrmCard({
 
   const disconnectBlock = confirmDisconnect ? (
     <div className="mt-3 rounded-lg border border-stroke px-4 py-3" data-testid="amocrm-confirm">
-      <p className="text-[14px] leading-6 text-text">{t('amocrm.disconnectConfirm')}</p>
+      <p className="text-[15px] leading-6 text-text">{t('amocrm.disconnectConfirm')}</p>
       <div className="mt-2 flex flex-wrap gap-3">
         <Button
           size="sm"
@@ -224,7 +224,7 @@ export function AmocrmCard({
   );
 
   return (
-    <div className="mt-4 rounded-xl border border-stroke px-5 py-4" data-testid="amocrm-card">
+    <div className="mt-8 border-t border-rule pt-5" data-testid="amocrm-card">
       <p className="text-[15px] font-medium text-text">{t('amocrm.title')}</p>
       {status === null && !message ? (
         <p className="mt-2">
@@ -234,16 +234,16 @@ export function AmocrmCard({
 
       {switchedOff && status?.connected ? (
         <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
-          <p className="text-[14px] leading-6 text-text">{t('amocrm.switchedOff')}</p>
+          <p className="text-[15px] leading-6 text-text">{t('amocrm.switchedOff')}</p>
           <div className="mt-2 flex flex-wrap gap-3">{disconnectBlock}</div>
         </div>
       ) : null}
 
       {status && !switchedOff && (state === null || state === 'disconnected') ? (
         <>
-          <p className="mt-1 text-[14px] leading-6 text-muted">{t('amocrm.offer')}</p>
+          <p className="mt-1 text-[15px] leading-6 text-muted">{t('amocrm.offer')}</p>
           {tierBlocksConnect && tier ? (
-            <p className="mt-2 text-[14px] leading-6 text-text" data-testid="amocrm-tier">
+            <p className="mt-2 text-[15px] leading-6 text-text" data-testid="amocrm-tier">
               {!tier.active
                 ? t('amocrm.tierRequired')
                 : t('amocrm.tierFull', {
@@ -251,7 +251,7 @@ export function AmocrmCard({
                     limit: String(tier.servicesLimit),
                     tier: tier.name ?? '',
                   })}{' '}
-              <Link to="/pricing" className="text-accent underline-offset-4 hover:underline">
+              <Link to="/pricing" className="text-accent underline underline-offset-4">
                 {t('amocrm.tierLink')}
               </Link>
             </p>
@@ -269,7 +269,7 @@ export function AmocrmCard({
 
       {state === 'reconnect_required' ? (
         <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
-          <p className="text-[14px] leading-6 text-text">{t('amocrm.revoked')}</p>
+          <p className="text-[15px] leading-6 text-text">{t('amocrm.revoked')}</p>
           <div className="mt-2 flex flex-wrap gap-3">
             <Button size="sm" disabled={busy} onClick={() => void connect()}>
               {t('amocrm.reconnect')}
@@ -281,14 +281,14 @@ export function AmocrmCard({
 
       {state === 'connected' && status ? (
         <>
-          <p className="mt-1 text-[14px] leading-6 text-muted">
+          <p className="mt-1 text-[15px] leading-6 text-muted">
             {status.account
               ? t('amocrm.connectedAs', { account: status.account })
               : t('amocrm.connected')}
           </p>
           <div className="mt-3 rounded-lg border border-stroke px-4 py-3" data-testid="amocrm-lead">
             <p className="text-[14px] font-medium text-text">{t('amocrm.lead.title')}</p>
-            <p className="mt-1 text-[14px] leading-6 text-muted">{t('amocrm.lead.about')}</p>
+            <p className="mt-1 text-[15px] leading-6 text-muted">{t('amocrm.lead.about')}</p>
             {broken ? (
               <p role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3 text-[14px]">
                 {template?.lastErrorCode === 'amocrm_unpaid'
@@ -299,17 +299,17 @@ export function AmocrmCard({
               </p>
             ) : null}
             {pipelines && pipelines.length === 0 ? (
-              <p className="mt-2 text-[14px] leading-6 text-text" data-testid="amocrm-no-pipelines">
+              <p className="mt-2 text-[15px] leading-6 text-text" data-testid="amocrm-no-pipelines">
                 {t('amocrm.lead.noPipelines')}
               </p>
             ) : null}
             {pipelines && pipelines.length > 0 && choice ? (
               <div className="mt-3 flex flex-wrap items-end gap-4">
-                <label className="flex flex-col gap-1 text-[13px] text-muted" htmlFor={pipelineId}>
+                <label className="flex flex-col gap-1 text-[14px] text-muted" htmlFor={pipelineId}>
                   {t('amocrm.lead.pipeline')}
                   <select
                     id={pipelineId}
-                    className="rounded-lg border border-stroke bg-surface px-3 py-2 text-[14px] text-text"
+                    className="rounded-md border border-stroke-strong bg-surface px-3 py-2 text-[14px] text-text"
                     value={choice.pipelineId}
                     disabled={busy}
                     onChange={(event) => {
@@ -326,11 +326,11 @@ export function AmocrmCard({
                     ))}
                   </select>
                 </label>
-                <label className="flex flex-col gap-1 text-[13px] text-muted" htmlFor={stageId}>
+                <label className="flex flex-col gap-1 text-[14px] text-muted" htmlFor={stageId}>
                   {t('amocrm.lead.stage')}
                   <select
                     id={stageId}
-                    className="rounded-lg border border-stroke bg-surface px-3 py-2 text-[14px] text-text"
+                    className="rounded-md border border-stroke-strong bg-surface px-3 py-2 text-[14px] text-text"
                     value={choice.statusId}
                     disabled={busy}
                     onChange={(event) =>
@@ -347,7 +347,7 @@ export function AmocrmCard({
               </div>
             ) : null}
             {template && savedChoice === null && pipelines ? (
-              <p className="mt-2 text-[13px] text-muted">{t('amocrm.lead.savedMissing')}</p>
+              <p className="mt-2 text-[14px] text-muted">{t('amocrm.lead.savedMissing')}</p>
             ) : null}
             <div className="mt-3 flex flex-wrap items-center gap-3">
               {template ? (
@@ -381,7 +381,7 @@ export function AmocrmCard({
               )}
             </div>
             {template?.lastOkAt ? (
-              <p className="mt-2 text-[13px] text-subtle">
+              <p className="mt-2 text-[14px] text-subtle">
                 {t('amocrm.lead.lastOk', { at: formatDateTime(template.lastOkAt, language) })}
               </p>
             ) : null}
@@ -389,7 +389,7 @@ export function AmocrmCard({
 
           {pending > 0 ? (
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              <p className="text-[14px] leading-6 text-text">
+              <p className="text-[15px] leading-6 text-text">
                 {t('amocrm.pending', { count: String(pending) })}
               </p>
               <Button
@@ -416,8 +416,8 @@ export function AmocrmCard({
           role={message.tone === 'error' ? 'alert' : 'status'}
           className={
             message.tone === 'error'
-              ? 'mt-3 text-[14px] leading-6 text-danger'
-              : 'mt-3 text-[14px] leading-6 text-success'
+              ? 'mt-3 text-[15px] leading-6 text-danger'
+              : 'mt-3 text-[15px] leading-6 text-success'
           }
         >
           {message.text}

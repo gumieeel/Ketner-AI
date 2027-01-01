@@ -91,7 +91,7 @@ function Journal() {
         waiting={waiting}
         names={new Map(scenarios.map((item) => [item.id, item.name]))}
       />
-      <p className="mt-8 text-[13px] leading-5 text-muted">{t('scenarios.journal.kept')}</p>
+      <p className="mt-8 text-[14px] leading-5 text-muted">{t('scenarios.journal.kept')}</p>
     </Page>
   );
 }

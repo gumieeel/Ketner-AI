@@ -62,7 +62,7 @@ export function DocSection({
               {title}
             </DocHeading>
             {description ? (
-              <p className="mt-0.5 text-[13px] leading-5 text-muted">{description}</p>
+              <p className="mt-0.5 text-[14px] leading-5 text-muted">{description}</p>
             ) : null}
           </div>
         </div>

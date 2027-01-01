@@ -28,7 +28,7 @@ export interface ModalProps {
 }
 
 /**
- * Оболочка модального окна: затемнение с размытием, панель, Escape, возврат фокуса
+ * Оболочка модального окна: затемнение цвета стола, панель, Escape, возврат фокуса
  * и «ловушка» Tab внутри окна. Содержимое и логику окна задаёт вызывающий код.
  */
 export function Modal({ labelledBy, onClose, size = 'md', className, children }: ModalProps) {
@@ -84,7 +84,7 @@ export function Modal({ labelledBy, onClose, size = 'md', className, children }:
       aria-modal="true"
       aria-labelledby={labelledBy}
       onClick={onClose}
-      className="fixed inset-0 z-[var(--z-modal)] flex animate-fade-in items-center justify-center bg-black/70 p-3 backdrop-blur-md sm:p-6"
+      className="fixed inset-0 z-[var(--z-modal)] flex animate-fade-in items-center justify-center bg-overlay p-3 sm:p-6"
     >
       <div
         ref={panelRef}
@@ -92,7 +92,7 @@ export function Modal({ labelledBy, onClose, size = 'md', className, children }:
         onClick={(event) => event.stopPropagation()}
         className={cn(
           'relative flex max-h-[calc(100dvh-1.5rem)] w-full animate-scale-in flex-col overflow-hidden rounded-2xl',
-          'border border-stroke-strong bg-surface shadow-2xl outline-none sm:max-h-[calc(100dvh-3rem)]',
+          'bg-surface shadow-2xl outline-none sm:max-h-[calc(100dvh-3rem)]',
           sizeClasses[size],
           className,
         )}
@@ -131,22 +131,22 @@ export function ModalHeader({
   return (
     <div
       className={cn(
-        'flex shrink-0 items-start justify-between gap-3 border-b border-stroke px-5 py-4',
+        'flex shrink-0 items-start justify-between gap-3 border-b-2 border-text px-5 py-4',
         className,
       )}
     >
       <div className="flex min-w-0 items-start gap-3">
         {icon ? (
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent/20">
+          <span className="grid size-10 shrink-0 place-items-center rounded-md bg-surface-3 text-text">
             {icon}
           </span>
         ) : null}
         <div className="min-w-0">
-          <h2 id={titleId} className="text-base font-semibold tracking-tight text-text">
+          <h2 id={titleId} className="t-section">
             {title}
           </h2>
           {description ? (
-            <div className="mt-0.5 text-[13px] leading-5 text-muted">{description}</div>
+            <div className="mt-0.5 text-[14px] leading-5 text-muted">{description}</div>
           ) : null}
         </div>
       </div>

@@ -51,7 +51,7 @@ export function productSwitch(feature: ProductFeature): boolean {
   return testOverrides[feature] ?? PRODUCT_SWITCHES[feature];
 }
 
-/** Куда вести после входа и с кнопок «в приложение»: чат закрыт — к своим решениям. */
+/** Куда вести после входа и с кнопок «в приложение»: чат закрыт — на «Сегодня». */
 export function appHomePath(): string {
-  return productSwitch('chat') ? '/chat' : '/solutions';
+  return productSwitch('chat') ? '/chat' : '/today';
 }

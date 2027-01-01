@@ -24,7 +24,7 @@ import { CRM_NAMES, readAmount, selectClass } from './format';
 function Labelled({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-[13px] font-medium text-text">{label}</span>
+      <span className="text-[14px] font-medium text-text">{label}</span>
       {children}
     </label>
   );
@@ -198,7 +198,7 @@ export function DealWindow({
           </Labelled>
         </div>
         {amount === undefined ? (
-          <p role="alert" className="-mt-2 text-[13px] text-danger">
+          <p role="alert" className="-mt-2 text-[14px] text-danger">
             {t('sales.field.amountError')}
           </p>
         ) : null}
@@ -237,12 +237,12 @@ export function DealWindow({
         ) : null}
         {history.length > 0 ? (
           <section aria-label={t('sales.deal.history')}>
-            <h3 className="text-[13px] font-medium text-text">{t('sales.deal.history')}</h3>
-            <ul className="mt-1.5 flex flex-col gap-1 text-[14px] leading-6 text-muted">
+            <h3 className="text-[14px] font-medium text-text">{t('sales.deal.history')}</h3>
+            <ul className="mt-1.5 flex flex-col gap-1 text-[15px] leading-6 text-muted">
               {history.map((step) => (
                 <li key={step.stage}>
                   {t(`sales.stage.${step.stage}`)} — {formatDateTime(step.at, language)}
-                  {step.ai ? ` · ${t('sales.deal.byAi')}` : ''}
+                  {step.ai ? `, ${t('sales.deal.byAi')}` : ''}
                 </li>
               ))}
             </ul>
@@ -279,7 +279,7 @@ export function DealWindow({
           ) : null}
         </div>
         {deal ? (
-          <p className="text-[13px] leading-5 text-muted">{t('sales.deal.notADealHint')}</p>
+          <p className="text-[14px] leading-5 text-muted">{t('sales.deal.notADealHint')}</p>
         ) : null}
         {deal ? (
           <EraseCustomer about="deal" erase={() => dealsApi.erase(deal.id)} onErased={onSaved} />

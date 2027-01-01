@@ -115,7 +115,9 @@ const CHANNEL_LABEL: Record<'owner_email' | 'owner_telegram', Text> = {
   owner_telegram: { ru: 'Telegram', en: 'Telegram' },
 };
 
-function agentLabel(template: string, title: string, language: Language): string {
+function agentLabel(template: string, name: string, language: Language): string {
+  // Название с кавычками («Барбершоп «Канарейка»») — внутренние кавычки другие: „Канарейка“.
+  const title = language === 'en' ? name : name.replaceAll('«', '„').replaceAll('»', '“');
   if (template === 'customer_bot') {
     return language === 'en' ? `Agent "${title}"` : `Агент «${title}»`;
   }

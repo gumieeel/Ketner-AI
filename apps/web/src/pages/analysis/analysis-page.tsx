@@ -2,7 +2,6 @@ import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { buttonClasses } from '@/components/ui/button-classes';
-import { ArrowLeftIcon, CheckIcon, ClockIcon, CreditsIcon } from '@/components/icons';
 import { Spinner } from '@/components/ui/spinner';
 import {
   continueAnalysis,
@@ -75,15 +74,11 @@ function AnalysisScreen({ id }: { id: string }) {
   // Готовый анализ — отдельный экран результата: шире, с колонкой действий справа.
   if (analysis.status === 'ready') {
     return (
-      <section
-        aria-labelledby="analysis-title"
-        className="mx-auto flex w-full max-w-[76rem] flex-col px-4 pt-[clamp(1.5rem,5vh,3rem)] pb-20 sm:px-6"
-      >
+      <section aria-labelledby="analysis-title" className="page flex max-w-[76rem] flex-col">
         <Link
           to="/analyses"
-          className="mb-5 inline-flex min-h-11 items-center gap-1.5 self-start text-[14px] text-accent hover:underline md:min-h-0"
+          className="mb-3 self-start text-[15px] text-accent underline underline-offset-4"
         >
-          <ArrowLeftIcon className="size-4" />
           {t('analysis.result.back')}
         </Link>
         <ResultHeader analysis={analysis} paidTier={load.paidTier ?? false} />
@@ -93,11 +88,11 @@ function AnalysisScreen({ id }: { id: string }) {
           paidTier={load.paidTier ?? false}
           onChanged={refresh}
         >
-          <details className="rounded-xl border border-stroke bg-surface px-5 py-3">
+          <details className="border-t border-rule pt-3">
             <summary className="cursor-pointer text-[14px] font-medium text-muted hover:text-text">
               {t('analysis.page.yourTask')}
               {analysis.context?.domain ? (
-                <span className="font-normal text-subtle"> · {analysis.context.domain}</span>
+                <span className="font-normal text-subtle">: {analysis.context.domain}</span>
               ) : null}
             </summary>
             <p className="mt-2 text-[15px] leading-[1.6] break-words whitespace-pre-wrap text-text">
@@ -120,11 +115,11 @@ function AnalysisScreen({ id }: { id: string }) {
 
   return (
     <Shell>
-      <details className="mt-6 rounded-xl border border-stroke bg-surface px-5 py-3">
+      <details className="mt-6 border-t border-rule pt-3">
         <summary className="cursor-pointer text-[14px] font-medium text-muted hover:text-text">
           {t('analysis.page.yourTask')}
           {analysis.context?.domain ? (
-            <span className="font-normal text-subtle"> · {analysis.context.domain}</span>
+            <span className="font-normal text-subtle">: {analysis.context.domain}</span>
           ) : null}
         </summary>
         <p className="mt-2 text-[15px] leading-[1.6] break-words whitespace-pre-wrap text-text">
@@ -135,7 +130,7 @@ function AnalysisScreen({ id }: { id: string }) {
       <ProgressSteps analysis={analysis} />
 
       {analysis.status === 'analyzing' || analysis.status === 'discovering' ? (
-        <div className="mt-8 rounded-xl border border-stroke px-5 py-4" aria-live="polite">
+        <div className="mt-8 border-t border-rule pt-4 pb-1" aria-live="polite">
           <p className="flex items-center gap-2 text-[15px] text-text">
             <Spinner />
             {t(
@@ -144,7 +139,7 @@ function AnalysisScreen({ id }: { id: string }) {
                 : 'analysis.page.discovering',
             )}
           </p>
-          <p className="mt-1 text-[13px] text-subtle">{t('analysis.page.keepOpen')}</p>
+          <p className="mt-1 text-[14px] text-subtle">{t('analysis.page.keepOpen')}</p>
         </div>
       ) : null}
 
@@ -186,62 +181,45 @@ function ResultHeader({ analysis, paidTier }: { analysis: AnalysisView; paidTier
 
   return (
     <div className="flex flex-col gap-6 xl:flex-row xl:items-start xl:justify-between">
-      <div className="flex gap-5">
-        <span
-          aria-hidden="true"
-          className="flex size-14 shrink-0 items-center justify-center rounded-full bg-accent text-canvas sm:size-[4.5rem]"
-        >
-          <CheckIcon className="size-7 sm:size-9" />
-        </span>
-        <div className="min-w-0">
-          <h1
-            id="analysis-title"
-            className="text-[clamp(1.75rem,1.6vw+1.25rem,2.375rem)] leading-tight font-[480] tracking-[-0.03em] text-text"
-          >
-            {t('analysis.result.title')}
-          </h1>
-          <p className="mt-2 max-w-[36rem] text-[16px] leading-6 text-muted">
-            {t('analysis.result.lead', { count: analysis.opportunities.length })}
-          </p>
-        </div>
+      <div className="min-w-0">
+        <h1 id="analysis-title" className="t-page">
+          {t('analysis.result.title')}
+        </h1>
+        <p className="mt-2 max-w-[36rem] text-[16px] leading-6 text-muted">
+          {t('analysis.result.lead', { count: analysis.opportunities.length })}
+        </p>
       </div>
 
-      <dl className="grid shrink-0 grid-cols-2 divide-x divide-stroke rounded-2xl border border-stroke bg-surface px-1 py-4 xl:min-w-[30rem]">
-        <div className="flex gap-3 px-4">
-          <CreditsIcon aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-muted" />
-          <div>
-            <dt className="text-[13px] text-subtle">{t('analysis.result.spent')}</dt>
-            <dd className="mt-1 text-[20px] font-medium text-text">
-              {free
-                ? t('analysis.result.free')
-                : paidTier
-                  ? t('analysis.result.tier')
-                  : t('analysis.result.allowance')}
-            </dd>
-            <dd className="mt-1 text-[12px] leading-4 text-subtle">
-              {free
-                ? t('analysis.result.freeNote')
-                : paidTier
-                  ? t('analysis.result.tierNote')
-                  : t('analysis.result.allowanceNote')}
-            </dd>
-          </div>
+      <dl className="grid shrink-0 grid-cols-2 gap-x-10 xl:min-w-[24rem]">
+        <div>
+          <dt className="text-[14px] text-subtle">{t('analysis.result.spent')}</dt>
+          <dd className="t-figure mt-0.5">
+            {free
+              ? t('analysis.result.free')
+              : paidTier
+                ? t('analysis.result.tier')
+                : t('analysis.result.allowance')}
+          </dd>
+          <dd className="mt-1 text-[13px] leading-4 text-subtle">
+            {free
+              ? t('analysis.result.freeNote')
+              : paidTier
+                ? t('analysis.result.tierNote')
+                : t('analysis.result.allowanceNote')}
+          </dd>
         </div>
-        <div className="flex gap-3 px-4">
-          <ClockIcon aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-muted" />
-          <div>
-            <dt className="text-[13px] text-subtle">{t('analysis.result.duration')}</dt>
-            <dd className="mt-1 text-[20px] font-medium text-text">
-              {duration === null
-                ? '—'
-                : seconds >= 60
-                  ? t('analysis.result.minSec', {
-                      min: Math.floor(seconds / 60),
-                      sec: seconds % 60,
-                    })
-                  : t('analysis.result.sec', { sec: seconds })}
-            </dd>
-          </div>
+        <div>
+          <dt className="text-[14px] text-subtle">{t('analysis.result.duration')}</dt>
+          <dd className="t-figure mt-0.5">
+            {duration === null
+              ? '—'
+              : seconds >= 60
+                ? t('analysis.result.minSec', {
+                    min: Math.floor(seconds / 60),
+                    sec: seconds % 60,
+                  })
+                : t('analysis.result.sec', { sec: seconds })}
+          </dd>
         </div>
       </dl>
     </div>
@@ -287,7 +265,7 @@ function ModelsNote({ analysis }: { analysis: AnalysisView }) {
   });
   if (models.length === 0) return null;
   return (
-    <details className="mt-2 text-[13px] text-subtle">
+    <details className="mt-2 text-[14px] text-subtle">
       <summary className="inline-flex min-h-11 cursor-pointer items-center underline underline-offset-4 hover:text-text md:min-h-0">
         {t('analysis.steps.details')}
       </summary>
@@ -302,16 +280,16 @@ function ProgressSteps({ analysis }: { analysis: AnalysisView }) {
     <>
       <ol
         aria-label={t('analysis.steps.label')}
-        className="mt-8 grid gap-2 sm:grid-cols-3 sm:gap-3"
+        className="mt-8 grid gap-x-6 gap-y-3 sm:grid-cols-3"
       >
         {stepStates(analysis).map(({ key, state }, index) => (
           <li
             key={key}
             aria-current={state === 'running' || state === 'waiting' ? 'step' : undefined}
             className={cn(
-              'flex items-center gap-3 rounded-xl border px-4 py-3 sm:flex-col sm:items-start sm:gap-1',
+              'flex items-center gap-3 border-t-2 pt-3 sm:flex-col sm:items-start sm:gap-1',
               state === 'running' || state === 'waiting'
-                ? 'border-accent/40 bg-accent-soft/40'
+                ? 'border-accent'
                 : state === 'failed'
                   ? 'border-danger/30'
                   : 'border-stroke',
@@ -323,7 +301,7 @@ function ProgressSteps({ analysis }: { analysis: AnalysisView }) {
             </span>
             <span
               className={cn(
-                'ml-auto text-[13px] sm:ml-0',
+                'ml-auto text-[14px] sm:ml-0',
                 state === 'failed' ? 'text-danger' : 'text-subtle',
               )}
             >
@@ -366,9 +344,9 @@ function FailedStage({
         {t('analysis.failed.title', { stage: t(`analysis.steps.${stage}` as TranslationKey) })}
       </h2>
       {run?.error?.message ? (
-        <p className="mt-1 text-[14px] leading-6 text-text">{run.error.message}</p>
+        <p className="mt-1 text-[15px] leading-6 text-text">{run.error.message}</p>
       ) : null}
-      <p className="mt-2 text-[13px] text-muted">
+      <p className="mt-2 text-[14px] text-muted">
         {quote?.sponsored
           ? t('analysis.failed.retryFree')
           : quote
@@ -434,9 +412,9 @@ function AnswersSection({
   const loginHref = `/login?redirect=${encodeURIComponent(`/analyses/${analysis.id}`)}`;
 
   return (
-    <section aria-labelledby="answers-title" className="mt-10 border-t border-stroke pt-8">
+    <section aria-labelledby="answers-title" className="panel mt-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="answers-title" className="text-[18px] font-medium text-text">
+        <h2 id="answers-title" className="t-section">
           {t('analysis.answers.title')}
         </h2>
         {!editing ? (
@@ -483,11 +461,11 @@ function AnswersSection({
             footer={(answers) => (
               <>
                 {sameAnswers(answers, analysis.answers) ? (
-                  <p className="text-[13px] text-subtle" aria-live="polite">
+                  <p className="text-[14px] text-subtle" aria-live="polite">
                     {t('analysis.answers.unchanged')}
                   </p>
                 ) : quote ? (
-                  <p className="text-[14px] leading-6 text-muted" aria-live="polite">
+                  <p className="text-[15px] leading-6 text-muted" aria-live="polite">
                     {t('analysis.answers.rerunPrice', {
                       price: paidTier ? t('tier.included') : t('allowance.included'),
                       model: quote.model,
@@ -525,20 +503,14 @@ function AnswersSection({
 function Shell({ title, children }: { title?: string; children: ReactNode }) {
   const { t } = useTranslation();
   return (
-    <section
-      aria-labelledby="analysis-title"
-      className="mx-auto flex w-full max-w-[44rem] flex-col px-4 pt-[clamp(2.5rem,8vh,5rem)] pb-20 sm:px-6"
-    >
+    <section aria-labelledby="analysis-title" className="page flex max-w-[56rem] flex-col">
       <Link
         to="/analyses"
         className="mb-3 self-start text-[14px] text-muted underline underline-offset-4 hover:text-text"
       >
         {t('analysis.page.allAnalyses')}
       </Link>
-      <h1
-        id="analysis-title"
-        className="text-[clamp(1.75rem,1.6vw+1.25rem,2.375rem)] leading-tight font-[480] tracking-[-0.03em] text-text"
-      >
+      <h1 id="analysis-title" className="t-page">
         {title ?? t('analysis.page.title')}
       </h1>
       {children}

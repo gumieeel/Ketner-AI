@@ -43,14 +43,11 @@ export function PapersCard({ onSpent }: { onSpent: () => void }) {
   };
 
   return (
-    <section
-      aria-labelledby="papers-title"
-      className="mt-8 rounded-2xl border border-stroke bg-surface px-4 py-4 sm:px-5"
-    >
-      <h2 id="papers-title" className="text-[17px] font-medium text-text">
+    <section aria-labelledby="papers-title" className="panel mt-10">
+      <h2 id="papers-title" className="t-section">
         {t('papers.title')}
       </h2>
-      <p className="mt-1 text-[14px] leading-6 text-muted">{t('papers.lead')}</p>
+      <p className="mt-1 text-[15px] leading-6 text-muted">{t('papers.lead')}</p>
       <input
         ref={input}
         type="file"
@@ -75,7 +72,7 @@ export function PapersCard({ onSpent }: { onSpent: () => void }) {
         {t(busy ? 'papers.reading' : 'papers.upload')}
       </Button>
       {problem ? (
-        <p role="alert" className="mt-3 text-[14px] leading-6 text-danger">
+        <p role="alert" className="mt-3 text-[15px] leading-6 text-danger">
           {t(`papers.problem.${problem}`)}
         </p>
       ) : null}
@@ -85,21 +82,24 @@ export function PapersCard({ onSpent }: { onSpent: () => void }) {
         </div>
       ) : null}
       {list && list.papers.length > 0 ? (
-        <ul aria-label={t('papers.title')} className="mt-4 flex flex-col gap-2">
+        <ul
+          aria-label={t('papers.title')}
+          className="mt-4 ruled flex flex-col border-y border-rule"
+        >
           {list.papers.map((paper) => (
             <li key={paper.id}>
               <button
                 type="button"
                 onClick={() => setOpen(paper)}
-                className="flex w-full items-center justify-between gap-4 rounded-xl border border-stroke px-4 py-3 text-left hover:border-stroke-strong hover:bg-surface-2"
+                className="flex w-full items-center justify-between gap-4 py-3 text-left hover:text-accent"
               >
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="text-[15px] break-words text-text">
                     {[t(`papers.kind.${paper.kind}`), paper.counterparty]
                       .filter(Boolean)
-                      .join(' · ')}
+                      .join(', ')}
                   </span>
-                  <span className="text-[13px] leading-5 text-muted">
+                  <span className="text-[14px] leading-5 text-muted">
                     {[
                       paper.docDate ? dayName(paper.docDate, language) : null,
                       paper.dueOn && !paper.recorded
@@ -112,7 +112,7 @@ export function PapersCard({ onSpent }: { onSpent: () => void }) {
                           : null,
                     ]
                       .filter(Boolean)
-                      .join(' · ')}
+                      .join(', ')}
                   </span>
                 </span>
                 <span className="shrink-0 text-[15px] font-medium text-text tabular-nums">

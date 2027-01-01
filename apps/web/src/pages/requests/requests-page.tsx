@@ -20,6 +20,7 @@ import { useDocumentTitle } from '@/lib/use-document-title';
 import { formatShortDate as formatDate } from '@/lib/format-date';
 import { Disclaimer, EstimateDetails, EstimateSummary } from '@/pages/analysis/estimate';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
+import { Page } from '@/pages/solutions/shared';
 
 const STATUS_TONE: Partial<Record<RequestStatus, BadgeTone>> = {
   proposal_sent: 'brand',
@@ -44,7 +45,7 @@ export function StatusBadge({ status }: { status: RequestStatus }) {
 function LoginFirst({ redirect }: { redirect: string }) {
   const { t } = useTranslation();
   return (
-    <div className="rounded-2xl border border-stroke bg-surface px-5 py-6">
+    <div className="panel">
       <p className="text-[15px] text-text">{t('requests.loginRequired')}</p>
       <Link
         to={`/login?redirect=${encodeURIComponent(redirect)}`}
@@ -76,11 +77,8 @@ export function RequestsPage() {
   }, [user]);
 
   return (
-    <main className="mx-auto w-full max-w-4xl px-4 py-10 sm:px-6">
-      <h1 className="text-[28px] font-medium tracking-[-0.02em] text-text">
-        {t('requests.title')}
-      </h1>
-      <p className="mt-2 text-[15px] leading-6 text-muted">{t('requests.subtitle')}</p>
+    <Page title={t('requests.title')}>
+      <p className="t-lead mt-3">{t('requests.subtitle')}</p>
       <div className="mt-6">
         {!user ? (
           <LoginFirst redirect="/requests" />
@@ -92,7 +90,7 @@ export function RequestsPage() {
             <Skeleton className="h-20 w-full" />
           </div>
         ) : items.length === 0 ? (
-          <div className="rounded-2xl border border-stroke bg-surface px-5 py-6">
+          <div className="panel">
             <p className="text-[15px] text-text">{t('requests.empty')}</p>
             <Link
               to="/"
@@ -102,21 +100,21 @@ export function RequestsPage() {
             </Link>
           </div>
         ) : (
-          <ul className="flex flex-col gap-3">
+          <ul className="ruled flex flex-col border-y-2 border-text">
             {items.map((item) => (
               <li key={item.id}>
                 <Link
                   to={`/requests/${item.id}`}
-                  className="flex flex-col gap-2 rounded-2xl border border-stroke bg-surface px-5 py-4 hover:border-stroke-strong sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-2 py-4 hover:text-accent sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
                     <p className="truncate text-[15px] font-medium text-text">
-                      {Object.values(item.opportunityTitles).join(' · ')}
+                      {Object.values(item.opportunityTitles).join(', ')}
                     </p>
-                    <p className="mt-1 text-[13px] text-muted">
+                    <p className="mt-1 text-[14px] text-muted">
                       {formatDate(item.createdAt, language)}
                       {(item.proposal?.priceKzt ?? item.preliminary.priceKzt)
-                        ? ` · ${formatKztRange((item.proposal?.priceKzt ?? item.preliminary.priceKzt)!, language)}`
+                        ? `, ${formatKztRange((item.proposal?.priceKzt ?? item.preliminary.priceKzt)!, language)}`
                         : ''}
                     </p>
                   </div>
@@ -130,7 +128,7 @@ export function RequestsPage() {
           </ul>
         )}
       </div>
-    </main>
+    </Page>
   );
 }
 
@@ -172,9 +170,9 @@ export function RequestPage() {
 
   const redirect = `/requests/${requestId}`;
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6">
-      <Link to="/requests" className="text-[14px] text-muted hover:text-text">
-        ← {t('requests.back')}
+    <section className="page max-w-[56rem]">
+      <Link to="/requests" className="text-[15px] text-accent underline underline-offset-4">
+        {t('requests.back')}
       </Link>
       {!user ? (
         <div className="mt-6">
@@ -193,18 +191,16 @@ export function RequestPage() {
       ) : (
         <div className="mt-4 flex flex-col gap-5">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-[24px] font-medium tracking-[-0.01em] text-text">
-              {Object.values(request.opportunityTitles).join(' · ')}
-            </h1>
+            <h1 className="t-page">{Object.values(request.opportunityTitles).join(', ')}</h1>
             <StatusBadge status={request.status} />
           </div>
-          <p className="text-[14px] leading-6 text-muted">
+          <p className="text-[15px] leading-6 text-muted">
             {t(`requests.statusHint.${request.status}` as TranslationKey)}
           </p>
 
           {request.proposal ? (
             <section className="rounded-2xl border border-accent/60 bg-surface px-5 py-5">
-              <h2 className="text-[17px] font-medium text-text">{t('requests.proposal')}</h2>
+              <h2 className="t-section">{t('requests.proposal')}</h2>
               <p className="mt-2 text-[22px] font-medium text-text tabular-nums">
                 {formatKztRange(request.proposal.priceKzt, language)}
               </p>
@@ -215,16 +211,16 @@ export function RequestPage() {
                 })}
               </p>
               {request.proposal.customerNote ? (
-                <p className="mt-3 text-[14px] leading-6 whitespace-pre-line text-text">
+                <p className="mt-3 text-[15px] leading-6 whitespace-pre-line text-text">
                   {request.proposal.customerNote}
                 </p>
               ) : null}
             </section>
           ) : null}
 
-          <section className="rounded-2xl border border-stroke bg-surface px-5 py-5">
-            <h2 className="text-[17px] font-medium text-text">{t('requests.preliminary')}</h2>
-            <p className="mt-1 text-[13px] text-subtle">
+          <section className="panel">
+            <h2 className="t-section">{t('requests.preliminary')}</h2>
+            <p className="mt-1 text-[14px] text-subtle">
               {t('requests.snapshotNote', {
                 date: formatDate(request.preliminary.calculatedAt, language),
               })}
@@ -234,7 +230,7 @@ export function RequestPage() {
           </section>
 
           {request.customerMessage ? (
-            <section className="rounded-2xl border border-stroke bg-surface px-5 py-4">
+            <section className="panel">
               <h2 className="text-[14px] font-medium text-subtle">{t('requests.yourMessage')}</h2>
               <p className="mt-1 text-[15px] leading-6 whitespace-pre-line text-text">
                 {request.customerMessage}
@@ -266,6 +262,6 @@ export function RequestPage() {
           {!request.proposal ? <Disclaimer /> : null}
         </div>
       )}
-    </main>
+    </section>
   );
 }

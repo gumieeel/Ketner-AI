@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { ChevronRightIcon, CloseIcon, MenuIcon } from '@/components/icons';
+import { CloseIcon, MenuIcon } from '@/components/icons';
 import { buttonClasses } from '@/components/ui/button-classes';
 import { IconButton } from '@/components/ui/icon-button';
 import { useAuth } from '@/features/auth/auth-store';
@@ -15,34 +15,20 @@ import { Brand } from './brand';
 import { LanguageToggle } from './language-toggle';
 import { STAGE_GUTTER } from './stage';
 import { ThemeToggle } from './theme-toggle';
+import { isWorkspacePath, WorkspaceShell } from './workspace-shell';
 import { appHomePath, productSwitch } from '@/lib/product-switches';
 
 const navLinkClass =
-  'inline-flex h-10 items-center rounded-full px-4 text-[14px] text-muted transition-colors duration-200 hover:bg-surface-2/70 hover:text-text';
-
-/** Пункт шапки платформы решений: текущий раздел подсвечен (aria-current ставит NavLink). */
-const desktopNavClass = ({ isActive }: { isActive: boolean }) =>
-  cn(navLinkClass, isActive && 'bg-surface-2 text-text');
+  'inline-flex h-10 items-center text-[15px] text-text underline-offset-[6px] hover:underline';
 
 const footerLinkClass =
-  'inline-flex min-h-8 items-center text-[14px] text-muted transition-colors duration-150 hover:text-text max-md:min-h-11';
+  'inline-flex min-h-8 items-center text-[15px] text-muted underline-offset-4 hover:text-text hover:underline max-md:min-h-11';
 
-const footerHeadClass = 'text-[13px] text-subtle';
-
-/** Страница прокручена хотя бы немного: шапка из прозрачной становится плотной. */
-function useScrolled(threshold = 8): boolean {
-  const [scrolled, setScrolled] = useState(false);
-  useEffect(() => {
-    const update = () => setScrolled(window.scrollY > threshold);
-    update();
-    window.addEventListener('scroll', update, { passive: true });
-    return () => window.removeEventListener('scroll', update);
-  }, [threshold]);
-  return scrolled;
-}
+const footerHeadClass = 'text-[15px] font-semibold text-text';
 
 /**
- * Каркас страниц вне приложения: лендинг, вход, кредиты, оформление покупки, документация.
+ * Каркас страниц вне приложения: главная, вход, тарифы, правовые страницы. Разделы кабинета после
+ * входа получают своё меню (WorkspaceShell) — без шапки и подвала сайта.
  */
 export function StandaloneLayout() {
   const { t, language } = useTranslation();
@@ -52,7 +38,6 @@ export function StandaloneLayout() {
   const drawerRef = useRef<HTMLDivElement>(null);
   const touchStartX = useRef<number | null>(null);
   const location = useLocation();
-  const scrolled = useScrolled();
 
   useFocusTrap(drawerRef, mobileMenuOpen);
 
@@ -113,11 +98,10 @@ export function StandaloneLayout() {
   // Чат закрыт (lib/product-switches.ts) — главная та же, что у платформы решений, и шапка тоже.
   const discovery = siteFeatures().discovery || !productSwitch('chat');
   const links = sectionLinks();
-  // Прозрачная шапка поверх первого экрана — только у лендинга агрегатора. У главной платформы
-  // решений шапка обычная, компактная.
   const isLanding = location.pathname === '/' && !discovery;
-  // Главная — витрина на всю ширину: шапка прозрачная и лежит поверх первого экрана.
-  const containerClass = 'max-w-[1200px] px-4 sm:px-6 lg:px-8';
+  // Главная сама раскладывает полосы: зелёный первый экран — во всю ширину.
+  const fullBleed = location.pathname === '/' || location.pathname.startsWith('/for/');
+  const containerClass = 'max-w-[1240px] px-4 sm:px-6 lg:px-8';
   const headerContainerClass = isLanding ? `max-w-[1920px] ${STAGE_GUTTER}` : containerClass;
   const stageContainerClass = `max-w-[1920px] ${STAGE_GUTTER}`;
 
@@ -130,42 +114,31 @@ export function StandaloneLayout() {
   }
 
   const signedIn = status === 'authenticated' && Boolean(user);
-  const startLabel =
-    status === 'authenticated' && user
-      ? user.name
-        ? user.name.split(' ')[0]
-        : t('nav.toChat')
-      : t('nav.start');
+  if (signedIn && discovery && isWorkspacePath(location.pathname)) {
+    return (
+      <WorkspaceShell>
+        <Outlet />
+      </WorkspaceShell>
+    );
+  }
+  const startLabel = discovery ? t('workspace.open') : t('nav.toChat');
 
   const mobileLinkClass = ({ isActive }: { isActive: boolean }) =>
     cn(
-      'group flex min-h-14 items-center justify-between rounded-md px-4 text-base font-medium transition-colors duration-150',
-      isActive ? 'bg-accent-soft text-accent' : 'text-text hover:bg-surface-2',
+      'flex min-h-14 items-center border-b border-rule font-display text-[28px] leading-none font-bold',
+      isActive ? 'text-accent' : 'text-text',
     );
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-clip bg-canvas text-text selection:bg-accent/20 selection:text-text">
-      {/* Шапка: при первой загрузке мягко опускается из-под верхней кромки */}
-      <header
-        className={cn(
-          'animate-site-in sticky top-0 z-40 w-full border-b transition-[background-color,border-color,backdrop-filter] duration-300',
-          isLanding ? 'h-[72px] -mb-[72px] md:h-[88px] md:-mb-[88px]' : 'h-16',
-          isLanding && !scrolled
-            ? 'border-transparent bg-transparent'
-            : 'border-stroke bg-canvas/85 backdrop-blur-xl',
-        )}
-      >
+    <div className="relative flex min-h-screen flex-col overflow-x-clip bg-canvas text-text">
+      {/* Шапка — край стола: из-под неё на первом экране выезжает распечатка */}
+      <header className="on-desk sticky top-0 z-40 h-16 w-full bg-desk">
         <div
           className={cn('mx-auto flex h-full items-center justify-between', headerContainerClass)}
         >
-          <div
-            className={cn(
-              'flex items-center gap-8',
-              discovery ? 'lg:gap-6 xl:gap-14' : 'lg:gap-14',
-            )}
-          >
+          <div className="flex items-center gap-8 lg:gap-12">
             <Brand size={isLanding ? 'lg' : 'md'} />
-            <nav aria-label={t('nav.mainNavigation')} className="hidden items-center gap-1 lg:flex">
+            <nav aria-label={t('nav.mainNavigation')} className="hidden items-center gap-7 lg:flex">
               {discovery ? (
                 <>
                   {/* Главная — Business Discovery: в шапке только то, что помогает начать. */}
@@ -175,22 +148,9 @@ export function StandaloneLayout() {
                   <Link to="/#solutions" className={navLinkClass}>
                     {t('nav.industrySolutions')}
                   </Link>
-                  {signedIn ? (
-                    <>
-                      <NavLink to="/analyses" className={desktopNavClass}>
-                        {t('nav.analyses')}
-                      </NavLink>
-                      <NavLink to="/inbox" className={desktopNavClass}>
-                        {t('nav.inbox')}
-                      </NavLink>
-                      <NavLink to="/solutions" className={desktopNavClass}>
-                        {t('nav.solutions')}
-                      </NavLink>
-                      <NavLink to="/requests" className={desktopNavClass}>
-                        {t('nav.requests')}
-                      </NavLink>
-                    </>
-                  ) : null}
+                  <Link to="/pricing" className={navLinkClass}>
+                    {t('nav.pricing')}
+                  </Link>
                 </>
               ) : (
                 <>
@@ -226,14 +186,13 @@ export function StandaloneLayout() {
                   <LanguageToggle />
                 </div>
                 <ThemeToggle />
-                <div className="mx-1 h-5 w-px bg-stroke" aria-hidden="true" />
               </>
             )}
             {signedIn ? null : (
               <Link
                 to="/login"
                 className={buttonClasses({
-                  variant: discovery ? 'primary' : 'outline',
+                  variant: 'outline',
                   size: 'sm',
                 })}
               >
@@ -292,10 +251,10 @@ export function StandaloneLayout() {
                 touchStartX.current = null;
               }
             }}
-            className="fixed top-0 right-0 bottom-0 z-50 flex w-[min(88vw,380px)] animate-slide-in-right flex-col overflow-y-auto border-l border-stroke bg-surface p-5 shadow-2xl"
+            className="fixed inset-0 z-50 flex animate-fade-in flex-col overflow-y-auto bg-canvas px-4 pb-4"
           >
             {/* Шапка Drawer */}
-            <div className="flex shrink-0 items-center justify-between pb-4">
+            <div className="flex h-16 shrink-0 items-center justify-between">
               <Brand />
               <IconButton
                 label={t('nav.closeMenu')}
@@ -306,20 +265,16 @@ export function StandaloneLayout() {
               </IconButton>
             </div>
 
-            <nav aria-label={t('nav.mainNavigation')} className="my-2 flex flex-col gap-1">
+            <nav
+              aria-label={t('nav.mainNavigation')}
+              className="flex flex-col border-t-2 border-text"
+            >
               {discovery
                 ? (
                     [
                       ['/#how-it-works', 'nav.howItWorks'],
                       ['/#solutions', 'nav.industrySolutions'],
-                      ...(signedIn
-                        ? ([
-                            ['/analyses', 'nav.analyses'],
-                            ['/inbox', 'nav.inbox'],
-                            ['/solutions', 'nav.solutions'],
-                            ['/requests', 'nav.requests'],
-                          ] as const)
-                        : []),
+                      ...(signedIn ? ([['/today', 'workspace.open']] as const) : []),
                       ...(productSwitch('chat') ? ([['/chat', 'nav.chat']] as const) : []),
                     ] as const
                   ).map(([to, key]) => (
@@ -333,25 +288,24 @@ export function StandaloneLayout() {
                       }
                     >
                       {t(key)}
-                      <ChevronRightIcon className="size-4 text-subtle transition-transform duration-200 group-hover:translate-x-0.5" />
                     </NavLink>
                   ))
                 : null}
-              <a
-                href={links.models}
-                onClick={() => setMobileMenuOpen(false)}
-                className="group flex min-h-14 items-center justify-between rounded-md px-4 text-base font-medium text-text transition-colors duration-150 hover:bg-surface-2"
-              >
-                {t('nav.models')}
-                <ChevronRightIcon className="size-4 text-subtle transition-transform duration-200 group-hover:translate-x-0.5" />
-              </a>
+              {productSwitch('chat') ? (
+                <a
+                  href={links.models}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex min-h-14 items-center border-b border-rule font-display text-[28px] leading-none font-bold text-text"
+                >
+                  {t('nav.models')}
+                </a>
+              ) : null}
               <NavLink
                 to="/pricing"
                 onClick={() => setMobileMenuOpen(false)}
                 className={mobileLinkClass}
               >
                 {t('nav.pricing')}
-                <ChevronRightIcon className="size-4 text-subtle transition-transform duration-200 group-hover:translate-x-0.5" />
               </NavLink>
               {productSwitch('chat') ? (
                 <NavLink
@@ -361,13 +315,12 @@ export function StandaloneLayout() {
                   className={mobileLinkClass}
                 >
                   {t('nav.docs')}
-                  <ChevronRightIcon className="size-4 text-subtle transition-transform duration-200 group-hover:translate-x-0.5" />
                 </NavLink>
               ) : null}
             </nav>
 
             {/* Блок действий, прижатый к низу с учётом safe-area */}
-            <div className="mt-auto flex shrink-0 flex-col gap-4 border-t border-stroke pt-5 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <div className="mt-auto flex shrink-0 flex-col gap-4 pt-8 pb-[max(1rem,env(safe-area-inset-bottom))]">
               <Link
                 to={discovery ? '/' : '/chat'}
                 onClick={() => setMobileMenuOpen(false)}
@@ -407,14 +360,14 @@ export function StandaloneLayout() {
       <main
         className={cn(
           'relative z-10 flex w-full flex-1 flex-col',
-          isLanding ? '' : cn('mx-auto py-8 md:py-12', containerClass),
+          fullBleed ? '' : cn('mx-auto py-8 md:py-12', containerClass),
         )}
       >
         <Outlet />
       </main>
 
       {/* Футер: колонки ссылок и нижняя строка */}
-      <footer className="relative z-10 mt-28 w-full text-left">
+      <footer className="on-desk relative z-10 mt-24 w-full bg-desk text-left">
         <div
           className={cn(
             'mx-auto flex flex-col gap-12 pt-14',

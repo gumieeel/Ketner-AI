@@ -100,8 +100,8 @@ function FactList({
   if (children.length === 0) return null;
   return (
     <section aria-label={title} className="mt-8">
-      <h2 className="text-[18px] font-medium text-text">{title}</h2>
-      {hint ? <p className="mt-1 text-[14px] leading-6 text-muted">{hint}</p> : null}
+      <h2 className="t-section">{title}</h2>
+      {hint ? <p className="mt-1 text-[15px] leading-6 text-muted">{hint}</p> : null}
       <ul className="mt-3 flex flex-col gap-3">{children}</ul>
     </section>
   );
@@ -225,12 +225,12 @@ function FactRow({
         />
       )}
       {replaced ? (
-        <p className="mt-1 text-[14px] leading-6 break-words text-muted">
+        <p className="mt-1 text-[15px] leading-6 break-words text-muted">
           {t('knowledge.now', { text: replaced })}
         </p>
       ) : null}
       {fact.settings ? (
-        <p className="mt-1 text-[14px] leading-6 text-muted">
+        <p className="mt-1 text-[15px] leading-6 text-muted">
           {t(`knowledge.settings.${fact.settings}`)}{' '}
           <Link
             to={`/solutions/${encodeURIComponent(agentId)}#bookings`}
@@ -240,8 +240,8 @@ function FactRow({
           </Link>
         </p>
       ) : null}
-      <p className="mt-1 text-[13px] text-muted">
-        {t(`knowledge.source.${fact.source}`)} · {formatDateTime(fact.updatedAt, language)}
+      <p className="mt-1 text-[14px] text-muted">
+        {t(`knowledge.source.${fact.source}`)}, {formatDateTime(fact.updatedAt, language)}
       </p>
       {error ? (
         <div className="mt-2">
@@ -288,8 +288,8 @@ function FromSettings({ agent: { config, solution }, to }: { agent: SolutionDeta
   const corrections = solution.bot?.corrections ?? [];
   return (
     <section aria-label={t('knowledge.settings')} className="mt-10">
-      <h2 className="text-[18px] font-medium text-text">{t('knowledge.settings')}</h2>
-      <p className="mt-1 text-[14px] leading-6 text-muted">
+      <h2 className="t-section">{t('knowledge.settings')}</h2>
+      <p className="mt-1 text-[15px] leading-6 text-muted">
         {t('knowledge.settings.hint')}{' '}
         <Link to={to} className="text-text underline underline-offset-4">
           {t('knowledge.settings.open')}
@@ -324,12 +324,11 @@ export function KnowledgeLink({ id }: { id: string }) {
   }, [id]);
   if (waiting === null) return null;
   return (
-    <Link
-      to={`/solutions/${encodeURIComponent(id)}/knowledge`}
-      className="mt-6 block rounded-2xl border border-stroke bg-surface px-4 py-3 hover:border-stroke-strong hover:bg-surface-2 sm:px-5"
-    >
-      <span className="text-[16px] font-medium text-text">{t('knowledge.title')}</span>
-      <span className="mt-1 block text-[14px] leading-6 text-muted">
+    <Link to={`/solutions/${encodeURIComponent(id)}/knowledge`} className="group panel mt-10 block">
+      <span className="t-section block text-accent underline decoration-1 underline-offset-[6px] group-hover:decoration-2">
+        {t('knowledge.title')}
+      </span>
+      <span className="mt-1 block text-[15px] leading-6 text-muted">
         {waiting > 0 ? t('knowledge.link.waiting', { count: waiting }) : t('knowledge.link')}
       </span>
     </Link>

@@ -12,9 +12,9 @@ import { setProductSwitchesForTests } from '@/lib/product-switches';
 // Закрытые возможности (lib/product-switches.ts): здесь проверяется их спящий код.
 setProductSwitchesForTests({ chat: true });
 
-const HOME_TITLE = 'Расскажите о своём бизнесе';
+const HOME_TITLE = 'Дела ведёт Ketner. Решаете вы.';
 const SUBMIT = 'Проанализировать бизнес';
-const FIELD = 'Опишите свой бизнес';
+const FIELD = 'Расскажите о своём бизнесе';
 const DESCRIPTION =
   'У меня интернет-магазин одежды. Клиенты пишут в WhatsApp, менеджеры отвечают вручную.';
 
@@ -101,27 +101,21 @@ describe('главная — Business Discovery (DISCOVERY_ENABLED)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('первый экран: заголовок, описание, большое поле, кнопка, отрасли и успокаивающая строка', () => {
+  it('первый экран: заголовок, описание, большое поле, кнопка, отрасли и лист с примером дня', () => {
     renderRoute('/');
 
     const headings = screen.getAllByRole('heading', { level: 1 });
     expect(headings).toHaveLength(1);
     expect(headings[0]).toHaveAccessibleName(HOME_TITLE);
     expect(
-      screen.getByText(/Мы проанализируем ваши процессы, найдём возможности для автоматизации/),
+      screen.getByText(/^ИИ-агент отвечает клиентам, записывает на время и собирает заявки/),
     ).toBeInTheDocument();
     const field = screen.getByRole('textbox', { name: FIELD });
     expect(field.getAttribute('placeholder')).toMatch(
-      /^Например: у меня небольшой интернет-магазин одежды\. Клиенты пишут в WhatsApp и Instagram/,
+      /^Например: у меня барбершоп на три кресла\. Клиенты пишут в WhatsApp и Instagram/,
     );
     expect(screen.getByRole('button', { name: SUBMIT })).toBeInTheDocument();
-    // Имя кнопки задано явно, а не только скрытым текстом: видимые буквы — для глаз (aria-hidden).
-    expect(screen.getByRole('button', { name: SUBMIT })).toHaveAttribute('aria-label', SUBMIT);
-    expect(
-      screen.getByText(
-        'Не нужно разбираться в технологиях. Просто расскажите, как работает ваш бизнес.',
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('figure', { name: 'Пример дня: барбершоп' })).toBeInTheDocument();
 
     const industries = within(screen.getByRole('group', { name: 'Отрасль' })).getAllByRole(
       'button',
@@ -136,11 +130,11 @@ describe('главная — Business Discovery (DISCOVERY_ENABLED)', () => {
     ]);
 
     // Поле — до любых разделов: разделы о работе, решениях и ценах идут ниже, как h2.
-    const sections = screen.getAllByRole('heading', { level: 2 }).map((item) => item.textContent);
+    const sections = [...document.querySelectorAll('section[id] h2')].map((h) => h.textContent);
     expect(sections).toEqual([
       'Как это работает',
-      'Решения по отраслям',
-      'Внедрение',
+      'Для кого',
+      'Что после анализа',
       'Цены',
       'Вопросы',
       'Контакты',
@@ -266,7 +260,7 @@ describe('главная — Business Discovery (DISCOVERY_ENABLED)', () => {
     expect(screen.getByRole('textbox', { name: FIELD })).toHaveValue(DESCRIPTION);
   });
 
-  it('шапка гостя: «Как это работает», «Решения» и «Войти» — без регистрации и чата', () => {
+  it('шапка гостя: «Как это работает», «Для кого», «Тарифы» и «Войти» — без регистрации и чата', () => {
     renderRoute('/');
     const nav = screen.getAllByRole('navigation', { name: 'Навигация' })[0];
     expect(
@@ -275,7 +269,8 @@ describe('главная — Business Discovery (DISCOVERY_ENABLED)', () => {
         .map((link) => [link.textContent, link.getAttribute('href')]),
     ).toEqual([
       ['Как это работает', '/#how-it-works'],
-      ['Решения', '/#solutions'],
+      ['Для кого', '/#solutions'],
+      ['Тарифы', '/pricing'],
     ]);
     const header = screen.getByRole('banner');
     expect(within(header).getByRole('link', { name: 'Войти' })).toHaveAttribute('href', '/login');

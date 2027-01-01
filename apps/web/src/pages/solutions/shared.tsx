@@ -1,11 +1,13 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { buttonClasses } from '@/components/ui/button-classes';
+import { PageIndex, usePageIndex } from '@/components/ui/page-index';
 import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/features/auth/auth-store';
 import type { SolutionStatus } from '@/features/builder/api';
 import { useTranslation, type TranslationKey } from '@/i18n';
+import { cn } from '@/lib/cn';
 import { siteFeatures } from '@/lib/features';
 import { NotFoundPage } from '@/pages/not-found-page';
 
@@ -48,6 +50,7 @@ export function Page({
   actions,
   children,
   wide = false,
+  index = false,
 }: {
   title: ReactNode;
   back?: { to: string; label: string };
@@ -55,30 +58,51 @@ export function Page({
   children: ReactNode;
   /** `board` — доска в несколько колонок. */
   wide?: boolean | 'board';
+  /** Длинная страница: рядом оглавление по заголовкам разделов. */
+  index?: boolean;
 }) {
+  const root = useRef<HTMLDivElement>(null);
+  const entries = usePageIndex(root, index);
   return (
     <section
       aria-labelledby="page-title"
-      className={`mx-auto flex w-full ${wide === 'board' ? 'max-w-[90rem]' : wide ? 'max-w-[60rem]' : 'max-w-[44rem]'} flex-col px-4 pt-[clamp(2.5rem,8vh,5rem)] pb-20 sm:px-6`}
+      className={cn(
+        'page flex flex-col',
+        index
+          ? 'max-w-[76rem]'
+          : wide === 'board'
+            ? 'max-w-[104rem]'
+            : wide
+              ? 'max-w-[72rem]'
+              : 'max-w-[56rem]',
+      )}
     >
       {back ? (
         <Link
           to={back.to}
-          className="mb-3 self-start text-[14px] text-muted underline underline-offset-4 hover:text-text"
+          className="mb-3 self-start text-[15px] text-accent underline underline-offset-4"
         >
           {back.label}
         </Link>
       ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1
-          id="page-title"
-          className="min-w-0 text-[clamp(1.75rem,1.6vw+1.25rem,2.375rem)] leading-tight font-[480] tracking-[-0.03em] text-balance break-words text-text"
-        >
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <h1 id="page-title" className="t-page min-w-0 text-balance break-words">
           {title}
         </h1>
         {actions}
       </div>
-      {children}
+      {index ? (
+        <div className="grid gap-x-14 xl:grid-cols-[minmax(0,1fr)_15rem]">
+          <div className="min-w-0 xl:col-start-2 xl:row-start-1 xl:mt-6">
+            <PageIndex entries={entries} />
+          </div>
+          <div ref={root} className="flex min-w-0 flex-col xl:row-start-1">
+            {children}
+          </div>
+        </div>
+      ) : (
+        children
+      )}
     </section>
   );
 }

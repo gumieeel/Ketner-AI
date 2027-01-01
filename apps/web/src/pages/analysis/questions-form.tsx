@@ -180,7 +180,7 @@ function QuestionField({
         {question.text}
       </span>
       {question.optional ? (
-        <span className="text-[13px] text-subtle">{t('analysis.questions.optional')}</span>
+        <span className="text-[14px] text-subtle">{t('analysis.questions.optional')}</span>
       ) : null}
     </div>
   );
@@ -191,7 +191,7 @@ function QuestionField({
         <fieldset aria-describedby={describedBy || undefined} disabled={field.skipped}>
           <legend className="mb-2">{header}</legend>
           {question.reason ? (
-            <p id={hintId} className="mb-2 text-[13px] leading-5 text-subtle">
+            <p id={hintId} className="mb-2 text-[14px] leading-5 text-subtle">
               {t('analysis.questions.why', { reason: question.reason })}
             </p>
           ) : null}
@@ -200,7 +200,7 @@ function QuestionField({
               <label
                 key={option}
                 className={cn(
-                  'inline-flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-[14px] transition-colors',
+                  'inline-flex min-h-11 cursor-pointer items-center rounded-md border px-4 text-[14px] transition-colors',
                   !custom && field.value === option
                     ? 'border-accent bg-accent-soft text-text'
                     : 'border-stroke text-muted hover:border-stroke-strong hover:text-text',
@@ -223,7 +223,7 @@ function QuestionField({
             ))}
             <label
               className={cn(
-                'inline-flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-[14px] transition-colors',
+                'inline-flex min-h-11 cursor-pointer items-center rounded-md border px-4 text-[14px] transition-colors',
                 custom
                   ? 'border-accent bg-accent-soft text-text'
                   : 'border-stroke text-muted hover:border-stroke-strong hover:text-text',
@@ -256,7 +256,7 @@ function QuestionField({
         <>
           <label htmlFor={id}>{header}</label>
           {question.reason ? (
-            <p id={hintId} className="text-[13px] leading-5 text-subtle">
+            <p id={hintId} className="text-[14px] leading-5 text-subtle">
               {t('analysis.questions.why', { reason: question.reason })}
             </p>
           ) : null}
@@ -273,7 +273,7 @@ function QuestionField({
       )}
 
       {missing ? (
-        <p id={errorId} className="text-[13px] text-danger">
+        <p id={errorId} className="text-[14px] text-danger">
           {isKeyFact(question)
             ? t('analysis.questions.needKeyAnswer')
             : t('analysis.questions.needAnswer')}
@@ -282,7 +282,7 @@ function QuestionField({
 
       {/* На вопрос о ключевом факте нужен ответ: кнопки «Пропустить» у него нет. */}
       {isKeyFact(question) ? null : (
-        <div className="flex items-center gap-3 text-[13px]">
+        <div className="flex items-center gap-3 text-[14px]">
           {field.skipped ? (
             <>
               <span className="text-subtle">{t('analysis.questions.skipped')}</span>
@@ -338,7 +338,7 @@ function AnswerText({
       placeholder={t('analysis.questions.placeholder')}
       onChange={(event) => onChange(event.target.value)}
       className={cn(
-        'mt-1 block min-h-[4.5rem] w-full resize-y rounded-xl border bg-surface px-4 py-3 text-[16px] leading-6 text-text placeholder:text-subtle focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+        'mt-1 block min-h-[4.5rem] w-full resize-y rounded-md border border-stroke-strong bg-surface px-4 py-3 text-[16px] leading-6 text-text placeholder:text-subtle focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
         invalid ? 'border-danger/60' : 'border-stroke',
       )}
     />

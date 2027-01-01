@@ -174,7 +174,7 @@ describe('«Цены и наличие» агента-работника', () =>
     });
     render(<CatalogBlock id="b1" view={view({ catalog: CATALOG })} onSaved={onSaved} />);
     expect(screen.getByText('Таблица «Прайс», лист «Товары».')).toBeVisible();
-    expect(screen.getByText('Название: A · Цена: B · Остаток: C')).toBeVisible();
+    expect(screen.getByText('Название: A, Цена: B, Остаток: C')).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'Обновить сейчас' }));
     expect(await screen.findByText('Таблица прочитана заново: строк — 42.')).toBeVisible();

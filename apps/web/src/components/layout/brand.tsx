@@ -1,4 +1,4 @@
-﻿import { Link } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { cn } from '@/lib/cn';
 
 interface BrandProps {
@@ -10,31 +10,28 @@ interface BrandProps {
   size?: 'md' | 'lg';
 }
 
+/** Знак и имя одной краской — цветом текста того места, где стоят (на зелёном столе — белым). */
 export function Brand({ className, to = '/', iconOnly = false, size = 'md' }: BrandProps) {
   const large = size === 'lg';
   return (
     <Link
       to={to}
+      aria-label="Ketner AI"
       className={cn(
-        'inline-flex min-h-11 shrink-0 items-center gap-2.5 rounded-md font-semibold whitespace-nowrap text-text',
+        'inline-flex min-h-11 shrink-0 items-center gap-2 font-display font-bold whitespace-nowrap text-text',
         className,
       )}
     >
-      <img
-        src="/logo-mark-160.png"
-        alt="Ketner AI"
-        className={cn('shrink-0 object-contain', large ? 'size-9 md:size-10' : 'size-8')}
-      />
       <span
+        aria-hidden="true"
         className={cn(
-          large
-            ? 'text-[20px] font-normal tracking-[-0.01em] md:text-[22px]'
-            : 'text-base font-semibold tracking-tight',
-          iconOnly && 'sr-only',
+          'shrink-0 bg-current [mask:url(/logo-mark-160.png)_center/contain_no-repeat]',
+          large ? 'size-8' : 'size-7',
         )}
-      >
-        Ketner AI
-      </span>
+      />
+      {iconOnly ? null : (
+        <span className={cn('leading-none', large ? 'text-[32px]' : 'text-[28px]')}>Ketner</span>
+      )}
     </Link>
   );
 }

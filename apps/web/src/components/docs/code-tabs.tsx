@@ -113,7 +113,7 @@ export function CodeTabs({ tabs, defaultTabId, className }: CodeTabsProps) {
         role={tabs.length > 1 ? 'tabpanel' : undefined}
         aria-labelledby={tabs.length > 1 ? `${baseId}-tab-${activeIndex}` : undefined}
         tabIndex={0}
-        className="overflow-x-auto p-4 font-mono text-[13px] leading-[22px] text-text selection:bg-accent-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+        className="overflow-x-auto p-4 font-mono text-[14px] leading-[22px] text-text selection:bg-accent-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
       >
         <code>
           {tokens.map((token, index) => (

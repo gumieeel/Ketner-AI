@@ -16,10 +16,7 @@ export function LanguageToggle({ className }: { className?: string }) {
     <div
       role="group"
       aria-label={t('settings.language')}
-      className={cn(
-        'inline-flex items-center gap-0.5 rounded-full border border-stroke p-0.5',
-        className,
-      )}
+      className={cn('inline-flex items-center', className)}
     >
       {OPTIONS.map((option) => {
         const active = option.value === language;
@@ -30,9 +27,8 @@ export function LanguageToggle({ className }: { className?: string }) {
             aria-pressed={active}
             onClick={() => setLanguage(option.value)}
             className={cn(
-              'relative inline-flex min-h-8 min-w-10 items-center justify-center rounded-full px-3 text-[12px] font-medium',
-              'transition-[background-color,color] duration-150 max-md:min-h-11 max-md:min-w-11',
-              active ? 'bg-surface-3 text-text' : 'text-muted hover:text-text',
+              'inline-flex min-h-9 items-center justify-center px-2 text-[14px] underline-offset-[5px] max-md:min-h-11 max-md:min-w-11',
+              active ? 'text-text underline decoration-2' : 'text-muted hover:text-text',
             )}
           >
             {option.label}

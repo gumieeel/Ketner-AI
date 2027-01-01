@@ -39,9 +39,7 @@ export function ClosedFeaturePage({
           : 'mx-auto my-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center gap-4 px-2 py-16 text-center'
       }
     >
-      <h1 className="text-xl font-semibold tracking-tight text-balance text-text md:text-2xl">
-        {t(titleKey ?? TITLES[feature])}
-      </h1>
+      <h1 className="t-page text-balance">{t(titleKey ?? TITLES[feature])}</h1>
       <p className="max-w-md text-sm leading-6 text-muted">{t('closed.text')}</p>
       <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
         {feature === 'packs' ? (

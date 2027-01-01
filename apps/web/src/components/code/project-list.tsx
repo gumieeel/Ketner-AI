@@ -326,8 +326,8 @@ export function ProjectList() {
                     {project.name}
                   </span>
                   <span className="block truncate text-xs text-muted">
-                    {t('code.projects.files', { count: project.fileCount })} ·{' '}
-                    {formatBytes(project.totalBytes)} ·{' '}
+                    {t('code.projects.files', { count: project.fileCount })},{' '}
+                    {formatBytes(project.totalBytes)},{' '}
                     {formatShortDate(project.updatedAt, language)}
                   </span>
                 </span>

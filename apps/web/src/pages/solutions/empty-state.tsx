@@ -21,7 +21,7 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        'mt-3 rounded-xl border border-dashed border-stroke-strong px-5 py-4 text-[14px] leading-6',
+        'mt-3 rounded-xl border border-dashed border-stroke-strong px-5 py-4 text-[15px] leading-6',
         className,
       )}
     >

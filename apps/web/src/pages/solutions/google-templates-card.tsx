@@ -137,8 +137,8 @@ function GmailBlock({
   return (
     <div className="mt-3 rounded-lg border border-stroke px-4 py-3" data-testid="gt-gmail">
       <p className="text-[14px] font-medium text-text">{t('googleTemplates.gmail.title')}</p>
-      <p className="mt-1 text-[14px] leading-6 text-muted">{t('googleTemplates.gmail.about')}</p>
-      <p className="mt-1 text-[13px] leading-5 text-subtle">
+      <p className="mt-1 text-[15px] leading-6 text-muted">{t('googleTemplates.gmail.about')}</p>
+      <p className="mt-1 text-[14px] leading-5 text-subtle">
         {t('googleTemplates.gmail.limits', { limit: String(GMAIL_DAILY_LIMIT) })}
       </p>
       {limited ? (
@@ -150,11 +150,11 @@ function GmailBlock({
         </p>
       ) : null}
       <div className="mt-3 flex flex-wrap items-end gap-4">
-        <label className="flex flex-col gap-1 text-[13px] text-muted" htmlFor={variantId}>
+        <label className="flex flex-col gap-1 text-[14px] text-muted" htmlFor={variantId}>
           {t('googleTemplates.gmail.variant')}
           <select
             id={variantId}
-            className="rounded-lg border border-stroke bg-surface px-3 py-2 text-[14px] text-text"
+            className="rounded-md border border-stroke-strong bg-surface px-3 py-2 text-[14px] text-text"
             value={fields.variant}
             disabled={busy}
             onChange={(event) =>
@@ -169,13 +169,13 @@ function GmailBlock({
           </select>
         </label>
         <label
-          className="flex min-w-[220px] flex-1 flex-col gap-1 text-[13px] text-muted"
+          className="flex min-w-[220px] flex-1 flex-col gap-1 text-[14px] text-muted"
           htmlFor={signatureId}
         >
           {t('googleTemplates.gmail.signature')}
           <input
             id={signatureId}
-            className="rounded-lg border border-stroke bg-surface px-3 py-2 text-[14px] text-text"
+            className="rounded-md border border-stroke-strong bg-surface px-3 py-2 text-[14px] text-text"
             value={fields.signature}
             maxLength={100}
             placeholder={t('googleTemplates.gmail.signaturePlaceholder')}
@@ -185,7 +185,7 @@ function GmailBlock({
         </label>
       </div>
       {template && changed && !preview ? (
-        <p className="mt-2 text-[13px] text-subtle">{t('googleTemplates.gmail.changed')}</p>
+        <p className="mt-2 text-[14px] text-subtle">{t('googleTemplates.gmail.changed')}</p>
       ) : null}
 
       {preview ? (
@@ -193,11 +193,11 @@ function GmailBlock({
           className="mt-3 rounded-lg border border-stroke bg-surface px-4 py-3"
           data-testid="gt-gmail-preview"
         >
-          <p className="text-[13px] text-subtle">{t('googleTemplates.gmail.previewTitle')}</p>
+          <p className="text-[14px] text-subtle">{t('googleTemplates.gmail.previewTitle')}</p>
           <p className="mt-2 text-[14px] font-medium text-text">
             {t('googleTemplates.gmail.subject', { subject: preview.subject })}
           </p>
-          <p className="mt-2 whitespace-pre-wrap text-[14px] leading-6 text-text">{preview.body}</p>
+          <p className="mt-2 whitespace-pre-wrap text-[15px] leading-6 text-text">{preview.body}</p>
           <Button
             className="mt-3"
             size="sm"
@@ -238,7 +238,7 @@ function GmailBlock({
       </div>
       {template ? null : slotNotice}
       {template?.lastOkAt ? (
-        <p className="mt-2 text-[13px] text-subtle">
+        <p className="mt-2 text-[14px] text-subtle">
           {t('googleTemplates.gmail.lastOk', { at: formatDateTime(template.lastOkAt, language) })}
         </p>
       ) : null}
@@ -404,13 +404,13 @@ export function GoogleTemplatesCard({
   );
   const slotNotice =
     slotBlocksTemplate && tier ? (
-      <p className="mt-2 text-[14px] leading-6 text-text" data-testid="gt-slot">
+      <p className="mt-2 text-[15px] leading-6 text-text" data-testid="gt-slot">
         {t('googleTemplates.slotFull', {
           used: String(tier.servicesUsed),
           limit: String(tier.servicesLimit),
           tier: tier.name ?? '',
         })}{' '}
-        <Link to="/pricing" className="text-accent underline-offset-4 hover:underline">
+        <Link to="/pricing" className="text-accent underline underline-offset-4">
           {t('googleTemplates.tierLink')}
         </Link>
       </p>
@@ -423,7 +423,7 @@ export function GoogleTemplatesCard({
 
   const disconnectBlock = confirmDisconnect ? (
     <div className="mt-3 rounded-lg border border-stroke px-4 py-3" data-testid="gt-confirm">
-      <p className="text-[14px] leading-6 text-text">{t('googleTemplates.disconnectConfirm')}</p>
+      <p className="text-[15px] leading-6 text-text">{t('googleTemplates.disconnectConfirm')}</p>
       <div className="mt-2 flex flex-wrap gap-3">
         <Button
           size="sm"
@@ -452,7 +452,7 @@ export function GoogleTemplatesCard({
   );
 
   return (
-    <div className="mt-4 rounded-xl border border-stroke px-5 py-4" data-testid="gt-card">
+    <div className="mt-8 border-t border-rule pt-5" data-testid="gt-card">
       <p className="text-[15px] font-medium text-text">{t('googleTemplates.title')}</p>
       {status === null && !message ? (
         <p className="mt-2">
@@ -462,18 +462,18 @@ export function GoogleTemplatesCard({
 
       {switchedOff && status?.connected ? (
         <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
-          <p className="text-[14px] leading-6 text-text">{t('googleTemplates.switchedOff')}</p>
+          <p className="text-[15px] leading-6 text-text">{t('googleTemplates.switchedOff')}</p>
           <div className="mt-2 flex flex-wrap gap-3">{disconnectBlock}</div>
         </div>
       ) : null}
 
       {status && !switchedOff && (state === null || state === 'disconnected') ? (
         <>
-          <p className="mt-1 text-[14px] leading-6 text-muted">{t('googleTemplates.offer')}</p>
+          <p className="mt-1 text-[15px] leading-6 text-muted">{t('googleTemplates.offer')}</p>
           {tierBlocksConnect && tier ? (
-            <p className="mt-2 text-[14px] leading-6 text-text" data-testid="gt-tier">
+            <p className="mt-2 text-[15px] leading-6 text-text" data-testid="gt-tier">
               {t('googleTemplates.tierRequired')}{' '}
-              <Link to="/pricing" className="text-accent underline-offset-4 hover:underline">
+              <Link to="/pricing" className="text-accent underline underline-offset-4">
                 {t('googleTemplates.tierLink')}
               </Link>
             </p>
@@ -491,7 +491,7 @@ export function GoogleTemplatesCard({
 
       {state === 'reconnect_required' ? (
         <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
-          <p className="text-[14px] leading-6 text-text">{t('googleTemplates.revoked')}</p>
+          <p className="text-[15px] leading-6 text-text">{t('googleTemplates.revoked')}</p>
           <div className="mt-2 flex flex-wrap gap-3">
             <Button size="sm" disabled={busy} onClick={() => void connect()}>
               {t('googleTemplates.reconnect')}
@@ -503,14 +503,14 @@ export function GoogleTemplatesCard({
 
       {state === 'connected' && status ? (
         <>
-          <p className="mt-1 text-[14px] leading-6 text-muted">
+          <p className="mt-1 text-[15px] leading-6 text-muted">
             {status.email
               ? t('googleTemplates.connectedAs', { email: status.email })
               : t('googleTemplates.connected')}
           </p>
           {!status.grants.calendar ? (
             <div role="status" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
-              <p className="text-[14px] leading-6 text-text">{t('googleTemplates.noCalendar')}</p>
+              <p className="text-[15px] leading-6 text-text">{t('googleTemplates.noCalendar')}</p>
               <Button className="mt-2" size="sm" disabled={busy} onClick={() => void connect()}>
                 {t('googleTemplates.reconnect')}
               </Button>
@@ -525,12 +525,12 @@ export function GoogleTemplatesCard({
               <p className="text-[14px] font-medium text-text">
                 {t('googleTemplates.calendar.title')}
               </p>
-              <p className="mt-1 text-[14px] leading-6 text-muted">
+              <p className="mt-1 text-[15px] leading-6 text-muted">
                 {t('googleTemplates.calendar.about')}
               </p>
               {calendarMissing ? (
                 <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
-                  <p className="text-[14px] leading-6 text-text">
+                  <p className="text-[15px] leading-6 text-text">
                     {t('googleTemplates.calendar.missing')}
                   </p>
                   <Button
@@ -544,11 +544,11 @@ export function GoogleTemplatesCard({
                 </div>
               ) : null}
               <div className="mt-3 flex flex-wrap items-end gap-4">
-                <label className="flex flex-col gap-1 text-[13px] text-muted" htmlFor={hoursId}>
+                <label className="flex flex-col gap-1 text-[14px] text-muted" htmlFor={hoursId}>
                   {t('googleTemplates.calendar.delay')}
                   <select
                     id={hoursId}
-                    className="rounded-lg border border-stroke bg-surface px-3 py-2 text-[14px] text-text"
+                    className="rounded-md border border-stroke-strong bg-surface px-3 py-2 text-[14px] text-text"
                     value={fields.delayMinutes}
                     disabled={busy}
                     onChange={(event) =>
@@ -567,11 +567,11 @@ export function GoogleTemplatesCard({
                     ))}
                   </select>
                 </label>
-                <label className="flex flex-col gap-1 text-[13px] text-muted" htmlFor={durationId}>
+                <label className="flex flex-col gap-1 text-[14px] text-muted" htmlFor={durationId}>
                   {t('googleTemplates.calendar.duration')}
                   <select
                     id={durationId}
-                    className="rounded-lg border border-stroke bg-surface px-3 py-2 text-[14px] text-text"
+                    className="rounded-md border border-stroke-strong bg-surface px-3 py-2 text-[14px] text-text"
                     value={fields.durationMinutes}
                     disabled={busy}
                     onChange={(event) =>
@@ -593,7 +593,7 @@ export function GoogleTemplatesCard({
                 </label>
               </div>
               {listedDelay(fields.delayMinutes) ? null : (
-                <p className="mt-2 text-[13px] text-muted" data-testid="gt-legacy-delay">
+                <p className="mt-2 text-[14px] text-muted" data-testid="gt-legacy-delay">
                   {t('googleTemplates.calendar.legacyDelay')}
                 </p>
               )}
@@ -611,7 +611,7 @@ export function GoogleTemplatesCard({
                       href={GOOGLE_CALENDAR_URL}
                       target="_blank"
                       rel="noreferrer noopener"
-                      className="text-[13px] font-medium text-accent underline-offset-4 hover:underline"
+                      className="text-[14px] font-medium text-accent underline underline-offset-4"
                     >
                       {t('googleTemplates.calendar.open')}
                     </a>
@@ -641,7 +641,7 @@ export function GoogleTemplatesCard({
               </div>
               {template ? null : slotNotice}
               {template?.lastOkAt ? (
-                <p className="mt-2 text-[13px] text-subtle">
+                <p className="mt-2 text-[14px] text-subtle">
                   {t('googleTemplates.calendar.lastOk', {
                     at: formatDateTime(template.lastOkAt, language),
                   })}
@@ -651,7 +651,7 @@ export function GoogleTemplatesCard({
           ) : null}
 
           {!status.gmailAvailable ? (
-            <p className="mt-3 text-[14px] leading-6 text-muted" data-testid="gt-gmail-soon">
+            <p className="mt-3 text-[15px] leading-6 text-muted" data-testid="gt-gmail-soon">
               {t('googleTemplates.gmail.soon')}
             </p>
           ) : status.grants.gmail ? (
@@ -671,10 +671,10 @@ export function GoogleTemplatesCard({
               <p className="text-[14px] font-medium text-text">
                 {t('googleTemplates.gmail.title')}
               </p>
-              <p className="mt-1 text-[14px] leading-6 text-muted">
+              <p className="mt-1 text-[15px] leading-6 text-muted">
                 {t('googleTemplates.gmail.about')}
               </p>
-              <p className="mt-1 text-[14px] leading-6 text-muted">
+              <p className="mt-1 text-[15px] leading-6 text-muted">
                 {t('googleTemplates.gmail.allowText')}
               </p>
               <Button
@@ -690,7 +690,7 @@ export function GoogleTemplatesCard({
 
           {pending > 0 ? (
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              <p className="text-[14px] leading-6 text-text">
+              <p className="text-[15px] leading-6 text-text">
                 {t('googleTemplates.pending', { count: String(pending) })}
               </p>
               <Button
@@ -719,8 +719,8 @@ export function GoogleTemplatesCard({
           role={message.tone === 'error' ? 'alert' : 'status'}
           className={
             message.tone === 'error'
-              ? 'mt-3 text-[14px] leading-6 text-danger'
-              : 'mt-3 text-[14px] leading-6 text-success'
+              ? 'mt-3 text-[15px] leading-6 text-danger'
+              : 'mt-3 text-[15px] leading-6 text-success'
           }
         >
           {message.text}

@@ -84,7 +84,7 @@ function RefundCard({
         refund.customer.telegramUsername ? `@${refund.customer.telegramUsername}` : null,
       ]
         .filter(Boolean)
-        .join(' · ')
+        .join(', ')
     : t('tg.adminUnknown');
 
   const decide = async (approve: boolean) => {

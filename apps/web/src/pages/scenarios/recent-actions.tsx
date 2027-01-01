@@ -50,7 +50,7 @@ export function RecentActions({
   const path = `/scenarios/journal?${query.toString()}`;
   return (
     <section aria-label={t(title)} className="mt-8 flex flex-col gap-3">
-      <h2 className="text-[18px] font-medium text-text">{t(title)}</h2>
+      <h2 className="t-section">{t(title)}</h2>
       {actions.slice(0, SHOWN).map((action) => (
         <ActionCard
           key={action.id}

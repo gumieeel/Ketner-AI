@@ -209,7 +209,7 @@ function ModelUsageTable({ models }: { models: ModelUsage30d[] }) {
                 {Object.entries(m.costShareByPlanPct)
                   .sort((a, b) => b[1] - a[1])
                   .map(([plan, share]) => `${plan} ${share}%`)
-                  .join(' · ')}
+                  .join(', ')}
               </td>
             </tr>
           ))}
@@ -756,18 +756,16 @@ export function AdminPage() {
   const showKpiSkeleton = loading && !hasData;
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-6 text-text md:py-8">
+    <div className="page flex max-w-7xl flex-col gap-6 text-text">
       {/* Header */}
-      <header className="relative flex flex-col gap-5 overflow-hidden rounded-2xl border border-stroke bg-surface p-5 sm:p-6 lg:flex-row lg:items-end lg:justify-between">
+      <header className="panel relative flex flex-col gap-5 overflow-hidden lg:flex-row lg:items-end lg:justify-between">
         <div
           aria-hidden="true"
           className="bg-aurora pointer-events-none absolute inset-0 opacity-50 [mask-image:linear-gradient(to_right,black,transparent_70%)]"
         />
         <div className="relative min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight text-balance text-text md:text-[28px]">
-              {t('admin.title')}
-            </h1>
+            <h1 className="t-page text-balance md:text-[28px]">{t('admin.title')}</h1>
             <Badge tone="brand">Admin</Badge>
             <Link to="/admin/pricing" className="text-[14px] text-accent hover:underline">
               {t('adminPricing.title')}
@@ -914,7 +912,7 @@ export function AdminPage() {
       {metrics && (
         <Card className="flex flex-col gap-4 rounded-2xl p-4 sm:p-5">
           <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="flex items-center gap-2.5 text-base font-semibold tracking-tight text-text">
+            <h2 className="t-section flex items-center gap-2.5">
               <span className="grid size-8 place-items-center rounded-lg bg-accent-soft text-accent ring-1 ring-accent/20 ring-inset">
                 <CpuIcon className="size-4" />
               </span>
@@ -963,12 +961,12 @@ export function AdminPage() {
                 />
                 <MetricRow
                   label={t('admin.sourceCache')}
-                  value={`$0.00 · ${t('admin.requestsShort', { count: metrics.costBySource.cache.requests })}`}
+                  value={`$0.00, ${t('admin.requestsShort', { count: metrics.costBySource.cache.requests })}`}
                   tone="accent"
                 />
                 <MetricRow
                   label={t('admin.sourceTemplate')}
-                  value={`$0.00 · ${t('admin.requestsShort', { count: metrics.costBySource.template.requests })}`}
+                  value={`$0.00, ${t('admin.requestsShort', { count: metrics.costBySource.template.requests })}`}
                   tone="muted"
                 />
               </div>
@@ -980,7 +978,7 @@ export function AdminPage() {
                   <MetricRow
                     key={p.plan}
                     label={<span className="capitalize">{p.plan}</span>}
-                    value={`$${p.totalCost}${p.costSharePct !== undefined ? ` (${p.costSharePct}%)` : ''} · ${t('admin.requestsShort', { count: p.requests })}`}
+                    value={`$${p.totalCost}${p.costSharePct !== undefined ? ` (${p.costSharePct}%)` : ''}, ${t('admin.requestsShort', { count: p.requests })}`}
                   />
                 ))}
               </div>
@@ -1450,9 +1448,9 @@ export function AdminPage() {
                             >
                               <td className="py-1.5 pr-3">
                                 {t(`admin.grantKind.${grant.kind}` as TranslationKey)}
-                                {grant.status === 'revoked' ? ` · ${t('admin.grantRevoked')}` : ''}
+                                {grant.status === 'revoked' ? `, ${t('admin.grantRevoked')}` : ''}
                                 {grant.note ? (
-                                  <span className="text-muted"> · {grant.note}</span>
+                                  <span className="text-muted">, {grant.note}</span>
                                 ) : null}
                               </td>
                               <td className="py-1.5 pr-3">

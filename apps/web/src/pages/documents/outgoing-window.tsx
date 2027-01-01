@@ -128,12 +128,12 @@ export function OutgoingWindow({
         className="flex flex-col gap-4 overflow-y-auto px-5 py-4"
       >
         {item.ready ? (
-          <p className="text-[14px] leading-6 text-muted">{t('documents.again')}</p>
+          <p className="text-[15px] leading-6 text-muted">{t('documents.again')}</p>
         ) : null}
         {item.ready && item.link && !touched ? (
           <section
             aria-label={t('documents.link')}
-            className="flex flex-col gap-2 rounded-xl border border-stroke px-4 py-3"
+            className="flex flex-col gap-2 border-t border-rule pt-3 pb-1"
           >
             <div className="flex items-center justify-between gap-3">
               <a
@@ -147,7 +147,7 @@ export function OutgoingWindow({
               <CopyButton value={item.link} label={t('documents.link.copy')} />
             </div>
             {item.linkUntil ? (
-              <p className="text-[13px] text-muted">
+              <p className="text-[14px] text-muted">
                 {t('documents.link.until', { day: dayName(item.linkUntil.slice(0, 10), language) })}
               </p>
             ) : null}
@@ -177,9 +177,9 @@ export function OutgoingWindow({
           {form.lines.map((line, at) => (
             <fieldset
               key={line.key}
-              className="flex min-w-0 flex-col gap-3 rounded-xl border border-stroke px-4 py-3"
+              className="flex min-w-0 flex-col gap-3 border-t border-rule pt-3 pb-1"
             >
-              <legend className="px-1 text-[13px] text-muted">
+              <legend className="px-1 text-[14px] text-muted">
                 {t('documents.line', { n: at + 1 })}
               </legend>
               <Labelled label={t('documents.line.title')}>
@@ -253,7 +253,7 @@ export function OutgoingWindow({
           </p>
         ) : null}
         {touched && !patch ? (
-          <p role="alert" className="text-[13px] text-danger">
+          <p role="alert" className="text-[14px] text-danger">
             {t('documents.invalid')}
           </p>
         ) : null}

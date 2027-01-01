@@ -33,7 +33,7 @@ test('главная: чат закрыт — «Расскажите о своё
   assert.doesNotMatch(pricing, /Как работают кредиты/);
 });
 
-test('первый экран главной: стиль раньше скриптов, вводная анимация не повторяется, файлы сжаты', async () => {
+test('первый экран главной: стиль раньше скриптов, без вводной анимации, файлы сжаты', async () => {
   const html = await get(true, '/');
   // Стиль блокирует первую отрисовку: он должен идти раньше модуля и его modulepreload.
   const style = html.search(/<link rel="stylesheet"/);
@@ -52,11 +52,8 @@ test('первый экран главной: стиль раньше скрип
       headers: { 'Accept-Encoding': 'identity' },
     });
     const css = await plain.text();
-    // Для страниц с готовой разметкой вводная анимация героя не начинается заново.
-    assert.match(
-      css,
-      /html\[data-prerendered\] \[class\*=['"]?animate-hero-['"]?\]\{animation:none\}/,
-    );
+    // Первый экран виден сразу: вводной анимации у заголовка и поля нет.
+    assert.doesNotMatch(css, /animate-hero-/);
     const compressed = await fetch(`http://localhost:${port}${cssPath}`, {
       headers: { 'Accept-Encoding': 'br, gzip' },
       // Без распаковки fetch видна сама передача: заголовок ответа сервера.

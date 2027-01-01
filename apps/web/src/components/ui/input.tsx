@@ -10,11 +10,10 @@ export function Input({ invalid = false, className, ...props }: InputProps) {
     <input
       aria-invalid={invalid || undefined}
       className={cn(
-        'h-12 w-full rounded-xl border border-stroke bg-surface px-4 text-base text-text placeholder:text-subtle md:h-11 md:text-[15px]',
-        'transition-[border-color,box-shadow,background-color] duration-200',
-        'hover:border-stroke-strong focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent-soft',
+        'h-12 w-full rounded-md border border-stroke-strong bg-surface px-3.5 text-base text-text placeholder:text-subtle',
+        'hover:border-muted focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none',
         'disabled:cursor-not-allowed disabled:opacity-60',
-        invalid && 'border-danger focus:border-danger focus:ring-danger-soft',
+        invalid && 'border-danger focus:border-danger focus:ring-danger',
         className,
       )}
       {...props}
@@ -46,17 +45,17 @@ export function Field({ label, id, error, hint, children }: FieldProps) {
 
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-[13px] font-medium text-text">
+      <label htmlFor={id} className="text-[14px] font-medium text-text">
         {label}
       </label>
       {children({ id, invalid: Boolean(error), 'aria-describedby': messageId })}
       {error ? (
-        <p id={`${id}-error`} role="alert" className="text-[13px] text-danger">
+        <p id={`${id}-error`} role="alert" className="text-[14px] text-danger">
           {error}
         </p>
       ) : null}
       {!error && hint ? (
-        <p id={`${id}-hint`} className="text-[13px] text-muted">
+        <p id={`${id}-hint`} className="text-[14px] text-muted">
           {hint}
         </p>
       ) : null}

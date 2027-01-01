@@ -64,7 +64,7 @@ export function PaymentsTab() {
             <FileTextIcon className="size-5" />
           </span>
           <p className="text-[15px] font-medium">{t('tg.paymentsEmpty')}</p>
-          <p className="text-[13px] leading-5 text-muted">{t('tg.paymentsEmptyText')}</p>
+          <p className="text-[14px] leading-5 text-muted">{t('tg.paymentsEmptyText')}</p>
         </Panel>
       ) : (
         <>
@@ -93,7 +93,7 @@ export function PaymentsTab() {
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span className="text-[15px] font-medium">
-                              {payment.planTitle} · {formatAmount(payment, language)}
+                              {payment.planTitle}, {formatAmount(payment, language)}
                             </span>
                             <Badge tone={STATUS[payment.status].tone}>
                               {t(STATUS[payment.status].key)}
@@ -101,7 +101,7 @@ export function PaymentsTab() {
                           </span>
                           <span
                             className={cn(
-                              'mt-1 block text-[13px] leading-5',
+                              'mt-1 block text-[14px] leading-5',
                               fresh ? 'font-medium text-accent' : 'text-muted',
                             )}
                           >
@@ -143,7 +143,7 @@ export function PaymentsTab() {
                           </>
                         ) : null}
                       </span>
-                      <span className="mt-0.5 block text-[12px] text-subtle">
+                      <span className="mt-0.5 block text-[13px] text-subtle">
                         {formatDateTime(payment.paidAt, language)}
                       </span>
                     </span>
@@ -180,7 +180,7 @@ export function RefundPolicy({ days }: { days: number }) {
       <h2 id="tg-policy-title" className="text-[15px] font-semibold">
         {t('tg.policyTitle')}
       </h2>
-      <ul className="mt-2 flex flex-col gap-2 text-[13px] leading-5 text-muted">
+      <ul className="mt-2 flex flex-col gap-2 text-[14px] leading-5 text-muted">
         <li>{t('tg.policy1', { days })}</li>
         <li>{t('tg.policy2')}</li>
         <li>{t('tg.policy3')}</li>
@@ -290,7 +290,7 @@ function PaymentSheet({ payment, onClose }: { payment: MiniAppPayment; onClose: 
         ) : null}
         <Field label={t('tg.fieldId')}>
           <span className="inline-flex max-w-full items-center gap-1">
-            <span className="truncate font-mono text-[12px]">{payment.chargeId ?? payment.id}</span>
+            <span className="truncate font-mono text-[13px]">{payment.chargeId ?? payment.id}</span>
             <CopyButton value={payment.chargeId ?? payment.id} label={t('tg.copyId')} size="sm" />
           </span>
         </Field>
@@ -311,7 +311,7 @@ function PaymentSheet({ payment, onClose }: { payment: MiniAppPayment; onClose: 
           </Notice>
         ) : !form ? (
           <>
-            <p className="text-[14px] leading-6 text-muted">
+            <p className="text-[15px] leading-6 text-muted">
               {option.kind === 'auto'
                 ? t('tg.refundAutoText')
                 : payment.method === 'stars'
@@ -326,7 +326,7 @@ function PaymentSheet({ payment, onClose }: { payment: MiniAppPayment; onClose: 
           </>
         ) : (
           <div className="flex flex-col gap-3">
-            <p id={reasonLabelId} className="text-[13px] font-medium">
+            <p id={reasonLabelId} className="text-[14px] font-medium">
               {t('tg.reasonLabel')}
             </p>
             <div role="radiogroup" aria-labelledby={reasonLabelId} className="flex flex-wrap gap-2">
@@ -342,7 +342,7 @@ function PaymentSheet({ payment, onClose }: { payment: MiniAppPayment; onClose: 
                     setError(null);
                   }}
                   className={cn(
-                    'min-h-9 rounded-full border px-3.5 text-[13px] transition-colors duration-150',
+                    'min-h-9 rounded-md border px-3.5 text-[14px] transition-colors duration-150',
                     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
                     reason === key
                       ? 'border-accent bg-accent-soft text-text'
@@ -354,7 +354,7 @@ function PaymentSheet({ payment, onClose }: { payment: MiniAppPayment; onClose: 
               ))}
             </div>
             <div className="flex flex-col gap-1.5">
-              <label htmlFor={commentId} className="text-[13px] font-medium">
+              <label htmlFor={commentId} className="text-[14px] font-medium">
                 {t('tg.commentLabel')}
               </label>
               <textarea

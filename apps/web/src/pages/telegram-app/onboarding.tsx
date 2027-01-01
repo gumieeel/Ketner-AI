@@ -66,9 +66,7 @@ export function Onboarding({
     <div className="flex flex-col gap-4 pt-6">
       <div className="flex flex-col items-center gap-3 px-2 text-center">
         <img src="/logo-mark-160.png" alt="Ketner AI" className="size-16 object-contain" />
-        <h1 className="text-[24px] font-semibold tracking-tight">
-          {t('tg.welcomeTitle', { name: firstName })}
-        </h1>
+        <h1 className="t-page">{t('tg.welcomeTitle', { name: firstName })}</h1>
         <p className="text-[15px] leading-6 text-muted">{t('tg.welcomeLead')}</p>
       </div>
 
@@ -87,7 +85,7 @@ export function Onboarding({
       {previousAccount ? (
         <Panel className="flex flex-col gap-2">
           <h2 className="text-[15px] font-semibold">{t('tg.restoreTitle')}</h2>
-          <p className="text-[13px] leading-5 text-muted">
+          <p className="text-[14px] leading-5 text-muted">
             {t('tg.restoreText', { name: previousAccount.name || 'Telegram' })}
           </p>
           {restoreError ? <Notice tone="danger">{restoreError}</Notice> : null}
@@ -108,7 +106,7 @@ export function Onboarding({
         {t('tg.otherWays')}
       </Button>
 
-      <p className="px-2 text-center text-[13px] leading-5 text-muted">
+      <p className="px-2 text-center text-[14px] leading-5 text-muted">
         {t('tg.noAccount')}{' '}
         <button
           type="button"
@@ -195,14 +193,14 @@ function EmailCodeFlow({
   return (
     <Panel className="flex flex-col gap-3">
       <header className="flex flex-col gap-1">
-        <h2 className="text-[17px] font-semibold tracking-tight">{t('tg.linkTitle')}</h2>
+        <h2 className="t-section">{t('tg.linkTitle')}</h2>
         <p className="text-[14px] leading-5 text-muted">{t('tg.linkLead')}</p>
       </header>
 
       {sentTo === null ? (
         <form onSubmit={sendEmail} className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
-            <label htmlFor={emailId} className="text-[13px] font-medium">
+            <label htmlFor={emailId} className="text-[14px] font-medium">
               {t('tg.email')}
             </label>
             <Input
@@ -225,7 +223,7 @@ function EmailCodeFlow({
             {t('tg.codeSentTo', { email: sentTo })}
           </p>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor={codeId} className="text-[13px] font-medium">
+            <label htmlFor={codeId} className="text-[14px] font-medium">
               {t('tg.emailCodeLabel')}
             </label>
             <Input
@@ -243,7 +241,7 @@ function EmailCodeFlow({
           <Button type="submit" size="lg" loading={busy} className="w-full">
             {t('tg.emailCodeSubmit')}
           </Button>
-          <div className="flex items-center justify-between gap-2 text-[13px]">
+          <div className="flex items-center justify-between gap-2 text-[14px]">
             <button
               type="button"
               className="min-h-10 text-muted hover:text-text"
@@ -296,8 +294,8 @@ function ExistingAccount({
         {t('tg.back')}
       </button>
       <header className="flex flex-col gap-1">
-        <h1 className="text-[22px] font-semibold tracking-tight">{t('tg.existingTitle')}</h1>
-        <p className="text-[14px] leading-6 text-muted">{t('tg.existingLead')}</p>
+        <h1 className="t-page">{t('tg.existingTitle')}</h1>
+        <p className="text-[15px] leading-6 text-muted">{t('tg.existingLead')}</p>
       </header>
       <Segmented
         label={t('tg.existingHow')}
@@ -356,7 +354,7 @@ function PasswordForm({
     <Panel>
       <form onSubmit={submit} className="flex flex-col gap-3">
         <div className="flex flex-col gap-1.5">
-          <label htmlFor={emailId} className="text-[13px] font-medium">
+          <label htmlFor={emailId} className="text-[14px] font-medium">
             {t('tg.email')}
           </label>
           <Input
@@ -369,7 +367,7 @@ function PasswordForm({
           />
         </div>
         <div className="flex flex-col gap-1.5">
-          <label htmlFor={passwordId} className="text-[13px] font-medium">
+          <label htmlFor={passwordId} className="text-[14px] font-medium">
             {t('tg.password')}
           </label>
           <Input
@@ -385,7 +383,7 @@ function PasswordForm({
         <Button type="submit" loading={busy} className="w-full">
           {t('tg.linkSubmit')}
         </Button>
-        <p className="flex items-start gap-2 text-[12px] leading-5 text-subtle">
+        <p className="flex items-start gap-2 text-[13px] leading-5 text-subtle">
           <LockIcon className="mt-0.5 size-3.5 shrink-0" />
           {t('tg.passwordSafe')}
         </p>
@@ -475,7 +473,7 @@ function CodeFlow({
 
       {code && !expired ? (
         <div className="flex flex-col items-center gap-2 rounded-lg border border-accent/40 bg-accent-soft px-3 py-4">
-          <p className="text-[12px] font-medium uppercase tracking-wider text-muted">
+          <p className="text-[13px] font-medium uppercase tracking-wider text-muted">
             {t('tg.codeLabel')}
           </p>
           <div className="flex items-center gap-2">
@@ -487,8 +485,8 @@ function CodeFlow({
             </span>
             <CopyButton value={code.code} label={t('tg.codeCopy')} />
           </div>
-          <p className="text-[12px] text-muted">{t('tg.codeExpires', { time: mmss })}</p>
-          <p className="flex items-center gap-2 text-[12px] text-muted" role="status">
+          <p className="text-[13px] text-muted">{t('tg.codeExpires', { time: mmss })}</p>
+          <p className="flex items-center gap-2 text-[13px] text-muted" role="status">
             <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-accent" />
             {t('tg.codeWaiting')}
           </p>
@@ -516,7 +514,7 @@ function StepNumber({ n }: { n: number }) {
   return (
     <span
       aria-hidden="true"
-      className="grid size-5 shrink-0 place-items-center rounded-full bg-surface-3 text-[12px] font-semibold tabular-nums text-text"
+      className="grid size-5 shrink-0 place-items-center rounded-full bg-surface-3 text-[13px] font-semibold tabular-nums text-text"
     >
       {n}
     </span>

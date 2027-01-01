@@ -5,7 +5,7 @@ import { useTranslation } from '@/i18n';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 
 const inputClass =
-  'min-h-11 w-full rounded-lg border border-stroke bg-canvas px-3 py-1.5 text-[16px] text-text';
+  'min-h-11 w-full rounded-md border border-stroke-strong bg-canvas px-3 py-1.5 text-[16px] text-text';
 
 const listOf = (value: string) =>
   value
@@ -99,11 +99,11 @@ export function DiscountSection({
     <form
       aria-label={t('builder.bot.discount.title')}
       onSubmit={(event) => void submit(event)}
-      className="mt-4 flex flex-col gap-3 rounded-xl border border-stroke px-5 py-4"
+      className="mt-4 flex flex-col gap-3 border-t border-rule pt-4 pb-1"
     >
       <div>
         <h3 className="text-[15px] font-medium text-text">{t('builder.bot.discount.title')}</h3>
-        <p className="mt-1 text-[14px] leading-6 text-muted">{t('builder.bot.discount.hint')}</p>
+        <p className="mt-1 text-[15px] leading-6 text-muted">{t('builder.bot.discount.hint')}</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         {field('percent', percent, setPercent, true)}

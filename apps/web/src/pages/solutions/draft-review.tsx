@@ -18,7 +18,7 @@ import { ErrorNotice } from '@/pages/analysis/error-notice';
 /** Исправленный ответ — тот же предел, что у ответа «Ответить самому». */
 const EDIT_MAX = 1000;
 const textareaClass =
-  'w-full resize-y rounded-xl border border-stroke bg-canvas px-4 py-2.5 text-[15px] leading-6 text-text focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
+  'w-full resize-y rounded-md border border-stroke-strong bg-canvas px-4 py-2.5 text-[15px] leading-6 text-text focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
 
 /**
  * Ждущий черновик в открытом разговоре «Диалогов» (docs/DRAFT_MODE.md, раздел 6): «Отправить» —
@@ -82,13 +82,13 @@ export function DraftCard({
       aria-label={t('builder.bot.draft.cardLabel')}
       className="mt-4 flex flex-col gap-2 rounded-xl border border-warning/40 bg-warning-soft px-4 py-3"
     >
-      <p className="text-[13px] text-muted">
-        {t('builder.bot.draft.cardLabel')} ·{' '}
+      <p className="text-[14px] text-muted">
+        {t('builder.bot.draft.cardLabel')},{' '}
         {t('builder.bot.draft.until', { time: formatDateTime(draft.decideUntil, language) })}
       </p>
       {editing ? (
         <>
-          <label htmlFor={editId} className="text-[13px] text-muted">
+          <label htmlFor={editId} className="text-[14px] text-muted">
             {t('builder.bot.draft.editLabel')}
           </label>
           <textarea
@@ -108,7 +108,7 @@ export function DraftCard({
                 onChange={(event) => setAddCase(event.target.checked)}
                 className="mt-1 size-4 accent-accent"
               />
-              <label htmlFor={caseId} className="text-[13px] leading-5 text-muted">
+              <label htmlFor={caseId} className="text-[14px] leading-5 text-muted">
                 {t('builder.bot.draft.addCase')}
               </label>
             </div>
@@ -201,7 +201,7 @@ export function DraftModeSection({
     <div
       role="group"
       aria-label={t('builder.bot.draft.title')}
-      className="mt-6 flex flex-col gap-2 rounded-xl border border-stroke px-5 py-4"
+      className="mt-6 flex flex-col gap-2 border-t border-rule pt-4 pb-1"
     >
       <div className="flex items-start gap-2">
         <input
@@ -218,7 +218,7 @@ export function DraftModeSection({
           {t('builder.bot.draft.toggle')}
         </label>
       </div>
-      <p className="text-[13px] leading-5 text-muted">{t('builder.bot.draft.hint')}</p>
+      <p className="text-[14px] leading-5 text-muted">{t('builder.bot.draft.hint')}</p>
       {enabled ? (
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor={minutesId} className="text-[14px] text-text">
@@ -236,9 +236,9 @@ export function DraftModeSection({
               setDone(false);
             }}
             aria-invalid={!valid}
-            className="w-24 rounded-lg border border-stroke bg-canvas px-3 py-1.5 text-[15px] text-text"
+            className="w-24 rounded-md border border-stroke-strong bg-canvas px-3 py-1.5 text-[15px] text-text"
           />
-          <span className="text-[13px] text-muted">{t('builder.bot.draft.minutesHint')}</span>
+          <span className="text-[14px] text-muted">{t('builder.bot.draft.minutesHint')}</span>
         </div>
       ) : null}
       {overview && overview.stats.total > 0 ? (
@@ -265,7 +265,7 @@ export function DraftModeSection({
           {t('builder.bot.draft.save')}
         </Button>
         {done ? (
-          <span role="status" className="text-[13px] text-muted">
+          <span role="status" className="text-[14px] text-muted">
             {t('builder.bot.draft.saved')}
           </span>
         ) : null}

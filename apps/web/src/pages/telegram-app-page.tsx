@@ -281,9 +281,7 @@ function Cabinet({
     <MiniAppProvider value={context}>
       <div className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))]">
         <header className="flex items-center justify-between gap-3 pt-1">
-          <h1 className="min-w-0 truncate text-[22px] font-semibold tracking-tight">
-            {titles[tab]}
-          </h1>
+          <h1 className="t-page min-w-0 truncate">{titles[tab]}</h1>
           {state.user.isVip ? <Badge tone="ultra">VIP</Badge> : null}
         </header>
 
@@ -355,7 +353,7 @@ function Cabinet({
                 aria-controls={`tg-panel-${item.id}`}
                 onClick={() => goTo(item.id)}
                 className={cn(
-                  'relative flex min-h-[60px] flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors duration-150',
+                  'relative flex min-h-[60px] flex-col items-center justify-center gap-1 text-[12px] font-medium transition-colors duration-150',
                   'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
                   active ? 'text-accent' : 'text-muted hover:text-text',
                 )}
@@ -396,12 +394,9 @@ function LoadingView() {
 function OutsideView() {
   const { t } = useTranslation();
   return (
-    <Panel className="mt-10 flex flex-col items-center gap-3 text-center">
-      <span className="grid size-12 place-items-center rounded-full bg-accent-soft text-accent">
-        <TelegramIcon className="size-6" />
-      </span>
-      <h1 className="text-lg font-semibold">{t('tg.outsideTitle')}</h1>
-      <p className="text-[14px] leading-6 text-muted">{t('tg.outsideText')}</p>
+    <Panel className="mt-10 flex flex-col items-start gap-3">
+      <h1 className="t-page text-balance">{t('tg.outsideTitle')}</h1>
+      <p className="text-[15px] leading-6 text-muted">{t('tg.outsideText')}</p>
       <a
         href={BOT_URL}
         className="mt-1 inline-flex min-h-11 items-center gap-2 rounded-md bg-action px-4 font-medium text-action-text"

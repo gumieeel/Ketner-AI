@@ -25,11 +25,9 @@ const CONNECT_PATH = '/contacts?topic=payment';
 export function PricingPage() {
   const { t } = useTranslation();
   return (
-    <div className="relative mx-auto flex w-full max-w-7xl flex-col gap-14 py-4 text-left md:gap-20 md:py-8">
+    <div className="relative flex w-full flex-col gap-14 py-4 text-left md:gap-20 md:py-8">
       <div className="grid grid-cols-1 gap-5 md:grid-cols-12 md:items-end md:gap-8">
-        <h1 className="t-display text-[clamp(2.75rem,5vw+0.5rem,5rem)] text-text md:col-span-7">
-          {t('pricing.title')}
-        </h1>
+        <h1 className="t-display md:col-span-7">{t('pricing.title')}</h1>
         <p className="max-w-[46ch] text-[17px] leading-relaxed text-muted md:col-span-5 md:justify-self-end">
           {t('pricing.subtitle')}
         </p>
@@ -46,9 +44,9 @@ export function PricingPage() {
         <p className="max-w-[70ch] text-[15px] leading-7 text-muted">{t('pricing.teamText')}</p>
       </section>
 
-      <div className="flex flex-col items-center gap-3 border-t border-stroke pt-8 text-center text-[13px] text-muted">
-        <p className="max-w-[70ch] text-balance">{t('pricing.notice')}</p>
-      </div>
+      <p className="max-w-[70ch] border-t border-rule pt-5 text-[15px] leading-6 text-muted">
+        {t('pricing.notice')}
+      </p>
     </div>
   );
 }
@@ -65,12 +63,9 @@ function FreeSection() {
       <h2 id="free-title" className="t-title text-text">
         {t('pricing.freeTitle')}
       </h2>
-      <ul className="grid gap-3 md:grid-cols-3">
+      <ul className="grid gap-x-8 gap-y-5 md:grid-cols-3">
         {items.map((key) => (
-          <li
-            key={key}
-            className="rounded-2xl border border-stroke bg-surface p-5 text-[15px] leading-6 text-text"
-          >
+          <li key={key} className="panel text-[16px] leading-6 text-text">
             {t(key)}
           </li>
         ))}
@@ -110,23 +105,17 @@ function TiersSection() {
         </h2>
         <p className="max-w-[70ch] text-sm text-muted md:text-[15px]">{t('pricing.tiersLead')}</p>
       </div>
-      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <ul className="grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
         {TIERS.map((tier) => (
-          <li
-            key={tier.id}
-            data-testid={`tier-${tier.id}`}
-            className="flex flex-col gap-4 rounded-2xl border border-stroke bg-surface p-5"
-          >
+          <li key={tier.id} data-testid={`tier-${tier.id}`} className="panel flex flex-col gap-4">
             <div className="flex flex-col gap-1">
-              <h3 className="text-[17px] font-semibold text-text">{tier.name}</h3>
+              <h3 className="text-[18px] font-semibold text-text">{tier.name}</h3>
               <p className="text-text">
-                <span className="text-[28px] font-semibold tracking-tight tabular-nums">
-                  ${tier.priceUsd}
-                </span>{' '}
+                <span className="t-figure text-[52px]">${tier.priceUsd}</span>{' '}
                 <span className="text-sm text-muted">{t('pricing.perMonth')}</span>
               </p>
             </div>
-            <ul className="flex flex-col gap-1.5 text-[14px] leading-6 text-muted">
+            <ul className="ruled flex flex-col text-[15px] leading-6 text-text [&>li]:py-2">
               <li>
                 {t(
                   `pricing.tier.solutions.${pluralForm(tier.activeSolutions, language)}` as TranslationKey,
@@ -175,7 +164,7 @@ function TiersSection() {
           </li>
         ))}
       </ul>
-      <div className="flex flex-col gap-3 rounded-2xl border border-stroke bg-surface-2/60 p-5 md:flex-row md:items-center md:justify-between">
+      <div className="flex flex-col gap-3 rounded-md bg-bar p-5 md:flex-row md:items-center md:justify-between">
         <p className="max-w-[70ch] text-[15px] leading-6 text-text">{t('pricing.tierHow')}</p>
         <Link
           to={CONNECT_PATH}

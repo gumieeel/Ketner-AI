@@ -95,15 +95,11 @@ export function BookingSection({
   if (hidden) return null;
   if (!view) return null;
   return (
-    <section
-      id="bookings"
-      className="mt-10 scroll-mt-20 border-t border-stroke pt-8"
-      aria-labelledby={`${id}-booking`}
-    >
-      <h2 id={`${id}-booking`} className="text-[20px] font-medium tracking-[-0.01em] text-text">
+    <section id="bookings" className="panel mt-12 scroll-mt-4" aria-labelledby={`${id}-booking`}>
+      <h2 id={`${id}-booking`} className="t-section">
         {t('builder.bot.booking.title')}
       </h2>
-      <p className="mt-2 text-[14px] leading-6 text-muted">
+      <p className="mt-2 text-[15px] leading-6 text-muted">
         {t(outside ? 'builder.bot.booking.leadOutside' : 'builder.bot.booking.lead')}
       </p>
       {view.access === 'tier_required' ? <TierRequired /> : null}
@@ -145,11 +141,11 @@ function TierRequired() {
   return (
     <div
       data-testid="booking-tier-required"
-      className="mt-4 rounded-lg bg-surface-2 px-4 py-3 text-[14px] leading-6 text-text"
+      className="mt-4 rounded-lg bg-surface-2 px-4 py-3 text-[15px] leading-6 text-text"
     >
       <p>
         {t('builder.bot.booking.tierRequired', { tiers: names })}{' '}
-        <Link to="/pricing" className="text-accent underline-offset-4 hover:underline">
+        <Link to="/pricing" className="text-accent underline underline-offset-4">
           {t('builder.bot.booking.tierLink')}
         </Link>
       </p>
@@ -326,7 +322,7 @@ function BookingList({
               Date.parse(booking.decisionUntil) > Date.now();
             const own = notice?.bookingId === booking.id ? notice : null;
             return (
-              <li key={booking.id} className="rounded-xl border border-stroke px-5 py-4">
+              <li key={booking.id} className="border-t border-rule pt-4 pb-1">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-[15px] font-medium text-text">
                     {formatSlot(booking.startsAt, timeZone, language)}
@@ -346,17 +342,17 @@ function BookingList({
                     <Badge tone="info">{t('builder.bot.booking.calendar.pending')}</Badge>
                   ) : null}
                 </div>
-                <p className="mt-1 text-[14px] leading-6 text-muted">
+                <p className="mt-1 text-[15px] leading-6 text-muted">
                   {booking.customerName}
-                  {booking.customerContact ? ` · ${booking.customerContact}` : ''} ·{' '}
+                  {booking.customerContact ? `, ${booking.customerContact}` : ''},{' '}
                   {t(CHANNEL_KEY[booking.channel])}
                   {booking.conversationDeleted
-                    ? ` · ${t('builder.bot.booking.conversationDeleted')}`
+                    ? `, ${t('builder.bot.booking.conversationDeleted')}`
                     : ''}
                 </p>
                 {booking.reminder !== 'none' &&
                 (booking.status === 'confirmed' || booking.reminder !== 'scheduled') ? (
-                  <p className="mt-1 text-[13px] leading-5 text-subtle">
+                  <p className="mt-1 text-[14px] leading-5 text-subtle">
                     {booking.reminder === 'scheduled' && booking.remindAt
                       ? t('builder.bot.booking.reminder.scheduled', {
                           when: formatSlot(booking.remindAt, timeZone, language),
@@ -365,7 +361,7 @@ function BookingList({
                   </p>
                 ) : null}
                 {booking.pendingChange && booking.decisionUntil ? (
-                  <p className="mt-2 rounded-lg bg-warning-soft px-3 py-2 text-[14px] leading-6 text-text">
+                  <p className="mt-2 rounded-lg bg-warning-soft px-3 py-2 text-[15px] leading-6 text-text">
                     {deciding && booking.external && booking.pendingChange === 'create'
                       ? t('builder.bot.booking.pending.check')
                       : deciding
@@ -382,7 +378,7 @@ function BookingList({
                   <p
                     role={own.error ? 'alert' : 'status'}
                     className={cn(
-                      'mt-2 rounded-lg px-3 py-2 text-[14px] leading-6',
+                      'mt-2 rounded-lg px-3 py-2 text-[15px] leading-6',
                       own.error ? 'bg-danger-soft text-text' : 'bg-surface-2 text-text',
                     )}
                   >
@@ -391,7 +387,7 @@ function BookingList({
                 ) : null}
                 {confirming?.bookingId === booking.id ? (
                   <div role="alert" className="mt-3 rounded-lg bg-warning-soft px-4 py-3">
-                    <p className="text-[14px] leading-6 text-text">
+                    <p className="text-[15px] leading-6 text-text">
                       {confirming.action === 'cancel'
                         ? t(
                             booking.external
@@ -504,7 +500,7 @@ function BookingList({
         </ul>
       ) : null}
       {bookings && bookings.length > 0 ? (
-        <p className="mt-2 text-[13px] leading-5 text-subtle">
+        <p className="mt-2 text-[14px] leading-5 text-subtle">
           {t('builder.bot.booking.clientNotNotified')}
         </p>
       ) : null}
@@ -515,7 +511,7 @@ function BookingList({
 // ─── Настройки ───────────────────────────────────────────────────────────────
 
 const inputClass =
-  'h-11 w-full rounded-xl border border-stroke bg-surface px-4 text-[16px] text-text placeholder:text-subtle focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
+  'h-11 w-full rounded-md border border-stroke-strong bg-surface px-4 text-[16px] text-text placeholder:text-subtle focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
 const smallInput = cn(inputClass, 'sm:max-w-[9rem]');
 
 const PROBLEM_KEY: Record<WorkerProblem, TranslationKey> = {
@@ -566,7 +562,7 @@ function Field({
         {label}
       </label>
       {hint ? (
-        <p id={`${id}-hint`} className="text-[13px] leading-5 text-subtle">
+        <p id={`${id}-hint`} className="text-[14px] leading-5 text-subtle">
           {hint}
         </p>
       ) : null}
@@ -654,13 +650,13 @@ function WorkerForm({
               onChange={(event) => update({ enabled: event.target.checked })}
               className="mt-1 size-5 accent-accent"
             />
-            <label htmlFor={enabledId} className="text-[14px] leading-6 text-text">
+            <label htmlFor={enabledId} className="text-[15px] leading-6 text-text">
               <span className="font-medium">{t('builder.bot.booking.enabled')}</span>
               <span className="block text-muted">{t('builder.bot.booking.enabledHint')}</span>
             </label>
           </div>
           {blockers.length > 0 ? (
-            <div className="rounded-lg bg-surface-2 px-4 py-3 text-[14px] leading-6 text-text">
+            <div className="rounded-lg bg-surface-2 px-4 py-3 text-[15px] leading-6 text-text">
               <p>{t('builder.bot.booking.problemsLead')}</p>
               <ul className="mt-1 list-disc pl-5">
                 {blockers.map((problem) => (
@@ -691,7 +687,7 @@ function WorkerForm({
             <legend className="text-[14px] font-medium text-text">
               {t('builder.bot.booking.services')}
             </legend>
-            <p className="text-[13px] leading-5 text-subtle">
+            <p className="text-[14px] leading-5 text-subtle">
               {t('builder.bot.booking.servicesHint')}
             </p>
             {settings.services.map((service, index) => {
@@ -929,7 +925,7 @@ function WorkerForm({
             onChange={(event) => update({ requirePhone: event.target.checked })}
             className="mt-1 size-5 accent-accent"
           />
-          <label htmlFor={phoneId} className="text-[14px] leading-6 text-text">
+          <label htmlFor={phoneId} className="text-[15px] leading-6 text-text">
             {t('builder.bot.booking.requirePhone')}
             <span className="block text-muted">{t('builder.bot.booking.requirePhoneHint')}</span>
           </label>
@@ -992,7 +988,7 @@ function WorkerForm({
         ) : null}
       </div>
       {settings.confirm.create === 'owner' || settings.confirm.change !== 'auto' ? (
-        <p className="text-[13px] leading-5 text-subtle">{t('builder.bot.booking.ownerHint')}</p>
+        <p className="text-[14px] leading-5 text-subtle">{t('builder.bot.booking.ownerHint')}</p>
       ) : null}
 
       {outside ? null : (
@@ -1007,7 +1003,7 @@ function WorkerForm({
               }
               className="mt-1 size-5 accent-accent"
             />
-            <label htmlFor={remindId} className="text-[14px] leading-6 text-text">
+            <label htmlFor={remindId} className="text-[15px] leading-6 text-text">
               {t('builder.bot.booking.reminders')}
               <span className="block text-muted">{t('builder.bot.booking.remindersHint')}</span>
             </label>
@@ -1042,7 +1038,7 @@ function WorkerForm({
         <Button type="submit" loading={busy} disabled={busy || !changed} className="self-start">
           {t('builder.bot.booking.save')}
         </Button>
-        <p className="text-[13px] text-subtle" aria-live="polite">
+        <p className="text-[14px] text-subtle" aria-live="polite">
           {changed
             ? t('builder.bot.settings.unsaved')
             : saved

@@ -344,7 +344,7 @@ describe('кабинет в Telegram (/tg)', () => {
     render(<TelegramAppPage />);
 
     fireEvent.click(await screen.findByRole('button', { name: /11 900 кредитов.*1\s260 ⭐/ }));
-    const sheet = screen.getByRole('dialog', { name: 'Чек · 11 900 кредитов' });
+    const sheet = screen.getByRole('dialog', { name: 'Чек, 11 900 кредитов' });
     expect(within(sheet).getByText('Telegram Stars')).toBeInTheDocument();
     expect(app.BackButton!.show).toHaveBeenCalled();
     expect(within(sheet).getByText(/Заявку рассмотрит администратор/)).toBeInTheDocument();
@@ -385,7 +385,7 @@ describe('кабинет в Telegram (/tg)', () => {
       ),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /11 900 кредитов.*1\s260 ⭐/ }));
-    const sheet = screen.getByRole('dialog', { name: 'Чек · 11 900 кредитов' });
+    const sheet = screen.getByRole('dialog', { name: 'Чек, 11 900 кредитов' });
     expect(
       within(sheet).getByText(/Кредиты этого пакета уже тратились, поэтому вернуть оплату нельзя/),
     ).toBeInTheDocument();
@@ -407,7 +407,7 @@ describe('кабинет в Telegram (/tg)', () => {
     render(<TelegramAppPage />);
 
     fireEvent.click(await screen.findByRole('button', { name: /11 900 кредитов.*1\s260 ⭐/ }));
-    const sheet = screen.getByRole('dialog', { name: 'Чек · 11 900 кредитов' });
+    const sheet = screen.getByRole('dialog', { name: 'Чек, 11 900 кредитов' });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Удалить чек из истории' }));
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
     expect(within(sheet).getByText(/Чек пропадёт из истории оплат/)).toBeInTheDocument();
@@ -426,7 +426,7 @@ describe('кабинет в Telegram (/tg)', () => {
     render(<TelegramAppPage />);
 
     fireEvent.click(await screen.findByRole('button', { name: /11 900 кредитов.*1\s260 ⭐/ }));
-    const sheet = screen.getByRole('dialog', { name: 'Чек · 11 900 кредитов' });
+    const sheet = screen.getByRole('dialog', { name: 'Чек, 11 900 кредитов' });
     expect(
       within(sheet).queryByRole('button', { name: 'Удалить чек из истории' }),
     ).not.toBeInTheDocument();
@@ -478,9 +478,9 @@ describe('кабинет в Telegram (/tg)', () => {
 
     const cases = await screen.findByRole('region', { name: /Заявки на возврат/ });
     expect(within(cases).getByText('Поддержка ответила — откройте заявку')).toBeInTheDocument();
-    fireEvent.click(within(cases).getByRole('button', { name: /11 900 кредитов · \$25/ }));
+    fireEvent.click(within(cases).getByRole('button', { name: /11 900 кредитов, \$25/ }));
 
-    const sheet = screen.getByRole('dialog', { name: 'Чек · 11 900 кредитов' });
+    const sheet = screen.getByRole('dialog', { name: 'Чек, 11 900 кредитов' });
     const progress = within(sheet).getByRole('list', { name: 'Ход заявки' });
     expect(within(progress).getByText('Заявка отправлена')).toBeInTheDocument();
     expect(within(progress).getByText(/Рассматривает поддержка/)).toBeInTheDocument();
@@ -516,7 +516,7 @@ describe('кабинет в Telegram (/tg)', () => {
 
     const cases = await screen.findByRole('region', { name: /Заявки на возврат/ });
     fireEvent.click(within(cases).getByRole('button', { name: /11 900 кредитов/ }));
-    const sheet = screen.getByRole('dialog', { name: 'Чек · 11 900 кредитов' });
+    const sheet = screen.getByRole('dialog', { name: 'Чек, 11 900 кредитов' });
     const progress = within(sheet).getByRole('list', { name: 'Ход заявки' });
     expect(within(progress).getAllByText('В возврате отказано').length).toBeGreaterThan(0);
     expect(within(progress).getByText(/Пакет уже использован/)).toBeInTheDocument();
@@ -564,7 +564,7 @@ describe('кабинет в Telegram (/tg)', () => {
     render(<TelegramAppPage />);
 
     expect(await screen.findByText('Уезжаю')).toBeInTheDocument();
-    expect(screen.getByText(/Иван · ivan@example\.com/)).toBeInTheDocument();
+    expect(screen.getByText(/Иван, ivan@example\.com/)).toBeInTheDocument();
     expect(screen.getByText('запросов после оплаты не было')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Вернуть' }));
     expect(await screen.findByText('Новых заявок нет')).toBeInTheDocument();

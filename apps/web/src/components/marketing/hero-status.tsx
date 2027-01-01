@@ -54,7 +54,7 @@ export function HeroStatus({ className }: { className?: string }) {
     <Link
       to="/status"
       className={cn(
-        'group inline-flex items-start gap-3 rounded-md py-2 text-[13px] leading-tight text-subtle transition-colors duration-200 hover:text-muted',
+        'group inline-flex items-start gap-3 rounded-md py-2 text-[14px] leading-tight text-subtle transition-colors duration-200 hover:text-muted',
         className,
       )}
     >

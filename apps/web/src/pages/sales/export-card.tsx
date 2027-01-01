@@ -41,11 +41,8 @@ export function ExportCard({ what, period = '' }: { what: keyof typeof PAGES; pe
     run('sheet', () => request().then(setSheet));
 
   return (
-    <section
-      aria-label={t('export.title')}
-      className="mt-10 flex flex-col gap-3 rounded-2xl border border-stroke bg-surface px-4 py-4 sm:px-5"
-    >
-      <p className="text-[15px] font-medium text-text">{t('export.title')}</p>
+    <section aria-label={t('export.title')} className="panel mt-8 flex flex-col gap-3">
+      <h3 className="text-[16px] font-semibold text-text">{t('export.title')}</h3>
       <div className="flex flex-wrap items-center gap-3">
         <Button
           size="sm"
@@ -55,14 +52,14 @@ export function ExportCard({ what, period = '' }: { what: keyof typeof PAGES; pe
         >
           {t('export.file')}
         </Button>
-        <span className="text-[13px] leading-5 text-muted">{t(`export.file.${what}`)}</span>
+        <span className="text-[14px] leading-5 text-muted">{t(`export.file.${what}`)}</span>
       </div>
       {sheet?.available ? (
         <div className="flex flex-col gap-2 border-t border-stroke pt-3">
           <p className="text-[14px] text-text">{t(sheet.enabled ? 'export.on' : 'export.off')}</p>
-          <p className="text-[13px] leading-5 text-muted">{t('export.about')}</p>
+          <p className="text-[14px] leading-5 text-muted">{t('export.about')}</p>
           {sheet.enabled && sheet.at ? (
-            <p className="text-[13px] leading-5 text-muted">
+            <p className="text-[14px] leading-5 text-muted">
               {t('export.at', {
                 time: new Date(sheet.at).toLocaleString(language === 'en' ? 'en-US' : 'ru-RU', {
                   day: 'numeric',
@@ -74,7 +71,7 @@ export function ExportCard({ what, period = '' }: { what: keyof typeof PAGES; pe
             </p>
           ) : null}
           {sheet.enabled && sheet.error ? (
-            <p role="status" className="text-[13px] leading-5 text-danger">
+            <p role="status" className="text-[14px] leading-5 text-danger">
               {t(PROBLEMS[sheet.error] ?? 'export.problem.other')}
             </p>
           ) : null}

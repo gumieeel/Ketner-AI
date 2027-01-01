@@ -87,7 +87,7 @@ export function TabList({ className, children, ...props }: TabListProps) {
       role="tablist"
       onKeyDown={handleKeyDown}
       className={cn(
-        'inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full bg-surface-2 p-1 text-sm',
+        'flex max-w-full items-end gap-5 overflow-x-auto border-b border-stroke-strong text-sm',
         className,
       )}
       {...props}
@@ -123,9 +123,8 @@ export function Tab({ value, children, disabled = false, className }: TabProps) 
       disabled={disabled}
       onClick={() => ctx.selectTab(value)}
       className={cn(
-        'inline-flex min-h-9 items-center justify-center whitespace-nowrap rounded-full px-4 py-1.5 text-[13px] font-medium select-none max-md:min-h-11',
-        'transition-[background-color,color] duration-200',
-        isSelected ? 'bg-surface-3 text-text' : 'text-muted hover:bg-surface-3/60 hover:text-text',
+        'inline-flex min-h-9 items-center justify-center whitespace-nowrap -mb-px border-b-[3px] px-0 py-1.5 text-[15px] font-medium select-none max-md:min-h-11',
+        isSelected ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-text',
         disabled && 'opacity-40 cursor-not-allowed',
         className,
       )}

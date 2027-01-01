@@ -29,10 +29,10 @@ const STYLE_SAMPLES = 5;
 const STYLE_SAMPLE_MAX = 1500;
 
 const areaClass =
-  'w-full rounded-xl border border-stroke bg-surface px-4 py-3 text-base leading-6 text-text md:text-[15px]';
+  'w-full border-t border-rule pt-3 pb-1 text-base leading-6 text-text md:text-[15px]';
 
 const selectClass =
-  'h-12 w-full rounded-xl border border-stroke bg-surface px-3 text-base text-text md:h-11 md:text-[15px]';
+  'h-12 w-full rounded-md border border-stroke-strong bg-surface px-3 text-base text-text md:h-11 md:text-[15px]';
 
 type Run = (action: () => Promise<unknown>, notice: string) => Promise<boolean>;
 
@@ -89,14 +89,11 @@ export function MailCard() {
   if (!state) return null;
 
   return (
-    <section
-      aria-label={t('mail.title')}
-      className="mt-10 rounded-2xl border border-stroke bg-surface px-4 py-4 sm:px-5"
-    >
+    <section aria-label={t('mail.title')} className="panel mt-10">
       <h2 className="text-[16px] font-medium text-text">{t('mail.title')}</h2>
-      <p className="mt-1 text-[14px] leading-6 text-muted">{t('mail.lead')}</p>
+      <p className="mt-1 text-[15px] leading-6 text-muted">{t('mail.lead')}</p>
       {state.accounts.length > 0 && !state.hasTier ? (
-        <p role="alert" className="mt-3 rounded-lg bg-warning-soft px-4 py-3 text-[14px] leading-6">
+        <p role="alert" className="mt-3 rounded-lg bg-warning-soft px-4 py-3 text-[15px] leading-6">
           {t('mail.noTier')}
         </p>
       ) : null}
@@ -150,7 +147,7 @@ export function MailCard() {
       {message ? (
         <p
           role={message.tone === 'error' ? 'alert' : 'status'}
-          className={`mt-3 text-[14px] leading-6 ${
+          className={`mt-3 text-[15px] leading-6 ${
             message.tone === 'error' ? 'text-danger' : 'text-success'
           }`}
         >
@@ -188,18 +185,14 @@ function Account({
           : t('mail.status.first');
 
   return (
-    <div
-      role="group"
-      aria-label={account.address}
-      className="mt-4 rounded-xl border border-stroke px-4 py-3"
-    >
+    <div role="group" aria-label={account.address} className="mt-4 border-t border-rule pt-3 pb-1">
       <p className="text-[15px] break-all text-text">{account.address}</p>
       {broken ? (
-        <p role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3 text-[14px] leading-6">
+        <p role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3 text-[15px] leading-6">
           {t('mail.status.authFailed')}
         </p>
       ) : (
-        <p className="text-[13px] leading-5 text-subtle">{status}</p>
+        <p className="text-[14px] leading-5 text-subtle">{status}</p>
       )}
 
       {agents.length > 0 ? (
@@ -233,7 +226,7 @@ function Account({
 
       {leaving ? (
         <div className="mt-3">
-          <p className="text-[14px] leading-6 text-text">{t('mail.disconnectAbout')}</p>
+          <p className="text-[15px] leading-6 text-text">{t('mail.disconnectAbout')}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button
               size="sm"
@@ -274,9 +267,9 @@ function Leftover({ count, busy, onRun }: { count: number; busy: boolean; onRun:
   const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
   return (
-    <div className="mt-4 rounded-xl border border-stroke px-4 py-3">
-      <p className="text-[14px] leading-6 text-text">{t('mail.leftover', { count })}</p>
-      <p className="text-[13px] leading-5 text-subtle">
+    <div className="mt-4 border-t border-rule pt-3 pb-1">
+      <p className="text-[15px] leading-6 text-text">{t('mail.leftover', { count })}</p>
+      <p className="text-[14px] leading-5 text-subtle">
         {t(asking ? 'mail.eraseAbout' : 'mail.leftoverHint')}
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
@@ -348,12 +341,9 @@ function Digest({
         )}
       </Field>
       {digest.hour !== null && !digest.telegram ? (
-        <p className="mt-2 text-[14px] leading-6 text-text">
+        <p className="mt-2 text-[15px] leading-6 text-text">
           {t('mail.digestNoTelegram')}{' '}
-          <Link
-            to="/settings"
-            className="font-medium text-accent underline-offset-4 hover:underline"
-          >
+          <Link to="/settings" className="font-medium text-accent underline underline-offset-4">
             {t('mail.digestLink')}
           </Link>
         </p>
@@ -372,8 +362,8 @@ function Style({ style, busy, onRun }: { style: MailStyle; busy: boolean; onRun:
   if (!draft) {
     return (
       <div className="mt-4 max-w-md">
-        <p className="text-[13px] font-medium text-text">{t('mail.style')}</p>
-        <p className="mt-1 text-[13px] text-muted">
+        <p className="text-[14px] font-medium text-text">{t('mail.style')}</p>
+        <p className="mt-1 text-[14px] text-muted">
           {empty ? t('mail.styleHint') : t('mail.styleSet', { count: style.samples.length })}
         </p>
         <Button
@@ -422,7 +412,7 @@ function Style({ style, busy, onRun }: { style: MailStyle; busy: boolean; onRun:
           />
         )}
       </Field>
-      <p className="text-[14px] leading-6 text-text">{t('mail.styleAbout')}</p>
+      <p className="text-[15px] leading-6 text-text">{t('mail.styleAbout')}</p>
       {draft.samples.map((sample, index) => (
         <Field
           key={index}
@@ -523,7 +513,7 @@ function ConnectForm({
         )}
       </Field>
 
-      <div className="text-[14px] leading-6 text-text">
+      <div className="text-[15px] leading-6 text-text">
         <p>{t('mail.passwordWhy')}</p>
         <ol className="mt-2 list-decimal space-y-1 pl-5">
           <li>{t(`mail.step1.${provider}` as TranslationKey)}</li>
@@ -532,7 +522,7 @@ function ConnectForm({
               href={link}
               target="_blank"
               rel="noreferrer"
-              className="font-medium text-accent underline-offset-4 hover:underline"
+              className="font-medium text-accent underline underline-offset-4"
             >
               {t('mail.openPasswords')}
             </a>
@@ -572,7 +562,7 @@ function ConnectForm({
         )}
       </Field>
 
-      <p className="text-[13px] leading-5 text-subtle">{t('mail.privacy')}</p>
+      <p className="text-[14px] leading-5 text-subtle">{t('mail.privacy')}</p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" type="submit" loading={busy} disabled={busy || !address || !password}>
           {t(account ? 'mail.savePassword' : 'mail.connect')}

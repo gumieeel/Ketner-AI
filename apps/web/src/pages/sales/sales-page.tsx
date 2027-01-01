@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type DragEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { Fold } from '@/components/ui/fold';
+import { segmentClass, segmentGroupClass } from '@/components/ui/segment';
 import { Spinner } from '@/components/ui/spinner';
 import { DEAL_STAGES, dealsApi, type Board, type Deal, type DealStage } from '@/features/deals/api';
 import { isClosed } from '@/features/scenarios/api';
@@ -140,7 +141,7 @@ function Sales() {
       <div
         role="group"
         aria-label={t('sales.field.stage')}
-        className="mt-6 flex flex-wrap gap-2 lg:hidden"
+        className={cn(segmentGroupClass, 'mt-5 border-b-0 lg:hidden')}
       >
         {DEAL_STAGES.map((stage) => (
           <button
@@ -148,19 +149,14 @@ function Sales() {
             type="button"
             aria-pressed={shown === stage}
             onClick={() => setShown(stage)}
-            className={cn(
-              'min-h-11 rounded-full border px-4 text-[14px]',
-              shown === stage
-                ? 'border-stroke-strong bg-surface-3 text-text'
-                : 'border-stroke text-muted',
-            )}
+            className={segmentClass(shown === stage)}
           >
             {t(`sales.stage.${stage}`)} {countOf(stage)}
           </button>
         ))}
       </div>
 
-      <div className="mt-6 grid gap-3 lg:grid-cols-6">
+      <div className="mt-6 grid gap-x-4 lg:mt-8 lg:grid-cols-6">
         {DEAL_STAGES.map((stage) => (
           <section
             key={stage}
@@ -172,27 +168,27 @@ function Sales() {
             onDragLeave={() => setOver(null)}
             onDrop={drop(stage)}
             className={cn(
-              'flex min-w-0 flex-col gap-2 rounded-2xl lg:min-h-60 lg:border lg:p-2',
-              over === stage ? 'lg:border-stroke-strong lg:bg-surface-2' : 'lg:border-stroke',
+              'flex min-w-0 flex-col lg:min-h-72 lg:border-t-2',
+              over === stage ? 'lg:border-accent lg:bg-accent-soft' : 'lg:border-text',
               shown !== stage && 'max-lg:hidden',
             )}
           >
-            <header className="px-1 pt-1">
-              <h2 className="text-[14px] font-medium text-text">
+            <header className="pb-3 lg:min-h-[4.75rem] lg:pt-2.5">
+              <h2 className="flex items-baseline justify-between gap-2 text-[15px] font-semibold text-text max-lg:sr-only">
                 {t(`sales.stage.${stage}`)}{' '}
-                <span className="font-normal text-muted">{countOf(stage)}</span>
+                <span className="font-normal text-muted tabular-nums">{countOf(stage)}</span>
               </h2>
               {totalOf(stage).flatMap(({ currency, amount }) =>
                 currency
                   ? [
-                      <p key={currency} className="text-[13px] text-muted tabular-nums">
+                      <p key={currency} className="t-section tabular-nums">
                         {money(amount, currency, language)}
                       </p>,
                     ]
                   : [],
               )}
             </header>
-            <ul className="flex flex-col gap-2">
+            <ul className="ruled flex flex-col border-t border-rule empty:hidden">
               {board.deals
                 .filter((deal) => deal.stage === stage)
                 .map((deal) => (
@@ -211,34 +207,36 @@ function Sales() {
       ) : null}
 
       <TotalsCard board={board} />
-      <CrmCard />
-      <WinbackCard digest={board.digest} />
-      <ReviewsCard />
-      <ExportCard what="deals" />
-      <label className="mt-8 flex items-start gap-3">
-        <input
-          type="checkbox"
-          className="mt-1 size-4 accent-[var(--accent)]"
-          checked={board.digest}
-          disabled={busy}
-          onChange={(event) => save({ digest: event.target.checked })}
-        />
-        <span className="flex flex-col gap-1">
-          <span className="text-[15px] text-text">{t('sales.digest')}</span>
-          <span className="text-[13px] leading-5 text-muted">{t('sales.digestHint')}</span>
-        </span>
-      </label>
-      <p className="mt-4 text-[13px] leading-5 text-muted">
-        {t('sales.closedNote')}{' '}
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => save({ enabled: false })}
-          className="underline underline-offset-4 hover:text-text"
-        >
-          {t('sales.disable')}
-        </button>
-      </p>
+      <Fold title={t('sales.setup')} hint={t('sales.setup.hint')} className="mt-12">
+        <label className="flex items-start gap-3">
+          <input
+            type="checkbox"
+            className="mt-1 size-4"
+            checked={board.digest}
+            disabled={busy}
+            onChange={(event) => save({ digest: event.target.checked })}
+          />
+          <span className="flex flex-col gap-1">
+            <span className="text-[15px] text-text">{t('sales.digest')}</span>
+            <span className="text-[14px] leading-5 text-muted">{t('sales.digestHint')}</span>
+          </span>
+        </label>
+        <WinbackCard digest={board.digest} />
+        <ReviewsCard />
+        <CrmCard />
+        <ExportCard what="deals" />
+        <p className="mt-4 text-[14px] leading-5 text-muted">
+          {t('sales.closedNote')}{' '}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => save({ enabled: false })}
+            className="underline underline-offset-4 hover:text-text"
+          >
+            {t('sales.disable')}
+          </button>
+        </p>
+      </Fold>
       {open ? (
         <DealWindow
           key={open.deal?.id ?? 'new'}
@@ -269,54 +267,34 @@ function DealCard({ deal, onOpen }: { deal: Deal; onOpen: () => void }) {
       draggable
       onDragStart={(event) => event.dataTransfer.setData('text/plain', deal.id)}
       onClick={onOpen}
-      className="flex w-full flex-col gap-1 rounded-xl border border-stroke bg-surface px-3 py-3 text-left hover:border-stroke-strong hover:bg-surface-2"
+      className="-mx-2 flex flex-col gap-1 w-[calc(100%+1rem)] px-2 py-3 text-left hover:bg-bar"
     >
       {deal.customerName ? (
-        <span className="text-[13px] break-words text-muted">{deal.customerName}</span>
+        <span className="text-[15px] leading-5 font-semibold break-words text-text">
+          {deal.customerName}
+        </span>
       ) : null}
       <span className="text-[15px] leading-5 break-words text-text">{deal.title}</span>
       {deal.amount !== null && deal.currency ? (
-        <span className="text-[14px] font-medium text-text tabular-nums">
+        <span className="font-display text-[22px] leading-7 font-bold text-text tabular-nums">
           {money(deal.amount, deal.currency, language)}
         </span>
       ) : null}
       {deal.stage === 'lost' && deal.lostReason ? (
-        <span className="text-[13px] text-muted">{t(`sales.lost.${deal.lostReason}`)}</span>
+        <span className="text-[14px] text-muted">{t(`sales.lost.${deal.lostReason}`)}</span>
       ) : null}
       {deal.nextStep && deal.stage !== 'won' && deal.stage !== 'lost' ? (
-        <span className={cn('text-[13px] break-words', late ? 'text-danger' : 'text-muted')}>
+        <span
+          className={cn('text-[14px] leading-5 break-words', late ? 'text-danger' : 'text-muted')}
+        >
           {deal.nextStep}
-          {deal.nextStepOn ? ` · ${dayName(deal.nextStepOn, language)}` : ''}
+          {deal.nextStepOn ? `, ${dayName(deal.nextStepOn, language)}` : ''}
         </span>
       ) : null}
-      <span className="text-[12px] text-subtle">{t(`sales.source.${deal.source}`)}</span>
+      {/* «Добавлена вами» ничего не говорит: источник важен, когда сделку завёл агент. */}
+      {deal.source === 'manual' ? null : (
+        <span className="text-[14px] text-subtle">{t(`sales.source.${deal.source}`)}</span>
+      )}
     </button>
-  );
-}
-
-/** Вход с «Моих автоматизаций»: пока умения не открыты аккаунту — ничего. */
-export function SkillLinks() {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    dealsApi.board().then(
-      () => setOpen(true),
-      () => undefined,
-    );
-  }, []);
-  if (!open) return null;
-  return (
-    <div className="mt-6 grid gap-3 sm:grid-cols-2">
-      {(['sales', 'money', 'stock', 'staff'] as const).map((skill) => (
-        <Link
-          key={skill}
-          to={`/${skill}`}
-          className="block rounded-2xl border border-stroke bg-surface px-4 py-3 hover:border-stroke-strong hover:bg-surface-2 sm:px-5"
-        >
-          <span className="text-[16px] font-medium text-text">{t(`${skill}.title`)}</span>
-          <span className="mt-1 block text-[14px] leading-6 text-muted">{t(`${skill}.link`)}</span>
-        </Link>
-      ))}
-    </div>
   );
 }

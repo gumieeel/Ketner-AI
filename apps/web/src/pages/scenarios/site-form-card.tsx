@@ -72,7 +72,7 @@ export function SiteFormCard({
       ) : null}
       {loaded && !form ? (
         <>
-          <p className="mt-1 text-[14px] leading-6 text-muted">{t('scenarios.form.lead')}</p>
+          <p className="mt-1 text-[15px] leading-6 text-muted">{t('scenarios.form.lead')}</p>
           <Button
             size="sm"
             className="mt-3"
@@ -87,28 +87,28 @@ export function SiteFormCard({
       {address ? (
         <div className="mt-3">
           <CopyLine label={t('scenarios.form.address')} value={address} />
-          <p className="mt-1 text-[14px] leading-6 text-muted">{t('scenarios.form.once')}</p>
+          <p className="mt-1 text-[15px] leading-6 text-muted">{t('scenarios.form.once')}</p>
         </div>
       ) : null}
       {form && (address || form.status === 'waiting') ? (
         <>
-          <ol className="mt-3 flex list-decimal flex-col gap-1 pl-5 text-[14px] leading-6 text-text">
+          <ol className="mt-3 flex list-decimal flex-col gap-1 pl-5 text-[15px] leading-6 text-text">
             <li>{t('scenarios.form.step1')}</li>
             <li>{t('scenarios.form.step2')}</li>
             <li>{t('scenarios.form.step3')}</li>
             <li>{t('scenarios.form.step4')}</li>
           </ol>
-          <p className="mt-2 text-[13px] leading-5 text-muted">{t('scenarios.form.other')}</p>
+          <p className="mt-2 text-[14px] leading-5 text-muted">{t('scenarios.form.other')}</p>
         </>
       ) : null}
       {form && asks ? (
         form.continueUrl ? (
           <div className="mt-4">
-            <p className="mb-2 text-[14px] leading-6 text-text">{t('scenarios.form.continue')}</p>
+            <p className="mb-2 text-[15px] leading-6 text-text">{t('scenarios.form.continue')}</p>
             <CopyLine label="Telegram" value={form.continueUrl} />
           </div>
         ) : (
-          <p className="mt-4 text-[14px] leading-6 text-muted">{t('scenarios.form.noBot')}</p>
+          <p className="mt-4 text-[15px] leading-6 text-muted">{t('scenarios.form.noBot')}</p>
         )
       ) : null}
       {form ? (
@@ -138,7 +138,7 @@ export function SiteFormCard({
           >
             {t('scenarios.form.rotate')}
           </Button>
-          <span className="text-[13px] text-muted">{t('scenarios.form.rotateHint')}</span>
+          <span className="text-[14px] text-muted">{t('scenarios.form.rotateHint')}</span>
         </div>
       ) : null}
     </section>

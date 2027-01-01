@@ -9,7 +9,10 @@ export const money = (amount: number, currency: string, language: Language) =>
     currencyDisplay: 'narrowSymbol',
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
-  }).format(amount);
+  })
+    .format(amount)
+    // Настоящий минус: дефис рядом с крупной суммой теряется.
+    .replace('-', '−');
 
 /** День без времени: пояс здесь ни при чём, поэтому считаем в UTC. */
 export const dayName = (day: string, language: Language) =>
@@ -17,7 +20,10 @@ export const dayName = (day: string, language: Language) =>
     day: 'numeric',
     month: 'short',
     timeZone: 'UTC',
-  }).format(new Date(`${day}T00:00:00Z`));
+  })
+    .format(new Date(`${day}T00:00:00Z`))
+    // «2 янв.» не разрывается между строками.
+    .replace(' ', '\u00a0');
 
 /** Сегодня по часам владельца, `2027-01-14`. */
 export function today(now = new Date()): string {
@@ -34,9 +40,9 @@ export function readAmount(value: string): number | null | undefined {
 }
 
 export const selectClass =
-  'h-12 w-full rounded-xl border border-stroke bg-surface px-3 text-[16px] text-text focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent-soft md:h-11 md:text-[15px]';
+  'h-12 w-full rounded-md border border-stroke-strong bg-surface px-3.5 text-[16px] text-text focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none md:h-11';
 
 export const CRM_NAMES = { amocrm: 'amoCRM', bitrix24: 'Bitrix24' } as const;
 
 export const areaClass =
-  'w-full rounded-lg border border-stroke bg-canvas px-3 py-2 text-[16px] leading-6 text-text';
+  'w-full rounded-md border border-stroke-strong bg-canvas px-3 py-2 text-[16px] leading-6 text-text';

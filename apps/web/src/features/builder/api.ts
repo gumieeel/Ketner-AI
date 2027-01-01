@@ -3,7 +3,7 @@ import planFacts from '@/features/billing/plan-facts.json';
 import { checkSessionInvalid, getGuestId } from '@/features/chat/api';
 import { readSseStream } from '@/features/chat/sse';
 import { DiscoveryApiError } from '@/features/discovery/api';
-import type { Language } from '@/features/preferences/preferences-store';
+import { usePreferences, type Language } from '@/features/preferences/preferences-store';
 import { API_BASE } from '@/lib/api-config';
 
 /** Клиент Builder (`/api/solutions`, docs/api.md): только после входа. */
@@ -253,6 +253,8 @@ function headers(extra: Record<string, string> = {}): Record<string, string> {
   const result: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-Guest-Id': getGuestId(),
+    // Язык интерфейса, а не браузера: иначе у схемы агента и ошибок сервера другой язык.
+    'Accept-Language': usePreferences.getState().language,
     ...extra,
   };
   const token = tokenOverride ?? getAuthToken();

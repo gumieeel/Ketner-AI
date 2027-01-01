@@ -1,23 +1,23 @@
 <!doctype html>
-<html lang="ru" class="dark">
+<html lang="ru">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#1a1c1b" />
+    <meta name="theme-color" content="#0d4b35" />
     <meta
       name="description"
-      content="Ketner AI — GPT, Claude, Gemini, Grok и DeepSeek в одной подписке. Режим Auto сам выбирает модель под задачу."
+      content="Ketner отвечает клиентам, записывает, ведёт сделки, деньги и документы. Решения остаются за вами."
     />
     <link
       rel="preload"
-      href="/fonts/geologica-cyrillic.woff2"
+      href="/fonts/fira-xcond-700-cyrillic.woff2"
       as="font"
       type="font/woff2"
       crossorigin
     />
     <link
       rel="preload"
-      href="/fonts/geologica-latin.woff2"
+      href="/fonts/golos-cyrillic.woff2"
       as="font"
       type="font/woff2"
       crossorigin
@@ -46,17 +46,17 @@
         window.scrollTo(0, 0);
       }
 
-      // Тема применяется до первой отрисовки, чтобы не было вспышки светлого фона.
+      // Тема применяется до первой отрисовки, чтобы не было вспышки чужого фона.
       (function () {
         try {
           var stored = window.localStorage.getItem('ketner.theme');
-          var theme = stored === 'light' || stored === 'dark' ? stored : 'dark';
+          var theme = stored === 'light' || stored === 'dark' ? stored : 'light';
           document.documentElement.classList.toggle('dark', theme === 'dark');
           document.documentElement.style.colorScheme = theme;
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', theme === 'dark' ? '#1a1c1b' : '#eceee9');
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#0a3526' : '#0d4b35');
         } catch (error) {
-          /* localStorage может быть недоступен — остаётся тёмная тема по умолчанию */
+          /* localStorage может быть недоступен — остаётся светлая тема по умолчанию */
         }
       })();
 
@@ -73,21 +73,22 @@
         }
       });
     </script>
-    <link rel="stylesheet" crossorigin href="/assets/index-CCNdlh36.css">
-    <script type="module" crossorigin src="/assets/index-BpMRZz7J.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-DkoAVg1j.css">
+    <script type="module" crossorigin src="/assets/index-zUulwvo_.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/jsx-runtime-BVQXJMCF.js">
     <link rel="modulepreload" crossorigin href="/assets/chunk-YDNE64FV-BqmTxsNW.js">
-    <link rel="modulepreload" crossorigin href="/assets/preferences-store-DOvSzz9I.js">
-    <link rel="modulepreload" crossorigin href="/assets/icons-DvbJRe40.js">
-    <link rel="modulepreload" crossorigin href="/assets/i18n-_FR3SU3T.js">
+    <link rel="modulepreload" crossorigin href="/assets/preferences-store-DgzuC_XV.js">
+    <link rel="modulepreload" crossorigin href="/assets/icons-BqyuPOiP.js">
+    <link rel="modulepreload" crossorigin href="/assets/i18n-DPX-W69B.js">
     <link rel="modulepreload" crossorigin href="/assets/api-config-91jwmUBU.js">
-    <link rel="modulepreload" crossorigin href="/assets/auth-store-DmYi0R9E.js">
+    <link rel="modulepreload" crossorigin href="/assets/auth-store-OkcVFf2P.js">
     <link rel="modulepreload" crossorigin href="/assets/cn-DqfET0iY.js">
-    <link rel="modulepreload" crossorigin href="/assets/review-store-B_CK662c.js">
+    <link rel="modulepreload" crossorigin href="/assets/review-store-BMVS1UVw.js">
     <link rel="modulepreload" crossorigin href="/assets/model-catalog-fpdZp1zN.js">
     <link rel="modulepreload" crossorigin href="/assets/spinner-Ca_4P06u.js">
-    <link rel="modulepreload" crossorigin href="/assets/button-classes-7uNGP8A4.js">
+    <link rel="modulepreload" crossorigin href="/assets/button-classes-DP3CZ1i7.js">
     <link rel="modulepreload" crossorigin href="/assets/plan-facts-BjFXG4Tq.js">
+    <link rel="modulepreload" crossorigin href="/assets/error-notice-pyp5cFQt.js">
     <link rel="modulepreload" crossorigin href="/assets/tiers-Bh-BPVa_.js">
   </head>
   <body>

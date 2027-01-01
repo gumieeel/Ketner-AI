@@ -125,7 +125,7 @@
 - Главная — `pages/landing-page.tsx` и `pages/landing/*`: hero, провайдеры, вкладки разделов, таблица моделей, калькулятор подписок, тарифы, FAQ, CTA.
 - Состояние — Zustand (`features/*/…-store.ts`), API — `features/*/api.ts`, общий `ApiError` в `features/chat/api.ts`, SSE-клиент `features/chat/sse.ts`.
 - Тексты — только `i18n/ru.ts` и `i18n/en.ts` (пропущенный ключ — ошибка компиляции).
-- Дизайн «Графит и нефрит»: тёмная тема `--canvas #1d1f21`, текст `#eceef0`, нефрит для действий; шрифт Geologica; `corner-shape` со срезанными углами.
+- Дизайн «Распечатка» (январь 2027): светлая тема по умолчанию, зелёный стол, синий — действия человека; шрифты Fira Sans Extra Condensed и Golos Text. Правила — `docs/ux-checklist.md`.
 - SEO: 17 открытых страниц отрисовываются при сборке (`entry-prerender.tsx`, `scripts/prerender.mjs`), список — `apps/mock-api/src/seo/seo-pages.json`.
 - Настройки (`pages/settings-page.tsx`): профиль, тема, язык, GitHub, Telegram, API-ключи; локальные предпочтения — `features/preferences/preferences-store.ts` (тема, язык, боковая панель, модель, Max).
 

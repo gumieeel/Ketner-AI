@@ -66,21 +66,18 @@ function Documents() {
           <OutgoingList />
           <BusinessForm card={list.business} onSaved={setList} />
           <section aria-labelledby="templates-title" className="mt-10">
-            <h2 id="templates-title" className="text-[17px] font-medium text-text">
+            <h2 id="templates-title" className="t-section">
               {t('documents.templates')}
             </h2>
-            <p className="mt-1 text-[14px] leading-6 text-muted">{t('documents.templates.lead')}</p>
-            <ul className="mt-4 flex flex-col gap-2">
+            <p className="mt-1 text-[15px] leading-6 text-muted">{t('documents.templates.lead')}</p>
+            <ul className="mt-4 ruled flex flex-col border-y border-rule">
               {list.templates.map((template) => (
-                <li
-                  key={template.kind}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-stroke bg-surface px-4 py-3"
-                >
+                <li key={template.kind} className="flex items-center justify-between gap-3 py-3">
                   <span className="flex min-w-0 flex-col gap-0.5">
                     <span className="text-[15px] text-text">
                       {t(`papers.kind.${template.kind}`)}
                     </span>
-                    <span className="text-[13px] leading-5 text-muted">
+                    <span className="text-[14px] leading-5 text-muted">
                       {t(
                         template.body !== null
                           ? 'documents.own'
@@ -102,7 +99,7 @@ function Documents() {
               ))}
             </ul>
           </section>
-          <p className="mt-6 text-[13px] leading-5 text-muted">{t('documents.note')}</p>
+          <p className="mt-6 text-[14px] leading-5 text-muted">{t('documents.note')}</p>
           <FilesSection />
         </>
       )}
@@ -153,9 +150,9 @@ function BusinessForm({
     <form
       onSubmit={submit}
       aria-label={t('documents.business')}
-      className="mt-8 flex flex-col gap-4 rounded-2xl border border-stroke bg-surface px-4 py-4 sm:px-5"
+      className="panel mt-8 flex flex-col gap-4"
     >
-      <h2 className="text-[17px] font-medium text-text">{t('documents.business')}</h2>
+      <h2 className="t-section">{t('documents.business')}</h2>
       <Labelled label={t('documents.business.name')}>
         <Input
           value={name}

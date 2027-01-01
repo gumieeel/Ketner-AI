@@ -94,10 +94,7 @@ export function FunnelPanel({
       <section aria-labelledby="admin-funnel-title" className="flex flex-col gap-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h2
-              id="admin-funnel-title"
-              className="text-base font-semibold tracking-tight text-text"
-            >
+            <h2 id="admin-funnel-title" className="t-section">
               {t('admin.funnel.title')}
             </h2>
             <p className="mt-1 text-sm text-muted">{t('admin.funnel.hint')}</p>

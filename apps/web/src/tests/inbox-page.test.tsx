@@ -234,12 +234,12 @@ describe('«Входящие» /inbox (docs/PRODUCT_V2.md, раздел 3)', () 
       'Клиент ждёт вашего ответа',
       'Новая заявка',
     ]);
-    expect(screen.getByText('Решить: 2 · ждут человека: 2')).toBeVisible();
+    expect(screen.getByText('Решить: 2. Ждут человека: 2.')).toBeVisible();
 
     const draftCard = card('Агент предлагает ответ');
     expect(within(draftCard).getByText(HOSTILE)).toBeVisible();
     expect(draftCard.querySelector('a[href^="https://evil"], img, b')).toBeNull();
-    expect(within(draftCard).getByText(/Салон «Лиса» · Telegram/)).toBeVisible();
+    expect(within(draftCard).getByText(/Салон «Лиса», Telegram/)).toBeVisible();
     expect(within(draftCard).getByText(/^решить до /)).toBeVisible();
     expect(within(draftCard).getByRole('link', { name: 'Открыть разговор' })).toHaveAttribute(
       'href',
@@ -251,7 +251,8 @@ describe('«Входящие» /inbox (docs/PRODUCT_V2.md, раздел 3)', () 
     expect(within(card('Клиент ждёт вашего ответа')).getByText('Вы тут?')).toBeVisible();
     expect(within(card('Клиент ждёт вашего ответа')).getByText(/WhatsApp/)).toBeVisible();
     const leadCard = card('Новая заявка');
-    expect(within(leadCard).getByText('Борис · +7 700 000 00 00')).toBeVisible();
+    expect(within(leadCard).getByText('Борис')).toBeVisible();
+    expect(within(leadCard).getByText('+7 700 000 00 00')).toBeVisible();
     // У заявки без разговора — ссылка на агента.
     expect(within(leadCard).getByRole('link', { name: 'Открыть агента' })).toHaveAttribute(
       'href',
@@ -434,7 +435,7 @@ describe('«Входящие» /inbox (docs/PRODUCT_V2.md, раздел 3)', () 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(INBOX_POLL_MS);
     });
-    expect(await screen.findByText('Борис · +7 700 000 00 00')).toBeVisible();
+    expect(await screen.findByText('+7 700 000 00 00')).toBeVisible();
     expect(inboxReads(calls)).toBe(before + 1);
 
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
@@ -455,7 +456,7 @@ describe('«Входящие» /inbox (docs/PRODUCT_V2.md, раздел 3)', () 
     const calls = server([letter()]);
     renderRoute('/inbox');
     const mail = within(await screen.findByRole('article', { name: 'Письмо ждёт вас' }));
-    expect(mail.getByText('Дарья · daria@example.com')).toBeVisible();
+    expect(mail.getByText('Дарья, daria@example.com')).toBeVisible();
     expect(mail.getByText('Дарья спрашивает цену')).toBeVisible();
     expect(mail.getByText('Отвечать на адрес daria@example.com')).toBeVisible();
     expect(mail.getByText(HOSTILE)).toBeInTheDocument();

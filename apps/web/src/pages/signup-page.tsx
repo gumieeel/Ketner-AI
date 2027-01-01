@@ -163,7 +163,7 @@ export function SignupPage() {
         {serverError && (
           <div
             role="alert"
-            className="flex flex-col gap-1 rounded-xl border border-danger/30 bg-danger-soft p-3 text-[13px] leading-5 text-danger"
+            className="flex flex-col gap-1 rounded-xl border border-danger/30 bg-danger-soft p-3 text-[14px] leading-5 text-danger"
           >
             <div className="flex items-center gap-2">
               <AlertIcon className="size-4 shrink-0" />

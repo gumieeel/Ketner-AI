@@ -60,8 +60,8 @@ export function ProgressPanel({ solutionId }: { solutionId: string }) {
   };
 
   return (
-    <section aria-labelledby="progress-title" className="mt-10 border-t border-stroke pt-8">
-      <h2 id="progress-title" className="text-[20px] font-medium tracking-[-0.01em] text-text">
+    <section aria-labelledby="progress-title" className="panel mt-12">
+      <h2 id="progress-title" className="t-section">
         {t('study.progress.title')}
       </h2>
       {error ? (
@@ -74,7 +74,7 @@ export function ProgressPanel({ solutionId }: { solutionId: string }) {
       ) : null}
       {progress && progress.totals.completed > 0 ? (
         <>
-          <p className="mt-3 text-[14px] leading-6 text-text">
+          <p className="mt-3 text-[15px] leading-6 text-text">
             {t('study.progress.totals', {
               completed: number(progress.totals.completed),
               answered: number(progress.totals.answered),
@@ -90,12 +90,9 @@ export function ProgressPanel({ solutionId }: { solutionId: string }) {
           {progress.recommendations.length > 0 ? (
             <div className="mt-6">
               <h3 className="text-[16px] font-medium text-text">{t('study.progress.next')}</h3>
-              <ul className="mt-3 flex flex-col gap-3">
+              <ul className="mt-3 ruled flex flex-col border-y border-rule">
                 {progress.recommendations.map((item, index) => (
-                  <li
-                    key={index}
-                    className="rounded-xl border border-stroke p-4 text-[14px] leading-6 text-text"
-                  >
+                  <li key={index} className="p-4 text-[15px] leading-6 text-text">
                     {item.kind === 'retry_mistakes' ? (
                       <>
                         <p>
@@ -145,7 +142,7 @@ export function ProgressPanel({ solutionId }: { solutionId: string }) {
           ) : null}
 
           <div className="mt-6 overflow-x-auto rounded-xl border border-stroke">
-            <table className="w-full border-collapse text-left text-[14px] leading-6">
+            <table className="w-full border-collapse text-left text-[15px] leading-6">
               <caption className="sr-only">{t('study.progress.topics')}</caption>
               <thead className="bg-surface-2">
                 <tr>
@@ -170,10 +167,10 @@ export function ProgressPanel({ solutionId }: { solutionId: string }) {
                         answered: number(topic.answered),
                       })}
                       {topic.partial > 0
-                        ? ` · ${t('study.progress.partial', { count: number(topic.partial) })}`
+                        ? `, ${t('study.progress.partial', { count: number(topic.partial) })}`
                         : ''}
                       {topic.pending > 0
-                        ? ` · ${t('study.progress.pendingShort', { count: number(topic.pending) })}`
+                        ? `, ${t('study.progress.pendingShort', { count: number(topic.pending) })}`
                         : ''}
                     </td>
                     <td className="px-3 py-2">
@@ -184,19 +181,22 @@ export function ProgressPanel({ solutionId }: { solutionId: string }) {
               </tbody>
             </table>
           </div>
-          <p className="mt-2 text-[12px] leading-5 text-subtle">{t('study.progress.rules')}</p>
+          <p className="mt-2 text-[13px] leading-5 text-subtle">{t('study.progress.rules')}</p>
 
           <div className="mt-6">
             <h3 className="text-[16px] font-medium text-text">{t('study.progress.history')}</h3>
-            <ul aria-label={t('study.progress.history')} className="mt-3 flex flex-col gap-2">
+            <ul
+              aria-label={t('study.progress.history')}
+              className="mt-3 ruled flex flex-col border-y border-rule"
+            >
               {progress.history.map((attempt) => (
                 <li key={attempt.id}>
                   <Link
                     to={`/solutions/${solutionId}/attempts/${attempt.id}`}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stroke p-3 text-[14px] hover:bg-surface-2"
+                    className="flex flex-wrap items-center justify-between gap-2 p-3 text-[14px]"
                   >
                     <span className="text-text">
-                      {attempt.title} ·{' '}
+                      {attempt.title},{' '}
                       {attempt.score === null
                         ? t('study.attempt.inProgress')
                         : t('study.attempt.score', {
@@ -204,7 +204,7 @@ export function ProgressPanel({ solutionId }: { solutionId: string }) {
                             max: number(attempt.maxScore),
                           })}
                     </span>
-                    <span className="text-[13px] text-subtle">
+                    <span className="text-[14px] text-subtle">
                       {formatDateTime(attempt.createdAt, language)}
                     </span>
                   </Link>

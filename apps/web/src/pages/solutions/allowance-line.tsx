@@ -32,7 +32,7 @@ export function AllowanceLine({ className }: { className?: string }) {
   if (!signedIn || !status) return null;
   const percent = monthPercent(status);
   return (
-    <p data-testid="allowance-line" className={cn('text-[13px] text-subtle', className)}>
+    <p data-testid="allowance-line" className={cn('text-[14px] text-subtle', className)}>
       {percent >= 100 ? t('allowance.exhausted') : t('allowance.month', { percent })}
     </p>
   );

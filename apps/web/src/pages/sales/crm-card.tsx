@@ -53,16 +53,13 @@ export function CrmCard() {
       .finally(() => setBusy(false));
   };
   return (
-    <section
-      aria-label={crm}
-      className="mt-8 flex flex-col gap-2 rounded-2xl border border-stroke bg-surface px-4 py-3 sm:px-5"
-    >
+    <section aria-label={crm} className="panel mt-8 flex flex-col gap-2">
       <p className="text-[15px] font-medium text-text">
         {t(view.enabled ? 'sales.crm.on' : 'sales.crm.off', { crm })}
       </p>
-      <p className="text-[13px] leading-5 text-muted">{t('sales.crm.about', { crm })}</p>
+      <p className="text-[14px] leading-5 text-muted">{t('sales.crm.about', { crm })}</p>
       {view.problem ? (
-        <p role="status" className="text-[13px] leading-5 text-danger">
+        <p role="status" className="text-[14px] leading-5 text-danger">
           {t(PROBLEMS[view.problem] ?? 'sales.crm.problem.other', { crm })}
         </p>
       ) : null}
@@ -145,7 +142,7 @@ function CrmStagesWindow({
   };
   const select = (stage: CrmStage) => (
     <label key={stage} className="flex flex-col gap-1.5">
-      <span className="text-[13px] font-medium text-text">{t(`sales.stage.${stage}`)}</span>
+      <span className="text-[14px] font-medium text-text">{t(`sales.stage.${stage}`)}</span>
       <select
         className={selectClass}
         value={data!.stages[stage]}
@@ -168,10 +165,10 @@ function CrmStagesWindow({
         {error ? <ErrorNotice error={error} redirect="/sales" /> : null}
         {pipeline && data ? (
           <>
-            <p className="text-[14px] leading-6 text-muted">{t('sales.crm.check', { crm })}</p>
+            <p className="text-[15px] leading-6 text-muted">{t('sales.crm.check', { crm })}</p>
             {data.pipelines.length > 1 ? (
               <label className="flex flex-col gap-1.5">
-                <span className="text-[13px] font-medium text-text">{t('sales.crm.pipeline')}</span>
+                <span className="text-[14px] font-medium text-text">{t('sales.crm.pipeline')}</span>
                 <select
                   className={selectClass}
                   value={data.pipelineId}
@@ -186,7 +183,7 @@ function CrmStagesWindow({
               </label>
             ) : null}
             {CRM_STAGES.map(select)}
-            <p className="text-[13px] leading-5 text-muted">{t('sales.crm.closed', { crm })}</p>
+            <p className="text-[14px] leading-5 text-muted">{t('sales.crm.closed', { crm })}</p>
             <Button loading={busy} onClick={save}>
               {t(enabled ? 'sales.crm.save' : 'sales.crm.enable')}
             </Button>

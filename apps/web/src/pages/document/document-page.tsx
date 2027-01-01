@@ -104,7 +104,7 @@ export function DocumentPage() {
 function Notice({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section role="alert" className="mx-auto flex max-w-md flex-col gap-3 pt-16 text-center">
-      <h1 className="text-xl font-semibold text-balance">{title}</h1>
+      <h1 className="t-page text-balance">{title}</h1>
       <div className="text-[15px] leading-7 text-muted">{children}</div>
     </section>
   );
@@ -115,18 +115,18 @@ const count = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
 function Offer({ offer, pdf }: { offer: SharedDocument; pdf: string }) {
   const sum = (value: number | null) => (value === null ? '—' : money(value, offer.currency, 'ru'));
   return (
-    <article className="mx-auto flex max-w-2xl flex-col gap-6 rounded-2xl border border-stroke bg-surface p-5 md:p-10">
+    <article className="panel mx-auto flex max-w-2xl flex-col gap-6">
       <header className={offer.own ? 'sr-only' : 'flex flex-col gap-4'}>
         <div>
           <p className="font-semibold break-words">{offer.business.name}</p>
           {offer.business.details ? (
-            <p className="text-[13px] leading-5 break-words whitespace-pre-line text-muted">
+            <p className="text-[14px] leading-5 break-words whitespace-pre-line text-muted">
               {offer.business.details}
             </p>
           ) : null}
         </div>
         <div>
-          <h1 className="text-xl font-semibold text-balance md:text-2xl">{offer.title}</h1>
+          <h1 className="t-page text-balance">{offer.title}</h1>
           {offer.customer ? (
             <p className="mt-1 text-[15px] break-words text-muted">Для: {offer.customer}</p>
           ) : null}
@@ -140,7 +140,7 @@ function Offer({ offer, pdf }: { offer: SharedDocument; pdf: string }) {
               <li key={at} className="flex items-baseline justify-between gap-4 py-3">
                 <div className="min-w-0">
                   <p className="text-[15px] leading-6 break-words">{line.title}</p>
-                  <p className="text-[13px] leading-5 text-muted">
+                  <p className="text-[14px] leading-5 text-muted">
                     {count.format(line.qty)}
                     {line.unit ? ` ${line.unit}` : ''} × {sum(line.price)}
                     {line.discount > 0 ? `, скидка ${count.format(line.discount)}%` : ''}
@@ -157,7 +157,7 @@ function Offer({ offer, pdf }: { offer: SharedDocument; pdf: string }) {
         </div>
       ) : null}
       {offer.after ? <Text>{offer.after}</Text> : null}
-      {offer.footer ? <p className="text-[13px] text-muted">{offer.footer}</p> : null}
+      {offer.footer ? <p className="text-[14px] text-muted">{offer.footer}</p> : null}
       <a href={pdf} download className={cn(buttonClasses({ variant: 'secondary' }), 'self-start')}>
         Скачать PDF
       </a>

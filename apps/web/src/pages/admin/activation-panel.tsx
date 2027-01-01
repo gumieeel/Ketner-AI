@@ -77,10 +77,7 @@ export function ActivationPanel({ getHeaders }: { getHeaders: () => HeadersInit 
     <Card className="flex flex-col gap-3 rounded-2xl p-4 sm:p-5">
       <section aria-labelledby="admin-activation-title" className="flex flex-col gap-3">
         <div>
-          <h2
-            id="admin-activation-title"
-            className="text-base font-semibold tracking-tight text-text"
-          >
+          <h2 id="admin-activation-title" className="t-section">
             {t('admin.activation.title')}
           </h2>
           <p className="mt-1 text-sm text-muted">{t('admin.activation.text')}</p>
@@ -89,7 +86,7 @@ export function ActivationPanel({ getHeaders }: { getHeaders: () => HeadersInit 
           <label className="flex items-center gap-3 text-sm text-text">
             <input
               type="checkbox"
-              className="size-4 accent-[var(--accent)]"
+              className="size-4 "
               checked={view.enabled}
               disabled={busy}
               data-testid="activation-emails-switch"

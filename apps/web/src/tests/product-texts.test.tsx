@@ -38,11 +38,10 @@ describe('тексты о продукте', () => {
     vi.unstubAllGlobals();
   });
 
-  it('вход: слоган о ИИ-агентах для бизнеса, а не «все модели без подписки»', async () => {
+  it('вход: рядом с формой пример дня бизнеса, а не «все модели без подписки»', async () => {
     renderRoute('/login');
-    expect(await screen.findByText('ИИ-агенты для вашего бизнеса.')).toBeInTheDocument();
+    expect(await screen.findByText(/^Пример дня: /)).toBeInTheDocument();
     expect(screen.queryByText(/Все AI-модели/)).toBeNull();
-    expect(screen.getByText(/Создание и проверка — бесплатно\./)).toBeInTheDocument();
   });
 
   it('главная: блок цен и вопрос «Сколько это стоит?» — тариф от младшей цены, без кредитов', async () => {
@@ -50,9 +49,7 @@ describe('тексты о продукте', () => {
     const pricing = (await screen.findByRole('heading', { level: 2, name: 'Цены' })).closest(
       'section',
     )!;
-    expect(pricing).toHaveTextContent(
-      `Платите только за работающие решения: тариф на аккаунт от ${STARTING_PRICE} в месяц.`,
-    );
+    expect(pricing).toHaveTextContent(`от ${STARTING_PRICE} в месяц`);
     expect(pricing.textContent).not.toMatch(OLD_PRODUCT);
     const price = HOME_FAQ.find((item) => item.id === 'price')!;
     expect(price.a.ru).toContain(`от ${STARTING_PRICE} в месяц`);

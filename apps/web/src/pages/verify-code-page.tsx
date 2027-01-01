@@ -201,7 +201,7 @@ export function VerifyCodePage({ flow }: { flow: CodeFlow }) {
         {serverError && (
           <div
             role="alert"
-            className="flex flex-col gap-1 rounded-xl border border-danger/30 bg-danger-soft p-3 text-[13px] leading-5 text-danger"
+            className="flex flex-col gap-1 rounded-xl border border-danger/30 bg-danger-soft p-3 text-[14px] leading-5 text-danger"
           >
             <div className="flex items-center gap-2">
               <AlertIcon className="size-4 shrink-0" />
@@ -221,7 +221,7 @@ export function VerifyCodePage({ flow }: { flow: CodeFlow }) {
         {notice && (
           <div
             role="status"
-            className="flex items-center gap-2.5 rounded-xl border border-accent/30 bg-accent-soft p-3 text-[13px] font-medium leading-5 text-text"
+            className="flex items-center gap-2.5 rounded-xl border border-accent/30 bg-accent-soft p-3 text-[14px] font-medium leading-5 text-text"
           >
             <CheckIcon className="size-4 shrink-0 text-accent" />
             <span>{notice}</span>

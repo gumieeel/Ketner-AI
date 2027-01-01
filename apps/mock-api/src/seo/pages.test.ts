@@ -181,8 +181,23 @@ test('seo: «Входящие» и «Мои заявки» — страницы 
   assert.match(robotsTxt(), /Disallow: \/requests/);
 });
 
+test('seo: разделы кабинета — страницы после входа, закрыты в robots.txt', () => {
+  for (const path of [
+    '/today',
+    '/sales',
+    '/money',
+    '/stock',
+    '/staff',
+    '/documents/d1',
+    '/scenarios',
+  ])
+    assert.equal(classifyPath(path), 'private', path);
+  for (const path of ['/today', '/stock', '/staff', '/documents'])
+    assert.ok(robotsTxt().includes(`Disallow: ${path}\n`), path);
+});
+
 test('seo: правовые страницы по-английски по ?lang=en — свой title, lang, canonical и hreflang', () => {
-  const base = BASE.replace('<html>', '<html lang="ru" class="dark">');
+  const base = BASE.replace('<html>', '<html lang="ru">');
   assert.equal(requestedLanguage('/privacy', 'en'), 'en');
   assert.equal(requestedLanguage('/terms/', 'en'), 'en');
   assert.equal(requestedLanguage('/payment-terms', 'en'), 'en');
@@ -201,7 +216,7 @@ test('seo: правовые страницы по-английски по ?lang=
     undefined,
     'en',
   );
-  assert.match(english, /<html lang="en" class="dark">/);
+  assert.match(english, /<html lang="en">/);
   assert.match(english, /<title>Privacy Policy — Ketner AI<\/title>/);
   assert.match(english, /<meta name="description" content="What data Ketner AI collects/);
   assert.match(english, /<link rel="canonical" href="https:\/\/ketner\.org\/privacy\?lang=en" \/>/);
@@ -209,7 +224,7 @@ test('seo: правовые страницы по-английски по ?lang=
   assert.match(english, /<div id="root"><h1>Privacy Policy<\/h1><\/div>/);
 
   const russian = renderIndexHtml(base, '/privacy');
-  assert.match(russian, /<html lang="ru" class="dark">/);
+  assert.match(russian, /<html lang="ru">/);
   assert.match(russian, /<title>Политика конфиденциальности — Ketner AI<\/title>/);
   assert.match(russian, /<link rel="canonical" href="https:\/\/ketner\.org\/privacy" \/>/);
   for (const html of [english, russian]) {

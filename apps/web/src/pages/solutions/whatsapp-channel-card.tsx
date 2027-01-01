@@ -84,10 +84,7 @@ export function WhatsAppChannelCard({ solutionId }: { solutionId: string }) {
     : null;
 
   return (
-    <div
-      className="mt-4 rounded-xl border border-stroke px-5 py-4"
-      data-testid="whatsapp-channel-card"
-    >
+    <div className="mt-8 border-t border-rule pt-5" data-testid="whatsapp-channel-card">
       <p className="text-[15px] font-medium text-text">{t('whatsappChannel.title')}</p>
       {state === null && !message ? (
         <p className="mt-2">
@@ -97,7 +94,7 @@ export function WhatsAppChannelCard({ solutionId }: { solutionId: string }) {
 
       {switchedOff && channel && state?.status !== 'disconnected' ? (
         <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
-          <p className="text-[14px] leading-6 text-text">
+          <p className="text-[15px] leading-6 text-text">
             {t('whatsappChannel.switchedOff', { phone: channel.displayPhone })}
           </p>
           <div className="mt-2 flex flex-wrap gap-3">
@@ -110,16 +107,16 @@ export function WhatsAppChannelCard({ solutionId }: { solutionId: string }) {
 
       {status === 'connected' && channel ? (
         <>
-          <p className="mt-1 text-[14px] leading-6 text-text">
+          <p className="mt-1 text-[15px] leading-6 text-text">
             {t('whatsappChannel.connected', { phone: channel.displayPhone })}
           </p>
           {code === 'payment_required' ? (
-            <p role="alert" className="mt-1 text-[14px] leading-6 text-danger">
+            <p role="alert" className="mt-1 text-[15px] leading-6 text-danger">
               {t('whatsappChannel.payment')}
             </p>
           ) : null}
           {lastOk ? (
-            <p className="text-[13px] leading-5 text-subtle">
+            <p className="text-[14px] leading-5 text-subtle">
               {t('whatsappChannel.lastOk', { date: lastOk })}
             </p>
           ) : null}
@@ -129,7 +126,7 @@ export function WhatsAppChannelCard({ solutionId }: { solutionId: string }) {
                 href={channel.link}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="text-[14px] font-medium text-accent underline-offset-4 hover:underline"
+                className="text-[14px] font-medium text-accent underline underline-offset-4"
               >
                 {t('whatsappChannel.open')}
               </a>
@@ -143,7 +140,7 @@ export function WhatsAppChannelCard({ solutionId }: { solutionId: string }) {
 
       {status === 'token_invalid' && channel ? (
         <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
-          <p className="text-[14px] leading-6 text-text">
+          <p className="text-[15px] leading-6 text-text">
             {code === 'number_unregistered'
               ? t('whatsappChannel.unregistered', { phone: channel.displayPhone })
               : code === 'restricted'
@@ -163,7 +160,7 @@ export function WhatsAppChannelCard({ solutionId }: { solutionId: string }) {
 
       {status === 'disconnected' ? (
         <>
-          <p className="mt-1 text-[14px] leading-6 text-muted">{t('whatsappChannel.lead')}</p>
+          <p className="mt-1 text-[15px] leading-6 text-muted">{t('whatsappChannel.lead')}</p>
           <div className="mt-3">
             <Button size="sm" disabled={busy} loading={busy} onClick={connect}>
               {busy ? t('whatsappChannel.connecting') : t('whatsappChannel.connect')}
@@ -177,8 +174,8 @@ export function WhatsAppChannelCard({ solutionId }: { solutionId: string }) {
           role={message.tone === 'error' ? 'alert' : 'status'}
           className={
             message.tone === 'error'
-              ? 'mt-3 text-[14px] leading-6 text-danger'
-              : 'mt-3 text-[14px] leading-6 text-success'
+              ? 'mt-3 text-[15px] leading-6 text-danger'
+              : 'mt-3 text-[15px] leading-6 text-success'
           }
         >
           {message.text ?? t('whatsappChannel.error')}

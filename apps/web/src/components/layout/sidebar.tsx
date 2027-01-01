@@ -44,7 +44,7 @@ const GROUP_LABELS: Record<DateGroup, TranslationKey> = {
 
 const navLinkClasses = ({ isActive }: { isActive: boolean }) =>
   cn(
-    'relative flex min-h-10 items-center gap-2.5 rounded-full px-3.5 text-[14px] transition-colors duration-150 max-md:min-h-11',
+    'relative flex min-h-10 items-center gap-2.5 rounded-md px-3.5 text-[14px] transition-colors duration-150 max-md:min-h-11',
     isActive
       ? 'bg-surface-3 font-medium text-text [&>svg]:text-accent'
       : 'text-muted hover:bg-surface-2 hover:text-text',
@@ -213,7 +213,7 @@ export function Sidebar() {
                 onChange={(event) => setSearch(event.target.value)}
                 aria-label={t('nav.searchChats')}
                 placeholder={t('nav.searchChats')}
-                className="h-10 w-full rounded-full border border-stroke bg-canvas pr-3 pl-10 text-[14px] text-text outline-none transition-[border-color,box-shadow] placeholder:text-subtle focus:border-accent/60 focus:ring-2 focus:ring-accent-soft max-md:h-11"
+                className="h-10 w-full rounded-md border border-stroke bg-canvas pr-3 pl-10 text-[14px] text-text outline-none transition-[border-color,box-shadow] placeholder:text-subtle focus:border-accent/60 focus:ring-2 focus:ring-accent-soft max-md:h-11"
               />
             </div>
           ) : null}
@@ -239,8 +239,8 @@ export function Sidebar() {
 
             {status !== 'loading' && status !== 'error' && conversations.length === 0 ? (
               <div className="px-3 py-4">
-                <p className="text-[13px] font-medium text-text">{t('nav.empty')}</p>
-                <p className="mt-1 text-[13px] leading-5 text-muted">{t('nav.emptyHint')}</p>
+                <p className="text-[14px] font-medium text-text">{t('nav.empty')}</p>
+                <p className="mt-1 text-[14px] leading-5 text-muted">{t('nav.emptyHint')}</p>
               </div>
             ) : null}
 
@@ -248,14 +248,14 @@ export function Sidebar() {
             status !== 'error' &&
             conversations.length > 0 &&
             groups.length === 0 ? (
-              <p className="px-3 py-6 text-center text-[13px] text-muted">
+              <p className="px-3 py-6 text-center text-[14px] text-muted">
                 {t('chat.searchEmpty')}
               </p>
             ) : null}
 
             {groups.map(({ group, items }) => (
               <section key={group} className="flex flex-col gap-0.5">
-                <span className="px-3 pt-3.5 pb-1 text-[12px] text-subtle">
+                <span className="px-3 pt-3.5 pb-1 text-[13px] text-subtle">
                   {t(GROUP_LABELS[group])}
                 </span>
                 {items.map((conversation) => (
@@ -306,11 +306,11 @@ export function Sidebar() {
               >
                 <span
                   aria-hidden="true"
-                  className="grid size-9 shrink-0 place-items-center rounded-full bg-surface-3 text-[12px] font-medium text-text"
+                  className="grid size-9 shrink-0 place-items-center rounded-full bg-surface-3 text-[13px] font-medium text-text"
                 >
                   {user.name ? user.name.slice(0, 2).toUpperCase() : 'U'}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-text">
+                <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-text">
                   {user.name}
                 </span>
               </Link>
@@ -320,7 +320,7 @@ export function Sidebar() {
                   <UserIcon className="size-4" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-medium text-text">{t('nav.guest')}</p>
+                  <p className="truncate text-[14px] font-medium text-text">{t('nav.guest')}</p>
                   <Link
                     to="/login"
                     onClick={close}
@@ -387,7 +387,7 @@ function ConversationRow({
               setEditing(false);
             }
           }}
-          className="h-8 min-w-0 flex-1 rounded-lg border border-accent bg-canvas px-2.5 text-[13px] text-text outline-none ring-4 ring-accent-soft max-md:h-10"
+          className="h-8 min-w-0 flex-1 rounded-lg border border-accent bg-canvas px-2.5 text-[14px] text-text outline-none ring-4 ring-accent-soft max-md:h-10"
         />
         <IconButton label={t('common.save')} size="sm" type="submit">
           <CheckIcon className="size-3.5" />
@@ -402,7 +402,7 @@ function ConversationRow({
   if (confirming) {
     return (
       <div className="flex min-h-10 items-center gap-1.5 rounded-lg border border-danger/30 bg-danger-soft px-2 text-danger max-md:min-h-11">
-        <span className="min-w-0 flex-1 truncate py-2 text-[13px] leading-5">
+        <span className="min-w-0 flex-1 truncate py-2 text-[14px] leading-5">
           {t('chats.deleteConfirm')}
         </span>
         <button
@@ -442,7 +442,7 @@ function ConversationRow({
         to={`/chat/${conversation.id}`}
         onClick={onNavigate}
         title={conversation.title}
-        className="min-w-0 flex-1 truncate py-3.5 text-[13px] md:py-2.5"
+        className="min-w-0 flex-1 truncate py-3.5 text-[14px] md:py-2.5"
       >
         {conversation.title === '' ? t('chat.title') : conversation.title}
       </NavLink>
@@ -452,7 +452,7 @@ function ConversationRow({
       ) : null}
 
       {showDate ? (
-        <span className="shrink-0 text-[11px] text-subtle md:group-focus-within:hidden md:group-hover:hidden">
+        <span className="shrink-0 text-[12px] text-subtle md:group-focus-within:hidden md:group-hover:hidden">
           {formatShortDate(conversation.updatedAt, language)}
         </span>
       ) : null}

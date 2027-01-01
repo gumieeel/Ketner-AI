@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { buttonClasses } from '@/components/ui/button-classes';
-import { Card, CardText, CardTitle } from '@/components/ui/card';
+import { CardText, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/features/auth/auth-store';
 import { ApiError } from '@/features/chat/api';
@@ -86,10 +86,7 @@ function SubscriptionRow({ sub }: { sub: PaymentSubscriptionView }) {
     detail = t('billing.sub.renews', { date: longDate(sub.currentPeriodEnd, language) });
   }
   return (
-    <li
-      className="flex flex-col gap-1.5 rounded-xl border border-stroke bg-canvas px-3.5 py-3"
-      data-testid="billing-subscription"
-    >
+    <li className="flex flex-col gap-1.5 py-3" data-testid="billing-subscription">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium text-text">{TIER_NAMES[sub.tier]}</span>
         <Badge tone={STATUS_TONE[sub.status]}>
@@ -97,7 +94,7 @@ function SubscriptionRow({ sub }: { sub: PaymentSubscriptionView }) {
         </Badge>
         {sub.mode === 'test' ? <Badge tone="info">{t('billing.sub.test')}</Badge> : null}
       </div>
-      {detail ? <CardText className="text-[13px] leading-5">{detail}</CardText> : null}
+      {detail ? <CardText className="text-[14px] leading-5">{detail}</CardText> : null}
     </li>
   );
 }
@@ -140,9 +137,9 @@ export function BillingPage() {
 
   if (!user) {
     return (
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 py-6">
-        <h1 className="t-title text-text">{t('billing.title')}</h1>
-        <Card className="flex flex-col gap-3 p-4 sm:p-6">
+      <div className="page flex max-w-[56rem] flex-col gap-8">
+        <h1 className="t-page">{t('billing.title')}</h1>
+        <section className="panel flex flex-col gap-3">
           <CardText>{t('billing.loginText')}</CardText>
           <div>
             <Link
@@ -152,7 +149,7 @@ export function BillingPage() {
               {t('nav.login')}
             </Link>
           </div>
-        </Card>
+        </section>
       </div>
     );
   }
@@ -163,30 +160,30 @@ export function BillingPage() {
   const subscriptionTier = subs.find((sub) => sub.access)?.tier ?? null;
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 py-6" data-testid="billing-page">
+    <div className="page flex max-w-[56rem] flex-col gap-8" data-testid="billing-page">
       <div className="flex flex-col gap-1">
-        <h1 className="t-title text-text">{t('billing.title')}</h1>
-        <p className="text-sm text-muted">{t('billing.lead')}</p>
+        <h1 className="t-page">{t('billing.title')}</h1>
+        <p className="text-[16px] leading-6 text-muted">{t('billing.lead')}</p>
       </div>
 
       {loadError ? (
-        <Card className="p-4 sm:p-6">
+        <section className="panel">
           <CardText>{t('billing.loadError')}</CardText>
-        </Card>
+        </section>
       ) : !state ? (
-        <Card className="flex flex-col gap-3 p-4 sm:p-6">
+        <section className="panel flex flex-col gap-3">
           <Skeleton className="h-5 w-40" />
           <Skeleton className="h-4 w-72 max-w-full" />
-        </Card>
+        </section>
       ) : (
         <>
-          <Card className="flex flex-col gap-3 p-4 sm:p-6" data-testid="billing-current">
+          <section className="panel flex flex-col gap-3" data-testid="billing-current">
             <CardTitle>
               {state.tier
                 ? t('billing.current', { tier: TIER_NAMES[state.tier] })
                 : t('billing.noTier')}
             </CardTitle>
-            <CardText className="text-[13px] leading-5">
+            <CardText className="text-[14px] leading-5">
               {state.source === 'admin'
                 ? t('billing.source.admin')
                 : state.source === 'subscription'
@@ -194,16 +191,16 @@ export function BillingPage() {
                   : t('billing.source.none')}
             </CardText>
             {state.source === 'admin' && subscriptionTier ? (
-              <CardText className="text-[13px] leading-5">
+              <CardText className="text-[14px] leading-5">
                 {t('billing.adminOverSubscription', { tier: TIER_NAMES[subscriptionTier] })}
               </CardText>
             ) : null}
-          </Card>
+          </section>
 
           {subs.length > 0 ? (
-            <Card className="flex flex-col gap-3 p-4 sm:p-6">
+            <section className="panel flex flex-col gap-3">
               <CardTitle>{t('billing.subscriptions')}</CardTitle>
-              <ul className="flex flex-col gap-2">
+              <ul className="ruled">
                 {subs.slice(0, 3).map((sub, index) => (
                   <SubscriptionRow key={index} sub={sub} />
                 ))}
@@ -220,21 +217,18 @@ export function BillingPage() {
                   </Button>
                 </div>
               ) : null}
-            </Card>
+            </section>
           ) : null}
 
           {enabled && !hasAccess ? (
-            <Card className="flex flex-col gap-3 p-4 sm:p-6" data-testid="billing-choose">
+            <section className="panel flex flex-col gap-3" data-testid="billing-choose">
               <CardTitle>{t('billing.choose')}</CardTitle>
               {state.payments.mode === 'sandbox' ? (
-                <CardText className="text-[13px] leading-5">{t('billing.sandbox')}</CardText>
+                <CardText className="text-[14px] leading-5">{t('billing.sandbox')}</CardText>
               ) : null}
-              <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <ul className="bars">
                 {TIERS.map((tier) => (
-                  <li
-                    key={tier.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-stroke bg-canvas px-3.5 py-3"
-                  >
+                  <li key={tier.id} className="flex items-center justify-between gap-3 px-3 py-3">
                     <span className="text-sm text-text">
                       <span className="font-medium">{tier.name}</span>{' '}
                       <span className="text-muted">
@@ -253,12 +247,12 @@ export function BillingPage() {
                   </li>
                 ))}
               </ul>
-              <CardText className="text-[12px] leading-5">{t('billing.merchant')}</CardText>
-            </Card>
+              <CardText className="text-[13px] leading-5">{t('billing.merchant')}</CardText>
+            </section>
           ) : null}
 
           {!enabled && !hasAccess ? (
-            <Card className="flex flex-col gap-3 p-4 sm:p-6" data-testid="billing-off">
+            <section className="panel flex flex-col gap-3" data-testid="billing-off">
               <CardText>{t('billing.off')}</CardText>
               <div className="flex flex-wrap gap-2">
                 <Link to="/pricing" className={buttonClasses({ variant: 'outline', size: 'sm' })}>
@@ -268,7 +262,7 @@ export function BillingPage() {
                   {t('billing.contact')}
                 </Link>
               </div>
-            </Card>
+            </section>
           ) : null}
 
           {actionError ? (
@@ -335,7 +329,7 @@ export function BillingReturnPage() {
       className="mx-auto flex w-full max-w-lg flex-col items-center gap-4 py-10 text-center"
       data-testid="billing-return"
     >
-      <h1 className="text-2xl font-semibold tracking-tight text-text">
+      <h1 className="t-page">
         {result === 'done' && tier
           ? t('billing.return.done', { tier: TIER_NAMES[tier] })
           : t('billing.return.title')}

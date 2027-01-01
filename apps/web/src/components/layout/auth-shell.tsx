@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeftIcon } from '@/components/icons';
-import { HeroArc } from '@/components/marketing/hero-arc';
+import { DEFAULT_DAY } from '@/features/discovery/example-days';
 import { useTranslation } from '@/i18n';
+import { DayPrintout } from '@/pages/home/day-printout';
 import { Brand } from './brand';
 import { LanguageToggle } from './language-toggle';
 import { ThemeToggle } from './theme-toggle';
@@ -18,7 +18,7 @@ export interface AuthShellProps {
 
 /**
  * Сплит-каркас для страниц входа и регистрации.
- * На десктопе (lg+): слева форма, справа фирменная панель с «оркестром моделей».
+ * На десктопе (lg+): слева форма, справа распечатка дня.
  * На мобильных (<lg): только форма, бренд и переключатели в шапке.
  */
 export function AuthShell({ title, subtitle, children, footer, aside }: AuthShellProps) {
@@ -37,34 +37,29 @@ export function AuthShell({ title, subtitle, children, footer, aside }: AuthShel
         </div>
 
         <div className="mx-auto my-auto w-full max-w-[400px] py-8">
-          <h1 className="t-title text-balance text-[28px] text-text sm:text-[34px]">{title}</h1>
-          {subtitle ? <p className="mt-2 text-sm leading-6 text-muted">{subtitle}</p> : null}
+          <h1 className="t-page text-balance">{title}</h1>
+          {subtitle ? <p className="mt-2 text-[16px] leading-6 text-muted">{subtitle}</p> : null}
           <div className="mt-8">{children}</div>
         </div>
 
-        <div className="mt-6 flex flex-col items-center gap-1 text-sm">
+        <div className="mx-auto flex w-full max-w-[400px] flex-wrap items-center justify-between gap-x-6 text-[15px]">
           {footer ? <div className="flex min-h-11 items-center">{footer}</div> : null}
           <Link
             to={productSwitch('chat') ? '/chat' : '/'}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-muted transition-colors hover:text-text"
+            className="inline-flex min-h-11 items-center text-muted underline-offset-4 hover:text-text hover:underline"
           >
-            <ArrowLeftIcon className="size-4" />
-            <span>{productSwitch('chat') ? t('auth.backToChat') : t('notFound.home')}</span>
+            {productSwitch('chat') ? t('auth.backToChat') : t('notFound.home')}
           </Link>
         </div>
       </div>
 
-      {/* Правая колонка — витрина (только lg+): панель с рельефом щита */}
-      <div aria-hidden="true" className="hidden p-3 lg:block">
-        <div className="hero-stage flex h-full flex-col justify-end overflow-hidden rounded-[28px] p-12">
-          <HeroArc />
-          {aside ?? (
-            <div className="relative flex max-w-[30ch] flex-col gap-3">
-              <p className="t-title text-[30px] text-text">{t('auth.asideTitle')}</p>
-              <p className="text-[15px] leading-relaxed text-muted">{t('auth.asideLead')}</p>
-            </div>
-          )}
-        </div>
+      {/* Правая колонка — зелёный стол и распечатка дня (только lg+) */}
+      <div aria-hidden="true" className="hidden overflow-clip bg-desk lg:block">
+        {aside ?? (
+          <div className="mx-auto h-full max-w-[38rem] px-8">
+            <DayPrintout industry={DEFAULT_DAY} className="h-full" />
+          </div>
+        )}
       </div>
     </div>
   );

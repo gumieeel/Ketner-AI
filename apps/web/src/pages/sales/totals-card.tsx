@@ -43,21 +43,18 @@ export function TotalsCard({ board }: { board: Board }) {
   const empty = totals && totals.leads === 0 && totals.paid.count === 0;
 
   return (
-    <section
-      aria-label={t('sales.totals.title')}
-      className="mt-10 flex flex-col gap-4 rounded-2xl border border-stroke bg-surface px-4 py-4 sm:px-5"
-    >
+    <section aria-label={t('sales.totals.title')} className="panel mt-12 flex flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-[15px] font-medium text-text">{t('sales.totals.title')}</h2>
+          <h2 className="t-title">{t('sales.totals.title')}</h2>
           {totals ? (
-            <p className="mt-1 text-[13px] text-muted">
+            <p className="mt-1 text-[14px] text-muted">
               {dayName(totals.from, language)} – {dayName(totals.to, language)}
             </p>
           ) : null}
         </div>
         <label className="flex w-full flex-col gap-1.5 sm:w-52">
-          <span className="text-[13px] font-medium text-text">{t('money.period')}</span>
+          <span className="text-[14px] font-medium text-text">{t('money.period')}</span>
           <select
             className={selectClass}
             value={period}
@@ -82,11 +79,11 @@ export function TotalsCard({ board }: { board: Board }) {
           <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             {STEPS.map((step) => (
               <div key={step}>
-                <dt className="text-[13px] text-muted">{t(`sales.totals.${step}`)}</dt>
-                <dd className="mt-0.5 text-[20px] font-medium text-text tabular-nums">
+                <dt className="text-[15px] text-muted">{t(`sales.totals.${step}`)}</dt>
+                <dd className="t-figure mt-1">
                   {totals[step]}
                   {step === 'won' && totals.percent !== null ? (
-                    <span className="ml-2 text-[14px] font-normal text-muted">
+                    <span className="ml-2 font-sans text-[16px] font-normal text-muted">
                       {totals.percent}%
                     </span>
                   ) : null}
@@ -94,14 +91,14 @@ export function TotalsCard({ board }: { board: Board }) {
               </div>
             ))}
           </dl>
-          <ul className="flex flex-col gap-1 border-t border-stroke pt-3 text-[14px] leading-6 text-text">
+          <ul className="flex flex-col gap-1 border-t border-rule pt-3 text-[15px] leading-6 text-text">
             <li>
               {t('sales.totals.paid', { count: totals.paid.count })}
               {totals.paid.sums.length > 0
-                ? ` · ${sums(totals.paid.sums, 'amount')} · ${t('sales.totals.average', { amount: sums(totals.paid.sums, 'average') })}`
+                ? `, ${sums(totals.paid.sums, 'amount')}, ${t('sales.totals.average', { amount: sums(totals.paid.sums, 'average') })}`
                 : ''}
               {totals.paid.unpriced > 0
-                ? ` · ${t('sales.totals.unpriced', { count: totals.paid.unpriced })}`
+                ? `, ${t('sales.totals.unpriced', { count: totals.paid.unpriced })}`
                 : ''}
             </li>
             {totals.sources.length > 0 ? (
@@ -132,11 +129,11 @@ export function TotalsCard({ board }: { board: Board }) {
                 paid: totals.before.paid.count,
               })}
               {totals.before.paid.sums.length > 0
-                ? ` · ${sums(totals.before.paid.sums, 'amount')}`
+                ? `, ${sums(totals.before.paid.sums, 'amount')}`
                 : ''}
             </li>
           </ul>
-          <p className="text-[13px] leading-5 text-muted">
+          <p className="text-[14px] leading-5 text-muted">
             {t(totals.percent === null ? 'sales.totals.few' : 'sales.totals.note')}
           </p>
         </>

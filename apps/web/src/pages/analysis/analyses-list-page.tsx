@@ -48,15 +48,9 @@ export function AnalysesListPage() {
   const recent = items.filter((item) => !item.saved);
 
   return (
-    <section
-      aria-labelledby="analyses-title"
-      className="mx-auto flex w-full max-w-[44rem] flex-col px-4 pt-[clamp(2.5rem,8vh,5rem)] pb-20 sm:px-6"
-    >
+    <section aria-labelledby="analyses-title" className="page flex max-w-[56rem] flex-col">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1
-          id="analyses-title"
-          className="text-[clamp(1.75rem,1.6vw+1.25rem,2.375rem)] leading-tight font-[480] tracking-[-0.03em] text-text"
-        >
+        <h1 id="analyses-title" className="t-page">
           {t('analysis.list.title')}
         </h1>
         <Link to="/" className={buttonClasses({ variant: 'primary', size: 'md' })}>
@@ -64,7 +58,7 @@ export function AnalysesListPage() {
         </Link>
       </div>
       {authStatus !== 'authenticated' ? (
-        <p className="mt-4 text-[14px] leading-6 text-muted">
+        <p className="mt-4 text-[15px] leading-6 text-muted">
           {t('analysis.list.guestNote')}{' '}
           <Link
             to={`/login?redirect=${encodeURIComponent('/analyses')}`}
@@ -130,12 +124,12 @@ function Group({
   const { t, language } = useTranslation();
   return (
     <section className="mt-10">
-      <h2 className="text-[18px] font-medium text-text">{title}</h2>
-      <ul className="mt-3 flex flex-col gap-3">
+      <h2 className="t-section">{title}</h2>
+      <ul className="mt-3 ruled flex flex-col border-y border-rule">
         {items.map((item) => (
           <li
             key={item.id}
-            className="flex flex-col gap-3 rounded-xl border border-stroke bg-surface px-5 py-4 sm:flex-row sm:items-start sm:justify-between"
+            className="flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between"
           >
             <div className="min-w-0">
               <Link
@@ -144,11 +138,11 @@ function Group({
               >
                 {item.title}
               </Link>
-              <p className="mt-1 line-clamp-2 text-[14px] leading-6 break-words text-muted">
+              <p className="mt-1 line-clamp-2 text-[15px] leading-6 break-words text-muted">
                 {item.excerpt}
               </p>
-              <p className="mt-1 text-[13px] text-subtle">
-                {t(STATUS_KEY[item.status])} · {formatDateTime(item.createdAt, language)}
+              <p className="mt-1 text-[14px] text-subtle">
+                {t(STATUS_KEY[item.status])}, {formatDateTime(item.createdAt, language)}
               </p>
             </div>
             {item.status === 'analyzing' || item.status === 'discovering' ? null : (
@@ -184,10 +178,10 @@ function RemoveDialog({
   return (
     <Modal labelledBy="remove-analysis-title" size="sm" onClose={onClose}>
       <div className="flex flex-col gap-4 p-6">
-        <h2 id="remove-analysis-title" className="text-[18px] font-medium text-text">
+        <h2 id="remove-analysis-title" className="t-section">
           {t('analysis.list.confirmTitle')}
         </h2>
-        <p className="text-[14px] leading-6 text-muted">
+        <p className="text-[15px] leading-6 text-muted">
           {t('analysis.list.confirmText', { title: item.title })}
         </p>
         {error ? <ErrorNotice error={error} redirect="/analyses" /> : null}

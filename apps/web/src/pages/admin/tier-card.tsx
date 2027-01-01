@@ -170,7 +170,7 @@ export function AdminTierCard({
                       sub.access ? t('admin.tier.subAccess') : t('admin.tier.subNoAccess'),
                     ]
                       .filter(Boolean)
-                      .join(' · ')}
+                      .join(', ')}
                   </li>
                 ))}
               </ul>

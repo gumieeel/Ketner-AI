@@ -27,7 +27,7 @@ const LANGUAGES: ReadonlyArray<{ id: 'ru' | 'en'; label: string }> = [
   { id: 'en', label: 'English' },
 ];
 
-const sectionLabelClass = 'px-2.5 pt-1.5 pb-1 text-[12px] text-subtle';
+const sectionLabelClass = 'px-2.5 pt-1.5 pb-1 text-[13px] text-subtle';
 
 /**
  * Меню в правом верхнем углу (три полоски): тема и быстрые переходы.
@@ -140,7 +140,7 @@ export function HeaderMenu({
         className={cn(
           'grid place-items-center rounded-full transition-colors duration-150 max-md:size-11',
           variant === 'avatar'
-            ? 'size-10 border border-stroke-strong text-[12px] font-medium text-text hover:bg-surface-2'
+            ? 'size-10 border border-stroke-strong text-[13px] font-medium text-text hover:bg-surface-2'
             : 'size-9 text-muted hover:bg-surface-2 hover:text-text',
           open && 'bg-surface-2 text-text',
         )}

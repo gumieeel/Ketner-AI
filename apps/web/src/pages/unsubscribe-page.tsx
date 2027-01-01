@@ -35,9 +35,7 @@ export function UnsubscribePage() {
 
   return (
     <article className="mx-auto flex w-full max-w-xl flex-col gap-5">
-      <h1 className="text-2xl font-semibold tracking-tight text-balance">
-        {t('unsubscribe.title')}
-      </h1>
+      <h1 className="t-page text-balance">{t('unsubscribe.title')}</h1>
       {state === 'done' ? (
         <p role="status" data-testid="unsubscribe-done" className="text-[15px] leading-7 text-text">
           {t('unsubscribe.done')}
@@ -55,7 +53,7 @@ export function UnsubscribePage() {
             </Button>
           </div>
           {state === 'failed' ? (
-            <p role="alert" className="text-[13px] leading-5 text-danger">
+            <p role="alert" className="text-[14px] leading-5 text-danger">
               {t('unsubscribe.failed')}
             </p>
           ) : null}

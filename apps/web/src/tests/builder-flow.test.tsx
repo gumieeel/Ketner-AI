@@ -299,7 +299,7 @@ describe('Builder: помощник — настройки, проверка, в
     expect(screen.getByText(/Не пройдено кейсов: 1/)).toBeVisible();
     // Итог прогона: оценка и непройденные вопросы со ссылкой на разбор.
     const score = screen.getByTestId('run-score');
-    expect(within(score).getByText('Оценка: 0 из 1 · 0%')).toBeVisible();
+    expect(within(score).getByText('Оценка: 0 из 1, 0%')).toBeVisible();
     expect(within(score).getByRole('link', { name: '1. Сколько ехать заказу?' })).toHaveAttribute(
       'href',
       '#case-c1',
@@ -310,10 +310,8 @@ describe('Builder: помощник — настройки, проверка, в
     expect(screen.queryByTestId('auto-check')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Засчитать' }));
-    expect(await screen.findByText('Пройден · вручную')).toBeVisible();
-    expect(
-      within(screen.getByTestId('run-score')).getByText('Оценка: 1 из 1 · 100%'),
-    ).toBeVisible();
+    expect(await screen.findByText('Пройден, вручную')).toBeVisible();
+    expect(within(screen.getByTestId('run-score')).getByText('Оценка: 1 из 1, 100%')).toBeVisible();
     expect(screen.getByText('Все вопросы прошли.')).toBeVisible();
     fireEvent.click(await screen.findByRole('button', { name: 'Включить помощника' }));
     expect(await screen.findByText('Включено и работает на текущей версии.')).toBeVisible();
@@ -459,7 +457,7 @@ describe('Builder: помощник — настройки, проверка, в
     fireEvent.change(input, { target: { value: 'Сколько ехать заказу?' } });
     fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
     expect(
-      await screen.findByText('Ответила модель: MiMo-V2.6 Pro · подобрана автоматически'),
+      await screen.findByText('Ответила модель: MiMo-V2.6 Pro, подобрана автоматически'),
     ).toBeVisible();
     // Цена ответа клиенту не показывается (задача 0b).
     expect(screen.queryByText(/Списано за ответ/)).toBeNull();

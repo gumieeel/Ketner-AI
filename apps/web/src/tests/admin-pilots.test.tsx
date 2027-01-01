@@ -98,7 +98,7 @@ describe('пилоты в /admin (очередь L)', () => {
     // Имя из профиля — текстом, не разметкой.
     expect(within(salon).getByText('Салон <b>Роза</b>')).toBeVisible();
     expect(
-      within(salon).getByText('salon@example.com · Growth · до 20.12.2026 · пилот до Нового года'),
+      within(salon).getByText('salon@example.com, Growth, до 20.12.2026, пилот до Нового года'),
     ).toBeVisible();
     expect(within(salon).getByText('осталось 3 дн.')).toBeVisible();
     expect(within(screen.getByTestId('pilot-u2')).getByText('закончился')).toBeVisible();

@@ -67,7 +67,7 @@ function priceLine(model: ModelInfo): string | null {
   if (model.requestCredits === undefined) return null;
   const standard = `≈ ${formatCredits(model.requestCredits, 'ru', 1)} кр.`;
   return model.requestCreditsMax
-    ? `${standard} · в режиме Max ≈ ${formatCredits(model.requestCreditsMax, 'ru', 1)} кр.`
+    ? `${standard}, в режиме Max ≈ ${formatCredits(model.requestCreditsMax, 'ru', 1)} кр.`
     : standard;
 }
 
@@ -80,18 +80,18 @@ function ModelCard({ model }: { model: ModelInfo }) {
         <div className="flex min-w-0 flex-col gap-0.5">
           <h3 className="text-[16px] font-semibold text-text">{model.name}</h3>
           {model.baseModelName ? (
-            <p className="text-[13px] text-accent">
+            <p className="text-[14px] text-accent">
               Наше название для {model.baseModelName} от {model.developer}
             </p>
           ) : null}
         </div>
         {model.developer ? <Badge tone="outline">{model.developer}</Badge> : null}
       </div>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[13px] leading-5">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[14px] leading-5">
         {model.upstreamModel ? (
           <>
             <dt className="text-subtle">У поставщика</dt>
-            <dd className="min-w-0 font-mono text-[12px] break-all text-muted">
+            <dd className="min-w-0 font-mono text-[13px] break-all text-muted">
               {model.upstreamModel}
             </dd>
           </>
@@ -146,7 +146,7 @@ export function ModelsPage() {
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-12">
       <header className="flex max-w-3xl flex-col gap-3">
         {/* Посыл прежней главной агрегатора: все модели в одном чате, без подписки. */}
-        <h1 className="text-3xl font-semibold tracking-tight text-balance md:text-4xl">
+        <h1 className="t-page text-balance">
           {t('home.heroTitleA')} {t('home.heroTitleB')}
         </h1>
         <p className="text-[17px] leading-8 text-muted">
@@ -201,7 +201,7 @@ export function ModelsPage() {
       ) : (
         <section aria-labelledby="models-all" className="flex flex-col gap-4">
           <div className="flex items-center gap-3">
-            <h2 id="models-all" className="text-xl font-semibold tracking-tight">
+            <h2 id="models-all" className="t-section">
               Доступны всем
             </h2>
             <Badge tone="brand">Кредиты</Badge>
@@ -219,7 +219,7 @@ export function ModelsPage() {
       <LandingSavings />
 
       <section className="flex max-w-3xl flex-col gap-3">
-        <h2 className="text-xl font-semibold tracking-tight">Кто отвечает бесплатно</h2>
+        <h2 className="t-section">Кто отвечает бесплатно</h2>
         <p className="text-[15px] leading-7 text-muted">
           Пока у вас нет купленных кредитов, запрос к Ketner Mini идёт не на него, а на бесплатные
           версии моделей у OpenRouter. Они не тратят кредиты. Их лимит общий на весь сервис; когда
@@ -251,7 +251,7 @@ export function ModelsPage() {
       </section>
 
       <section className="flex max-w-3xl flex-col gap-3">
-        <h2 className="text-xl font-semibold tracking-tight">Как работает режим Auto</h2>
+        <h2 className="t-section">Как работает режим Auto</h2>
         <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[15px] leading-7 text-muted marker:text-subtle">
           <li>Простые вопросы отвечает Ketner Mini, обычные задачи — Ketner Pro.</li>
           <li>
@@ -265,7 +265,7 @@ export function ModelsPage() {
       </section>
 
       <section className="flex flex-col gap-4">
-        <h2 className="text-xl font-semibold tracking-tight">Модели изображений</h2>
+        <h2 className="t-section">Модели изображений</h2>
         <p className="max-w-3xl text-[15px] leading-7 text-muted">
           Подсказку перед генерацией проверяет и переводит на английский Ketner Mini; запрещённые
           запросы не выполняются. Картинки тоже тратят кредиты (по стоимости генерации), а в сутки
@@ -278,7 +278,7 @@ export function ModelsPage() {
           role="region"
           aria-label="Модели изображений"
         >
-          <table className="w-full min-w-[640px] border-collapse text-left text-[13px]">
+          <table className="w-full min-w-[640px] border-collapse text-left text-[14px]">
             <thead className="bg-surface-2 text-text">
               <tr>
                 <th scope="col" className="p-3 font-semibold">
@@ -304,7 +304,7 @@ export function ModelsPage() {
                   <th scope="row" className="p-3 font-medium text-text">
                     {model.name}
                     {model.note ? (
-                      <span className="block text-[12px] font-normal text-subtle">
+                      <span className="block text-[13px] font-normal text-subtle">
                         {model.note}
                       </span>
                     ) : null}
@@ -327,7 +327,7 @@ export function ModelsPage() {
       </section>
 
       <section className="flex max-w-3xl flex-col gap-3">
-        <h2 className="text-xl font-semibold tracking-tight">Чего модели не умеют</h2>
+        <h2 className="t-section">Чего модели не умеют</h2>
         <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[15px] leading-7 text-muted marker:text-subtle">
           <li>Модели ошибаются и могут уверенно выдумывать факты. Проверяйте важное.</li>
           <li>Поиска в интернете нет: о событиях после даты обучения модель может не знать.</li>

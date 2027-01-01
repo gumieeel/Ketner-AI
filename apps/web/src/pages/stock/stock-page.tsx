@@ -4,6 +4,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { isClosed } from '@/features/scenarios/api';
 import { stockApi, type StockItem } from '@/features/stock/api';
 import { useTranslation } from '@/i18n';
+import { cn } from '@/lib/cn';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { ExportCard } from '@/pages/sales/export-card';
 import { PlanNote } from '@/pages/sales/plan-note';
@@ -54,15 +55,9 @@ function Stock() {
   return (
     <Page
       title={t('stock.title')}
-      actions={
-        items ? (
-          <Button size="sm" onClick={() => setOpen('new')}>
-            {t('stock.add')}
-          </Button>
-        ) : null
-      }
+      actions={items ? <Button onClick={() => setOpen('new')}>{t('stock.add')}</Button> : null}
     >
-      <p className="mt-3 text-[15px] leading-6 text-muted">{t('stock.lead')}</p>
+      <p className="mt-2 text-[16px] leading-6 text-muted">{t('stock.lead')}</p>
       <PlanNote about="skill" />
       {error ? (
         <div className="mt-6">
@@ -80,28 +75,38 @@ function Stock() {
           {items.length === 0 ? (
             <p className="mt-6 text-[15px] leading-6 text-muted">{t('stock.empty')}</p>
           ) : (
-            <ul aria-label={t('stock.items')} className="mt-6 flex flex-col gap-2">
+            <ul
+              aria-label={t('stock.items')}
+              className="bars mt-6 flex flex-col border-t-2 border-text pt-3"
+            >
               {items.map((item) => (
                 <li key={item.id}>
                   <button
                     type="button"
                     onClick={() => setOpen(item.id)}
-                    className="flex w-full items-center justify-between gap-4 rounded-xl border border-stroke bg-surface px-4 py-3 text-left hover:border-stroke-strong hover:bg-surface-2"
+                    className="flex w-full items-center justify-between gap-4 px-3 py-3 text-left hover:bg-accent-soft"
                   >
                     <span className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-[15px] break-words text-text">{item.name}</span>
+                      <span className="text-[16px] font-semibold break-words text-text">
+                        {item.name}
+                      </span>
                       {item.lowAt === null ? null : (
-                        <span className="text-[13px] leading-5 text-muted">
+                        <span className="text-[14px] leading-5 text-muted">
                           {t('stock.warnAt', { quantity: quantity(item.lowAt, item) })}
                         </span>
                       )}
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-0.5">
-                      <span className="text-[15px] font-medium text-text tabular-nums">
+                      <span
+                        className={cn(
+                          'font-display text-[26px] leading-7 font-bold tabular-nums',
+                          item.low ? 'text-danger' : 'text-text',
+                        )}
+                      >
                         {quantity(item.left, item)}
                       </span>
                       {item.low ? (
-                        <span className="text-[13px] leading-5 text-danger">{t('stock.low')}</span>
+                        <span className="text-[14px] leading-5 text-danger">{t('stock.low')}</span>
                       ) : null}
                     </span>
                   </button>
@@ -109,7 +114,7 @@ function Stock() {
               ))}
             </ul>
           )}
-          <p className="mt-4 text-[13px] leading-5 text-muted">{t('stock.note')}</p>
+          <p className="mt-4 text-[14px] leading-5 text-muted">{t('stock.note')}</p>
           <ExportCard what="stock" />
         </>
       )}

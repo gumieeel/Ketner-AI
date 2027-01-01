@@ -151,7 +151,7 @@ export function LoginPage() {
         {serverError && (
           <div
             role="alert"
-            className="flex items-center gap-2.5 rounded-xl border border-danger/30 bg-danger-soft p-3 text-[13px] leading-5 text-danger"
+            className="flex items-center gap-2.5 rounded-xl border border-danger/30 bg-danger-soft p-3 text-[14px] leading-5 text-danger"
           >
             <AlertIcon className="size-4 shrink-0" />
             <span>{serverError}</span>
@@ -255,7 +255,7 @@ export function LoginPage() {
           <div className="-mt-2 flex justify-end">
             <Link
               to={forgotLink}
-              className="inline-flex min-h-11 items-center text-[13px] font-medium text-accent hover:underline"
+              className="inline-flex min-h-11 items-center text-[14px] font-medium text-accent hover:underline"
             >
               {t('auth.forgotPassword')}
             </Link>

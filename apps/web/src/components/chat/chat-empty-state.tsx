@@ -37,7 +37,7 @@ export function ChatEmptyState() {
               <button
                 type="button"
                 onClick={() => setDraft(prompt)}
-                className="group inline-flex min-h-10 max-w-full items-center gap-2 rounded-full border border-stroke px-4 py-2 text-left text-[14px] leading-5 text-muted transition-[background-color,border-color,color] duration-200 hover:border-stroke-strong hover:bg-surface-2/70 hover:text-text max-md:min-h-11"
+                className="group inline-flex min-h-10 max-w-full items-center gap-2 rounded-md border border-stroke px-4 py-2 text-left text-[14px] leading-5 text-muted transition-[background-color,border-color,color] duration-200 hover:border-stroke-strong hover:bg-surface-2/70 hover:text-text max-md:min-h-11"
               >
                 <span className="truncate">{prompt}</span>
                 <ArrowUpRightIcon className="size-3.5 shrink-0 text-subtle transition-colors duration-200 group-hover:text-accent" />

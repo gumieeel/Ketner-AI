@@ -42,8 +42,8 @@ export function CodePage() {
         <span className="grid size-12 place-items-center rounded-xl bg-accent-soft text-accent">
           <CodeIcon className="size-6" />
         </span>
-        <h2 className="text-lg font-semibold tracking-tight text-text">{t('code.auth.title')}</h2>
-        <p className="text-[14px] leading-6 text-muted">{t('code.auth.hint')}</p>
+        <h2 className="t-section">{t('code.auth.title')}</h2>
+        <p className="text-[15px] leading-6 text-muted">{t('code.auth.hint')}</p>
         <div className="flex flex-wrap justify-center gap-2">
           <Link to="/login" className={buttonClasses({ variant: 'primary', size: 'md' })}>
             {t('nav.login')}

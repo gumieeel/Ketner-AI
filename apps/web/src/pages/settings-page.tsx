@@ -1,23 +1,12 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  CreditCardIcon,
-  ExternalLinkIcon,
-  GitHubIcon,
-  KeyIcon,
-  LogoutIcon,
-  MessagesIcon,
-  SendIcon,
-  SunIcon,
-  TelegramIcon,
-  UserIcon,
-} from '@/components/icons';
+import { ExternalLinkIcon, GitHubIcon, TelegramIcon } from '@/components/icons';
 import { LanguageToggle } from '@/components/layout/language-toggle';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { buttonClasses } from '@/components/ui/button-classes';
-import { Card, CardText, CardTitle } from '@/components/ui/card';
+import { CardText, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TelegramAuthDialog } from '@/components/telegram/telegram-auth-dialog';
 import { Input } from '@/components/ui/input';
@@ -76,68 +65,31 @@ function useActiveSection(ids: readonly string[]): string {
 
 interface SettingsSectionProps {
   id: string;
-  icon: ReactNode;
   title: string;
   description?: string;
   /** Действие справа от заголовка: на мобильных переносится под него. */
   action?: ReactNode;
-  tone?: 'default' | 'accent' | 'danger';
   children?: ReactNode;
 }
 
-const TONE_CARD: Record<NonNullable<SettingsSectionProps['tone']>, string> = {
-  default: '',
-  accent: 'border-accent/35',
-  danger: 'border-danger/30',
-};
-
-const TONE_ICON: Record<NonNullable<SettingsSectionProps['tone']>, string> = {
-  default: 'bg-surface-2 text-muted ring-stroke',
-  accent: 'bg-accent-soft text-accent ring-accent/25',
-  danger: 'bg-danger-soft text-danger ring-danger/25',
-};
-
-/** Карточка раздела настроек: иконка, заголовок, пояснение, действие и содержимое. */
-function SettingsSection({
-  id,
-  icon,
-  title,
-  description,
-  action,
-  tone = 'default',
-  children,
-}: SettingsSectionProps) {
+/** Раздел настроек: линейка, заголовок, пояснение, действие и содержимое. */
+function SettingsSection({ id, title, description, action, children }: SettingsSectionProps) {
   const titleId = `${id}-title`;
 
   return (
     <section id={id} aria-labelledby={titleId} className="scroll-mt-20 lg:scroll-mt-6">
-      <Card className={cn('flex flex-col gap-4 p-4 sm:p-6', TONE_CARD[tone])}>
+      <div className="panel flex flex-col gap-4">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-          <div className="flex min-w-0 flex-1 basis-64 items-start gap-3.5">
-            <span
-              aria-hidden="true"
-              className={cn(
-                'grid size-10 shrink-0 place-items-center rounded-xl ring-1 ring-inset',
-                TONE_ICON[tone],
-              )}
-            >
-              {icon}
-            </span>
-            <div className="min-w-0">
-              <CardTitle id={titleId} className={cn(tone === 'danger' && 'text-danger')}>
-                {title}
-              </CardTitle>
-              {description ? (
-                <CardText className="mt-0.5 text-[13px] leading-5 break-words">
-                  {description}
-                </CardText>
-              ) : null}
-            </div>
+          <div className="min-w-0 flex-1 basis-64">
+            <CardTitle id={titleId}>{title}</CardTitle>
+            {description ? (
+              <CardText className="mt-1 text-[15px] leading-6 break-words">{description}</CardText>
+            ) : null}
           </div>
           {action ? <div className="flex flex-wrap items-center gap-2">{action}</div> : null}
         </div>
         {children}
-      </Card>
+      </div>
     </section>
   );
 }
@@ -153,12 +105,12 @@ function InfoTile({
   children: ReactNode;
 }) {
   return (
-    <div className="min-w-0 rounded-xl border border-stroke bg-canvas px-3.5 py-3">
+    <div className="min-w-0">
       <div className="text-xs text-muted">{label}</div>
       <div
         className={cn(
           'mt-0.5 truncate text-sm text-text',
-          mono && 'font-mono text-[13px] select-all',
+          mono && 'font-mono text-[14px] select-all',
         )}
       >
         {children}
@@ -228,20 +180,16 @@ function EmailPrefsSection({ email }: { email: string }) {
   return (
     <SettingsSection
       id="emails"
-      icon={<SendIcon className="size-5" />}
       title={t('settings.emailsTitle')}
       description={t('settings.emailsText', { email })}
     >
       {prefs === null && !failed ? <Skeleton className="h-14 w-full" /> : null}
       {prefs !== null
         ? options.map((option) => (
-            <label
-              key={option.key}
-              className="flex items-start gap-3 rounded-xl border border-stroke bg-canvas px-3.5 py-3"
-            >
+            <label key={option.key} className="flex items-start gap-3">
               <input
                 type="checkbox"
-                className="mt-1 size-4 accent-[var(--accent)]"
+                className="mt-1 size-4 "
                 checked={prefs[option.key]}
                 disabled={busy}
                 data-testid={option.testId}
@@ -249,13 +197,13 @@ function EmailPrefsSection({ email }: { email: string }) {
               />
               <span className="flex flex-col gap-0.5">
                 <span className="text-sm font-medium text-text">{t(option.title)}</span>
-                <span className="text-[13px] leading-5 text-muted">{t(option.text)}</span>
+                <span className="text-[14px] leading-5 text-muted">{t(option.text)}</span>
               </span>
             </label>
           ))
         : null}
       {failed ? (
-        <p role="alert" className="text-[13px] leading-5 text-danger">
+        <p role="alert" className="text-[14px] leading-5 text-danger">
           {t('settings.emailsFailed')}
         </p>
       ) : null}
@@ -266,7 +214,7 @@ function EmailPrefsSection({ email }: { email: string }) {
 /** Пояснение под действием: на подложке, чтобы отделить от заголовка карточки. */
 function Note({ title, children }: { title?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1 rounded-xl border border-stroke bg-canvas px-3.5 py-3 text-[13px] leading-5">
+    <div className="flex flex-col gap-1 text-[15px] leading-6">
       {title ? <span className="font-medium text-text">{title}</span> : null}
       <span className="text-muted">{children}</span>
     </div>
@@ -412,7 +360,7 @@ export function SettingsPage() {
 
   const { label: planLabel, tone: planTone } = planBadge(user?.plan ?? 'free', t);
 
-  const sections: Array<{ id: string; label: string; danger?: boolean }> = [
+  const sections: Array<{ id: string; label: string }> = [
     { id: 'account', label: t('settings.account') },
     { id: 'appearance', label: t('settings.appearance') },
     ...(user && !telegramOnly ? [{ id: 'emails', label: t('settings.emailsTitle') }] : []),
@@ -421,16 +369,14 @@ export function SettingsPage() {
     { id: 'telegram', label: 'Telegram' },
     { id: 'support', label: t('settings.support') },
     ...(hasAdminAccess ? [{ id: 'admin', label: 'Admin API' }] : []),
-    ...(user ? [{ id: 'danger', label: t('settings.logout'), danger: true }] : []),
+    ...(user ? [{ id: 'danger', label: t('settings.logout') }] : []),
   ];
   const active = useActiveSection(sections.map((section) => section.id));
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 pb-16 text-text md:px-8">
-      <header className="pt-6 pb-4 md:pt-10 md:pb-6">
-        <h1 className="text-[26px] font-semibold leading-tight tracking-tight text-text md:text-3xl">
-          {t('settings.title')}
-        </h1>
+    <div className="page max-w-[64rem] text-text">
+      <header className="pb-4 md:pb-6">
+        <h1 className="t-page">{t('settings.title')}</h1>
         <p className="mt-1.5 text-sm leading-6 text-muted">{t('settings.subtitle')}</p>
       </header>
 
@@ -438,7 +384,7 @@ export function SettingsPage() {
         {/* Навигация: вкладки сверху на узких экранах, колонка слева на широких */}
         <nav
           aria-label={t('settings.navLabel')}
-          className="sticky top-0 z-10 -mx-4 border-b border-stroke bg-canvas px-4 lg:top-6 lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0"
+          className="sticky top-0 z-10 -mx-[var(--page-pad)] border-b border-stroke bg-canvas px-[var(--page-pad)] lg:top-6 lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0"
         >
           <ul className="flex gap-1.5 overflow-x-auto py-2 [scrollbar-width:none] lg:flex-col lg:gap-0.5 lg:overflow-visible lg:py-0 [&::-webkit-scrollbar]:hidden">
             {sections.map((section) => {
@@ -449,14 +395,10 @@ export function SettingsPage() {
                     href={`#${section.id}`}
                     aria-current={isActive ? 'true' : undefined}
                     className={cn(
-                      'relative flex min-h-11 items-center rounded-md px-4 text-sm whitespace-nowrap transition-colors lg:min-h-10 lg:rounded-lg lg:px-3',
+                      'flex min-h-11 items-center px-2 text-[15px] whitespace-nowrap lg:min-h-9 lg:px-0',
                       isActive
-                        ? 'bg-surface-2 font-medium text-text ring-1 ring-stroke-strong ring-inset'
-                        : 'text-muted hover:bg-surface hover:text-text',
-                      section.danger &&
-                        !isActive &&
-                        'text-danger hover:bg-danger-soft hover:text-danger',
-                      section.danger && isActive && 'text-danger',
+                        ? 'font-semibold text-text underline decoration-2 underline-offset-[6px]'
+                        : 'text-muted hover:text-text',
                     )}
                   >
                     {section.label}
@@ -467,15 +409,14 @@ export function SettingsPage() {
           </ul>
         </nav>
 
-        <div className="flex min-w-0 flex-col gap-4 md:gap-5">
+        <div className="flex min-w-0 flex-col gap-10">
           {/* Аккаунт */}
           <SettingsSection
             id="account"
-            icon={<UserIcon className="size-5" />}
             title={user ? user.name : t('settings.account')}
             description={
               user
-                ? `${shownEmail} · ${t('settings.registeredOn')}: ${formatShortDate(user.createdAt, language)}`
+                ? `${shownEmail}, ${t('settings.registeredOn')}: ${formatShortDate(user.createdAt, language)}`
                 : `${t('settings.guestTitle')}. ${t('settings.guestText')}`
             }
             action={
@@ -499,16 +440,15 @@ export function SettingsPage() {
           {/* Внешний вид */}
           <SettingsSection
             id="appearance"
-            icon={<SunIcon className="size-5" />}
             title={t('settings.appearance')}
             description={t('settings.appearanceText')}
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:max-xl:grid-cols-1">
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-stroke bg-canvas py-1.5 pr-1.5 pl-3.5">
+              <div className="flex items-center justify-between gap-3 border-t border-rule py-1">
                 <span className="text-sm font-medium text-text">{t('settings.theme')}</span>
                 <ThemeToggle />
               </div>
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-stroke bg-canvas py-1.5 pr-1.5 pl-3.5">
+              <div className="flex items-center justify-between gap-3 border-t border-rule py-1">
                 <span className="text-sm font-medium text-text">{t('settings.language')}</span>
                 <LanguageToggle />
               </div>
@@ -519,7 +459,6 @@ export function SettingsPage() {
           {user ? (
             <SettingsSection
               id="tariff"
-              icon={<CreditCardIcon className="size-5" />}
               title={t('settings.billingTitle')}
               description={t('settings.billingText')}
               action={
@@ -541,7 +480,6 @@ export function SettingsPage() {
           {isPaid ? (
             <SettingsSection
               id="credits"
-              icon={<CreditCardIcon className="size-5" />}
               title={t('settings.legacyTitle')}
               description={t('settings.legacyText')}
             >
@@ -551,11 +489,11 @@ export function SettingsPage() {
                   {isCanceled ? t('settings.statusCanceled') : t('settings.statusActive')}
                 </Badge>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stroke bg-canvas px-3.5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-3">
                 {!subscription && billingLoading ? (
                   <Skeleton className="h-4 w-56 max-w-full" />
                 ) : (
-                  <CardText className="text-[13px] leading-5">
+                  <CardText className="text-[14px] leading-5">
                     {isCanceled
                       ? t('settings.canceledNotice')
                       : t('settings.legacySubscription', {
@@ -586,7 +524,6 @@ export function SettingsPage() {
           {githubOpen ? (
             <SettingsSection
               id="github"
-              icon={<GitHubIcon className="size-5" />}
               title={t('settings.githubTitle')}
               description={t('settings.githubDesc')}
               action={
@@ -692,7 +629,7 @@ export function SettingsPage() {
                 </>
               )}
               {githubError ? (
-                <p role="alert" className="text-[13px] text-danger">
+                <p role="alert" className="text-[14px] text-danger">
                   {githubError}
                 </p>
               ) : null}
@@ -702,7 +639,6 @@ export function SettingsPage() {
           {/* Telegram: вход, кабинет подписки, уведомления */}
           <SettingsSection
             id="telegram"
-            icon={<TelegramIcon className="size-5" />}
             title={t('settings.telegramTitle')}
             description={t('settings.telegramDesc')}
             action={
@@ -755,7 +691,7 @@ export function SettingsPage() {
               <p
                 role={telegramNotice.tone === 'danger' ? 'alert' : 'status'}
                 className={cn(
-                  'rounded-xl border px-3.5 py-3 text-[13px] leading-5',
+                  'rounded-xl border px-3.5 py-3 text-[14px] leading-5',
                   telegramNotice.tone === 'success'
                     ? 'border-accent/35 bg-accent-soft text-text'
                     : 'border-danger/30 bg-danger-soft text-danger',
@@ -793,7 +729,7 @@ export function SettingsPage() {
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <label
                           htmlFor="telegram-claim-code"
-                          className="text-[13px] font-medium text-text"
+                          className="text-[14px] font-medium text-text"
                         >
                           {t('settings.telegramCodeLabel')}
                         </label>
@@ -821,7 +757,7 @@ export function SettingsPage() {
                     <button
                       type="button"
                       onClick={() => setClaimOpen(true)}
-                      className="inline-flex min-h-10 items-center self-start text-[13px] font-medium text-accent hover:underline"
+                      className="inline-flex min-h-10 items-center self-start text-[14px] font-medium text-accent hover:underline"
                     >
                       {t('settings.telegramHaveCode')}
                     </button>
@@ -841,7 +777,6 @@ export function SettingsPage() {
           {/* Поддержка */}
           <SettingsSection
             id="support"
-            icon={<MessagesIcon className="size-5" />}
             title={t('settings.support')}
             description={t('settings.supportDesc')}
             action={
@@ -887,8 +822,6 @@ export function SettingsPage() {
           {hasAdminAccess ? (
             <SettingsSection
               id="admin"
-              tone="accent"
-              icon={<KeyIcon className="size-5" />}
               title={t('settings.adminTitle')}
               description={t('settings.adminDesc')}
               action={
@@ -897,7 +830,7 @@ export function SettingsPage() {
                 </Link>
               }
             >
-              <div className="flex flex-col gap-2 rounded-xl border border-stroke bg-canvas p-3.5">
+              <div className="flex flex-col gap-2 border-t border-rule pt-3">
                 <label htmlFor="admin-key-input" className="text-xs text-muted">
                   {t('settings.adminKeyLabel')}
                 </label>
@@ -908,7 +841,7 @@ export function SettingsPage() {
                     placeholder="ketner-ai-admin-key-dev"
                     value={adminKey}
                     onChange={(e) => setAdminKey(e.target.value)}
-                    className="h-11 min-w-[200px] flex-1 rounded-md border border-stroke bg-surface px-3 font-mono text-[13px] text-text transition-[border-color,box-shadow] placeholder:text-subtle hover:border-stroke-strong focus:border-accent focus:ring-4 focus:ring-accent-soft focus:outline-none md:h-9"
+                    className="h-11 min-w-[200px] flex-1 rounded-md border border-stroke bg-surface px-3 font-mono text-[14px] text-text transition-[border-color,box-shadow] placeholder:text-subtle hover:border-stroke-strong focus:border-accent focus:ring-4 focus:ring-accent-soft focus:outline-none md:h-9"
                   />
                   <Button variant="outline" size="sm" onClick={() => handleSaveAdminKey(adminKey)}>
                     {adminKeySaved ? t('settings.adminKeySaved') : t('settings.adminKeySave')}
@@ -922,18 +855,10 @@ export function SettingsPage() {
           {user ? (
             <SettingsSection
               id="danger"
-              tone="danger"
-              icon={<LogoutIcon className="size-5" />}
               title={t('settings.logout')}
               description={`${t('settings.loggedInAs')} ${shownEmail}`}
               action={
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => void logout()}
-                  className="gap-1.5"
-                >
-                  <LogoutIcon className="size-3.5" />
+                <Button variant="outline" size="sm" onClick={() => void logout()}>
                   {t('settings.logout')}
                 </Button>
               }

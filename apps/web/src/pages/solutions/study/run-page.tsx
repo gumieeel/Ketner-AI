@@ -103,7 +103,7 @@ function RunView({ solutionId, runId }: { solutionId: string; runId: string }) {
 
   return (
     <Page title={title} back={back} wide>
-      <p className="mt-3 text-[13px] text-subtle">
+      <p className="mt-3 text-[14px] text-subtle">
         {[
           label,
           run.input.subject,
@@ -112,7 +112,7 @@ function RunView({ solutionId, runId }: { solutionId: string; runId: string }) {
           formatDateTime(run.createdAt, language),
         ]
           .filter(Boolean)
-          .join(' · ')}
+          .join(', ')}
       </p>
 
       {active ? (
@@ -123,7 +123,7 @@ function RunView({ solutionId, runId }: { solutionId: string; runId: string }) {
 
       {run.status === 'failed' ? (
         <div
-          className="mt-8 rounded-xl bg-warning-soft px-4 py-3 text-[14px] leading-6 text-text"
+          className="mt-8 rounded-xl bg-warning-soft px-4 py-3 text-[15px] leading-6 text-text"
           role="alert"
         >
           <p>{run.error?.message ?? t('study.run.failed')}</p>
@@ -192,10 +192,10 @@ function DeleteRun({
   const [error, setError] = useState<unknown>(null);
   return (
     <div className="flex flex-col gap-4 p-6">
-      <h2 id="delete-run-title" className="text-[18px] font-medium text-text">
+      <h2 id="delete-run-title" className="t-section">
         {t('study.result.deleteTitle')}
       </h2>
-      <p className="text-[14px] leading-6 text-muted">
+      <p className="text-[15px] leading-6 text-muted">
         {t(withAttempts ? 'study.result.deleteQuestionsText' : 'study.result.deleteText')}
       </p>
       {error ? <ErrorNotice error={error} redirect="/solutions" /> : null}
@@ -282,10 +282,10 @@ function RerunButton({
       {quote ? (
         <Modal labelledBy="rerun-title" size="sm" onClose={() => setQuote(null)}>
           <div className="flex flex-col gap-4 p-6">
-            <h2 id="rerun-title" className="text-[18px] font-medium text-text">
+            <h2 id="rerun-title" className="t-section">
               {t('study.result.rerunTitle')}
             </h2>
-            <p className="text-[14px] leading-6 text-muted">
+            <p className="text-[15px] leading-6 text-muted">
               {t('study.create.price', {
                 typical: quote.typicalCredits,
                 max: quote.maxCredits,

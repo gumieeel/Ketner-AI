@@ -118,10 +118,7 @@ export function TelegramChannelCard({
     : null;
 
   return (
-    <div
-      className="mt-4 rounded-xl border border-stroke px-5 py-4"
-      data-testid="telegram-channel-card"
-    >
+    <div className="mt-8 border-t border-rule pt-5" data-testid="telegram-channel-card">
       <p className="text-[15px] font-medium text-text">{t('telegramChannel.title')}</p>
       {state === null && !message ? (
         <p className="mt-2">
@@ -131,7 +128,7 @@ export function TelegramChannelCard({
 
       {switchedOff && channel && state?.status !== 'disconnected' ? (
         <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
-          <p className="text-[14px] leading-6 text-text">
+          <p className="text-[15px] leading-6 text-text">
             {t('telegramChannel.switchedOff', { username: channel.username })}
           </p>
           <div className="mt-2 flex flex-wrap gap-3">
@@ -144,11 +141,11 @@ export function TelegramChannelCard({
 
       {status === 'connected' && channel ? (
         <>
-          <p className="mt-1 text-[14px] leading-6 text-text">
+          <p className="mt-1 text-[15px] leading-6 text-text">
             {t('telegramChannel.connected', { username: channel.username })}
           </p>
           {lastOk ? (
-            <p className="text-[13px] leading-5 text-subtle">
+            <p className="text-[14px] leading-5 text-subtle">
               {t('telegramChannel.lastOk', { date: lastOk })}
             </p>
           ) : null}
@@ -157,7 +154,7 @@ export function TelegramChannelCard({
               href={channel.link}
               target="_blank"
               rel="noreferrer noopener"
-              className="text-[14px] font-medium text-accent underline-offset-4 hover:underline"
+              className="text-[14px] font-medium text-accent underline underline-offset-4"
             >
               {t('telegramChannel.open', { username: channel.username })}
             </a>
@@ -170,7 +167,7 @@ export function TelegramChannelCard({
 
       {status === 'token_invalid' && channel ? (
         <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
-          <p className="text-[14px] leading-6 text-text">
+          <p className="text-[15px] leading-6 text-text">
             {code === 'webhook_taken'
               ? t('telegramChannel.taken', { username: channel.username })
               : code === 'webhook_removed'
@@ -206,8 +203,8 @@ export function TelegramChannelCard({
         <>
           {status === 'disconnected' ? (
             <>
-              <p className="mt-1 text-[14px] leading-6 text-muted">{t('telegramChannel.lead')}</p>
-              <ol className="mt-3 list-decimal space-y-1 pl-5 text-[14px] leading-6 text-text">
+              <p className="mt-1 text-[15px] leading-6 text-muted">{t('telegramChannel.lead')}</p>
+              <ol className="mt-3 list-decimal space-y-1 pl-5 text-[15px] leading-6 text-text">
                 <li>{t('telegramChannel.step1')}</li>
                 <li>{t('telegramChannel.step2')}</li>
                 <li>{t('telegramChannel.step3')}</li>
@@ -217,7 +214,7 @@ export function TelegramChannelCard({
           ) : null}
           <form className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={submit}>
             <label className="flex min-w-0 flex-1 flex-col gap-1" htmlFor={inputId}>
-              <span className="text-[13px] font-medium text-subtle">
+              <span className="text-[14px] font-medium text-subtle">
                 {t('telegramChannel.tokenLabel')}
               </span>
               <input
@@ -235,7 +232,7 @@ export function TelegramChannelCard({
               {busy ? t('telegramChannel.connecting') : t('telegramChannel.connect')}
             </Button>
           </form>
-          <p className="mt-2 text-[13px] leading-5 text-subtle">{t('telegramChannel.tokenHint')}</p>
+          <p className="mt-2 text-[14px] leading-5 text-subtle">{t('telegramChannel.tokenHint')}</p>
         </>
       ) : null}
 
@@ -244,8 +241,8 @@ export function TelegramChannelCard({
           role={message.tone === 'error' ? 'alert' : 'status'}
           className={
             message.tone === 'error'
-              ? 'mt-3 text-[14px] leading-6 text-danger'
-              : 'mt-3 text-[14px] leading-6 text-success'
+              ? 'mt-3 text-[15px] leading-6 text-danger'
+              : 'mt-3 text-[15px] leading-6 text-success'
           }
         >
           {message.text ?? t('telegramChannel.error')}

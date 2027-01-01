@@ -141,7 +141,7 @@ function bucketLabel(key: string, bucket: Bucket, locale: string, long = false):
 
 function sourceText(t: (key: TranslationKey) => string, channel: Channel, source: string): string {
   const label = t(CHANNEL_KEYS[channel]);
-  return source ? `${label} · ${source}` : label;
+  return source ? `${label}, ${source}` : label;
 }
 
 function sameFilter(a: Filter, b: Filter): boolean {
@@ -477,7 +477,7 @@ export function RegistrationsPanel({
     <Card className="flex flex-col gap-5 rounded-2xl p-4 sm:p-5">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
-          <h2 className="flex items-center gap-2.5 text-base font-semibold tracking-tight text-text">
+          <h2 className="t-section flex items-center gap-2.5">
             <span className="grid size-8 place-items-center rounded-lg bg-accent-soft text-accent ring-1 ring-accent/20 ring-inset">
               <UserIcon className="size-4" />
             </span>
@@ -514,7 +514,7 @@ export function RegistrationsPanel({
           <button
             type="button"
             onClick={() => setFilter({})}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-accent/30 bg-accent-soft px-3 font-medium text-text hover:border-accent focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-accent/30 bg-accent-soft px-3 font-medium text-text hover:border-accent focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
             aria-label={t('admin.regFilterClear')}
           >
             {filterLabel}
@@ -645,7 +645,7 @@ export function RegistrationsPanel({
             label: (
               <>
                 {row.campaign}
-                {row.source ? <span className="text-muted"> · {row.source}</span> : null}
+                {row.source ? <span className="text-muted">, {row.source}</span> : null}
               </>
             ),
             count: row.count,
@@ -727,7 +727,7 @@ export function RegistrationsPanel({
                             : null,
                         ]
                           .filter(Boolean)
-                          .join(' · ')}
+                          .join(', ')}
                       </p>
                     ) : null}
                   </td>

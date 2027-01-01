@@ -88,8 +88,8 @@ export function AnalysisNewPage() {
 
   return (
     <Shell title={t('analysis.new.title')} lead={t('analysis.new.lead')}>
-      <figure className="mt-8 rounded-xl border border-stroke bg-surface px-5 py-4">
-        <figcaption className="flex items-center justify-between gap-3 text-[13px] text-subtle">
+      <figure className="mt-8 border-t border-rule pt-4 pb-1">
+        <figcaption className="flex items-center justify-between gap-3 text-[14px] text-subtle">
           {t('analysis.new.yourText')}
           <Link to="/" className="text-muted underline underline-offset-4 hover:text-text">
             {t('analysis.new.edit')}
@@ -107,9 +107,9 @@ export function AnalysisNewPage() {
         {offerFailed && !offer ? <ErrorNotice error={null} redirect="/analyses/new" /> : null}
 
         {free?.available ? (
-          <section className="rounded-xl border border-accent/30 bg-accent-soft/40 px-5 py-4">
+          <section className="rounded-md border border-accent px-4 py-4">
             <h2 className="text-[16px] font-medium text-text">{t('analysis.new.freeTitle')}</h2>
-            <p className="mt-1 text-[14px] leading-6 text-muted">
+            <p className="mt-1 text-[15px] leading-6 text-muted">
               {t('analysis.new.freeNote', { model: free.model })}
             </p>
             <Button className="mt-4 max-sm:w-full" disabled={starting} onClick={() => void start()}>
@@ -119,7 +119,7 @@ export function AnalysisNewPage() {
         ) : null}
 
         {free && !free.available ? (
-          <div className="rounded-xl border border-warning/25 bg-warning-soft px-4 py-3 text-[14px] leading-6 text-text">
+          <div className="rounded-xl border border-warning/25 bg-warning-soft px-4 py-3 text-[15px] leading-6 text-text">
             <p>{t(`analysis.new.free.${free.reason}` as TranslationKey)}</p>
             <p className="text-muted">
               {t('analysis.new.resetsAt', { time: resetTimeText(language, free.resetsAt) })}
@@ -127,11 +127,11 @@ export function AnalysisNewPage() {
             {/* Больше анализов в сутки — на тарифе; гостю сначала вход. */}
             <p className="mt-2">
               {offer?.loginRequired ? (
-                <Link to={loginHref} className="text-accent underline-offset-4 hover:underline">
+                <Link to={loginHref} className="text-accent underline underline-offset-4">
                   {t('analysis.new.loginForMore')}
                 </Link>
               ) : (
-                <Link to="/pricing" className="text-accent underline-offset-4 hover:underline">
+                <Link to="/pricing" className="text-accent underline underline-offset-4">
                   {t('analysis.new.moreOnTier')}
                 </Link>
               )}
@@ -143,14 +143,14 @@ export function AnalysisNewPage() {
           <section
             className={
               tier.available
-                ? 'rounded-xl border border-accent/30 bg-accent-soft/40 px-5 py-4'
+                ? 'rounded-md border border-accent px-4 py-4'
                 : 'rounded-xl border border-warning/25 bg-warning-soft px-5 py-4'
             }
           >
             <h2 className="text-[16px] font-medium text-text">
               {t('analysis.new.tierTitle', { tier: tier.name })}
             </h2>
-            <p className="mt-1 text-[14px] leading-6 text-muted">
+            <p className="mt-1 text-[15px] leading-6 text-muted">
               {t('analysis.new.tierNote', {
                 used: tier.usedToday,
                 perDay: tier.perDay,
@@ -166,7 +166,7 @@ export function AnalysisNewPage() {
                 {starting ? t('analysis.new.starting') : t('analysis.new.start')}
               </Button>
             ) : (
-              <p className="mt-2 text-[14px] leading-6 text-text">
+              <p className="mt-2 text-[15px] leading-6 text-text">
                 {tier.reason === 'daily'
                   ? t('analysis.new.tierDaily', {
                       time: resetTimeText(language, tier.resetsAt),
@@ -185,14 +185,8 @@ export function AnalysisNewPage() {
 
 function Shell({ title, lead, children }: { title: string; lead: string; children: ReactNode }) {
   return (
-    <section
-      aria-labelledby="analysis-new-title"
-      className="mx-auto flex w-full max-w-[40rem] flex-col px-4 pt-[clamp(3rem,10vh,6rem)] pb-20 sm:px-6"
-    >
-      <h1
-        id="analysis-new-title"
-        className="text-[clamp(1.75rem,1.6vw+1.25rem,2.375rem)] leading-tight font-[480] tracking-[-0.03em] text-text"
-      >
+    <section aria-labelledby="analysis-new-title" className="page flex max-w-[48rem] flex-col">
+      <h1 id="analysis-new-title" className="t-page">
         {title}
       </h1>
       <p className="t-lead mt-4">{lead}</p>

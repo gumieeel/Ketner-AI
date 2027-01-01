@@ -517,7 +517,7 @@ describe('анализ задачи: начало, вопросы, резуль�
     ).toBeInTheDocument();
     expect(screen.getByText('0 из 2')).toBeInTheDocument();
     expect(
-      screen.getByText('Вопрос 1 из 2 · Зачем: От этого зависят интеграции'),
+      screen.getByText('Вопрос 1 из 2, Зачем: От этого зависят интеграции'),
     ).toBeInTheDocument();
     // Второй вопрос ещё не показан: по одному за раз.
     expect(screen.queryByText('Как вы отвечаете покупателям?')).toBeNull();
@@ -591,7 +591,7 @@ describe('анализ задачи: начало, вопросы, резуль�
 
     const scope = screen.getByRole('heading', { name: 'Объём внедрения' }).closest('section')!;
     expect(
-      within(scope).getByText('Можно сделать сейчас: 1 · Пока не поддерживается: 1'),
+      within(scope).getByText('Можно сделать сейчас: 1, Пока не поддерживается: 1'),
     ).toBeInTheDocument();
     // Сводка следует статусам: одна из двух возможностей не поддерживается — «всё можно
     // запустить» и «интеграции не нужны» было бы неправдой; недостающая интеграция названа.
@@ -910,7 +910,7 @@ describe('анализ задачи: начало, вопросы, резуль�
     expect(within(cards[1]).getByText('Скоро')).toBeVisible();
     expect(within(cards[0]).getAllByText(/≈ 2–4 ч в неделю/)[0]).toBeVisible();
     // Модели — в «Подробнее», а не в статусе этапа.
-    expect(screen.queryByText(/готово · GPT-6 Luna/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/готово, GPT-6 Luna/)).not.toBeInTheDocument();
     expect(
       screen.getByText(
         'Модели анализа: Разбор задачи — GPT-6 Luna; Поиск возможностей — GPT-6 Luna.',
@@ -1041,7 +1041,7 @@ describe('анализ задачи: начало, вопросы, резуль�
     const saved = await screen.findByRole('heading', { level: 2, name: 'Сохранённые' });
     const link = within(saved.parentElement!).getByRole('link', { name: 'Интернет-магазин' });
     expect(link).toHaveAttribute('href', '/analyses/a1');
-    expect(screen.getByText(/Готов ·/)).toBeVisible();
+    expect(screen.getByText(/Готов,/)).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'Удалить: Интернет-магазин' }));
     const dialog = screen.getByRole('dialog', { name: 'Удалить анализ?' });
@@ -1076,7 +1076,7 @@ describe('анализ задачи: начало, вопросы, резуль�
     const create = api.calls.find((call) => call.path.endsWith('/opportunities/o1/plan'));
     expect(create?.body).toEqual({});
     expect(screen.getByText('Сделано 0 из 3')).toBeVisible();
-    expect(screen.getByText('Краткий план · бесплатно · GPT-6 Luna')).toBeVisible();
+    expect(screen.getByText('Краткий план, бесплатно, GPT-6 Luna')).toBeVisible();
     const third = screen.getByRole('heading', { name: /Сравните время/ }).closest('li')!;
     expect(within(third).getByText('1, 2')).toBeVisible();
 

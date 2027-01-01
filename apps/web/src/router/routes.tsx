@@ -89,6 +89,11 @@ const appRoutes: RouteObject[] = [
         lazy: lazyPage(() => import('@/pages/solutions/solutions-list-page'), 'SolutionsListPage'),
       },
       {
+        // «Сегодня»: что ждёт владельца, что сделал агент, деньги и кому написать.
+        path: 'today',
+        lazy: lazyPage(() => import('@/pages/today/today-page'), 'TodayPage'),
+      },
+      {
         // «Входящие» (docs/PRODUCT_V2.md, раздел 3): что ждёт владельца по всем агентам.
         path: 'inbox',
         lazy: lazyPage(() => import('@/pages/inbox/inbox-page'), 'InboxPage'),

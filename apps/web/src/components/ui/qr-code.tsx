@@ -17,7 +17,7 @@ export function QrCode({ value, size = 192, className = '', badge }: QrCodeProps
   return (
     <div
       className={cn(
-        'relative inline-flex items-center justify-center rounded-lg border border-stroke bg-white p-3 shadow-popover',
+        'relative inline-flex items-center justify-center border border-stroke bg-white p-3',
         className,
       )}
       style={{ width: size + 24, height: size + 24 }}
@@ -37,7 +37,7 @@ export function QrCode({ value, size = 192, className = '', badge }: QrCodeProps
 
       {badge ? (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="rounded-md border border-stroke bg-white p-1.5 shadow-sm">{badge}</div>
+          <div className="rounded-md border border-stroke bg-white p-1.5">{badge}</div>
         </div>
       ) : null}
     </div>
