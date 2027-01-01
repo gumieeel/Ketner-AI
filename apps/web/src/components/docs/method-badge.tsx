@@ -15,7 +15,7 @@ export function MethodBadge({ method }: { method: HttpMethod }) {
   const tone = methodTones[method] ?? 'neutral';
 
   return (
-    <Badge tone={tone} className="px-2 py-0.5 font-mono text-[11px] font-semibold">
+    <Badge tone={tone} className="px-2 py-0.5 font-mono text-[12px] font-semibold">
       {method}
     </Badge>
   );

@@ -151,21 +151,18 @@ function SetupStep({
           onDetails={onDetails}
           onOverview={onOverview}
         />
-        <aside
-          aria-label={t('wizard.panel.label')}
-          className="self-start rounded-2xl border border-stroke bg-surface p-4 sm:p-5"
-        >
+        <aside aria-label={t('wizard.panel.label')} className="panel self-start">
           <Tabs defaultValue="preview">
             <TabList aria-label={t('wizard.panel.label')}>
               <Tab value="preview">{t('wizard.panel.preview')}</Tab>
               <Tab value="stats">{t('wizard.panel.stats')}</Tab>
             </TabList>
             <TabPanel value="preview">
-              <p className="text-[13px] leading-5 text-subtle">{t('builder.bot.preview.lead')}</p>
+              <p className="text-[14px] leading-5 text-subtle">{t('builder.bot.preview.lead')}</p>
               <BotPreviewChat id={solution.id} />
             </TabPanel>
             <TabPanel value="stats">
-              <p className="text-[14px] leading-6 text-muted" data-testid="wizard-stats-empty">
+              <p className="text-[15px] leading-6 text-muted" data-testid="wizard-stats-empty">
                 {t('wizard.panel.statsEmpty')}
               </p>
             </TabPanel>
@@ -234,10 +231,7 @@ function SettingsPanel({
   };
 
   return (
-    <section
-      aria-label={t('wizard.setup.label')}
-      className="rounded-2xl border border-stroke bg-surface p-4 sm:p-5"
-    >
+    <section aria-label={t('wizard.setup.label')} className="panel">
       <PlaceholdersNotice config={config} onOpenKnowledge={() => setTab('knowledge')} />
       <Tabs value={tab} onValueChange={setTab}>
         <TabList aria-label={t('wizard.setup.label')}>
@@ -287,7 +281,7 @@ function SettingsPanel({
                   <label
                     key={tone}
                     className={cn(
-                      'inline-flex min-h-10 cursor-pointer items-center rounded-full border px-4 text-[14px]',
+                      'inline-flex min-h-10 cursor-pointer items-center rounded-md border px-4 text-[14px]',
                       config.tone === tone
                         ? 'border-accent bg-accent-soft text-text'
                         : 'border-stroke text-muted hover:text-text',
@@ -325,7 +319,7 @@ function SettingsPanel({
           </TabPanel>
 
           <TabPanel value="boundaries" className="flex flex-col gap-5">
-            <p className="text-[14px] leading-6 text-muted">{t('wizard.boundaries.lead')}</p>
+            <p className="text-[15px] leading-6 text-muted">{t('wizard.boundaries.lead')}</p>
             <ListEditor
               title={t('wizard.boundaries.avoid')}
               hint={t('wizard.boundaries.avoidHint')}
@@ -486,7 +480,7 @@ function SaveRow({
       >
         {t('builder.config.save')}
       </Button>
-      <p className="text-[13px] text-subtle" aria-live="polite">
+      <p className="text-[14px] text-subtle" aria-live="polite">
         {changed ? t('builder.config.unsaved') : t('builder.config.saved', { version })}
       </p>
     </div>
@@ -537,10 +531,10 @@ function AutomationsList({
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-[13px] leading-5 text-subtle">{t('wizard.automations.lead')}</p>
+      <p className="text-[14px] leading-5 text-subtle">{t('wizard.automations.lead')}</p>
       {live ? (
         <p
-          className="rounded-xl border border-warning/40 bg-warning-soft/40 px-4 py-2 text-[14px] leading-6 text-text"
+          className="rounded-xl border border-warning/40 bg-warning-soft/40 px-4 py-2 text-[15px] leading-6 text-text"
           data-testid="automations-live"
         >
           {t('wizard.automations.live')}
@@ -563,7 +557,7 @@ function AutomationsList({
               <label className="flex items-start gap-3">
                 <input
                   type="checkbox"
-                  className="mt-1 size-4 accent-[var(--accent)]"
+                  className="mt-1 size-4 "
                   checked={item.enabled}
                   disabled={busy || !item.available}
                   onChange={(event) => void save({ [item.id]: { enabled: event.target.checked } })}
@@ -581,15 +575,15 @@ function AutomationsList({
                       <Badge tone="brand">{t('wizard.automation.fromAnalysis')}</Badge>
                     ) : null}
                   </span>
-                  <span className="text-[14px] leading-6 text-muted">
+                  <span className="text-[15px] leading-6 text-muted">
                     {t(`wizard.automation.${item.id}.description` as TranslationKey)}
                   </span>
                   {!item.available ? (
-                    <span className="text-[13px] text-subtle">
+                    <span className="text-[14px] text-subtle">
                       {t(`wizard.automation.${item.id}.unavailable` as TranslationKey)}
                     </span>
                   ) : external ? (
-                    <span className="text-[13px] text-subtle">
+                    <span className="text-[14px] text-subtle">
                       {t('wizard.automation.needsService')}
                     </span>
                   ) : null}
@@ -604,7 +598,7 @@ function AutomationsList({
                     >
                       <input
                         type="checkbox"
-                        className="size-4 accent-[var(--accent)]"
+                        className="size-4 "
                         checked={item.options![channel]}
                         disabled={busy}
                         onChange={(event) =>
@@ -621,12 +615,9 @@ function AutomationsList({
                     </label>
                   ))}
                   {item.options.telegram && !telegramLinked ? (
-                    <p className="text-[13px] leading-5 text-subtle">
+                    <p className="text-[14px] leading-5 text-subtle">
                       {t('builder.bot.notify.telegramNotLinked')}{' '}
-                      <Link
-                        to="/settings"
-                        className="text-accent underline-offset-4 hover:underline"
-                      >
+                      <Link to="/settings" className="text-accent underline underline-offset-4">
                         {t('builder.bot.notify.link')}
                       </Link>
                     </p>
@@ -660,7 +651,7 @@ function PlaceholdersNotice({
   return (
     <div
       role="status"
-      className="mb-4 rounded-xl border border-stroke bg-surface-2 p-4 text-[14px] leading-6 text-text"
+      className="mb-4 rounded-xl border border-stroke bg-surface-2 p-4 text-[15px] leading-6 text-text"
     >
       <p className="font-medium">
         {t('wizard.setup.placeholders.title', { count: String(total) })}

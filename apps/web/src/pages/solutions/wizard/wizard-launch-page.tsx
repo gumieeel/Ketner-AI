@@ -129,7 +129,7 @@ function CheckRow({
       <span
         aria-hidden="true"
         className={cn(
-          'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-[13px] font-medium',
+          'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-[14px] font-medium',
           tone === 'ok' && 'bg-success-soft text-success',
           tone === 'warn' && 'bg-warning-soft text-warning',
           tone === 'block' && 'bg-danger-soft text-danger',
@@ -137,7 +137,7 @@ function CheckRow({
       >
         {tone === 'ok' ? '✓' : '!'}
       </span>
-      <div className="min-w-0 text-[14px] leading-6">
+      <div className="min-w-0 text-[15px] leading-6">
         <p className="font-medium text-text">
           {title}
           <span className="sr-only"> — {t(`wizard.launch.tone.${tone}` as TranslationKey)}</span>
@@ -187,11 +187,8 @@ function LaunchStep({ details, overview, launch, diagram, google }: Loaded) {
       back={{ to: '/solutions', label: t('builder.back') }}
     >
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
-        <section
-          aria-labelledby="launch-checks"
-          className="rounded-2xl border border-stroke bg-surface p-5"
-        >
-          <h2 id="launch-checks" className="text-[18px] font-medium text-text">
+        <section aria-labelledby="launch-checks" className="panel">
+          <h2 id="launch-checks" className="t-section">
             {t('wizard.launch.checks')}
           </h2>
           <ul className="mt-4 flex flex-col gap-4">
@@ -210,7 +207,7 @@ function LaunchStep({ details, overview, launch, diagram, google }: Loaded) {
                   })}{' '}
                   <Link
                     to={`/solutions/${solution.id}`}
-                    className="text-accent underline-offset-4 hover:underline"
+                    className="text-accent underline underline-offset-4"
                   >
                     {t('wizard.launch.tests.open')}
                   </Link>
@@ -233,7 +230,7 @@ function LaunchStep({ details, overview, launch, diagram, google }: Loaded) {
                     {t('wizard.launch.sheet.missingNote')}{' '}
                     <Link
                       to={wizardConnectionsPath(solution.id)}
-                      className="text-accent underline-offset-4 hover:underline"
+                      className="text-accent underline underline-offset-4"
                     >
                       {t('wizard.step.connections')}
                     </Link>
@@ -294,7 +291,7 @@ function LaunchStep({ details, overview, launch, diagram, google }: Loaded) {
 
         <aside
           aria-label={t('wizard.launch.action')}
-          className="flex flex-col gap-3 self-start rounded-2xl border border-stroke bg-surface p-5"
+          className="panel flex flex-col gap-3 self-start"
         >
           {launch.alreadyRunning ? (
             <>
@@ -315,15 +312,15 @@ function LaunchStep({ details, overview, launch, diagram, google }: Loaded) {
                   ? t('wizard.launch.newVersion', { version: String(solution.currentVersion) })
                   : t('wizard.launch.button')}
               </Button>
-              <p className="text-[13px] leading-5 text-subtle">
+              <p className="text-[14px] leading-5 text-subtle">
                 {launch.canLaunch ? t('wizard.launch.note') : t('wizard.launch.blockedNote')}
               </p>
               {launch.blocked?.code === 'solution_limit' ? (
                 <div className="flex flex-wrap gap-3 text-[14px]">
-                  <Link to="/pricing" className="text-accent underline-offset-4 hover:underline">
+                  <Link to="/pricing" className="text-accent underline underline-offset-4">
                     {t('wizard.launch.tier.pricing')}
                   </Link>
-                  <Link to="/solutions" className="text-accent underline-offset-4 hover:underline">
+                  <Link to="/solutions" className="text-accent underline underline-offset-4">
                     {t('wizard.launch.tier.mySolutions')}
                   </Link>
                 </div>
@@ -336,7 +333,7 @@ function LaunchStep({ details, overview, launch, diagram, google }: Loaded) {
 
       {diagram ? (
         <section aria-labelledby="launch-diagram" className="mt-8">
-          <h2 id="launch-diagram" className="text-[18px] font-medium text-text">
+          <h2 id="launch-diagram" className="t-section">
             {t('wizard.launch.diagram')}
           </h2>
           <ProcessDiagram diagram={diagram} />
@@ -365,14 +362,14 @@ function NeedTier({ active }: { active: number }) {
   return (
     <div className="flex flex-col gap-3" data-testid="need-tier">
       <p className="text-[15px] font-medium text-text">{t('wizard.launch.needTier.title')}</p>
-      <p className="text-[14px] leading-6 text-muted">{t('wizard.launch.needTier.lead')}</p>
+      <p className="text-[15px] leading-6 text-muted">{t('wizard.launch.needTier.lead')}</p>
       <ul className="flex flex-col gap-2">
         {TIERS.map((tier) => (
           <li
             key={tier.id}
             data-tier={tier.id}
             className={cn(
-              'rounded-xl border px-4 py-3 text-[14px] leading-6',
+              'rounded-xl border px-4 py-3 text-[15px] leading-6',
               tier.id === fits ? 'border-accent bg-accent-soft/40' : 'border-stroke',
             )}
           >
@@ -390,7 +387,7 @@ function NeedTier({ active }: { active: number }) {
               })}
             </p>
             {tier.id === fits ? (
-              <p className="text-[13px] text-accent">{t('wizard.launch.needTier.fits')}</p>
+              <p className="text-[14px] text-accent">{t('wizard.launch.needTier.fits')}</p>
             ) : null}
           </li>
         ))}
@@ -398,7 +395,7 @@ function NeedTier({ active }: { active: number }) {
       <Link to="/pricing" className={buttonClasses({ variant: 'primary', size: 'md' })}>
         {t('wizard.launch.tier.pricing')}
       </Link>
-      <p className="text-[13px] leading-5 text-subtle">{t('wizard.launch.needTier.draft')}</p>
+      <p className="text-[14px] leading-5 text-subtle">{t('wizard.launch.needTier.draft')}</p>
     </div>
   );
 }

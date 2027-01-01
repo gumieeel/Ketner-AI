@@ -204,8 +204,8 @@ export function CreatePanel({
   const counts = operation === 'quiz' ? QUIZ_COUNTS : SELF_CHECK_COUNTS;
 
   return (
-    <section aria-labelledby="create-title" className="mt-10 border-t border-stroke pt-8">
-      <h2 id="create-title" className="text-[20px] font-medium tracking-[-0.01em] text-text">
+    <section aria-labelledby="create-title" className="panel mt-12">
+      <h2 id="create-title" className="t-section">
         {t('study.create.title')}
       </h2>
 
@@ -243,7 +243,7 @@ export function CreatePanel({
                     />
                     {t(item.label)}
                   </span>
-                  <span className="text-[13px] leading-5 text-muted">{t(item.hint)}</span>
+                  <span className="text-[14px] leading-5 text-muted">{t(item.hint)}</span>
                 </label>
               ))}
             </div>
@@ -261,7 +261,7 @@ export function CreatePanel({
                 maxLength={MATERIAL_LIMITS.subjectChars}
                 onChange={(event) => setSubject(event.target.value)}
                 placeholder={t('study.create.subjectPlaceholder')}
-                className="rounded-lg border border-stroke bg-transparent px-3 py-2 text-[15px] font-normal text-text"
+                className="rounded-md border border-stroke-strong bg-transparent px-3 py-2 text-[15px] font-normal text-text"
               />
             </label>
             {operation === 'self_check' ? (
@@ -277,7 +277,7 @@ export function CreatePanel({
                   required
                   onChange={(event) => setTopic(event.target.value)}
                   placeholder={t('study.create.topicPlaceholder')}
-                  className="rounded-lg border border-stroke bg-transparent px-3 py-2 text-[15px] font-normal text-text"
+                  className="rounded-md border border-stroke-strong bg-transparent px-3 py-2 text-[15px] font-normal text-text"
                 />
               </label>
             ) : (
@@ -292,7 +292,7 @@ export function CreatePanel({
                   maxLength={MATERIAL_LIMITS.focusChars}
                   onChange={(event) => setFocus(event.target.value)}
                   placeholder={t(FOCUS_PLACEHOLDER[operation])}
-                  className="rounded-lg border border-stroke bg-transparent px-3 py-2 text-[15px] font-normal text-text"
+                  className="rounded-md border border-stroke-strong bg-transparent px-3 py-2 text-[15px] font-normal text-text"
                 />
               </label>
             )}
@@ -309,7 +309,7 @@ export function CreatePanel({
                   id={countId}
                   value={count}
                   onChange={(event) => setCount(Number(event.target.value))}
-                  className="rounded-lg border border-stroke bg-transparent px-3 py-2 text-[15px] font-normal text-text"
+                  className="rounded-md border border-stroke-strong bg-transparent px-3 py-2 text-[15px] font-normal text-text"
                 >
                   {counts.map((value) => (
                     <option key={value} value={value}>
@@ -349,11 +349,11 @@ export function CreatePanel({
             <legend className="mb-2 text-[14px] font-medium text-text">
               {t('study.create.materials')}
             </legend>
-            <ul className="flex flex-col gap-2">
+            <ul className="ruled flex flex-col border-y border-rule">
               {materials.map((material) => {
                 const choice = selection[material.id];
                 return (
-                  <li key={material.id} className="rounded-xl border border-stroke p-3">
+                  <li key={material.id} className="p-3">
                     <label className="flex cursor-pointer items-center gap-2 text-[14px] text-text">
                       <input
                         type="checkbox"
@@ -361,7 +361,7 @@ export function CreatePanel({
                         onChange={(event) => toggleMaterial(material.id, event.target.checked)}
                       />
                       <span className="min-w-0 truncate">{material.name}</span>
-                      <span className="shrink-0 text-[12px] text-subtle">
+                      <span className="shrink-0 text-[13px] text-subtle">
                         {t('study.create.parts', {
                           chosen: number(choice?.sections?.length ?? material.sections.length),
                           total: number(material.sections.length),
@@ -370,14 +370,14 @@ export function CreatePanel({
                     </label>
                     {choice && material.sections.length > 1 ? (
                       <details className="mt-2 pl-6">
-                        <summary className="cursor-pointer text-[13px] text-muted">
+                        <summary className="cursor-pointer text-[14px] text-muted">
                           {t('study.create.chooseParts')}
                         </summary>
                         <div className="mt-2 grid max-h-56 gap-1 overflow-y-auto sm:grid-cols-2">
                           {material.sections.map((section) => (
                             <label
                               key={section.id}
-                              className="flex items-center gap-2 text-[13px] text-text"
+                              className="flex items-center gap-2 text-[14px] text-text"
                             >
                               <input
                                 type="checkbox"
@@ -397,7 +397,7 @@ export function CreatePanel({
                 );
               })}
             </ul>
-            <p className={`mt-2 text-[13px] ${tooMuch ? 'text-danger' : 'text-subtle'}`}>
+            <p className={`mt-2 text-[14px] ${tooMuch ? 'text-danger' : 'text-subtle'}`}>
               {t('study.create.chars', {
                 chars: number(selectedChars),
                 max: number(MATERIAL_LIMITS.runChars),
@@ -439,10 +439,10 @@ export function CreatePanel({
       {confirming && quote ? (
         <Modal labelledBy="confirm-run-title" size="sm" onClose={() => setConfirming(false)}>
           <div className="flex flex-col gap-4 p-6">
-            <h2 id="confirm-run-title" className="text-[18px] font-medium text-text">
+            <h2 id="confirm-run-title" className="t-section">
               {t('study.create.confirmTitle')}
             </h2>
-            <p className="text-[14px] leading-6 text-muted">
+            <p className="text-[15px] leading-6 text-muted">
               {t('study.create.price', {
                 typical: quote.typicalCredits,
                 max: quote.maxCredits,

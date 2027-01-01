@@ -17,15 +17,15 @@ export function SourceChips({
   const found = refs.map((ref) => byRef.get(ref)).filter(Boolean) as RunSource[];
   if (found.length === 0) return null;
   return (
-    <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] text-subtle">
+    <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[13px] text-subtle">
       <span>{t('study.result.source')}</span>
       {found.map((source) => (
         <span
           key={source.ref}
           className="rounded-md border border-stroke px-1.5 py-0.5 text-muted"
-          title={`${source.materialName} · ${source.label}`}
+          title={`${source.materialName}, ${source.label}`}
         >
-          {source.materialName} · {source.label}
+          {source.materialName}, {source.label}
         </span>
       ))}
     </p>
@@ -53,16 +53,14 @@ export function NotesView({ notes, sources }: { notes: NotesResult; sources: Run
       </div>
       {notes.sections.map((section, index) => (
         <section key={`${index}-${section.heading}`} className="mt-8 border-t border-stroke pt-6">
-          <h2 className="text-[19px] font-medium tracking-[-0.01em] text-text">
-            {section.heading}
-          </h2>
+          <h2 className="t-section">{section.heading}</h2>
           <ul className="mt-3 flex list-disc flex-col gap-2 pl-5 text-[15px] leading-7 text-text">
             {section.points.map((point, i) => (
               <li key={i}>{point}</li>
             ))}
           </ul>
           {section.keyTerms.length > 0 ? (
-            <dl className="mt-4 grid gap-x-4 gap-y-2 rounded-xl bg-surface-2 p-4 text-[14px] leading-6 sm:grid-cols-[minmax(8rem,auto)_1fr]">
+            <dl className="mt-4 grid gap-x-4 gap-y-2 rounded-xl bg-surface-2 p-4 text-[15px] leading-6 sm:grid-cols-[minmax(8rem,auto)_1fr]">
               {section.keyTerms.map((term, i) => (
                 <div key={i} className="contents">
                   <dt className="font-medium text-text">{term.term}</dt>
@@ -85,7 +83,7 @@ export function TableView({ table, sources }: { table: TableResult; sources: Run
     refs
       .map((ref) => byRef.get(ref))
       .filter(Boolean)
-      .map((source) => `${source!.materialName} · ${source!.label}`)
+      .map((source) => `${source!.materialName}, ${source!.label}`)
       .join('; ');
   const exportCsv = () =>
     downloadCsv(
@@ -108,7 +106,7 @@ export function TableView({ table, sources }: { table: TableResult; sources: Run
         </Button>
       </div>
       <div className="mt-4 overflow-x-auto rounded-xl border border-stroke">
-        <table className="w-full border-collapse text-left text-[14px] leading-6">
+        <table className="w-full border-collapse text-left text-[15px] leading-6">
           <caption className="sr-only">{table.title}</caption>
           <thead className="bg-surface-2">
             <tr>
@@ -130,7 +128,7 @@ export function TableView({ table, sources }: { table: TableResult; sources: Run
                     {cell}
                   </td>
                 ))}
-                <td className="px-3 py-2 text-[12px] text-subtle">{sourceText(row.sources)}</td>
+                <td className="px-3 py-2 text-[13px] text-subtle">{sourceText(row.sources)}</td>
               </tr>
             ))}
           </tbody>

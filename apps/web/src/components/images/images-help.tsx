@@ -36,7 +36,7 @@ const MODEL_TEXT: Record<string, { about: TranslationKey; best: TranslationKey }
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-2.5">
-      <h3 className="text-[13px] font-semibold tracking-wide text-muted uppercase">{title}</h3>
+      <h3 className="text-[14px] font-semibold tracking-wide text-muted uppercase">{title}</h3>
       {children}
     </section>
   );
@@ -84,8 +84,8 @@ export function ImagesHelp({
                   </div>
                   {text ? (
                     <>
-                      <p className="text-[13px] leading-5 text-text">{t(text.about)}</p>
-                      <p className="text-[13px] leading-5 text-muted">
+                      <p className="text-[14px] leading-5 text-text">{t(text.about)}</p>
+                      <p className="text-[14px] leading-5 text-muted">
                         <span className="font-medium text-text">{t('images.help.bestFor')}</span>{' '}
                         {t(text.best)}
                       </p>
@@ -101,7 +101,7 @@ export function ImagesHelp({
         </Section>
 
         <Section title={t('images.help.tipsTitle')}>
-          <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[14px] leading-6 text-text marker:text-subtle">
+          <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[15px] leading-6 text-text marker:text-subtle">
             <li>{t('images.help.tip1')}</li>
             <li>{t('images.help.tip2')}</li>
             <li>{t('images.help.tip3')}</li>
@@ -110,7 +110,7 @@ export function ImagesHelp({
         </Section>
 
         <Section title={t('images.help.rulesTitle')}>
-          <p className="text-[14px] leading-6 text-text">{t('images.rules')}</p>
+          <p className="text-[15px] leading-6 text-text">{t('images.rules')}</p>
         </Section>
       </div>
     </Modal>

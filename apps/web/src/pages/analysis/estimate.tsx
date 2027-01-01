@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ChevronDownIcon, ClockIcon, FileTextIcon, InfoIcon } from '@/components/icons';
+import { ChevronDownIcon, ClockIcon, FileTextIcon } from '@/components/icons';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { buttonClasses } from '@/components/ui/button-classes';
@@ -45,12 +45,9 @@ export function EstimateSummary({ estimate }: { estimate: EstimateView }) {
 function SelfServiceSummary({ delivery }: { delivery: Delivery }) {
   const { t } = useTranslation();
   return (
-    <div
-      data-testid="estimate-self-service"
-      className="mt-3 rounded-xl border border-stroke bg-surface-2/60 px-4 py-3"
-    >
+    <div data-testid="estimate-self-service" className="mt-4 rounded-md bg-bar px-4 py-3">
       <p className="text-[15px] font-medium text-text">{t('estimate.self.title')}</p>
-      <p className="mt-0.5 text-[14px] leading-6 text-muted">{t('estimate.self.body')}</p>
+      <p className="mt-0.5 text-[15px] leading-6 text-muted">{t('estimate.self.body')}</p>
       <PriceListNote delivery={delivery} />
       <TierLine delivery={delivery} />
     </div>
@@ -60,12 +57,9 @@ function SelfServiceSummary({ delivery }: { delivery: Delivery }) {
 function PlannedSummary({ delivery }: { delivery: Delivery }) {
   const { t } = useTranslation();
   return (
-    <div
-      data-testid="estimate-planned"
-      className="mt-3 rounded-xl border border-stroke bg-surface-2/60 px-4 py-3"
-    >
+    <div data-testid="estimate-planned" className="mt-4 rounded-md bg-bar px-4 py-3">
       <p className="text-[15px] font-medium text-text">{t('estimate.planned.title')}</p>
-      <p className="mt-0.5 text-[14px] leading-6 text-muted">
+      <p className="mt-0.5 text-[15px] leading-6 text-muted">
         {t('estimate.planned.body', { names: delivery.plannedWork.join(', ') })}
       </p>
     </div>
@@ -82,7 +76,7 @@ function PriceListNote({ delivery }: { delivery: Delivery }) {
     positions: list.maxPositions,
   };
   return (
-    <p className="mt-1.5 text-[14px] leading-6 text-text">
+    <p className="mt-1.5 text-[15px] leading-6 text-text">
       {list.status === 'fits'
         ? t('estimate.priceList.fits', params)
         : list.status === 'too_large'
@@ -97,7 +91,7 @@ function TierLine({ delivery }: { delivery: Delivery }) {
   const { t, language } = useTranslation();
   const tier = delivery.tier;
   return (
-    <p className="mt-1.5 text-[13px] leading-5 text-muted">
+    <p className="mt-1.5 text-[14px] leading-5 text-muted">
       {tier
         ? t('estimate.tier', {
             name: tier.name,
@@ -113,8 +107,8 @@ function TierLine({ delivery }: { delivery: Delivery }) {
 function TeamSummary({ estimate }: { estimate: EstimateView }) {
   const { t, language } = useTranslation();
   return (
-    <div className="mt-3 rounded-xl border border-stroke bg-surface-2/60 px-4 py-3">
-      <p className="text-[13px] text-subtle">{t('estimate.preliminary')}</p>
+    <div className="mt-4 rounded-md bg-bar px-4 py-3">
+      <p className="text-[14px] text-subtle">{t('estimate.preliminary')}</p>
       {estimate.priceKzt ? (
         <p className="mt-0.5 text-[20px] font-medium tracking-[-0.01em] text-text tabular-nums">
           {formatKztRange(estimate.priceKzt, language)}
@@ -124,7 +118,7 @@ function TeamSummary({ estimate }: { estimate: EstimateView }) {
           {estimate.pricingDisabled ? t('estimate.disabled') : t('estimate.reviewRequired')}
         </p>
       )}
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-muted">
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[14px] text-muted">
         {estimate.workingDays ? (
           <span className="inline-flex items-center gap-1.5">
             <ClockIcon aria-hidden="true" className="size-4" />
@@ -139,7 +133,7 @@ function TeamSummary({ estimate }: { estimate: EstimateView }) {
         ) : null}
       </div>
       {estimate.delivery.paidTierRequired ? (
-        <p className="mt-1.5 text-[14px] leading-6 text-text">{t('estimate.team.paidTier')}</p>
+        <p className="mt-1.5 text-[15px] leading-6 text-text">{t('estimate.team.paidTier')}</p>
       ) : null}
       <PriceListNote delivery={estimate.delivery} />
       <TierLine delivery={estimate.delivery} />
@@ -167,7 +161,7 @@ export function EstimateDetails({ estimate }: { estimate: EstimateView }) {
           className={cn('size-4 transition-transform', open && 'rotate-180')}
         />
       </button>
-      <div id={id} hidden={!open} className="mt-3 flex flex-col gap-4 text-[14px] leading-6">
+      <div id={id} hidden={!open} className="mt-3 flex flex-col gap-4 text-[15px] leading-6">
         {estimate.work.length > 0 ? (
           <Section title={t('estimate.included')}>
             <ul className="flex flex-col gap-2">
@@ -178,10 +172,10 @@ export function EstimateDetails({ estimate }: { estimate: EstimateView }) {
                     {item.quantity > 1 ? ` × ${item.quantity}` : ''}
                   </span>
                   <span className="text-subtle">
-                    {' · '}
+                    {', '}
                     {t(`estimate.complexity.${item.complexity}` as TranslationKey)}
-                    {item.shared ? ` · ${t('estimate.shared')}` : ''}
-                    {item.requiresManualReview ? ` · ${t('estimate.needsCheck')}` : ''}
+                    {item.shared ? `, ${t('estimate.shared')}` : ''}
+                    {item.requiresManualReview ? `, ${t('estimate.needsCheck')}` : ''}
                   </span>
                   {item.includes.length > 0 ? (
                     <span className="block text-muted">{item.includes.join('; ')}</span>
@@ -286,12 +280,7 @@ function MonthlyCosts({ estimate }: { estimate: EstimateView }) {
 
 export function Disclaimer() {
   const { t } = useTranslation();
-  return (
-    <p className="flex items-start gap-2 rounded-xl bg-surface-2 px-3 py-2.5 text-[13px] leading-5 text-muted">
-      <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-      {t('estimate.disclaimer')}
-    </p>
-  );
+  return <p className="text-[14px] leading-5 text-muted">{t('estimate.disclaimer')}</p>;
 }
 
 /** «Если внедрять вместе»: общая смета нескольких возможностей. */
@@ -304,23 +293,20 @@ export function CombinedEstimate({
 }) {
   const { t, language } = useTranslation();
   return (
-    <section
-      aria-labelledby="combined-title"
-      className="rounded-2xl border border-stroke bg-surface px-5 py-5"
-    >
+    <section aria-labelledby="combined-title" className="panel">
       <h3 id="combined-title" className="text-[17px] font-medium text-text">
         {t('estimate.combinedTitle')}
       </h3>
-      <p className="mt-1 text-[14px] leading-6 text-muted">
-        {Object.values(estimate.opportunityTitles).join(' · ')}
+      <p className="mt-1 text-[15px] leading-6 text-muted">
+        {Object.values(estimate.opportunityTitles).join(', ')}
       </p>
       <EstimateSummary estimate={estimate} />
       {estimate.sharedSavingsKzt ? (
-        <p className="mt-2 text-[14px] leading-6 text-text">
+        <p className="mt-2 text-[15px] leading-6 text-text">
           {t('estimate.savings', { amount: formatKzt(estimate.sharedSavingsKzt, language) })}
         </p>
       ) : null}
-      <p className="mt-1 text-[13px] text-subtle">{t('estimate.notBundled')}</p>
+      <p className="mt-1 text-[14px] text-subtle">{t('estimate.notBundled')}</p>
       <div className="mt-3">
         <RequestQuoteButton analysisId={analysisId} estimate={estimate} />
       </div>
@@ -420,7 +406,7 @@ function RequestQuoteModal({
       <ModalHeader
         titleId={titleId}
         title={t('estimate.requestQuote')}
-        description={Object.values(estimate.opportunityTitles).join(' · ')}
+        description={Object.values(estimate.opportunityTitles).join(', ')}
         onClose={onClose}
       />
       <div className="overflow-y-auto px-5 py-5">
@@ -437,7 +423,7 @@ function RequestQuoteModal({
         ) : created ? (
           <div className="flex flex-col gap-3" role="status">
             <p className="text-[15px] font-medium text-text">{t('estimate.requestCreated')}</p>
-            <p className="text-[14px] leading-6 text-muted">
+            <p className="text-[15px] leading-6 text-muted">
               {t('estimate.requestStatus', {
                 status: t(`requests.status.${created.status}` as TranslationKey),
               })}
@@ -458,7 +444,7 @@ function RequestQuoteModal({
           </div>
         ) : (
           <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-            <p className="text-[14px] leading-6 text-muted">{t('estimate.requestIntro')}</p>
+            <p className="text-[15px] leading-6 text-muted">{t('estimate.requestIntro')}</p>
             <Field
               label={t('estimate.contactName')}
               id={nameId}
@@ -492,7 +478,7 @@ function RequestQuoteModal({
               )}
             </Field>
             <div className="flex flex-col gap-1.5">
-              <label htmlFor={messageId} className="text-[13px] font-medium text-text">
+              <label htmlFor={messageId} className="text-[14px] font-medium text-text">
                 {t('estimate.message')}
               </label>
               <textarea
@@ -501,7 +487,7 @@ function RequestQuoteModal({
                 maxLength={2000}
                 rows={4}
                 onChange={(event) => setMessage(event.target.value)}
-                className="w-full rounded-xl border border-stroke bg-surface px-4 py-3 text-[15px] text-text placeholder:text-subtle focus:border-accent focus:ring-2 focus:ring-accent-soft focus:outline-none"
+                className="w-full border-t border-rule pt-3 pb-1 text-[15px] text-text placeholder:text-subtle focus:border-accent focus:ring-2 focus:ring-accent-soft focus:outline-none"
                 placeholder={t('estimate.messagePlaceholder')}
               />
             </div>
@@ -520,7 +506,7 @@ function RequestQuoteModal({
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div>
-      <p className="mb-1 text-[13px] font-medium text-subtle">{title}</p>
+      <p className="mb-1 text-[14px] font-medium text-subtle">{title}</p>
       {children}
     </div>
   );

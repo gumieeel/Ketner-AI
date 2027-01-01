@@ -28,7 +28,7 @@ export function AnalysisScenarios({ analysisId }: { analysisId: string }) {
   const title = t('scenarios.analysis.title');
   return (
     <section aria-label={title} className={cardClass}>
-      <h2 className="text-[18px] font-medium text-text">{title}</h2>
+      <h2 className="t-section">{title}</h2>
       <ul className="mt-3 flex list-disc flex-col gap-1 pl-5 text-[15px] leading-6 break-words text-text">
         {items.map((item) => (
           <li key={item.id}>{item.described.name}</li>

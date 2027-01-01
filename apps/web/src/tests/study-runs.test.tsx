@@ -242,7 +242,7 @@ describe('Учебный помощник: конспект и таблица �
     const form = await fillForm();
     const start = within(form).getByRole('button', { name: 'Создать: Конспект' });
     expect(
-      await within(form).findByText('MiMo-V2.6 Pro · входит в бесплатный лимит.'),
+      await within(form).findByText('MiMo-V2.6 Pro, входит в бесплатный лимит.'),
     ).toBeVisible();
     await waitFor(() => expect(start).toBeEnabled());
     fireEvent.click(start);
@@ -261,7 +261,7 @@ describe('Учебный помощник: конспект и таблица �
     expect(screen.getByRole('heading', { level: 2, name: 'Ядро' })).toBeVisible();
     expect(screen.getByText('Ядро хранит ДНК')).toBeVisible();
     expect(screen.getByText('ДНК')).toBeVisible();
-    expect(screen.getByText('Биология.pdf · Стр. 2')).toBeVisible();
+    expect(screen.getByText('Биология.pdf, Стр. 2')).toBeVisible();
     expect(screen.getByText(/входит в бесплатный лимит/)).toBeVisible();
     expect(screen.queryByText(/кр\./)).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'Сообщение помощнику' })).toBeNull();
@@ -297,7 +297,7 @@ describe('Учебный помощник: конспект и таблица �
     const form = await fillForm();
     fireEvent.click(await enabledStart(form));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('MiMo-V2.6 Pro · входит в бесплатный лимит.')).toBeVisible();
+    expect(within(dialog).getByText('MiMo-V2.6 Pro, входит в бесплатный лимит.')).toBeVisible();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Запустить' }));
     await screen.findByRole('heading', { level: 1, name: 'Строение клетки' }, { timeout: 5000 });
     const posts = api.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/runs'));
@@ -354,7 +354,7 @@ describe('Учебный помощник: конспект и таблица �
         .map((cell) => cell.textContent),
     ).toEqual(['Органоид', 'Функция', 'Источник']);
     expect(within(table).getAllByRole('row')).toHaveLength(3);
-    expect(within(table).getByText('Биология.pdf · Стр. 2')).toBeVisible();
+    expect(within(table).getByText('Биология.pdf, Стр. 2')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Скачать CSV' })).toBeVisible();
   });
 
@@ -380,7 +380,7 @@ describe('Учебный помощник: конспект и таблица �
     expect(screen.getByText(/входит в бесплатный лимит/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Запустить ещё раз' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('MiMo-V2.6 Pro · входит в бесплатный лимит.')).toBeVisible();
+    expect(within(dialog).getByText('MiMo-V2.6 Pro, входит в бесплатный лимит.')).toBeVisible();
     expect(api.calls.some((call) => call.path.endsWith('/runs/quote'))).toBe(true);
     expect(api.calls.some((call) => call.method === 'POST' && call.path.endsWith('/runs'))).toBe(
       false,

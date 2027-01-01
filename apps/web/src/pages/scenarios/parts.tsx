@@ -87,7 +87,7 @@ export function DraftView({
         <p className="text-[15px] text-text">{t('scenarios.new.notBuilt')}</p>
       )}
       {cannot.length > 0 ? (
-        <div className="text-[14px] leading-6 text-muted">
+        <div className="text-[15px] leading-6 text-muted">
           <p className="font-medium text-text">{t('scenarios.new.cannot')}</p>
           <ul className="list-disc pl-5">
             {cannot.map(({ asked, instead }) => (
@@ -137,7 +137,8 @@ const ACTION_TONE: Record<ActionStatus, BadgeTone> = {
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 /** Что сделано, строками «название: значение». */
-function actionLines(
+// eslint-disable-next-line react-refresh/only-export-components
+export function actionLines(
   { action, details }: ScenarioAction,
   t: (key: TranslationKey) => string,
 ): string[] {
@@ -173,7 +174,8 @@ function actionLines(
   }
 }
 
-const ACTION_NAME: Record<string, TranslationKey> = {
+// eslint-disable-next-line react-refresh/only-export-components
+export const ACTION_NAME: Record<string, TranslationKey> = {
   'sheet.append_row': 'scenarios.action.sheet',
   'owner.notify': 'scenarios.action.notice',
   'record.create_external': 'scenarios.action.deal',
@@ -244,17 +246,17 @@ export function ActionCard({
           {t(`scenarios.action.status.${action.status}`)}
         </Badge>
         {action.trial ? <Badge>{t('scenarios.action.trial')}</Badge> : null}
-        <span className="ml-auto text-[13px] text-muted">
+        <span className="ml-auto text-[14px] text-muted">
           {formatDateTime(action.createdAt, language)}
         </span>
       </div>
-      {scenarioName ? <p className="text-[13px] break-words text-muted">{scenarioName}</p> : null}
+      {scenarioName ? <p className="text-[14px] break-words text-muted">{scenarioName}</p> : null}
       {actionLines(action, t).map((line, at) => (
-        <p key={at} className="text-[14px] leading-6 break-words whitespace-pre-wrap text-text">
+        <p key={at} className="text-[15px] leading-6 break-words whitespace-pre-wrap text-text">
           {line}
         </p>
       ))}
-      {why ? <p className="text-[14px] leading-6 text-muted">{t(why, { crm })}</p> : null}
+      {why ? <p className="text-[15px] leading-6 text-muted">{t(why, { crm })}</p> : null}
       {action.status === 'waiting_owner' && action.decisionUntil ? (
         <p className="text-[14px] text-muted">
           {t('scenarios.action.until', { date: formatDateTime(action.decisionUntil, language) })}

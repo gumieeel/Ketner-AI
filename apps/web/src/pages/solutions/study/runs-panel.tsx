@@ -38,8 +38,8 @@ export function RunsPanel({ solutionId }: { solutionId: string }) {
   }, [solutionId, active]);
 
   return (
-    <section aria-labelledby="runs-title" className="mt-10 border-t border-stroke pt-8">
-      <h2 id="runs-title" className="text-[20px] font-medium tracking-[-0.01em] text-text">
+    <section aria-labelledby="runs-title" className="panel mt-12">
+      <h2 id="runs-title" className="t-section">
         {t('study.runs.title')}
       </h2>
       {error ? (
@@ -51,22 +51,25 @@ export function RunsPanel({ solutionId }: { solutionId: string }) {
         <p className="mt-3 text-[14px] text-muted">{t('study.runs.empty')}</p>
       ) : null}
       {runs && runs.length > 0 ? (
-        <ul aria-label={t('study.runs.title')} className="mt-4 flex flex-col gap-2">
+        <ul
+          aria-label={t('study.runs.title')}
+          className="mt-4 ruled flex flex-col border-y border-rule"
+        >
           {runs.map((run) => (
             <li key={run.id}>
               <Link
                 to={`/solutions/${solutionId}/runs/${run.id}`}
-                className="flex flex-col gap-1 rounded-xl border border-stroke p-4 hover:bg-surface-2 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-1 p-4 sm:flex-row sm:items-center sm:justify-between"
               >
                 <span className="min-w-0">
                   <span className="block truncate text-[15px] font-medium text-text">
                     {run.title ?? run.subject}
                   </span>
-                  <span className="block text-[13px] text-subtle">
+                  <span className="block text-[14px] text-subtle">
                     {t(OPERATION_LABEL[run.operation])}
-                    {' · '}
+                    {', '}
                     {run.subject}
-                    {' · '}
+                    {', '}
                     {formatDateTime(run.createdAt, language)}
                   </span>
                 </span>

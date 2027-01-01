@@ -71,7 +71,7 @@ export function DemandPanel({
     <Card className="flex flex-col gap-4 rounded-2xl p-4 sm:p-5">
       <section aria-labelledby="admin-demand-title" className="flex flex-col gap-4">
         <div>
-          <h2 id="admin-demand-title" className="text-base font-semibold tracking-tight text-text">
+          <h2 id="admin-demand-title" className="t-section">
             {t('admin.demand.title')}
           </h2>
           <p className="mt-1 text-sm text-muted">{t('admin.demand.hint')}</p>

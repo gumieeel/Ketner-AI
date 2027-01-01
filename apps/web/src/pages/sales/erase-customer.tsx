@@ -41,8 +41,8 @@ export function EraseCustomer({
       aria-label={t('sales.erase')}
       className="flex flex-col gap-3 rounded-xl border border-stroke p-4"
     >
-      <p className="text-[14px] leading-6 text-text">{t(`sales.erase.${about}`)}</p>
-      <p className="text-[13px] leading-5 text-muted">{t('sales.erase.rest')}</p>
+      <p className="text-[15px] leading-6 text-text">{t(`sales.erase.${about}`)}</p>
+      <p className="text-[14px] leading-5 text-muted">{t('sales.erase.rest')}</p>
       {error ? <ErrorNotice error={error} redirect="/sales" /> : null}
       <div className="flex flex-wrap gap-3">
         <Button type="button" size="sm" variant="danger" loading={busy} onClick={run}>

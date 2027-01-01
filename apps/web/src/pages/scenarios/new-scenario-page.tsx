@@ -210,7 +210,7 @@ function NewScenario() {
               >
                 {t('scenarios.new.save')}
               </Button>
-              <p className="mt-2 text-[13px] leading-5 text-muted">
+              <p className="mt-2 text-[14px] leading-5 text-muted">
                 {t('scenarios.new.savedHint')}
               </p>
             </>
@@ -253,7 +253,7 @@ function ReadyList({
   const { t } = useTranslation();
   return (
     <section aria-label={title}>
-      <h2 className="mt-10 text-[18px] font-medium text-text">{title}</h2>
+      <h2 className="t-section mt-10">{title}</h2>
       <ul className="mt-4 flex flex-col gap-3">
         {items.map((item) => (
           <li key={item.id} className={cardClass}>

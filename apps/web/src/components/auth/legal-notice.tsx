@@ -6,7 +6,7 @@ export function LegalNotice() {
   const { t } = useTranslation();
   const link = 'underline underline-offset-4 hover:text-text';
   return (
-    <p className="text-balance text-center text-xs leading-5 text-muted">
+    <p className="text-[14px] leading-5 text-muted">
       {t('auth.legalPrefix')}{' '}
       <Link to="/terms" className={link}>
         {t('auth.legalTerms')}

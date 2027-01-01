@@ -43,10 +43,10 @@ export function TemplateGallery() {
   if (templates.length === 0) return null;
   return (
     <section aria-labelledby="gallery-title" className="mt-10">
-      <h2 id="gallery-title" className="text-[20px] font-medium tracking-[-0.01em] text-text">
+      <h2 id="gallery-title" className="t-section">
         {t('gallery.title')}
       </h2>
-      <p className="mt-2 text-[14px] leading-6 text-muted">{t('gallery.lead')}</p>
+      <p className="mt-2 text-[15px] leading-6 text-muted">{t('gallery.lead')}</p>
       <ul className="mt-4 grid gap-3 sm:grid-cols-2">
         {templates.map((template) => (
           <li key={template.id}>
@@ -75,7 +75,7 @@ function GalleryCard({ template }: { template: TemplateCard }) {
         <h3 id={titleId} className="text-[16px] font-medium text-text">
           {template.label}
         </h3>
-        <p className="mt-1 text-[14px] leading-6 text-muted first-letter:uppercase">
+        <p className="mt-1 text-[15px] leading-6 text-muted first-letter:uppercase">
           {template.description}
         </p>
       </div>
@@ -83,7 +83,7 @@ function GalleryCard({ template }: { template: TemplateCard }) {
         <>
           <ul
             aria-label={t('gallery.features')}
-            className="flex flex-col gap-1 text-[14px] leading-6 text-text"
+            className="flex flex-col gap-1 text-[15px] leading-6 text-text"
           >
             {details.features.map((feature) => (
               <li key={feature} className="flex gap-2">
@@ -95,13 +95,13 @@ function GalleryCard({ template }: { template: TemplateCard }) {
             ))}
           </ul>
           {details.formats ? (
-            <p className="text-[13px] leading-5 text-subtle">
+            <p className="text-[14px] leading-5 text-subtle">
               {t('gallery.formats', { formats: details.formats })}
             </p>
           ) : null}
         </>
       ) : null}
-      <p className="text-[13px] leading-5 text-subtle">{t('gallery.price')}</p>
+      <p className="text-[14px] leading-5 text-subtle">{t('gallery.price')}</p>
       {error ? <ErrorNotice error={error} redirect="/solutions" /> : null}
       <div className="mt-auto pt-1">
         <Button

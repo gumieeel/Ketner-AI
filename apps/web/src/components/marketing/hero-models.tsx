@@ -89,7 +89,7 @@ export function HeroModels({ className }: { className?: string }) {
       </ul>
       <p
         aria-live="polite"
-        className="mt-4 min-h-[2.75rem] max-w-[24ch] text-[13px] leading-snug text-subtle"
+        className="mt-4 min-h-[2.75rem] max-w-[24ch] text-[14px] leading-snug text-subtle"
       >
         {goodFor ? t(goodFor) : null}
       </p>

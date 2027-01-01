@@ -106,7 +106,7 @@ export function SectionTitle({
       <h2 id={id} className="text-[15px] font-semibold">
         {children}
       </h2>
-      {aside ? <span className="text-[12px] text-subtle">{aside}</span> : null}
+      {aside ? <span className="text-[13px] text-subtle">{aside}</span> : null}
     </div>
   );
 }
@@ -133,7 +133,7 @@ export function Toggle({
           {label}
         </p>
         {description ? (
-          <p id={`${id}-desc`} className="mt-0.5 text-[13px] leading-5 text-muted">
+          <p id={`${id}-desc`} className="mt-0.5 text-[14px] leading-5 text-muted">
             {description}
           </p>
         ) : null}

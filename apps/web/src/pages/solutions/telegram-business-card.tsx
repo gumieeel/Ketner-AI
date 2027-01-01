@@ -81,10 +81,7 @@ export function TelegramBusinessCard({ solutionId }: { solutionId: string }) {
   const bot = state?.botUsername ? `@${state.botUsername}` : t('telegramBusiness.botFallback');
 
   return (
-    <div
-      className="mt-4 rounded-xl border border-stroke px-5 py-4"
-      data-testid="telegram-business-card"
-    >
+    <div className="mt-8 border-t border-rule pt-5" data-testid="telegram-business-card">
       <p className="text-[15px] font-medium text-text">{t('telegramBusiness.title')}</p>
       {state === null && !message ? (
         <p className="mt-2">
@@ -94,20 +91,20 @@ export function TelegramBusinessCard({ solutionId }: { solutionId: string }) {
 
       {state && state.connections.length === 0 ? (
         <>
-          <p className="mt-1 text-[14px] leading-6 text-muted">{t('telegramBusiness.lead')}</p>
-          <ol className="mt-3 list-decimal space-y-1 pl-5 text-[14px] leading-6 text-text">
+          <p className="mt-1 text-[15px] leading-6 text-muted">{t('telegramBusiness.lead')}</p>
+          <ol className="mt-3 list-decimal space-y-1 pl-5 text-[15px] leading-6 text-text">
             <li>{t('telegramBusiness.step1')}</li>
             <li>{t('telegramBusiness.step2', { bot })}</li>
             <li>{t('telegramBusiness.step3')}</li>
           </ol>
-          <p className="mt-2 text-[13px] leading-5 text-subtle">{t('telegramBusiness.after')}</p>
+          <p className="mt-2 text-[14px] leading-5 text-subtle">{t('telegramBusiness.after')}</p>
           {!telegramLinked ? (
             <p
-              className="mt-2 text-[13px] leading-5 text-text"
+              className="mt-2 text-[14px] leading-5 text-text"
               data-testid="telegram-business-link"
             >
               {t('telegramBusiness.notLinked')}{' '}
-              <Link to="/settings" className="text-accent underline-offset-4 hover:underline">
+              <Link to="/settings" className="text-accent underline underline-offset-4">
                 {t('telegramBusiness.linkSettings')}
               </Link>
             </p>
@@ -131,8 +128,8 @@ export function TelegramBusinessCard({ solutionId }: { solutionId: string }) {
           role={message.tone === 'error' ? 'alert' : 'status'}
           className={
             message.tone === 'error'
-              ? 'mt-3 text-[14px] leading-6 text-danger'
-              : 'mt-3 text-[14px] leading-6 text-success'
+              ? 'mt-3 text-[15px] leading-6 text-danger'
+              : 'mt-3 text-[15px] leading-6 text-success'
           }
         >
           {message.text ?? t('telegramBusiness.error')}
@@ -168,7 +165,7 @@ function ConnectionBlock({
       className="mt-3 rounded-lg border border-stroke px-4 py-3"
       data-testid="telegram-business-connection"
     >
-      <p className="text-[14px] leading-6 text-text">
+      <p className="text-[15px] leading-6 text-text">
         {mine
           ? connection.mode === 'off'
             ? t('telegramBusiness.mineOff')
@@ -180,25 +177,25 @@ function ConnectionBlock({
             : t('telegramBusiness.none')}
       </p>
       {mine && connection.mode !== 'off' ? (
-        <p className="text-[13px] leading-5 text-subtle">
+        <p className="text-[14px] leading-5 text-subtle">
           {auto && !paused ? t('telegramBusiness.auto.about') : t('telegramBusiness.draftAbout')}
         </p>
       ) : null}
       {mine && paused ? (
-        <p role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3 text-[14px] leading-6">
+        <p role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3 text-[15px] leading-6">
           {t('telegramBusiness.auto.paused')}
         </p>
       ) : null}
 
       {connection.problem === 'not_linked' ? (
-        <p role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3 text-[14px] leading-6">
+        <p role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3 text-[15px] leading-6">
           {t('telegramBusiness.problem.notLinked')}{' '}
-          <Link to="/settings" className="text-accent underline-offset-4 hover:underline">
+          <Link to="/settings" className="text-accent underline underline-offset-4">
             {t('telegramBusiness.linkSettings')}
           </Link>
         </p>
       ) : connection.problem === 'no_rights' ? (
-        <p role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3 text-[14px] leading-6">
+        <p role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3 text-[15px] leading-6">
           {t('telegramBusiness.problem.noRights')}
         </p>
       ) : null}
@@ -283,28 +280,28 @@ function ConnectionBlock({
       {linked && connection.ignoredChats.length > 0 ? (
         <div className="mt-4" data-testid="telegram-business-ignored">
           <p className="text-[14px] font-medium text-text">{t('telegramBusiness.ignored.title')}</p>
-          <p className="text-[13px] leading-5 text-subtle">{t('telegramBusiness.ignored.about')}</p>
+          <p className="text-[14px] leading-5 text-subtle">{t('telegramBusiness.ignored.about')}</p>
           <ul className="mt-2 flex flex-col gap-2">
             {connection.ignoredChats.map((chat) => (
               <li
                 key={chat.chatId}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-2/60 px-3 py-2"
               >
-                <span className="text-[14px] leading-6 text-text">
+                <span className="text-[15px] leading-6 text-text">
                   {chat.reason === 'personal'
                     ? t('telegramBusiness.ignored.personal')
                     : t('telegramBusiness.ignored.owner')}
                   {chat.ignoredAt ? (
                     <span className="text-subtle">
-                      {' '}
-                      · {formatDateTime(chat.ignoredAt, language)}
+                      {', '}
+                      {formatDateTime(chat.ignoredAt, language)}
                     </span>
                   ) : null}
                 </span>
                 <span className="flex flex-wrap items-center gap-3">
                   <a
                     href={telegramUserLink(chat.chatId)}
-                    className="text-[14px] font-medium text-accent underline-offset-4 hover:underline"
+                    className="text-[14px] font-medium text-accent underline underline-offset-4"
                   >
                     {t('telegramBusiness.ignored.open')}
                   </a>
@@ -355,11 +352,11 @@ function Followups({
       <p className="text-[14px] font-medium text-text">
         {t(enabled ? 'telegramBusiness.followups.on' : 'telegramBusiness.followups.title')}
       </p>
-      <p className="mt-1 text-[14px] leading-6 text-text">
+      <p className="mt-1 text-[15px] leading-6 text-text">
         {t(auto ? 'telegramBusiness.followups.firstAuto' : 'telegramBusiness.followups.firstDraft')}{' '}
         {t('telegramBusiness.followups.later')}
       </p>
-      <p className="mt-1 text-[13px] leading-5 text-subtle">
+      <p className="mt-1 text-[14px] leading-5 text-subtle">
         {t('telegramBusiness.followups.stop')}
       </p>
       <Button
@@ -408,18 +405,18 @@ function AutoOffer({
   return (
     <div className="mt-4 rounded-lg bg-surface-2/60 px-4 py-3" data-testid="telegram-business-auto">
       <p className="text-[14px] font-medium text-text">{t('telegramBusiness.auto.title')}</p>
-      <p className="text-[13px] leading-5 text-subtle">
+      <p className="text-[14px] leading-5 text-subtle">
         {proven
           ? t('telegramBusiness.auto.proven', { count: approvedDrafts })
           : t('telegramBusiness.auto.progress', { count: approvedDrafts, needed })}
       </p>
       {blocked === 'owner_unseen' ? (
-        <p className="mt-2 text-[14px] leading-6 text-text">
+        <p className="mt-2 text-[15px] leading-6 text-text">
           {t('telegramBusiness.auto.ownerUnseen')}
         </p>
       ) : (
         <>
-          <p className="mt-2 text-[14px] leading-6 text-text">
+          <p className="mt-2 text-[15px] leading-6 text-text">
             {t('telegramBusiness.auto.warning')}
           </p>
           {!proven ? (
@@ -431,7 +428,7 @@ function AutoOffer({
                 onChange={(event) => setConfirmed(event.target.checked)}
                 className="mt-1 size-5 accent-accent"
               />
-              <label htmlFor={confirmId} className="text-[14px] leading-6 text-text">
+              <label htmlFor={confirmId} className="text-[15px] leading-6 text-text">
                 {t('telegramBusiness.auto.confirm')}
               </label>
             </div>

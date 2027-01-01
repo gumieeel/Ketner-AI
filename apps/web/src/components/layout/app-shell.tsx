@@ -7,6 +7,8 @@ import { usePreferences } from '@/features/preferences/preferences-store';
 import { useTranslation } from '@/i18n';
 import { Header } from './header';
 import { Sidebar } from './sidebar';
+import { WorkspaceShell } from './workspace-shell';
+import { productSwitch } from '@/lib/product-switches';
 
 /** Каркас авторизованной части продукта: список чатов, шапка, рабочая область. */
 export function AppShell() {
@@ -40,6 +42,14 @@ export function AppShell() {
 
   const { t } = useTranslation();
 
+  // Чат закрыт (lib/product-switches.ts): списка диалогов нет, у всех разделов одно меню кабинета.
+  if (!productSwitch('chat')) {
+    return (
+      <WorkspaceShell>
+        <Outlet />
+      </WorkspaceShell>
+    );
+  }
   return (
     <div className="flex h-full h-[100dvh] overflow-hidden bg-canvas text-text">
       <a

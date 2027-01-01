@@ -178,18 +178,18 @@ function settingsKey({ leadNotify: _ignored, ...rest }: BotSettings): string {
 
 function Section({ title, lead, children }: { title: string; lead?: string; children: ReactNode }) {
   return (
-    <section className="mt-10 border-t border-stroke pt-8">
-      <h2 className="text-[20px] font-medium tracking-[-0.01em] text-text">{title}</h2>
-      {lead ? <p className="mt-2 text-[14px] leading-6 text-muted">{lead}</p> : null}
+    <section className="panel mt-12">
+      <h2 className="t-section">{title}</h2>
+      {lead ? <p className="mt-2 text-[15px] leading-6 text-muted">{lead}</p> : null}
       {children}
     </section>
   );
 }
 
 const inputClass =
-  'h-11 w-full rounded-xl border border-stroke bg-surface px-4 text-[16px] text-text placeholder:text-subtle focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
+  'h-11 w-full rounded-md border border-stroke-strong bg-surface px-4 text-[16px] text-text placeholder:text-subtle focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
 const textareaClass =
-  'block w-full resize-y rounded-xl border border-stroke bg-surface px-4 py-3 text-[16px] leading-6 text-text placeholder:text-subtle focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
+  'block w-full resize-y rounded-md border border-stroke-strong bg-surface px-4 py-3 text-[16px] leading-6 text-text placeholder:text-subtle focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
 
 // ─── Схема ───────────────────────────────────────────────────────────────────
 
@@ -238,7 +238,7 @@ function ShareSection({
   return (
     <Section title={t('builder.bot.share.title')} lead={t('builder.bot.lead')}>
       {status !== 'active' ? (
-        <p className="mt-4 rounded-xl border border-warning/25 bg-warning-soft px-4 py-3 text-[14px] leading-6 text-text">
+        <p className="mt-4 rounded-xl border border-warning/25 bg-warning-soft px-4 py-3 text-[15px] leading-6 text-text">
           {status === 'draft' ? t('builder.bot.share.draft') : t('builder.bot.share.paused')}
         </p>
       ) : null}
@@ -253,22 +253,22 @@ function ShareSection({
       <TelegramBusinessCard solutionId={details.solution.id} />
 
       <h3 className="mt-8 text-[16px] font-medium text-text">{t('builder.bot.today.title')}</h3>
-      <dl className="mt-3 grid grid-cols-2 gap-3">
+      <dl className="mt-3 flex gap-12">
         {(
           [
             ['builder.bot.today.replies', String(overview.today.replies)],
             ['builder.bot.today.leads', String(overview.today.newLeads)],
           ] as const
         ).map(([label, value]) => (
-          <div key={label} className="rounded-xl border border-stroke bg-surface px-4 py-3">
-            <dt className="text-[13px] text-subtle">{t(label)}</dt>
-            <dd className="mt-1 text-[18px] font-medium text-text tabular-nums">{value}</dd>
+          <div key={label}>
+            <dt className="text-[15px] text-muted">{t(label)}</dt>
+            <dd className="t-figure mt-0.5">{value}</dd>
           </div>
         ))}
       </dl>
       {overview.requests?.tier && overview.requests.included !== null ? (
         // Тариф назначен (P3): сколько обращений посетителей засчитано в этом месяце.
-        <p className="mt-3 text-[14px] leading-6 text-text tabular-nums">
+        <p className="mt-3 text-[15px] leading-6 text-text tabular-nums">
           {t('builder.bot.requests', {
             used: overview.requests.used.toLocaleString(
               translator.language === 'en' ? 'en-US' : 'ru-RU',
@@ -329,7 +329,7 @@ export function TierUsageNotice({ requests }: { requests: NonNullable<BotOvervie
         danger ? 'border-danger/30 bg-danger-soft' : 'border-warning/40 bg-warning-soft',
       )}
     >
-      <p className="text-[14px] leading-6 text-text">{text}</p>
+      <p className="text-[15px] leading-6 text-text">{text}</p>
       <Link
         to="/contacts?topic=payment"
         className={buttonClasses({
@@ -517,30 +517,24 @@ function LeadsSection({
         )
       ) : null}
       {leads && leads.length > 0 ? (
-        <ul className="mt-4 flex flex-col gap-3">
+        <ul className="bars mt-4">
           {leads.map((lead) => (
-            <li
-              key={lead.id}
-              className={cn(
-                'rounded-xl border px-5 py-4',
-                lead.status === 'new' ? 'border-stroke-strong bg-surface' : 'border-stroke',
-              )}
-            >
+            <li key={lead.id} className="px-4 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="min-w-0 text-[15px] font-medium break-words text-text">
-                  {lead.name} · <span className="font-normal select-all">{lead.contact}</span>
+                  {lead.name}, <span className="font-normal select-all">{lead.contact}</span>
                 </p>
                 <Badge tone={lead.status === 'new' ? 'brand' : 'neutral'}>
                   {lead.status === 'new' ? t('builder.bot.leads.new') : t('builder.bot.leads.done')}
                 </Badge>
               </div>
               {lead.question ? (
-                <p className="mt-1 text-[14px] leading-6 break-words whitespace-pre-wrap text-muted">
+                <p className="mt-1 text-[15px] leading-6 break-words whitespace-pre-wrap text-muted">
                   {lead.question}
                 </p>
               ) : null}
               <div className="mt-2 flex flex-wrap items-center gap-3">
-                <span className="text-[13px] text-subtle">
+                <span className="text-[14px] text-subtle">
                   {formatDateTime(lead.createdAt, language)}
                 </span>
                 <Button variant="ghost" size="sm" onClick={() => void toggle(lead)}>
@@ -667,7 +661,7 @@ function NotionDeliveryMark({
           href={delivery.url}
           target="_blank"
           rel="noreferrer noopener"
-          className="text-[13px] font-medium text-accent underline-offset-4 hover:underline"
+          className="text-[14px] font-medium text-accent underline underline-offset-4"
         >
           {t('notion.lead.open')}
         </a>
@@ -722,7 +716,7 @@ function CalendarDeliveryMark({
           href={delivery.url}
           target="_blank"
           rel="noreferrer noopener"
-          className="text-[13px] font-medium text-accent underline-offset-4 hover:underline"
+          className="text-[14px] font-medium text-accent underline underline-offset-4"
         >
           {t('googleTemplates.lead.open')}
         </a>
@@ -971,18 +965,14 @@ function ConversationsSection({
         )
       ) : null}
       {items && items.length > 0 ? (
-        <ul className="mt-4 flex flex-col gap-2">
+        <ul className="mt-4 ruled flex flex-col border-y border-rule">
           {items.map((item) => (
-            <li
-              key={item.id}
-              id={`conversation-${item.id}`}
-              className="scroll-mt-24 rounded-xl border border-stroke"
-            >
+            <li key={item.id} id={`conversation-${item.id}`} className="scroll-mt-24">
               <button
                 type="button"
                 aria-expanded={open === item.id}
                 onClick={() => void show(item.id)}
-                className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-5 py-3 text-left text-[14px] text-text hover:bg-surface-2/60 focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
+                className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-3 text-left text-[15px] text-text hover:bg-bar focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
               >
                 <span className="flex flex-wrap items-center gap-2">
                   {t('builder.bot.conversations.item', {
@@ -1085,12 +1075,12 @@ function ConversationsSection({
                       data-testid="personal-telegram-chat"
                     >
                       {ignored.has(item.id) ? (
-                        <p role="status" className="text-[14px] leading-6 text-text">
+                        <p role="status" className="text-[15px] leading-6 text-text">
                           {t('builder.bot.personal.ignored')}
                         </p>
                       ) : (
                         <div className="flex flex-wrap items-center justify-between gap-3">
-                          <p className="text-[14px] leading-6 text-muted">
+                          <p className="text-[15px] leading-6 text-muted">
                             {t('builder.bot.personal.about')}
                           </p>
                           <Button
@@ -1107,11 +1097,11 @@ function ConversationsSection({
                   ) : null}
                   {confirming === item.id ? (
                     <div role="alert" className="mt-4 rounded-lg bg-warning-soft px-4 py-3">
-                      <p className="text-[14px] leading-6 text-text">
+                      <p className="text-[15px] leading-6 text-text">
                         {t('builder.bot.conversations.deleteConfirm')}
                       </p>
                       {bookingConversations.has(item.id) ? (
-                        <p className="mt-1 text-[14px] leading-6 text-text">
+                        <p className="mt-1 text-[15px] leading-6 text-text">
                           {t('builder.bot.conversations.deleteKeepsBookings')}
                         </p>
                       ) : null}
@@ -1205,15 +1195,15 @@ function ConversationMessage({
   if (message.author === 'notice') {
     return (
       <li className="flex flex-col items-center gap-0.5 text-center">
-        <span className="text-[12px] text-subtle">{t('builder.bot.takeover.noticeLabel')}</span>
-        <p className="max-w-[85%] text-[13px] leading-5 text-muted">{message.content}</p>
+        <span className="text-[13px] text-subtle">{t('builder.bot.takeover.noticeLabel')}</span>
+        <p className="max-w-[85%] text-[14px] leading-5 text-muted">{message.content}</p>
         <DeliveryNote delivery={message.delivery} />
       </li>
     );
   }
   return (
     <li className={cn('flex flex-col gap-1', user ? 'items-end' : 'items-start')}>
-      <span className="text-[12px] text-subtle">
+      <span className="text-[13px] text-subtle">
         {user
           ? t('builder.bot.conversations.client')
           : message.author === 'owner'
@@ -1222,8 +1212,8 @@ function ConversationMessage({
       </span>
       <p
         className={cn(
-          'max-w-[85%] rounded-2xl px-4 py-2.5 text-[15px] leading-6 break-words whitespace-pre-wrap',
-          user ? 'bg-accent-soft text-text' : 'border border-stroke bg-surface text-text',
+          'max-w-[85%] rounded-md px-3.5 py-2 text-[15px] leading-6 break-words whitespace-pre-wrap text-text',
+          user ? 'bg-bar' : 'border border-accent/50',
           message.status === 'error' && 'text-danger',
         )}
       >
@@ -1231,10 +1221,10 @@ function ConversationMessage({
       </p>
       {message.author === 'owner' ? <DeliveryNote delivery={message.delivery} /> : null}
       {agent && message.offerContact ? (
-        <p className="text-[12px] text-subtle">{t('builder.bot.offerContact')}</p>
+        <p className="text-[13px] text-subtle">{t('builder.bot.offerContact')}</p>
       ) : null}
       {agent && message.noAnswer ? (
-        <p className="text-[12px] text-muted">{t('builder.bot.noAnswer')}</p>
+        <p className="text-[13px] text-muted">{t('builder.bot.noAnswer')}</p>
       ) : null}
       {agent && (message.status === 'complete' || (canFix && !editing)) ? (
         <div className="flex flex-wrap items-center gap-1">
@@ -1283,7 +1273,7 @@ function ConversationMessage({
       ) : null}
       {rateError ? <ErrorNotice error={rateError} redirect="/solutions" /> : null}
       {saved ? (
-        <p role="status" className="text-[13px] text-success">
+        <p role="status" className="text-[14px] text-success">
           {caseAdded ? t('builder.bot.rating.caseAdded') : t('builder.bot.settings.saved')}
         </p>
       ) : null}
@@ -1317,7 +1307,7 @@ function ConversationMessage({
               .finally(() => setBusy(false));
           }}
         >
-          <label htmlFor={answerId} className="text-[13px] leading-5 text-muted">
+          <label htmlFor={answerId} className="text-[14px] leading-5 text-muted">
             {rating === 'bad' ? t('builder.bot.rating.badHint') : t('builder.bot.fixHint')}
           </label>
           <textarea
@@ -1337,7 +1327,7 @@ function ConversationMessage({
                 onChange={(event) => setAddCase(event.target.checked)}
                 className="mt-1 size-4 accent-accent"
               />
-              <label htmlFor={caseId} className="text-[13px] leading-5 text-muted">
+              <label htmlFor={caseId} className="text-[14px] leading-5 text-muted">
                 {t('builder.bot.rating.addCase')}
               </label>
             </div>
@@ -1394,7 +1384,7 @@ function LeadNotifyCard({
 
   return (
     <fieldset
-      className="mt-4 rounded-xl border border-stroke px-5 py-4"
+      className="mt-8 border-t border-rule pt-5"
       data-testid="lead-notify-card"
       disabled={busy}
     >
@@ -1402,13 +1392,13 @@ function LeadNotifyCard({
       <p className="text-[15px] font-medium text-text" aria-hidden="true">
         {t('builder.bot.notify.title')}
       </p>
-      <p className="mt-1 text-[14px] leading-6 text-muted">{t('builder.bot.notify.lead')}</p>
+      <p className="mt-1 text-[15px] leading-6 text-muted">{t('builder.bot.notify.lead')}</p>
       <div className="mt-3 flex flex-col gap-2">
         {(['email', 'telegram'] as const).map((channel) => (
           <label key={channel} className="flex min-h-9 items-center gap-3 text-[15px] text-text">
             <input
               type="checkbox"
-              className="size-4 accent-[var(--accent)]"
+              className="size-4 "
               checked={current[channel]}
               onChange={(event) => void set(channel, event.target.checked)}
             />
@@ -1417,9 +1407,9 @@ function LeadNotifyCard({
         ))}
       </div>
       {current.telegram && !telegramLinked ? (
-        <p className="mt-2 text-[13px] leading-5 text-subtle">
+        <p className="mt-2 text-[14px] leading-5 text-subtle">
           {t('builder.bot.notify.telegramNotLinked')}{' '}
-          <Link to="/settings" className="text-accent underline-offset-4 hover:underline">
+          <Link to="/settings" className="text-accent underline underline-offset-4">
             {t('builder.bot.notify.link')}
           </Link>
         </p>
@@ -1487,7 +1477,7 @@ function SettingsSection({
           <label htmlFor={ids.slug} className="text-[14px] font-medium text-text">
             {t('builder.bot.settings.slug')}
           </label>
-          <p id={`${ids.slug}-hint`} className="text-[13px] leading-5 text-subtle">
+          <p id={`${ids.slug}-hint`} className="text-[14px] leading-5 text-subtle">
             {t('builder.bot.settings.slugHint')}
           </p>
           <div className="flex items-center gap-1 text-[15px] text-muted">
@@ -1509,7 +1499,7 @@ function SettingsSection({
           <label htmlFor={ids.greeting} className="text-[14px] font-medium text-text">
             {t('builder.bot.settings.greeting')}
           </label>
-          <p id={`${ids.greeting}-hint`} className="text-[13px] leading-5 text-subtle">
+          <p id={`${ids.greeting}-hint`} className="text-[14px] leading-5 text-subtle">
             {t('builder.bot.settings.greetingHint')}
           </p>
           <textarea
@@ -1527,7 +1517,7 @@ function SettingsSection({
           <legend className="text-[14px] font-medium text-text">
             {t('builder.bot.settings.quickReplies')}
           </legend>
-          <p className="text-[13px] leading-5 text-subtle">
+          <p className="text-[14px] leading-5 text-subtle">
             {t('builder.bot.settings.quickRepliesHint')}
           </p>
           {settings.quickReplies.map((value, index) => (
@@ -1575,7 +1565,7 @@ function SettingsSection({
           <legend className="text-[14px] font-medium text-text">
             {t('builder.bot.settings.corrections')}
           </legend>
-          <p className="text-[13px] leading-5 text-subtle">
+          <p className="text-[14px] leading-5 text-subtle">
             {t('builder.bot.settings.correctionsHint')}
           </p>
           {settings.corrections.map((value, index) => (
@@ -1644,7 +1634,7 @@ function SettingsSection({
           <Button type="submit" loading={busy} disabled={busy || !changed} className="self-start">
             {t('builder.bot.settings.save')}
           </Button>
-          <p className="text-[13px] text-subtle" aria-live="polite">
+          <p className="text-[14px] text-subtle" aria-live="polite">
             {changed
               ? t('builder.bot.settings.unsaved')
               : saved
@@ -1699,7 +1689,7 @@ function AmocrmDeliveryMark({
           href={delivery.url}
           target="_blank"
           rel="noreferrer noopener"
-          className="text-[13px] font-medium text-accent underline-offset-4 hover:underline"
+          className="text-[14px] font-medium text-accent underline underline-offset-4"
         >
           {t('amocrm.mark.open')}
         </a>

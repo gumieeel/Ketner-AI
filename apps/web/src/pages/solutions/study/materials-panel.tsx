@@ -167,11 +167,11 @@ export function MaterialsPanel({
   const full = usage !== null && usage.count >= usage.maxCount;
 
   return (
-    <section aria-labelledby="materials-title" className="mt-10 border-t border-stroke pt-8">
-      <h2 id="materials-title" className="text-[20px] font-medium tracking-[-0.01em] text-text">
+    <section aria-labelledby="materials-title" className="panel mt-12">
+      <h2 id="materials-title" className="t-section">
         {t('study.materials.title')}
       </h2>
-      <p className="mt-2 text-[14px] leading-6 text-muted">{t('study.materials.lead')}</p>
+      <p className="mt-2 text-[15px] leading-6 text-muted">{t('study.materials.lead')}</p>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <input
@@ -197,7 +197,7 @@ export function MaterialsPanel({
         >
           {t('study.materials.upload')}
         </label>
-        <span className="text-[13px] text-subtle">
+        <span className="text-[14px] text-subtle">
           {t('study.materials.formats', { max: formatFileSize(MATERIAL_LIMITS.fileBytes) })}
         </span>
       </div>
@@ -224,7 +224,7 @@ export function MaterialsPanel({
       {notice ? (
         <p
           role="status"
-          className={`mt-4 rounded-xl px-4 py-3 text-[14px] leading-6 ${
+          className={`mt-4 rounded-xl px-4 py-3 text-[15px] leading-6 ${
             notice.tone === 'success' ? 'bg-success-soft text-text' : 'bg-warning-soft text-text'
           }`}
         >
@@ -246,18 +246,21 @@ export function MaterialsPanel({
         <p className="mt-6 text-[14px] text-muted">{t('study.materials.empty')}</p>
       ) : null}
       {materials && materials.length > 0 ? (
-        <ul aria-label={t('study.materials.title')} className="mt-6 flex flex-col gap-3">
+        <ul
+          aria-label={t('study.materials.title')}
+          className="mt-6 ruled flex flex-col border-y border-rule"
+        >
           {materials.map((item) => (
             <li
               key={item.id}
-              className="flex flex-col gap-3 rounded-xl border border-stroke p-4 sm:flex-row sm:items-center sm:justify-between"
+              className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0">
                 <p className="flex min-w-0 items-center gap-2">
                   <Badge>{item.format.toUpperCase()}</Badge>
                   <span className="truncate text-[15px] font-medium text-text">{item.name}</span>
                 </p>
-                <p className="mt-1 text-[13px] text-subtle">
+                <p className="mt-1 text-[14px] text-subtle">
                   {t('study.materials.meta', {
                     sections: number(item.sections.length),
                     chars: number(item.charCount),
@@ -280,7 +283,7 @@ export function MaterialsPanel({
       ) : null}
 
       {usage ? (
-        <p className="mt-4 text-[13px] text-subtle">
+        <p className="mt-4 text-[14px] text-subtle">
           {t('study.materials.usage', {
             count: number(usage.count),
             max: number(usage.maxCount),
@@ -343,8 +346,8 @@ function OversizePicker({
   const last = step.document.sections[step.to - 1]?.label ?? '';
 
   return (
-    <div className="mt-5 rounded-xl border border-stroke p-4">
-      <p className="text-[14px] leading-6 text-text">
+    <div className="mt-5 border-t border-rule pt-4">
+      <p className="text-[15px] leading-6 text-text">
         {t('study.materials.oversize', {
           name: step.document.name,
           chars: number(step.charCount),
@@ -352,7 +355,7 @@ function OversizePicker({
         })}
       </p>
       <div className="mt-4 flex flex-wrap items-end gap-4">
-        <label htmlFor={fromId} className="flex flex-col gap-1 text-[13px] text-muted">
+        <label htmlFor={fromId} className="flex flex-col gap-1 text-[14px] text-muted">
           {t('study.materials.rangeFrom')}
           <input
             id={fromId}
@@ -361,10 +364,10 @@ function OversizePicker({
             max={total}
             value={step.from}
             onChange={(event) => onChange(clamp(event.target.value), step.to)}
-            className="w-24 rounded-lg border border-stroke bg-transparent px-3 py-2 text-[15px] text-text"
+            className="w-24 rounded-md border border-stroke-strong bg-transparent px-3 py-2 text-[15px] text-text"
           />
         </label>
-        <label htmlFor={toId} className="flex flex-col gap-1 text-[13px] text-muted">
+        <label htmlFor={toId} className="flex flex-col gap-1 text-[14px] text-muted">
           {t('study.materials.rangeTo', { total: number(total) })}
           <input
             id={toId}
@@ -373,11 +376,11 @@ function OversizePicker({
             max={total}
             value={step.to}
             onChange={(event) => onChange(step.from, clamp(event.target.value))}
-            className="w-24 rounded-lg border border-stroke bg-transparent px-3 py-2 text-[15px] text-text"
+            className="w-24 rounded-md border border-stroke-strong bg-transparent px-3 py-2 text-[15px] text-text"
           />
         </label>
       </div>
-      <p className={`mt-3 text-[13px] ${valid ? 'text-subtle' : 'text-danger'}`}>
+      <p className={`mt-3 text-[14px] ${valid ? 'text-subtle' : 'text-danger'}`}>
         {t('study.materials.rangeSummary', {
           first,
           last,
@@ -425,17 +428,14 @@ function MaterialViewer({
     <Modal labelledBy="material-viewer-title" size="lg" onClose={onClose}>
       <div className="flex max-h-[80vh] flex-col gap-4 p-6">
         <div className="flex items-start justify-between gap-4">
-          <h2
-            id="material-viewer-title"
-            className="min-w-0 text-[18px] font-medium break-words text-text"
-          >
+          <h2 id="material-viewer-title" className="t-section min-w-0 break-words">
             {material.name}
           </h2>
           <Button variant="outline" size="sm" onClick={onClose}>
             {t('study.materials.close')}
           </Button>
         </div>
-        <p className="text-[13px] text-subtle">{t('study.materials.viewerLead')}</p>
+        <p className="text-[14px] text-subtle">{t('study.materials.viewerLead')}</p>
         {error ? <ErrorNotice error={error} redirect={`/solutions/${solutionId}`} /> : null}
         {!details && !error ? (
           <p className="flex items-center gap-2 text-[14px] text-muted">
@@ -446,8 +446,8 @@ function MaterialViewer({
           <div className="min-h-0 overflow-y-auto pr-1">
             {details.sections.map((section) => (
               <section key={section.id} className="border-t border-stroke py-3 first:border-t-0">
-                <h3 className="text-[13px] font-medium text-subtle">{section.label}</h3>
-                <p className="mt-1 text-[14px] leading-6 break-words whitespace-pre-wrap text-text">
+                <h3 className="text-[14px] font-medium text-subtle">{section.label}</h3>
+                <p className="mt-1 text-[15px] leading-6 break-words whitespace-pre-wrap text-text">
                   {section.text}
                 </p>
               </section>
@@ -476,10 +476,10 @@ function DeleteMaterial({
   return (
     <Modal labelledBy="delete-material-title" size="sm" onClose={onClose}>
       <div className="flex flex-col gap-4 p-6">
-        <h2 id="delete-material-title" className="text-[18px] font-medium text-text">
+        <h2 id="delete-material-title" className="t-section">
           {t('study.materials.deleteTitle')}
         </h2>
-        <p className="text-[14px] leading-6 text-muted">
+        <p className="text-[15px] leading-6 text-muted">
           {t('study.materials.deleteText', { name: material.name })}
         </p>
         {error ? <ErrorNotice error={error} redirect={`/solutions/${solutionId}`} /> : null}

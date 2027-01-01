@@ -80,7 +80,7 @@ export function ForgotPasswordPage() {
         {serverError && (
           <div
             role="alert"
-            className="flex items-center gap-2.5 rounded-xl border border-danger/30 bg-danger-soft p-3 text-[13px] leading-5 text-danger"
+            className="flex items-center gap-2.5 rounded-xl border border-danger/30 bg-danger-soft p-3 text-[14px] leading-5 text-danger"
           >
             <AlertIcon className="size-4 shrink-0" />
             <span>{serverError}</span>

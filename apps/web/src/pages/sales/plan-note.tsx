@@ -29,9 +29,9 @@ export function PlanNote({
   if (!plan || plan.full) return null;
   const count = about === 'skill' ? undefined : plan[about];
   return (
-    <p className="mt-6 rounded-xl border border-stroke bg-surface px-4 py-3 text-[14px] leading-6 text-muted">
+    <p className="mt-5 rounded-md bg-warning-soft px-4 py-3 text-[15px] leading-6 text-text">
       {t(`plan.note.${about}`, count)}{' '}
-      <Link to="/pricing" className="font-medium text-text underline underline-offset-4">
+      <Link to="/pricing" className="font-medium text-accent underline underline-offset-4">
         {t('plan.note.link')}
       </Link>
     </p>

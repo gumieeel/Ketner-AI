@@ -76,7 +76,7 @@ function ChatPreview() {
         data-ui
         className="flex items-center gap-2 border-b border-stroke px-5 py-3" // taste-skill-ignore: interface fragment
       >
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-stroke px-3 py-1 text-[13px] text-text">
+        <span className="inline-flex items-center gap-1.5 rounded-md border border-stroke px-3 py-1 text-[13px] text-text">
           <SparkleIcon className="size-3.5 text-accent" />
           Auto
           <ChevronDownIcon className="size-3.5 text-subtle" />

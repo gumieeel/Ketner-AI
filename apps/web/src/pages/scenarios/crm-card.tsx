@@ -91,7 +91,7 @@ export function CrmCard({
   const amocrmHref = `/solutions/${encodeURIComponent(agentId ?? '')}`;
   const form = (
     <form onSubmit={connect} className="mt-3 flex flex-col gap-3">
-      <ol className="flex list-decimal flex-col gap-1 pl-5 text-[14px] leading-6 text-text">
+      <ol className="flex list-decimal flex-col gap-1 pl-5 text-[15px] leading-6 text-text">
         <li>{t('scenarios.crm.step1')}</li>
         <li>{t('scenarios.crm.step2')}</li>
         <li>{t('scenarios.crm.step3')}</li>
@@ -109,7 +109,7 @@ export function CrmCard({
           />
         )}
       </Field>
-      <p className="text-[13px] leading-5 text-muted">{t('scenarios.crm.linkHint')}</p>
+      <p className="text-[14px] leading-5 text-muted">{t('scenarios.crm.linkHint')}</p>
       <div className="flex flex-wrap gap-3">
         <Button
           type="submit"
@@ -146,16 +146,16 @@ export function CrmCard({
 
       {bitrix24?.connected ? (
         <>
-          <p className="mt-1 text-[14px] leading-6 break-words text-text">
+          <p className="mt-1 text-[15px] leading-6 break-words text-text">
             Bitrix24: {bitrix24.portal}
           </p>
-          {problem ? <p className="mt-1 text-[14px] leading-6 text-text">{t(problem)}</p> : null}
+          {problem ? <p className="mt-1 text-[15px] leading-6 text-text">{t(problem)}</p> : null}
           {!bitrix24.available ? (
-            <p className="mt-1 text-[14px] leading-6 text-muted">{t('scenarios.crm.closed')}</p>
+            <p className="mt-1 text-[15px] leading-6 text-muted">{t('scenarios.crm.closed')}</p>
           ) : null}
           {replacing ? form : null}
           {confirming ? (
-            <p className="mt-3 text-[14px] leading-6 text-text">{t('scenarios.crm.confirm')}</p>
+            <p className="mt-3 text-[15px] leading-6 text-text">{t('scenarios.crm.confirm')}</p>
           ) : null}
           {!replacing ? (
             <div className="mt-3 flex flex-wrap gap-3">
@@ -184,7 +184,7 @@ export function CrmCard({
           ) : null}
         </>
       ) : amocrmConnected ? (
-        <p className="mt-1 text-[14px] leading-6 text-text">
+        <p className="mt-1 text-[15px] leading-6 text-text">
           {t(
             amocrm.status === 'connected'
               ? 'scenarios.crm.amocrmConnected'
@@ -198,9 +198,9 @@ export function CrmCard({
         <>
           {bitrix24 ? (
             <>
-              <p className="mt-1 text-[14px] leading-6 text-muted">{t('scenarios.crm.lead')}</p>
+              <p className="mt-1 text-[15px] leading-6 text-muted">{t('scenarios.crm.lead')}</p>
               {noSlot ? (
-                <p className="mt-2 text-[14px] leading-6 text-text">
+                <p className="mt-2 text-[15px] leading-6 text-text">
                   {t('scenarios.crm.noSlot')}{' '}
                   <Link to="/pricing" className={linkClass}>
                     {t('amocrm.tierLink')}

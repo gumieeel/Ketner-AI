@@ -658,7 +658,7 @@ describe('мастер решения: шаги 1–2', () => {
     const own = channels.querySelector('[data-connection="telegram-channel"]') as HTMLElement;
     expect(within(own).getByText('позже')).toBeVisible();
 
-    expect(screen.getByRole('link', { name: '← Назад' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Назад' })).toHaveAttribute(
       'href',
       '/solutions/b1/setup',
     );

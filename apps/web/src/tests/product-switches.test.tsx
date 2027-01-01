@@ -18,11 +18,11 @@ describe('закрытые возможности на сайте', () => {
   });
   afterEach(() => setSiteFeatures(null));
 
-  it('закрыто всё, кроме Google Таблиц (шаг 5b); вход ведёт к решениям', () => {
+  it('закрыто всё, кроме Google Таблиц (шаг 5b); вход ведёт на «Сегодня»', () => {
     const open = Object.entries(PRODUCT_SWITCHES).filter(([, enabled]) => enabled);
     expect(open).toEqual([['googleSheets', true]]);
     expect(productSwitch('chat')).toBe(false);
-    expect(appHomePath()).toBe('/solutions');
+    expect(appHomePath()).toBe('/today');
   });
 
   it.each([
@@ -50,7 +50,7 @@ describe('закрытые возможности на сайте', () => {
   it('главная — платформа решений, без входов в чат, Code, картинки, документацию и API', async () => {
     renderRoute('/');
     expect(
-      await screen.findByRole('heading', { level: 1, name: /Расскажите о своём бизнесе/ }),
+      await screen.findByRole('heading', { level: 1, name: /Дела ведёт Ketner/ }),
     ).toBeInTheDocument();
     const hrefs = screen.getAllByRole('link').map((link) => link.getAttribute('href') ?? '');
     for (const closed of ['/chat', '/code', '/images', '/models', '/docs', '/docs/api']) {

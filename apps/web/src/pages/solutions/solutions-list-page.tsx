@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { buttonClasses } from '@/components/ui/button-classes';
+import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import {
   createBlankSolution,
@@ -12,8 +13,6 @@ import {
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { formatDateTime } from '@/lib/format-date';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
-import { SkillLinks } from '@/pages/sales/sales-page';
-import { ScenariosLink } from '@/pages/scenarios/scenarios-page';
 import { AllowanceLine } from './allowance-line';
 import { EmptyState } from './empty-state';
 import { TemplateGallery } from './template-gallery';
@@ -63,30 +62,17 @@ function SolutionsList() {
   };
 
   return (
-    <Page title={t('builder.list.title')}>
-      <p className="t-lead mt-4">{t('builder.list.lead')}</p>
-      <AllowanceLine className="mt-3" />
-      <SkillLinks />
-      <ScenariosLink />
-
-      <form onSubmit={create} className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-end">
-        <label className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-[14px] text-muted">{t('builder.list.newName')}</span>
-          <input
-            value={name}
-            maxLength={LIMITS.name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder={t('builder.list.namePlaceholder')}
-            className="h-11 rounded-xl border border-stroke bg-surface px-4 text-[16px] text-text placeholder:text-subtle focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-          />
-        </label>
-        <Button type="submit" loading={creating} disabled={creating || !name.trim()}>
-          {t('builder.list.createBlank')}
-        </Button>
-      </form>
-      <p className="mt-2 text-[13px] text-subtle">{t('builder.list.fromAnalysis')}</p>
-
-      <TemplateGallery />
+    <Page
+      title={t('builder.list.title')}
+      actions={
+        items && items.length > 0 ? (
+          <Link to="/solutions/new" className={buttonClasses()}>
+            {t('builder.list.create')}
+          </Link>
+        ) : null
+      }
+    >
+      <AllowanceLine className="mt-2 text-[15px]" />
 
       {error ? (
         <div className="mt-6">
@@ -123,38 +109,35 @@ function SolutionsList() {
         />
       ) : null}
       {items && items.length > 0 ? (
-        <ul className="mt-8 flex flex-col gap-3">
+        <ul className="ruled mt-7 flex flex-col border-y-2 border-text">
           {items.map((item) => (
             <li
               key={item.id}
-              className="flex flex-col gap-3 rounded-xl border border-stroke bg-surface px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+              className="flex flex-col gap-x-6 gap-y-3 py-5 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <Link
                     to={`/solutions/${item.id}`}
-                    className="text-[16px] leading-6 font-medium break-words text-text underline-offset-4 hover:underline"
+                    className="t-title break-words hover:text-accent"
                   >
                     {item.name}
                   </Link>
                   <StatusBadge status={item.status} />
                 </div>
-                <p className="mt-1 text-[13px] text-muted">
+                {item.today ? (
+                  <p className="mt-1.5 text-[16px] leading-6 text-text">
+                    {t('builder.list.today', {
+                      replies: item.today.replies,
+                      leads: item.today.newLeads,
+                    })}
+                  </p>
+                ) : null}
+                <p className="mt-1 text-[15px] leading-6 text-muted">
                   {item.template === 'study_assistant'
                     ? t('study.badge')
                     : t(`builder.type.${item.type}` as TranslationKey)}
-                  {item.today
-                    ? ` · ${t('builder.list.today', {
-                        replies: item.today.replies,
-                        leads: item.today.newLeads,
-                      })}`
-                    : ''}
-                </p>
-                <p className="mt-1 text-[13px] text-subtle">
-                  {item.source
-                    ? t('builder.list.fromOpportunity', { title: item.source.title })
-                    : t('builder.list.blank')}
-                  {' · '}
+                  {', '}
                   {formatDateTime(item.updatedAt, language)}
                 </p>
               </div>
@@ -164,9 +147,9 @@ function SolutionsList() {
                   target="_blank"
                   rel="noopener"
                   className={buttonClasses({
-                    variant: 'secondary',
+                    variant: 'outline',
                     size: 'sm',
-                    className: 'shrink-0',
+                    className: 'shrink-0 self-start',
                   })}
                 >
                   {t('builder.list.openPage')}
@@ -175,9 +158,9 @@ function SolutionsList() {
                 <Link
                   to={`/solutions/${item.id}/chat`}
                   className={buttonClasses({
-                    variant: 'secondary',
+                    variant: 'outline',
                     size: 'sm',
-                    className: 'shrink-0',
+                    className: 'shrink-0 self-start',
                   })}
                 >
                   {t('builder.openChat')}
@@ -187,6 +170,30 @@ function SolutionsList() {
           ))}
         </ul>
       ) : null}
+
+      <form onSubmit={create} className="mt-12 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <label className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <span className="text-[15px] font-medium text-text">{t('builder.list.newName')}</span>
+          <Input
+            value={name}
+            maxLength={LIMITS.name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder={t('builder.list.namePlaceholder')}
+          />
+        </label>
+        <Button
+          type="submit"
+          size="lg"
+          variant="outline"
+          loading={creating}
+          disabled={creating || !name.trim()}
+        >
+          {t('builder.list.createBlank')}
+        </Button>
+      </form>
+      <p className="mt-2 text-[14px] text-subtle">{t('builder.list.fromAnalysis')}</p>
+
+      <TemplateGallery />
     </Page>
   );
 }

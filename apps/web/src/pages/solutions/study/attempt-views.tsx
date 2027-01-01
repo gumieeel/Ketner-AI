@@ -100,7 +100,7 @@ export function QuestionsOverview({ run, set }: { run: ToolRunView; set: Questio
         {t('study.attempt.summary', { count: set.questions.length, topics: topics.join(', ') })}
       </p>
       {set.rejected > 0 ? (
-        <p className="mt-2 text-[13px] leading-5 text-subtle">
+        <p className="mt-2 text-[14px] leading-5 text-subtle">
           {t('study.attempt.rejected', { count: set.rejected })}
         </p>
       ) : null}
@@ -116,21 +116,24 @@ export function QuestionsOverview({ run, set }: { run: ToolRunView; set: Questio
       ) : null}
       {attempts && attempts.length > 0 ? (
         <div className="mt-8">
-          <h2 className="text-[17px] font-medium text-text">{t('study.attempt.history')}</h2>
-          <ul aria-label={t('study.attempt.history')} className="mt-3 flex flex-col gap-2">
+          <h2 className="t-section">{t('study.attempt.history')}</h2>
+          <ul
+            aria-label={t('study.attempt.history')}
+            className="mt-3 ruled flex flex-col border-y border-rule"
+          >
             {attempts.map((attempt) => (
               <li key={attempt.id}>
                 <Link
                   to={`/solutions/${run.solutionId}/attempts/${attempt.id}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stroke p-3 text-[14px] hover:bg-surface-2"
+                  className="flex flex-wrap items-center justify-between gap-2 p-3 text-[14px]"
                 >
                   <span className="text-text">
                     <ScoreText attempt={attempt} />
                     {attempt.pending > 0
-                      ? ` · ${t('study.attempt.pendingShort', { count: attempt.pending })}`
+                      ? `, ${t('study.attempt.pendingShort', { count: attempt.pending })}`
                       : ''}
                   </span>
-                  <span className="text-[13px] text-subtle">
+                  <span className="text-[14px] text-subtle">
                     {formatDateTime(attempt.createdAt, language)}
                   </span>
                 </Link>
@@ -260,9 +263,9 @@ function AttemptScreen({ solutionId, attemptId }: { solutionId: string; attemptI
     <Page title={attempt.title} back={back} wide>
       <p className="mt-3 text-[14px] text-muted">
         {t(attempt.kind === 'quiz' ? 'study.operation.quiz' : 'study.operation.self_check')}
-        {' · '}
+        {', '}
         <ScoreText attempt={attempt} />
-        {pending > 0 ? ` · ${t('study.attempt.pendingShort', { count: pending })}` : ''}
+        {pending > 0 ? `, ${t('study.attempt.pendingShort', { count: pending })}` : ''}
       </p>
 
       {attempt.status === 'in_progress' ? (
@@ -284,7 +287,7 @@ function AttemptScreen({ solutionId, attemptId }: { solutionId: string; attemptI
           ))}
           <div className="flex flex-col gap-2 border-t border-stroke pt-6">
             {unanswered > 0 ? (
-              <p className="text-[13px] text-subtle">
+              <p className="text-[14px] text-subtle">
                 {t('study.attempt.unansweredNote', { count: unanswered })}
               </p>
             ) : null}
@@ -356,9 +359,9 @@ function QuestionInput({
 }) {
   const { t } = useTranslation();
   return (
-    <fieldset className="rounded-xl border border-stroke p-4">
-      <legend className="px-1 text-[13px] text-subtle">
-        {t('study.attempt.questionN', { n: index + 1 })} · {question.topic}
+    <fieldset className="border-t border-rule pt-4">
+      <legend className="px-1 text-[14px] text-subtle">
+        {t('study.attempt.questionN', { n: index + 1 })}, {question.topic}
       </legend>
       <p className="text-[16px] leading-7 text-text">{question.question}</p>
       {question.type === 'choice' ? (
@@ -387,7 +390,7 @@ function QuestionInput({
           rows={4}
           onChange={(event) => onChange({ text: event.target.value })}
           placeholder={t('study.attempt.openPlaceholder')}
-          className="mt-3 w-full rounded-lg border border-stroke bg-transparent px-3 py-2 text-[15px] leading-6 text-text"
+          className="mt-3 w-full rounded-md border border-stroke-strong bg-transparent px-3 py-2 text-[15px] leading-6 text-text"
         />
       )}
     </fieldset>
@@ -411,10 +414,10 @@ function QuestionReview({
   const verdict = result?.verdict ?? 'unanswered';
   const refs = [...new Set([...question.sources, ...(result?.sources ?? [])])];
   return (
-    <li className="rounded-xl border border-stroke p-4">
+    <li className="border-t border-rule pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[13px] text-subtle">
-          {t('study.attempt.questionN', { n: index + 1 })} · {question.topic}
+        <span className="text-[14px] text-subtle">
+          {t('study.attempt.questionN', { n: index + 1 })}, {question.topic}
         </span>
         <Badge tone={VERDICT_TONE[verdict]}>{t(VERDICT_LABEL[verdict])}</Badge>
       </div>
@@ -440,14 +443,14 @@ function QuestionReview({
       ) : (
         <div className="mt-3 flex flex-col gap-3 text-[15px] leading-6">
           <div>
-            <p className="text-[13px] font-medium text-subtle">{t('study.attempt.yourAnswer')}</p>
+            <p className="text-[14px] font-medium text-subtle">{t('study.attempt.yourAnswer')}</p>
             <p className="whitespace-pre-wrap text-text">
               {answer?.text?.trim() || t('study.attempt.noAnswer')}
             </p>
           </div>
           {result?.feedback ? (
             <div className="rounded-lg bg-surface-2 px-3 py-2">
-              <p className="text-[13px] font-medium text-subtle">{t('study.attempt.feedback')}</p>
+              <p className="text-[14px] font-medium text-subtle">{t('study.attempt.feedback')}</p>
               <p className="text-text">{result.feedback}</p>
               {result.missing && result.missing.length > 0 ? (
                 <p className="mt-1 text-muted">
@@ -458,7 +461,7 @@ function QuestionReview({
           ) : null}
           {question.modelAnswer ? (
             <div>
-              <p className="text-[13px] font-medium text-subtle">
+              <p className="text-[14px] font-medium text-subtle">
                 {t('study.attempt.modelAnswer')}
               </p>
               <p className="text-text">{question.modelAnswer}</p>
@@ -468,10 +471,10 @@ function QuestionReview({
       )}
 
       {question.explanation ? (
-        <p className="mt-3 text-[14px] leading-6 text-muted">{question.explanation}</p>
+        <p className="mt-3 text-[15px] leading-6 text-muted">{question.explanation}</p>
       ) : null}
       {question.evidence ? (
-        <blockquote className="mt-2 border-l-2 border-stroke pl-3 text-[14px] leading-6 text-muted">
+        <blockquote className="mt-2 border-l-2 border-stroke pl-3 text-[15px] leading-6 text-muted">
           {t('study.attempt.evidence', { quote: question.evidence })}
         </blockquote>
       ) : null}
@@ -544,10 +547,7 @@ function GradePanel({
     });
 
   return (
-    <section
-      aria-label={t('study.grade.title')}
-      className="mt-8 rounded-xl border border-stroke p-4"
-    >
+    <section aria-label={t('study.grade.title')} className="mt-8 border-t border-rule pt-4">
       {active ? (
         <p role="status" className="flex items-center gap-2 text-[15px] text-muted">
           <Spinner /> {t('study.grade.working')}
@@ -559,7 +559,7 @@ function GradePanel({
         </p>
       ) : null}
       {grade?.status === 'failed' ? (
-        <div role="alert" className="text-[14px] leading-6 text-text">
+        <div role="alert" className="text-[15px] leading-6 text-text">
           <p>{grade.error?.message ?? t('study.run.failed')}</p>
           <p className="text-muted">
             {grade.chargedCredits > 0 ? charged(grade.chargedCredits) : t('study.run.notCharged')}
@@ -568,10 +568,10 @@ function GradePanel({
       ) : null}
       {canGrade ? (
         <div className="mt-2 flex flex-col gap-3">
-          <p className="text-[14px] leading-6 text-text">
+          <p className="text-[15px] leading-6 text-text">
             {t('study.grade.lead', { count: pending })}
           </p>
-          <p className="text-[13px] text-muted">
+          <p className="text-[14px] text-muted">
             {quote
               ? t('study.create.price', {
                   typical: quote.typicalCredits,
@@ -608,10 +608,10 @@ function GradePanel({
       {confirming && quote ? (
         <Modal labelledBy="confirm-grade-title" size="sm" onClose={() => setConfirming(false)}>
           <div className="flex flex-col gap-4 p-6">
-            <h2 id="confirm-grade-title" className="text-[18px] font-medium text-text">
+            <h2 id="confirm-grade-title" className="t-section">
               {t('study.create.confirmTitle')}
             </h2>
-            <p className="text-[14px] leading-6 text-muted">
+            <p className="text-[15px] leading-6 text-muted">
               {t('study.create.price', {
                 typical: quote.typicalCredits,
                 max: quote.maxCredits,

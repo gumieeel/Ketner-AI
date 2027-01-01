@@ -8,25 +8,18 @@ export interface CardProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 const variantClasses: Record<CardVariant, string> = {
-  default: 'border-stroke bg-surface shadow-sm',
-  // Поднимается на 2px и подсвечивает границу — для кликабельных карточек.
-  interactive:
-    'lift cursor-pointer border-stroke bg-surface shadow-sm hover:border-stroke-strong hover:bg-surface-2 hover:shadow-lg',
-  // Рекомендованный элемент: тонкая градиентная граница и мягкий акцентный ореол.
-  highlight: 'gradient-border border-transparent bg-surface-2 shadow-highlight',
+  default: 'border-stroke bg-surface',
+  interactive: 'cursor-pointer border-stroke bg-surface hover:border-accent hover:bg-surface-2',
+  // Рекомендованный элемент: рамка синей ручкой.
+  highlight: 'gradient-border bg-surface',
   dashed: 'border-stroke-strong border-dashed bg-surface',
-  // Полупрозрачная поверхность: поверх аврор-фона и композера.
   glass: 'surface-glass border-stroke shadow-popover',
 };
 
 export function Card({ variant = 'default', className, children, ...props }: CardProps) {
   return (
     <div
-      className={cn(
-        'relative rounded-2xl border p-6 transition-colors',
-        variantClasses[variant],
-        className,
-      )}
+      className={cn('relative rounded-2xl border p-5', variantClasses[variant], className)}
       {...props}
     >
       {children}
@@ -35,9 +28,7 @@ export function Card({ variant = 'default', className, children, ...props }: Car
 }
 
 export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
-  return (
-    <h2 className={cn('text-base font-semibold tracking-tight text-text', className)} {...props} />
-  );
+  return <h2 className={cn('t-section', className)} {...props} />;
 }
 
 export function CardText({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {

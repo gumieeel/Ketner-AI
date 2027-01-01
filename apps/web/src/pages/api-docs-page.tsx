@@ -90,20 +90,20 @@ export function ApiDocsPage() {
           className="grid scroll-mt-32 grid-cols-1 gap-3 md:grid-cols-2 xl:scroll-mt-24"
         >
           <div className="flex flex-col gap-3 rounded-xl border border-stroke bg-surface p-5">
-            <h2 className="text-[17px] font-medium text-text">{t('dev.baseTitle')}</h2>
+            <h2 className="t-section">{t('dev.baseTitle')}</h2>
             <div className="flex items-center justify-between gap-2 rounded-md border border-stroke bg-canvas py-1 pr-1 pl-3">
-              <code className="truncate font-mono text-[13px] text-text">{baseUrl}</code>
+              <code className="truncate font-mono text-[14px] text-text">{baseUrl}</code>
               <CopyButton value={baseUrl} label={t('dev.baseCopy')} size="sm" />
             </div>
             <p className="text-[14px] leading-relaxed text-muted">{t('dev.baseHint')}</p>
           </div>
           <div className="flex flex-col gap-3 rounded-xl border border-stroke bg-surface p-5">
-            <h2 className="text-[17px] font-medium text-text">{t('dev.modelsTitle')}</h2>
+            <h2 className="t-section">{t('dev.modelsTitle')}</h2>
             <ul className="flex flex-wrap gap-1.5">
               {MODEL_IDS.map((id) => (
                 <li
                   key={id}
-                  className="rounded-xs border border-stroke bg-canvas px-2 py-1 font-mono text-[12px] text-text"
+                  className="rounded-xs border border-stroke bg-canvas px-2 py-1 font-mono text-[13px] text-text"
                 >
                   {id}
                 </li>
@@ -134,7 +134,7 @@ export function ApiDocsPage() {
         >
           <div className="flex flex-col gap-3 rounded-lg border border-stroke bg-canvas p-4">
             <h3 className="text-[15px] font-medium text-text">{t('dev.cursorTitle')}</h3>
-            <ol className="flex list-decimal flex-col gap-2 pl-5 text-[14px] leading-6 text-muted marker:text-subtle">
+            <ol className="flex list-decimal flex-col gap-2 pl-5 text-[15px] leading-6 text-muted marker:text-subtle">
               <li>
                 <RichText text={t('dev.cursor1')} />
               </li>

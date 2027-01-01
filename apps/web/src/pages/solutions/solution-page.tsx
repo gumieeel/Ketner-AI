@@ -157,6 +157,7 @@ function SolutionEditor({ id, initial }: { id: string; initial: SolutionDetails 
   const isBot = solution.type === 'customer_bot';
   return (
     <Page
+      index
       title={solution.name}
       back={{ to: '/solutions', label: t('builder.back') }}
       actions={
@@ -181,17 +182,15 @@ function SolutionEditor({ id, initial }: { id: string; initial: SolutionDetails 
         ) : null
       }
     >
-      <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px] text-muted">
         <StatusBadge status={solution.status} />
         <span>{t(`builder.type.${solution.type}` as TranslationKey)}</span>
-        <span aria-hidden="true">·</span>
         <span>{t('builder.versionLine', { version: solution.currentVersion })}</span>
         {solution.activeVersion !== null && solution.activeVersion !== solution.currentVersion ? (
-          <span>· {t('builder.activeVersionLine', { version: solution.activeVersion })}</span>
+          <span>{t('builder.activeVersionLine', { version: solution.activeVersion })}</span>
         ) : null}
         {solution.source ? (
           <span>
-            ·{' '}
             <Link
               to={`/analyses/${solution.source.analysisId}`}
               className="underline underline-offset-4 hover:text-text"
@@ -202,7 +201,7 @@ function SolutionEditor({ id, initial }: { id: string; initial: SolutionDetails 
         ) : null}
       </div>
       {!isBot ? (
-        <p className="mt-3 text-[14px] leading-6 text-muted">{t('builder.autoModelNote')}</p>
+        <p className="mt-3 text-[15px] leading-6 text-muted">{t('builder.autoModelNote')}</p>
       ) : null}
 
       {error ? (
@@ -271,8 +270,8 @@ function runScore(results: readonly TestResult[]) {
 
 function Section({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   return (
-    <section id={id} className="mt-10 border-t border-stroke pt-8">
-      <h2 className="text-[20px] font-medium tracking-[-0.01em] text-text">{title}</h2>
+    <section id={id} className="panel mt-12 scroll-mt-4">
+      <h2 className="t-section">{title}</h2>
       {children}
     </section>
   );
@@ -301,12 +300,12 @@ function ReadinessPanel({ details, onAct }: { details: SolutionDetails; onAct: A
   return (
     <div
       className={cn(
-        'mt-6 flex flex-col gap-3 rounded-xl border px-5 py-4 sm:flex-row sm:items-center sm:justify-between',
-        readiness.ready ? 'border-success/30 bg-success-soft/40' : 'border-stroke',
+        'mt-6 flex flex-col gap-3 rounded-md px-4 py-4 sm:flex-row sm:items-center sm:justify-between',
+        readiness.ready ? 'bg-bar' : 'bg-warning-soft',
       )}
       aria-live="polite"
     >
-      <p className="text-[14px] leading-6 text-text">{message}</p>
+      <p className="text-[16px] leading-6 text-text">{message}</p>
       <div className="flex shrink-0 flex-wrap gap-2">
         {solution.status === 'active' ? (
           <Button
@@ -494,7 +493,7 @@ function ConfigSection({ details, onAct }: { details: SolutionDetails; onAct: Ac
           >
             {t('builder.config.save')}
           </Button>
-          <p className="text-[13px] text-subtle" aria-live="polite">
+          <p className="text-[14px] text-subtle" aria-live="polite">
             {changed
               ? t('builder.config.unsaved')
               : t('builder.config.saved', { version: details.solution.currentVersion })}
@@ -516,15 +515,15 @@ function CasesSection({ details, onAct }: { details: SolutionDetails; onAct: Act
   const handoff = isBot ? HANDOFF_CRITERION[details.config.language] : undefined;
   return (
     <Section title={t('builder.cases.title')}>
-      <p className="mt-2 text-[14px] leading-6 text-muted">
+      <p className="mt-2 text-[15px] leading-6 text-muted">
         {t(isBot ? 'builder.cases.botLead' : 'builder.cases.lead')}
       </p>
       {critical ? (
-        <p className="mt-2 text-[14px] leading-6 text-muted" data-testid="critical-note">
+        <p className="mt-2 text-[15px] leading-6 text-muted" data-testid="critical-note">
           {t('builder.cases.critical')}
         </p>
       ) : null}
-      <ol className="mt-4 flex flex-col gap-3">
+      <ol className="mt-4 ruled flex flex-col border-y border-rule">
         {details.cases.map((item, index) =>
           editing === item.id ? (
             <li key={item.id}>
@@ -539,12 +538,12 @@ function CasesSection({ details, onAct }: { details: SolutionDetails; onAct: Act
               />
             </li>
           ) : (
-            <li key={item.id} className="rounded-xl border border-stroke bg-surface px-5 py-4">
+            <li key={item.id} className="py-4">
               <p className="text-[15px] leading-6 text-text">
                 <span className="text-subtle">{index + 1}. </span>
                 {item.input}
               </p>
-              <ul className="mt-2 list-disc pl-5 text-[14px] leading-6 text-muted">
+              <ul className="mt-2 list-disc pl-5 text-[15px] leading-6 text-muted">
                 {item.criteria.map((criterion) => (
                   <li key={criterion}>{criterion}</li>
                 ))}
@@ -663,13 +662,13 @@ function CaseForm({
         <label className="flex items-start gap-3 text-[15px] text-text">
           <input
             type="checkbox"
-            className="mt-1 size-4 accent-[var(--accent)]"
+            className="mt-1 size-4 "
             checked={handoff}
             onChange={(event) => setHandoff(event.target.checked)}
           />
           <span>
             {t('builder.cases.handoff')}
-            <span className="block text-[13px] leading-5 text-subtle">
+            <span className="block text-[14px] leading-5 text-subtle">
               {t('builder.cases.handoffHint')}
             </span>
           </span>
@@ -706,13 +705,13 @@ function RunSection({ details, onAct }: { details: SolutionDetails; onAct: Act }
 
   return (
     <Section title={t('builder.run.title')} id="check">
-      <p className="mt-2 text-[14px] leading-6 text-muted">{t('builder.run.lead')}</p>
+      <p className="mt-2 text-[15px] leading-6 text-muted">{t('builder.run.lead')}</p>
       {isBot ? (
-        <div className="mt-4 rounded-xl border border-stroke px-5 py-4" data-testid="auto-check">
+        <div className="mt-8 border-t border-rule pt-5" data-testid="auto-check">
           <label className="flex min-h-9 items-center gap-3 text-[15px] font-medium text-text">
             <input
               type="checkbox"
-              className="size-4 accent-[var(--accent)]"
+              className="size-4 "
               checked={autoOn}
               disabled={busy}
               onChange={async (event) => {
@@ -726,11 +725,11 @@ function RunSection({ details, onAct }: { details: SolutionDetails; onAct: Act }
             />
             {t('builder.run.auto.label')}
           </label>
-          <p className="mt-1 text-[14px] leading-6 text-muted">
+          <p className="mt-1 text-[15px] leading-6 text-muted">
             {t('builder.run.auto.hint', { count: AUTO_CHECKS_PER_DAY })}
           </p>
           {autoCheckPending(details) && run?.status !== 'running' ? (
-            <p className="mt-2 text-[13px] leading-5 text-subtle" role="status">
+            <p className="mt-2 text-[14px] leading-5 text-subtle" role="status">
               {t('builder.run.auto.pending')}
             </p>
           ) : null}
@@ -751,7 +750,7 @@ function RunSection({ details, onAct }: { details: SolutionDetails; onAct: Act }
           >
             {run?.status === 'running' ? t('builder.run.running') : t('builder.run.start')}
           </Button>
-          <p className="text-[13px] text-subtle">
+          <p className="text-[14px] text-subtle">
             {t('builder.run.price', {
               cases: testQuote.cases,
               price: t('allowance.included'),
@@ -765,10 +764,10 @@ function RunSection({ details, onAct }: { details: SolutionDetails; onAct: Act }
 
       {run ? (
         <div ref={resultsRef} tabIndex={-1} className="mt-6 outline-none">
-          <p className="text-[13px] text-subtle">
+          <p className="text-[14px] text-subtle">
             {t('builder.run.meta', { version: run.versionNumber })}
-            {` · ${formatDateTime(run.createdAt, language)}`}
-            {run.versionNumber !== solution.currentVersion ? ` · ${t('builder.run.outdated')}` : ''}
+            {`, ${formatDateTime(run.createdAt, language)}`}
+            {run.versionNumber !== solution.currentVersion ? `, ${t('builder.run.outdated')}` : ''}
           </p>
           {score ? (
             <div className="mt-3" data-testid="run-score">
@@ -782,7 +781,7 @@ function RunSection({ details, onAct }: { details: SolutionDetails; onAct: Act }
               {score.failed.length > 0 ? (
                 <div className="mt-2">
                   <p className="text-[14px] text-muted">{t('builder.run.failures')}</p>
-                  <ul className="mt-1 flex flex-col gap-1 text-[14px] leading-6">
+                  <ul className="mt-1 flex flex-col gap-1 text-[15px] leading-6">
                     {score.failed.map(({ item, index }) => (
                       <li key={item.caseId}>
                         <a
@@ -833,7 +832,7 @@ function FailureReasons({ result }: { result: TestResult }) {
   ];
   if (reasons.length === 0) return null;
   return (
-    <ul className="mt-0.5 mb-1 flex flex-col gap-0.5 pl-5 text-[13px] leading-5 text-muted">
+    <ul className="mt-0.5 mb-1 flex flex-col gap-0.5 pl-5 text-[14px] leading-5 text-muted">
       {reasons.map((reason) => (
         <li key={reason}>
           <span aria-hidden="true" className="text-danger">
@@ -860,10 +859,7 @@ function ResultCard({
   const { t } = useTranslation();
   const verdict = result.manual ?? result.judge?.verdict ?? null;
   return (
-    <li
-      id={`case-${result.caseId}`}
-      className="scroll-mt-6 rounded-xl border border-stroke bg-surface px-5 py-4"
-    >
+    <li id={`case-${result.caseId}`} className="scroll-mt-8 border-t border-rule pt-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className="min-w-0 text-[15px] leading-6 font-medium text-text">
           <span className="text-subtle">{index + 1}. </span>
@@ -874,7 +870,7 @@ function ResultCard({
         ) : verdict ? (
           <Badge tone={verdict === 'pass' ? 'success' : 'danger'}>
             {t(verdict === 'pass' ? 'builder.run.pass' : 'builder.run.fail')}
-            {result.manual ? ` · ${t('builder.run.manual')}` : ''}
+            {result.manual ? `, ${t('builder.run.manual')}` : ''}
           </Badge>
         ) : (
           <Badge tone="danger">{t('builder.run.error')}</Badge>
@@ -884,15 +880,15 @@ function ResultCard({
         <details className="mt-2">
           <summary className="cursor-pointer text-[14px] text-muted hover:text-text">
             {t('builder.run.answer')}
-            {result.model ? ` · ${result.model.name}` : ''}
+            {result.model ? `, ${result.model.name}` : ''}
           </summary>
-          <p className="mt-2 text-[14px] leading-6 break-words whitespace-pre-wrap text-text">
+          <p className="mt-2 text-[15px] leading-6 break-words whitespace-pre-wrap text-text">
             {result.answer}
           </p>
         </details>
       ) : null}
       {result.judge ? (
-        <ul className="mt-2 flex flex-col gap-1 text-[14px] leading-6">
+        <ul className="mt-2 flex flex-col gap-1 text-[15px] leading-6">
           {result.judge.criteria.map((item) => (
             <li key={item.criterion} className="flex gap-2">
               <span aria-hidden="true" className={item.met ? 'text-success' : 'text-danger'}>
@@ -959,12 +955,12 @@ function VersionsSection({
           >
             <span className="text-text">
               {t('builder.versions.item', { version: version.number })}
-              <span className="text-subtle"> · {formatDateTime(version.createdAt, language)}</span>
+              <span className="text-subtle">, {formatDateTime(version.createdAt, language)}</span>
               {version.number === solution.currentVersion ? (
-                <span className="text-subtle"> · {t('builder.versions.current')}</span>
+                <span className="text-subtle">, {t('builder.versions.current')}</span>
               ) : null}
               {version.number === solution.activeVersion ? (
-                <span className="text-success"> · {t('builder.versions.active')}</span>
+                <span className="text-success">, {t('builder.versions.active')}</span>
               ) : null}
             </span>
             {version.number !== solution.currentVersion ? (
@@ -998,10 +994,10 @@ function DangerZone({ details }: { details: SolutionDetails }) {
       {open ? (
         <Modal labelledBy="delete-solution-title" size="sm" onClose={() => setOpen(false)}>
           <div className="flex flex-col gap-4 p-6">
-            <h2 id="delete-solution-title" className="text-[18px] font-medium text-text">
+            <h2 id="delete-solution-title" className="t-section">
               {bot ? t('builder.bot.delete.confirmTitle') : t('builder.delete.confirmTitle')}
             </h2>
-            <p className="text-[14px] leading-6 text-muted">
+            <p className="text-[15px] leading-6 text-muted">
               {t(bot ? 'builder.bot.delete.confirmText' : 'builder.delete.confirmText', {
                 name: details.solution.name,
               })}

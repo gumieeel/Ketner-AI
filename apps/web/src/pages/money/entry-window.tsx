@@ -18,7 +18,7 @@ import { readAmount, selectClass } from '@/pages/sales/format';
 export function Labelled({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-[13px] font-medium text-text">{label}</span>
+      <span className="text-[14px] font-medium text-text">{label}</span>
       {children}
     </label>
   );
@@ -102,7 +102,7 @@ export function EntryWindow({
           </Labelled>
         </div>
         {amount === undefined ? (
-          <p role="alert" className="-mt-2 text-[13px] text-danger">
+          <p role="alert" className="-mt-2 text-[14px] text-danger">
             {t('sales.field.amountError')}
           </p>
         ) : null}

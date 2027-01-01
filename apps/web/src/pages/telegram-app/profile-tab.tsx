@@ -69,9 +69,9 @@ export function ProfileTab({ onUnlinked }: { onUnlinked: () => void }) {
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-[16px] font-semibold">{displayName}</p>
-          <p className="truncate text-[13px] text-muted">{user.email ?? t('tg.telegramAccount')}</p>
-          <p className="mt-0.5 text-[12px] text-subtle">
-            {user.telegramUsername ? `@${user.telegramUsername} · ` : ''}
+          <p className="truncate text-[14px] text-muted">{user.email ?? t('tg.telegramAccount')}</p>
+          <p className="mt-0.5 text-[13px] text-subtle">
+            {user.telegramUsername ? `@${user.telegramUsername}, ` : ''}
             {t('tg.memberSince', { date: formatDate(user.createdAt, language, true) })}
           </p>
         </div>
@@ -79,7 +79,7 @@ export function ProfileTab({ onUnlinked }: { onUnlinked: () => void }) {
 
       <Panel className="flex flex-col gap-2">
         <h2 className="text-[15px] font-semibold">{t('tg.siteTitle')}</h2>
-        <p className="text-[13px] leading-5 text-muted">
+        <p className="text-[14px] leading-5 text-muted">
           {user.telegramOnly ? t('tg.siteTextTelegram') : t('tg.siteText')}
         </p>
         <Button
@@ -121,7 +121,7 @@ export function ProfileTab({ onUnlinked }: { onUnlinked: () => void }) {
             onChange={(next) => void savePrefs({ receipts: next })}
           />
         </div>
-        <p className="mt-2 text-[12px] leading-5 text-subtle">{t('tg.notifyRefundsAlways')}</p>
+        <p className="mt-2 text-[13px] leading-5 text-subtle">{t('tg.notifyRefundsAlways')}</p>
       </Panel>
 
       <Panel className="flex flex-col gap-3">
@@ -155,7 +155,7 @@ export function ProfileTab({ onUnlinked }: { onUnlinked: () => void }) {
         </Button>
         {confirmUnlink ? (
           <div className="flex flex-col gap-2 rounded-lg border border-stroke bg-canvas p-3">
-            <p className="text-[13px] leading-5 text-text">
+            <p className="text-[14px] leading-5 text-text">
               {user.telegramOnly ? t('tg.logoutConfirm') : t('tg.unlinkConfirm')}
             </p>
             {unlinkError ? <Notice tone="danger">{unlinkError}</Notice> : null}
@@ -177,7 +177,7 @@ export function ProfileTab({ onUnlinked }: { onUnlinked: () => void }) {
           <button
             type="button"
             onClick={() => setConfirmUnlink(true)}
-            className="min-h-10 text-[13px] text-muted hover:text-text"
+            className="min-h-10 text-[14px] text-muted hover:text-text"
           >
             {user.telegramOnly ? t('tg.logout') : t('tg.unlink')}
           </button>

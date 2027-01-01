@@ -24,7 +24,7 @@ export function OutgoingList() {
 
   return (
     <section aria-labelledby="outgoing-title" className="mt-8">
-      <h2 id="outgoing-title" className="text-[17px] font-medium text-text">
+      <h2 id="outgoing-title" className="t-section">
         {t('documents.outgoing')}
       </h2>
       {error ? (
@@ -36,15 +36,18 @@ export function OutgoingList() {
           <Spinner /> {t('analysis.page.loading')}
         </p>
       ) : list.length === 0 ? (
-        <p className="mt-2 text-[14px] leading-6 text-muted">{t('documents.outgoing.empty')}</p>
+        <p className="mt-2 text-[15px] leading-6 text-muted">{t('documents.outgoing.empty')}</p>
       ) : (
-        <ul aria-labelledby="outgoing-title" className="mt-4 flex flex-col gap-2">
+        <ul
+          aria-labelledby="outgoing-title"
+          className="mt-4 ruled flex flex-col border-y border-rule"
+        >
           {list.map((item) => (
             <li key={item.id}>
               <button
                 type="button"
                 onClick={() => setOpen(item.id)}
-                className="flex w-full items-center justify-between gap-4 rounded-xl border border-stroke bg-surface px-4 py-3 text-left hover:border-stroke-strong hover:bg-surface-2"
+                className="flex w-full items-center justify-between gap-4 py-3 text-left hover:text-accent"
               >
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="text-[15px] break-words text-text">
@@ -60,9 +63,9 @@ export function OutgoingList() {
                       item.customer,
                     ]
                       .filter(Boolean)
-                      .join(' · ')}
+                      .join(', ')}
                   </span>
-                  <span className="text-[13px] leading-5 text-muted">
+                  <span className="text-[14px] leading-5 text-muted">
                     {[
                       item.ready
                         ? t('documents.ready', {
@@ -72,7 +75,7 @@ export function OutgoingList() {
                       item.viewedAt ? t('documents.viewed') : null,
                     ]
                       .filter(Boolean)
-                      .join(' · ')}
+                      .join(', ')}
                   </span>
                 </span>
                 {item.amount !== null ? (

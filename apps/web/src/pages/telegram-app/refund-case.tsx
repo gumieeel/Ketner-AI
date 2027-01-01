@@ -54,7 +54,7 @@ export function RefundCase({ payment }: { payment: MiniAppPayment }) {
       ? {
           key: 'result',
           title: t('tg.caseStepDeclined'),
-          detail: [at(refund.decidedAt), refund.note].filter(Boolean).join(' · '),
+          detail: [at(refund.decidedAt), refund.note].filter(Boolean).join(', '),
           state: 'failed',
         }
       : {
@@ -123,7 +123,7 @@ export function RefundCase({ payment }: { payment: MiniAppPayment }) {
               >
                 {step.title}
                 <span className="sr-only">
-                  {' · '}
+                  {', '}
                   {t(
                     step.state === 'done'
                       ? 'tg.caseStateDone'
@@ -136,7 +136,7 @@ export function RefundCase({ payment }: { payment: MiniAppPayment }) {
                 </span>
               </p>
               {step.detail ? (
-                <p className="mt-0.5 text-[13px] leading-5 text-muted">{step.detail}</p>
+                <p className="mt-0.5 text-[14px] leading-5 text-muted">{step.detail}</p>
               ) : null}
             </div>
           </li>
@@ -144,7 +144,7 @@ export function RefundCase({ payment }: { payment: MiniAppPayment }) {
       </ol>
 
       {refund.comment ? (
-        <p className="rounded-lg bg-surface-2 px-3 py-2.5 text-[13px] leading-5 text-text">
+        <p className="rounded-lg bg-surface-2 px-3 py-2.5 text-[14px] leading-5 text-text">
           <span className="text-muted">{t('tg.fieldComment')}: </span>«{refund.comment}»
         </p>
       ) : null}
@@ -154,7 +154,7 @@ export function RefundCase({ payment }: { payment: MiniAppPayment }) {
           {t('tg.caseThread')}
         </h4>
         {messages.length === 0 ? (
-          <p className="text-[13px] leading-5 text-muted">{t('tg.caseThreadEmpty')}</p>
+          <p className="text-[14px] leading-5 text-muted">{t('tg.caseThreadEmpty')}</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {messages.map((message, index) => {
@@ -164,8 +164,8 @@ export function RefundCase({ payment }: { payment: MiniAppPayment }) {
                   key={`${message.at}-${index}`}
                   className={cn('flex flex-col gap-0.5', mine ? 'items-end' : 'items-start')}
                 >
-                  <span className="px-1 text-[11px] text-subtle">
-                    {mine ? t('tg.caseYou') : t('tg.caseSupport')} ·{' '}
+                  <span className="px-1 text-[12px] text-subtle">
+                    {mine ? t('tg.caseYou') : t('tg.caseSupport')},{' '}
                     {formatDateTime(message.at, language)}
                   </span>
                   <p
@@ -207,7 +207,7 @@ export function RefundCase({ payment }: { payment: MiniAppPayment }) {
             <SendIcon className="size-4" />
           </Button>
         </div>
-        <p className="px-1 text-[12px] leading-4 text-subtle">{t('tg.caseMessageHint')}</p>
+        <p className="px-1 text-[13px] leading-4 text-subtle">{t('tg.caseMessageHint')}</p>
         {error ? <Notice tone="danger">{error}</Notice> : null}
       </section>
     </div>

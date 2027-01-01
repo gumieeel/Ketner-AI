@@ -40,7 +40,7 @@ export const INBOX_POLL_MS = 15_000;
 const TEXT_MAX = 1000;
 
 const textareaClass =
-  'w-full resize-y rounded-xl border border-stroke bg-canvas px-4 py-2.5 text-[16px] leading-6 text-text focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
+  'w-full resize-y rounded-md border border-stroke-strong bg-canvas px-4 py-2.5 text-[16px] leading-6 text-text focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
 
 const KIND_TONE: Record<InboxItem['kind'], BadgeTone> = {
   draft: 'warning',
@@ -73,7 +73,6 @@ export function InboxPage() {
   return (
     <BuilderGate>
       <Page title={t('inbox.title')}>
-        <p className="t-lead mt-4">{t('inbox.lead')}</p>
         <InboxFeed />
         <MailCard />
       </Page>
@@ -175,7 +174,7 @@ export function InboxFeed() {
   return (
     <>
       {view ? (
-        <p className="mt-3 text-[14px] text-muted" aria-live="polite">
+        <p className="mt-2 text-[17px] text-muted" aria-live="polite">
           {t('inbox.summary', { decide: waiting, human })}
         </p>
       ) : null}
@@ -183,12 +182,11 @@ export function InboxFeed() {
         <p
           role="status"
           data-testid="inbox-notice"
-          className={`mt-4 rounded-xl border px-4 py-3 text-[14px] leading-6 text-text ${
-            notice.tone === 'success'
-              ? 'border-success/25 bg-success-soft'
-              : 'border-warning/40 bg-warning-soft'
+          className={`mt-4 flex items-center gap-3 rounded-md px-4 py-3 text-[16px] leading-6 text-text ${
+            notice.tone === 'success' ? 'bg-bar' : 'bg-warning-soft'
           }`}
         >
+          {notice.tone === 'success' ? <PenTick /> : null}
           {notice.text}
         </p>
       ) : null}
@@ -203,9 +201,9 @@ export function InboxFeed() {
         </p>
       ) : null}
       {view && view.items.length === 0 ? (
-        <div className="mt-8 rounded-2xl border border-stroke bg-surface px-5 py-6">
+        <div className="panel mt-8">
           <p className="text-[16px] text-text">{t('inbox.empty.title')}</p>
-          <p className="mt-1 text-[14px] leading-6 text-muted">{t('inbox.empty.text')}</p>
+          <p className="mt-1 text-[15px] leading-6 text-muted">{t('inbox.empty.text')}</p>
           <CabinetLink
             to="/solutions"
             className={`${buttonClasses({ variant: 'outline', size: 'sm' })} mt-4`}
@@ -215,7 +213,7 @@ export function InboxFeed() {
         </div>
       ) : null}
       {view && view.items.length > 0 ? (
-        <ul className="mt-6 flex flex-col gap-3">
+        <ul className="mt-6 flex flex-col gap-8">
           {view.items.map((item) => (
             <li key={itemKey(item)}>
               <InboxCard
@@ -228,7 +226,7 @@ export function InboxFeed() {
         </ul>
       ) : null}
       {view?.truncated ? (
-        <p className="mt-4 text-[13px] text-subtle">{t('inbox.truncated')}</p>
+        <p className="mt-4 text-[14px] text-subtle">{t('inbox.truncated')}</p>
       ) : null}
     </>
   );
@@ -257,29 +255,45 @@ function InboxCard({
       ? item.account
       : item.kind === 'lead'
         ? item.solutionName
-        : `${item.solutionName} · ${t(`builder.bot.booking.channel.${item.channel}` as TranslationKey)}`;
+        : `${item.solutionName}, ${t(`builder.bot.booking.channel.${item.channel}` as TranslationKey)}`;
 
   return (
     <article
       aria-label={t(`inbox.kind.${item.kind}` as TranslationKey)}
-      className="flex flex-col gap-2 rounded-2xl border border-stroke bg-surface px-4 py-3 sm:px-5 sm:py-4"
+      className="panel grid gap-x-8 gap-y-3 sm:grid-cols-[11rem_minmax(0,1fr)]"
     >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {/* Слева — что это, от какого агента и до когда; справа — сам вопрос и решение. */}
+      <div className="flex flex-col items-start gap-1 text-[15px] leading-5 max-sm:flex-row max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3">
         <Badge tone={KIND_TONE[item.kind]}>{t(`inbox.kind.${item.kind}` as TranslationKey)}</Badge>
-        <span className="min-w-0 text-[13px] break-words text-muted">{source}</span>
-        <span className="ml-auto text-[13px] text-muted">{deadline}</span>
+        <span className="min-w-0 break-words text-text sm:mt-1">{source}</span>
+        <span className="text-muted">{deadline}</span>
       </div>
-      {item.kind === 'draft' ? <DraftBody item={item} onDone={onDone} onStale={onStale} /> : null}
-      {item.kind === 'booking' ? (
-        <BookingBody item={item} onDone={onDone} onStale={onStale} />
-      ) : null}
-      {item.kind === 'followup' ? (
-        <FollowupBody item={item} onDone={onDone} onStale={onStale} />
-      ) : null}
-      {item.kind === 'reply' ? <ReplyBody item={item} onDone={onDone} onStale={onStale} /> : null}
-      {item.kind === 'lead' ? <LeadBody item={item} onDone={onDone} onStale={onStale} /> : null}
-      {item.kind === 'mail' ? <MailBody item={item} onDone={onDone} onStale={onStale} /> : null}
+      <div className="flex min-w-0 flex-col gap-3">
+        {item.kind === 'draft' ? <DraftBody item={item} onDone={onDone} onStale={onStale} /> : null}
+        {item.kind === 'booking' ? (
+          <BookingBody item={item} onDone={onDone} onStale={onStale} />
+        ) : null}
+        {item.kind === 'followup' ? (
+          <FollowupBody item={item} onDone={onDone} onStale={onStale} />
+        ) : null}
+        {item.kind === 'reply' ? <ReplyBody item={item} onDone={onDone} onStale={onStale} /> : null}
+        {item.kind === 'lead' ? <LeadBody item={item} onDone={onDone} onStale={onStale} /> : null}
+        {item.kind === 'mail' ? <MailBody item={item} onDone={onDone} onStale={onStale} /> : null}
+      </div>
     </article>
+  );
+}
+
+/** Галочка синей ручкой: решение принято. Рисуется один раз, когда появляется строка. */
+function PenTick() {
+  return (
+    <svg
+      viewBox="0 0 32 24"
+      aria-hidden="true"
+      className="pen-tick h-6 w-8 shrink-0 fill-none stroke-accent stroke-[2.5]"
+    >
+      <path pathLength={1} strokeLinecap="round" d="M3 13c3 2 5 5 7 9C14 13 20 6 29 2" />
+    </svg>
   );
 }
 
@@ -287,8 +301,10 @@ function InboxCard({
 function Quote({ label, text }: { label: string; text: string }) {
   return (
     <div>
-      <p className="text-[12px] text-subtle">{label}</p>
-      <p className="text-[15px] leading-6 break-words whitespace-pre-wrap text-text">{text}</p>
+      <p className="text-[14px] text-muted">{label}</p>
+      <p className="mt-1 rounded-md bg-bar px-3 py-2 text-[16px] leading-6 break-words whitespace-pre-wrap text-text">
+        {text}
+      </p>
     </div>
   );
 }
@@ -348,7 +364,7 @@ function DraftBody({ item, onDone, onStale }: BodyProps<'draft'>) {
       <Quote label={t('inbox.customer')} text={item.question} />
       {editing ? (
         <>
-          <label htmlFor={editId} className="text-[12px] text-subtle">
+          <label htmlFor={editId} className="text-[14px] text-muted">
             {t('builder.bot.draft.editLabel')}
           </label>
           <textarea
@@ -431,7 +447,7 @@ function BookingBody({ item, onDone, onStale }: BodyProps<'booking'>) {
 
   return (
     <>
-      <p className="text-[15px] leading-6 break-words text-text">
+      <p className="t-section break-words">
         {t(`inbox.booking.${item.change}` as TranslationKey, {
           service: item.serviceName,
           time: formatDateTime(item.startsAt, language),
@@ -487,7 +503,7 @@ function FollowupBody({ item, onDone, onStale }: BodyProps<'followup'>) {
       <Quote label={t('inbox.customer')} text={item.question} />
       <Quote label={t('inbox.followup.text')} text={item.proposal} />
       {item.delivery === 'owner' ? (
-        <p className="text-[13px] leading-5 text-subtle">{t('inbox.followup.ownerHint')}</p>
+        <p className="text-[14px] leading-5 text-subtle">{t('inbox.followup.ownerHint')}</p>
       ) : null}
       {error ? <ErrorNotice error={error} redirect="/inbox" /> : null}
       <div className="flex flex-wrap gap-2">
@@ -550,7 +566,7 @@ function ReplyBody({ item, onDone, onStale }: BodyProps<'reply'>) {
   return (
     <>
       <Quote label={t('inbox.customer')} text={item.lastMessage} />
-      <label htmlFor={replyId} className="text-[12px] text-subtle">
+      <label htmlFor={replyId} className="text-[14px] text-muted">
         {t('builder.bot.takeover.replyLabel')}
       </label>
       <textarea
@@ -610,9 +626,11 @@ function LeadBody({ item, onDone, onStale }: BodyProps<'lead'>) {
 
   return (
     <>
-      <p className="text-[15px] leading-6 break-words text-text">
+      <p className="t-section break-words">
         {item.name}
-        {item.contact ? ` · ${item.contact}` : ''}
+        {item.contact ? (
+          <span className="ml-3 font-sans text-[16px] font-normal">{item.contact}</span>
+        ) : null}
       </p>
       {item.question ? <Quote label={t('inbox.customer')} text={item.question} /> : null}
       {error ? <ErrorNotice error={error} redirect="/inbox" /> : null}
@@ -656,18 +674,18 @@ function MailBody({ item, onDone, onStale }: BodyProps<'mail'>) {
     <>
       <div className="text-[15px] leading-6 break-words text-text">
         <p>
-          {item.fromName ? `${item.fromName} · ` : ''}
+          {item.fromName ? `${item.fromName}, ` : ''}
           {item.fromAddress}
         </p>
         {item.subject ? <p className="font-medium">{item.subject}</p> : null}
       </div>
       {item.summary ? <Quote label={t('inbox.mail.summary')} text={item.summary} /> : null}
       {!item.sorted ? (
-        <p className="text-[13px] leading-5 text-subtle">{t('inbox.mail.unsorted')}</p>
+        <p className="text-[14px] leading-5 text-subtle">{t('inbox.mail.unsorted')}</p>
       ) : null}
       {item.text ? (
         <details open={!item.summary}>
-          <summary className="cursor-pointer text-[13px] text-muted">
+          <summary className="cursor-pointer text-[14px] text-muted">
             {t('inbox.mail.text')}
           </summary>
           <p className="mt-1 text-[15px] leading-6 break-words whitespace-pre-wrap text-text">
@@ -678,9 +696,9 @@ function MailBody({ item, onDone, onStale }: BodyProps<'mail'>) {
       {item.proposal ? (
         <Quote label={t('inbox.mail.proposal')} text={item.proposal} />
       ) : item.sorted ? (
-        <p className="text-[13px] leading-5 text-subtle">{t('inbox.mail.noDraft')}</p>
+        <p className="text-[14px] leading-5 text-subtle">{t('inbox.mail.noDraft')}</p>
       ) : null}
-      <p className="text-[13px] leading-5 break-words text-subtle">
+      <p className="text-[14px] leading-5 break-words text-subtle">
         {item.replyTo
           ? t('inbox.mail.replyTo', { address: item.replyTo })
           : t('inbox.mail.noReply')}

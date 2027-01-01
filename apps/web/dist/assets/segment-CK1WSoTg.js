@@ -1,0 +1,1 @@
+import{t as e}from"./cn-DqfET0iY.js";var t=`flex flex-wrap gap-x-5 border-b border-rule`,n=t=>e(`-mb-px inline-flex min-h-11 items-center gap-1.5 border-b-[3px] text-[16px]`,t?`border-accent font-semibold text-accent`:`border-transparent text-muted hover:text-text`);export{t as n,n as t};

@@ -63,10 +63,10 @@ export function HomeTab() {
     <div className="flex flex-col gap-4">
       {/* Задача 0b: пакеты не продаются и баланс не показывается — платно теперь тариф. */}
       <Panel aria-labelledby="tg-tiers-title">
-        <p id="tg-tiers-title" className="text-[13px] text-muted">
+        <p id="tg-tiers-title" className="text-[14px] text-muted">
           {t('tg.tiersTitle')}
         </p>
-        <p className="mt-1 text-[14px] leading-6 text-text">{t('tg.tiersText')}</p>
+        <p className="mt-1 text-[15px] leading-6 text-text">{t('tg.tiersText')}</p>
         <Button className="mt-3 w-full" variant="outline" onClick={() => void openSite('/pricing')}>
           {t('tg.tiersOpen')}
         </Button>
@@ -74,11 +74,11 @@ export function HomeTab() {
 
       {!user.isVip && info.running ? (
         <Panel aria-labelledby="tg-legacy-title">
-          <p id="tg-legacy-title" className="text-[13px] text-muted">
+          <p id="tg-legacy-title" className="text-[14px] text-muted">
             {t('tg.legacyTitle')}
           </p>
           <p className="mt-1 text-[17px] font-semibold">{legacyPlanName(info.plan)}</p>
-          <p className="mt-1 text-[14px] leading-6 text-muted">
+          <p className="mt-1 text-[15px] leading-6 text-muted">
             {t('tg.until', { date: formatDate(info.endsAt, language), days: info.daysLeft })}
           </p>
           {activeAuto ? (

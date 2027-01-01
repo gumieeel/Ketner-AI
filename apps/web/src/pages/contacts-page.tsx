@@ -113,9 +113,7 @@ export function ContactsPage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
       <header className="flex flex-col gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight text-balance md:text-4xl">
-          {t('contacts.title')}
-        </h1>
+        <h1 className="t-page text-balance">{t('contacts.title')}</h1>
         <p className="text-[15px] leading-7 text-muted">
           {t('contacts.lead')}{' '}
           <a className="underline underline-offset-4" href={sectionLinks().faq}>
@@ -125,9 +123,9 @@ export function ContactsPage() {
         </p>
       </header>
 
-      <section aria-label={t('contacts.waysLabel')} className="grid gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1 rounded-xl border border-stroke bg-surface p-4">
-          <span className="text-[13px] text-subtle">{t('contacts.supportEmail')}</span>
+      <section aria-label={t('contacts.waysLabel')} className="grid gap-x-8 gap-y-6 sm:grid-cols-2">
+        <div className="panel flex flex-col gap-1">
+          <span className="text-[14px] text-subtle">{t('contacts.supportEmail')}</span>
           <a
             className="text-[16px] font-medium text-text underline underline-offset-4"
             href={`mailto:${SUPPORT_EMAIL}`}
@@ -135,8 +133,8 @@ export function ContactsPage() {
             {SUPPORT_EMAIL}
           </a>
         </div>
-        <div className="flex flex-col gap-1 rounded-xl border border-stroke bg-surface p-4">
-          <span className="text-[13px] text-subtle">{t('contacts.telegram')}</span>
+        <div className="panel flex flex-col gap-1">
+          <span className="text-[14px] text-subtle">{t('contacts.telegram')}</span>
           <a
             className="text-[16px] font-medium text-text underline underline-offset-4"
             href="https://t.me/ketner_support_bot"
@@ -149,7 +147,7 @@ export function ContactsPage() {
       </section>
 
       <section aria-labelledby="known-issues-title" className="flex flex-col gap-3">
-        <h2 id="known-issues-title" className="text-xl font-semibold tracking-tight">
+        <h2 id="known-issues-title" className="t-section">
           {t('contacts.knownTitle')}
         </h2>
         <p className="text-[15px] leading-7 text-muted">
@@ -159,8 +157,8 @@ export function ContactsPage() {
           </Link>
           .
         </p>
-        <details className="group rounded-xl border border-stroke bg-surface">
-          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 py-3 text-[15px] font-medium text-text">
+        <details className="group border-y border-rule">
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-3 text-[15px] font-medium text-text">
             {t('contacts.knownSummary', { count: KNOWN_ISSUES.length })}
             <span
               aria-hidden="true"
@@ -175,9 +173,9 @@ export function ContactsPage() {
               return (
                 <li key={issue.id} className="flex flex-col gap-1 px-4 py-3">
                   <span className="text-[14px] font-medium text-text">{text.title}</span>
-                  <span className="text-[14px] leading-6 text-muted">{text.details}</span>
+                  <span className="text-[15px] leading-6 text-muted">{text.details}</span>
                   {text.workaround ? (
-                    <span className="text-[14px] leading-6 text-muted">
+                    <span className="text-[15px] leading-6 text-muted">
                       <span className="text-text">{t('contacts.workaround')}</span>{' '}
                       {text.workaround}
                     </span>
@@ -190,14 +188,11 @@ export function ContactsPage() {
       </section>
 
       <section aria-labelledby="contact-form-title" className="flex flex-col gap-4">
-        <h2 id="contact-form-title" className="text-xl font-semibold tracking-tight">
+        <h2 id="contact-form-title" className="t-section">
           {t('contacts.formTitle')}
         </h2>
         {status === 'sent' ? (
-          <p
-            role="status"
-            className="rounded-xl border border-stroke bg-surface p-4 text-[15px] leading-6 text-text"
-          >
+          <p role="status" className="rounded-md bg-bar p-4 text-[15px] leading-6 text-text">
             {t('contacts.sent', { email })}
           </p>
         ) : (
@@ -209,11 +204,11 @@ export function ContactsPage() {
                   <label
                     key={option.id}
                     className={cn(
-                      'flex min-h-11 cursor-pointer flex-col gap-0.5 rounded-xl border px-3.5 py-2.5 transition-colors',
+                      'flex min-h-11 cursor-pointer flex-col gap-0.5 rounded-md border px-3.5 py-2.5',
                       'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-soft',
                       topic === option.id
-                        ? 'border-accent bg-accent-soft/40'
-                        : 'border-stroke bg-surface hover:border-stroke-strong',
+                        ? 'border-accent outline-1 outline-accent'
+                        : 'border-stroke hover:border-stroke-strong',
                     )}
                   >
                     <input
@@ -225,7 +220,7 @@ export function ContactsPage() {
                       className="sr-only"
                     />
                     <span className="text-[15px] font-medium text-text">{t(option.label)}</span>
-                    <span className="text-[13px] text-subtle">{t(option.hint)}</span>
+                    <span className="text-[14px] text-subtle">{t(option.hint)}</span>
                   </label>
                 ))}
               </div>
@@ -279,7 +274,7 @@ export function ContactsPage() {
                 {error}
               </p>
             ) : null}
-            <p className="text-[13px] leading-5 text-subtle">
+            <p className="text-[14px] leading-5 text-subtle">
               {t('contacts.consent')}{' '}
               <Link className="underline underline-offset-4" to={LEGAL_PATHS.privacy}>
                 {t('contacts.consentLink')}

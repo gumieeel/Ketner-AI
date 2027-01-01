@@ -49,19 +49,19 @@ export function BusinessProfile({ analysis }: { analysis: AnalysisView }) {
   if (!context && opportunities.length === 0) return null;
 
   return (
-    <div className="mt-8 grid gap-4 md:grid-cols-2">
+    <div className="grid gap-x-10 gap-y-12 md:grid-cols-2">
       <Card titleId="profile-title" title={t('analysis.profile.title')}>
         {context?.domain ? (
           <p className="text-[15px] font-medium text-text">{context.domain}</p>
         ) : null}
         {context?.summary ? (
-          <p className="mt-1 text-[14px] leading-6 text-muted">{context.summary}</p>
+          <p className="mt-1 text-[15px] leading-6 text-muted">{context.summary}</p>
         ) : null}
         {processes.length > 0 ? (
           <Block label={t('analysis.profile.processes')}>
             <ul className="flex flex-col gap-1.5">
               {processes.map((process) => (
-                <li key={process.title} className="text-[14px] leading-6 text-text">
+                <li key={process.title} className="text-[15px] leading-6 text-text">
                   <span className="text-muted">{process.title}: </span>
                   {process.steps.join(' → ')}
                 </li>
@@ -81,7 +81,7 @@ export function BusinessProfile({ analysis }: { analysis: AnalysisView }) {
         ) : null}
       </Card>
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-12">
         {problems.length > 0 ? (
           <Card titleId="problems-title" title={t('analysis.profile.problems')}>
             <Bullets items={problems} />
@@ -90,7 +90,7 @@ export function BusinessProfile({ analysis }: { analysis: AnalysisView }) {
 
         {opportunities.length > 0 ? (
           <Card titleId="scope-title" title={t('analysis.scope.title')}>
-            <dl className="flex flex-col gap-3 text-[14px] leading-6">
+            <dl className="flex flex-col gap-3 text-[15px] leading-6">
               <div>
                 <dt className="text-subtle">{t('analysis.scope.feasibility')}</dt>
                 <dd className="text-text">
@@ -99,7 +99,7 @@ export function BusinessProfile({ analysis }: { analysis: AnalysisView }) {
                       ({ status, count }) =>
                         `${t(`analysis.feasibility.${status}` as TranslationKey)}: ${count}`,
                     )
-                    .join(' · ')}
+                    .join(', ')}
                 </dd>
               </div>
               {byEffort.length > 0 ? (
@@ -111,7 +111,7 @@ export function BusinessProfile({ analysis }: { analysis: AnalysisView }) {
                         ({ effort, count }) =>
                           `${t(`analysis.scope.effort.${effort}` as TranslationKey)}: ${count}`,
                       )
-                      .join(' · ')}
+                      .join(', ')}
                   </dd>
                 </div>
               ) : null}
@@ -197,8 +197,8 @@ function Card({
   children: ReactNode;
 }) {
   return (
-    <section aria-labelledby={titleId} className="rounded-xl border border-stroke px-5 py-4">
-      <h3 id={titleId} className="mb-3 text-[13px] font-medium tracking-wide text-subtle uppercase">
+    <section aria-labelledby={titleId} className="panel">
+      <h3 id={titleId} className="t-section mb-2">
         {title}
       </h3>
       {children}
@@ -209,7 +209,7 @@ function Card({
 function Block({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="mt-4">
-      <p className="mb-1.5 text-[13px] text-subtle">{label}</p>
+      <p className="mb-1.5 text-[14px] text-subtle">{label}</p>
       {children}
     </div>
   );
@@ -217,14 +217,9 @@ function Block({ label, children }: { label: string; children: ReactNode }) {
 
 function Chips({ items }: { items: string[] }) {
   return (
-    <ul className="flex flex-wrap gap-1.5">
+    <ul className="text-[15px] leading-6 text-text">
       {items.map((item) => (
-        <li
-          key={item}
-          className="rounded-full border border-stroke px-3 py-0.5 text-[13px] leading-6 text-text"
-        >
-          {item}
-        </li>
+        <li key={item}>{item}</li>
       ))}
     </ul>
   );
@@ -232,7 +227,7 @@ function Chips({ items }: { items: string[] }) {
 
 function Bullets({ items }: { items: string[] }) {
   return (
-    <ul className="flex flex-col gap-1.5 text-[14px] leading-6 text-text">
+    <ul className="flex flex-col gap-1.5 text-[15px] leading-6 text-text">
       {items.map((item) => (
         <li key={item} className="flex gap-2">
           <span aria-hidden="true" className="text-subtle">

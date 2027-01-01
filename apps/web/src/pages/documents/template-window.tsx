@@ -137,7 +137,7 @@ export function TemplateWindow({
         }}
         className="flex flex-col gap-4 overflow-y-auto px-5 py-4"
       >
-        <p className="text-[14px] leading-6 text-muted">{t('documents.how')}</p>
+        <p className="text-[15px] leading-6 text-muted">{t('documents.how')}</p>
         <input
           ref={file}
           type="file"
@@ -162,10 +162,10 @@ export function TemplateWindow({
           >
             {t('documents.upload')}
           </Button>
-          <span className="text-[13px] leading-5 text-muted">{t('documents.upload.hint')}</span>
+          <span className="text-[14px] leading-5 text-muted">{t('documents.upload.hint')}</span>
         </div>
         {problem ? (
-          <p role="alert" className="text-[14px] leading-6 text-danger">
+          <p role="alert" className="text-[15px] leading-6 text-danger">
             {t(`documents.problem.${problem}`)}
           </p>
         ) : null}
@@ -181,7 +181,7 @@ export function TemplateWindow({
           />
         </Labelled>
         {long ? (
-          <p role="alert" className="-mt-2 text-[13px] text-danger">
+          <p role="alert" className="-mt-2 text-[14px] text-danger">
             {t('documents.problem.long')}
           </p>
         ) : null}
@@ -196,7 +196,7 @@ export function TemplateWindow({
           >
             {t('documents.find')}
           </Button>
-          <p role="status" className="text-[13px] leading-5 text-muted">
+          <p role="status" className="text-[14px] leading-5 text-muted">
             {note ? t(`documents.find.${note}`) : ''}
           </p>
         </div>
@@ -246,13 +246,13 @@ export function TemplateWindow({
                 type="button"
                 disabled={busy}
                 onClick={() => insert(name)}
-                className="min-h-11 rounded-full border border-stroke px-4 text-[14px] text-text hover:border-stroke-strong"
+                className="min-h-11 rounded-md border border-stroke px-4 text-[14px] text-text hover:border-stroke-strong"
               >
                 {name}
               </button>
             ))}
           </div>
-          <p className="mt-2 text-[13px] leading-5 break-words text-muted">
+          <p className="mt-2 text-[14px] leading-5 break-words text-muted">
             {asked.length > 0
               ? t('documents.asked', { fields: asked.join(', ') })
               : t('documents.custom')}

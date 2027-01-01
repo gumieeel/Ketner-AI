@@ -55,7 +55,7 @@ export function WinbackCard({ digest }: { digest: boolean }) {
     setPairs(pairs.map((pair, at) => (at === index ? { ...pair, ...part } : pair)));
   const text = (index: number, key: 'after' | 'offer') => (
     <label className="flex min-w-0 flex-1 flex-col gap-1.5">
-      <span className="text-[13px] font-medium text-text">{t(`winback.${key}`)}</span>
+      <span className="text-[14px] font-medium text-text">{t(`winback.${key}`)}</span>
       <input
         className={selectClass}
         required
@@ -71,12 +71,12 @@ export function WinbackCard({ digest }: { digest: boolean }) {
     <form
       aria-label={t('winback.title')}
       onSubmit={submit}
-      className="mt-10 flex flex-col items-start gap-3 rounded-2xl border border-stroke bg-surface px-4 py-4 sm:px-5"
+      className="panel mt-8 flex flex-col items-start gap-3"
     >
       <label className="flex items-start gap-3">
         <input
           type="checkbox"
-          className="mt-1 size-4 accent-[var(--accent)]"
+          className="mt-1 size-4 "
           checked={enabled}
           disabled={busy}
           onChange={(event) => {
@@ -88,18 +88,18 @@ export function WinbackCard({ digest }: { digest: boolean }) {
         />
         <span className="flex flex-col gap-1">
           <span className="text-[15px] font-medium text-text">{t('winback.title')}</span>
-          <span className="text-[13px] leading-5 text-muted">{t('winback.lead')}</span>
+          <span className="text-[14px] leading-5 text-muted">{t('winback.lead')}</span>
         </span>
       </label>
       {enabled ? (
         <>
           {digest ? null : (
-            <p role="status" className="text-[13px] leading-5 text-danger">
+            <p role="status" className="text-[14px] leading-5 text-danger">
               {t('winback.noDigest')}
             </p>
           )}
           <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium text-text">{t('winback.days')}</span>
+            <span className="text-[14px] font-medium text-text">{t('winback.days')}</span>
             <input
               className={`${selectClass} max-w-32`}
               type="number"
@@ -111,7 +111,7 @@ export function WinbackCard({ digest }: { digest: boolean }) {
             />
           </label>
           <p className="mt-2 text-[14px] font-medium text-text">{t('winback.pairs')}</p>
-          <p className="text-[13px] leading-5 text-muted">{t('winback.pairsHint')}</p>
+          <p className="text-[14px] leading-5 text-muted">{t('winback.pairsHint')}</p>
           {pairs.map((_, index) => (
             <div
               // Пары различает только место в списке.
@@ -122,7 +122,7 @@ export function WinbackCard({ digest }: { digest: boolean }) {
             >
               {text(index, 'after')}
               <label className="flex flex-col gap-1.5 md:w-32">
-                <span className="text-[13px] font-medium text-text">{t('winback.after.days')}</span>
+                <span className="text-[14px] font-medium text-text">{t('winback.after.days')}</span>
                 <input
                   className={selectClass}
                   type="number"

@@ -27,7 +27,7 @@ import {
  */
 
 const selectClass =
-  'h-11 w-full rounded-xl border border-stroke bg-surface px-4 text-[16px] text-text focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 sm:max-w-[20rem]';
+  'h-11 w-full rounded-md border border-stroke-strong bg-surface px-4 text-[16px] text-text focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 sm:max-w-[20rem]';
 
 interface Draft {
   fileId: string;
@@ -159,20 +159,20 @@ export function CatalogBlock({
       <h3 id={headingId} className="text-[16px] font-medium text-text">
         {t('builder.bot.booking.catalog.title')}
       </h3>
-      <p className="text-[14px] leading-6 text-muted">{t('builder.bot.booking.catalog.lead')}</p>
+      <p className="text-[15px] leading-6 text-muted">{t('builder.bot.booking.catalog.lead')}</p>
 
       {catalog && !draft ? (
-        <div className="flex flex-col gap-3 rounded-xl border border-stroke px-4 py-3">
-          <p className="text-[14px] leading-6 text-text">
+        <div className="flex flex-col gap-3 border-t border-rule pt-3 pb-1">
+          <p className="text-[15px] leading-6 text-text">
             {t('builder.bot.booking.catalog.current', {
               title: catalog.title || t('builder.bot.booking.catalog.untitled'),
               sheet: catalog.sheet,
             })}
           </p>
-          <p className="text-[13px] leading-5 text-subtle">
+          <p className="text-[14px] leading-5 text-subtle">
             {ROLES.filter((role) => catalog.columns[role] !== undefined)
               .map((role) => `${t(ROLE_KEY[role])}: ${LETTERS[catalog.columns[role]!]}`)
-              .join(' · ')}
+              .join(', ')}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => void refresh()}>
@@ -192,11 +192,11 @@ export function CatalogBlock({
 
       {!catalog && !draft ? (
         sheets === null ? null : !connected ? (
-          <p className="text-[13px] leading-5 text-subtle">
+          <p className="text-[14px] leading-5 text-subtle">
             {t('builder.bot.booking.catalog.connectFirst')}
           </p>
         ) : !canPick ? (
-          <p className="text-[13px] leading-5 text-subtle">
+          <p className="text-[14px] leading-5 text-subtle">
             {t('builder.bot.booking.catalog.pickerOff')}
           </p>
         ) : (
@@ -214,7 +214,7 @@ export function CatalogBlock({
 
       {draft ? (
         <div className="flex flex-col gap-4 rounded-xl border border-stroke px-4 py-4">
-          <p className="text-[14px] leading-6 text-text">
+          <p className="text-[15px] leading-6 text-text">
             {t('builder.bot.booking.catalog.file', {
               title: draft.title || t('builder.bot.booking.catalog.untitled'),
             })}
@@ -240,7 +240,7 @@ export function CatalogBlock({
               ))}
             </select>
           </div>
-          <p className="text-[13px] leading-5 text-subtle">
+          <p className="text-[14px] leading-5 text-subtle">
             {t('builder.bot.booking.catalog.columnsHint')}
           </p>
           {ROLES.map((role) => (
@@ -258,7 +258,7 @@ export function CatalogBlock({
             />
           ))}
           {usedTwice ? (
-            <p role="alert" className="text-[13px] leading-5 text-danger">
+            <p role="alert" className="text-[14px] leading-5 text-danger">
               {t('builder.bot.booking.catalog.columnTwice')}
             </p>
           ) : null}
@@ -275,7 +275,7 @@ export function CatalogBlock({
 
       {error ? <ErrorNotice error={error} redirect={`/solutions/${id}`} /> : null}
       {note ? (
-        <p className="text-[13px] leading-5 text-subtle" aria-live="polite">
+        <p className="text-[14px] leading-5 text-subtle" aria-live="polite">
           {note}
         </p>
       ) : null}

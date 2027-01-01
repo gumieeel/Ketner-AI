@@ -7,7 +7,7 @@ import { cn } from '@/lib/cn';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 
 const inputClass =
-  'h-11 w-full rounded-xl border border-stroke bg-surface px-4 text-[16px] text-text placeholder:text-subtle focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
+  'h-11 w-full rounded-md border border-stroke-strong bg-surface px-4 text-[16px] text-text placeholder:text-subtle focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
 
 interface PreviewItem {
   role: 'user' | 'assistant';
@@ -55,7 +55,7 @@ export function BotPreviewChat({ id }: { id: string }) {
 
   return (
     <div>
-      <div className="mt-4 rounded-2xl border border-stroke bg-surface-2/40 p-4">
+      <div className="mt-4 rounded-md border border-stroke p-4">
         <ol className="flex min-h-[6rem] flex-col gap-3" aria-live="polite">
           {items.length === 0 ? (
             <li className="text-[14px] text-subtle">{t('builder.bot.preview.empty')}</li>
@@ -67,15 +67,15 @@ export function BotPreviewChat({ id }: { id: string }) {
             >
               <p
                 className={cn(
-                  'max-w-[85%] rounded-2xl px-4 py-2.5 text-[15px] leading-6 break-words whitespace-pre-wrap text-text',
-                  item.role === 'user' ? 'bg-accent-soft' : 'border border-stroke bg-surface',
+                  'max-w-[85%] rounded-md px-3.5 py-2 text-[15px] leading-6 break-words whitespace-pre-wrap text-text',
+                  item.role === 'user' ? 'border border-accent/50' : 'bg-bar',
                 )}
               >
                 {item.content}
               </p>
               {item.role === 'assistant' ? (
                 item.offerContact ? (
-                  <p className="mt-1 text-[12px] text-subtle">{t('builder.bot.offerContact')}</p>
+                  <p className="mt-1 text-[13px] text-subtle">{t('builder.bot.offerContact')}</p>
                 ) : null
               ) : null}
             </li>

@@ -23,7 +23,6 @@ import {
 } from '@/features/demo/api';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { appHomePath } from '@/lib/product-switches';
 import { useInView } from '@/lib/use-in-view';
 import {
   EMPTY_CHAT,
@@ -85,31 +84,28 @@ export function DemoAgentsSection() {
     };
   }, [language, near]);
 
-  if (!agents || agents.length === 0) return <div ref={sentinel} aria-hidden="true" />;
+  if (!agents || agents.length === 0)
+    return <div ref={sentinel} aria-hidden="true" className="-mb-20 md:-mb-24" />;
 
   return (
-    <section id="demo" aria-labelledby="demo-title" className="scroll-mt-24">
-      <h2
-        id="demo-title"
-        className="text-[clamp(1.5rem,1.2vw+1.1rem,2rem)] leading-tight font-[480] tracking-[-0.025em] text-text"
-      >
-        {t('demoAgents.title')}
-      </h2>
-      <p className="mt-3 max-w-[44rem] text-[16px] leading-[1.6] text-muted">
-        {t('demoAgents.lead')}
-      </p>
+    <section
+      id="demo"
+      aria-labelledby="demo-title"
+      className="panel grid scroll-mt-20 gap-x-12 gap-y-7 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]"
+    >
+      <div>
+        <h2 id="demo-title" className="t-headline">
+          {t('demoAgents.title')}
+        </h2>
+        <p className="mt-4 max-w-[36rem] text-[17px] leading-7 text-muted">
+          {t('demoAgents.lead')}
+        </p>
+      </div>
 
-      <Tabs value={selected} onValueChange={setSelected} className="mt-8 gap-4">
-        <TabList
-          aria-label={t('demoAgents.tabs')}
-          className="flex w-full gap-1 overflow-x-auto overscroll-x-contain rounded-xl bg-surface p-1.5 sm:flex-wrap"
-        >
+      <Tabs value={selected} onValueChange={setSelected} className="min-w-0 gap-5">
+        <TabList aria-label={t('demoAgents.tabs')} className="overscroll-x-contain">
           {agents.map((agent) => (
-            <Tab
-              key={agent.id}
-              value={agent.id}
-              className="min-h-10 shrink-0 justify-center rounded-md px-3 text-[14px] whitespace-nowrap sm:flex-1"
-            >
+            <Tab key={agent.id} value={agent.id} className="shrink-0">
               {agent.label}
             </Tab>
           ))}
@@ -209,15 +205,15 @@ export function DemoChat({
   const restart = () => update(() => EMPTY_CHAT);
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-xl border border-stroke bg-canvas">
+    <div className="flex flex-col overflow-hidden rounded-md border-2 border-text bg-canvas">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-stroke px-4 py-3">
-        <h3 className="min-w-0 truncate text-[16px] font-medium text-text">{agent.name}</h3>
-        <span className="shrink-0 rounded-full border border-warning/40 bg-warning-soft px-2.5 py-0.5 text-[12px] font-medium text-text">
+        <h3 className="t-section min-w-0 truncate">{agent.name}</h3>
+        <span className="shrink-0 rounded-sm bg-warning-soft px-1.5 text-[15px] leading-6 font-medium text-warning">
           {t('demoAgents.badge')}
         </span>
       </header>
 
-      <p className="border-b border-stroke bg-surface px-4 py-2.5 text-[13px] leading-5 text-muted">
+      <p className="border-b border-stroke bg-surface px-4 py-2.5 text-[14px] leading-5 text-muted">
         {t('demoAgents.notice')}
       </p>
 
@@ -238,7 +234,7 @@ export function DemoChat({
           >
             {message.content}
             {message.offerContact ? (
-              <span className="mt-2 block rounded-lg border border-dashed border-accent/40 bg-accent-soft px-3 py-2 text-[13px] leading-5 text-text">
+              <span className="mt-2 block rounded-lg border border-dashed border-accent/40 bg-accent-soft px-3 py-2 text-[14px] leading-5 text-text">
                 {t('demoAgents.formNote')}
               </span>
             ) : null}
@@ -260,7 +256,7 @@ export function DemoChat({
                 type="button"
                 disabled={sending}
                 onClick={() => void send(reply)}
-                className="min-h-9 rounded-full border border-stroke bg-surface px-3.5 py-1.5 text-[14px] text-text hover:border-stroke-strong focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none disabled:opacity-60"
+                className="min-h-9 rounded-md border border-accent/50 px-3 py-1.5 text-[14px] text-accent hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none disabled:opacity-60"
               >
                 {reply}
               </button>
@@ -274,7 +270,7 @@ export function DemoChat({
         ) : null}
         {finished ? (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <p className="text-[14px] leading-6 text-muted sm:flex-1">{t('demoAgents.finished')}</p>
+            <p className="text-[15px] leading-6 text-muted sm:flex-1">{t('demoAgents.finished')}</p>
             <Button type="button" variant="outline" onClick={restart}>
               {t('demoAgents.restart')}
             </Button>
@@ -292,17 +288,17 @@ export function DemoChat({
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={onKeyDown}
               placeholder={t('demoAgents.placeholder')}
-              className="max-h-36 min-h-11 flex-1 resize-none rounded-xl border border-stroke bg-surface px-4 py-2.5 text-[16px] leading-6 text-text [field-sizing:content] placeholder:text-subtle focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+              className="max-h-36 min-h-11 flex-1 resize-none rounded-xl border border-stroke-strong bg-surface px-3.5 py-2.5 text-[16px] leading-6 text-text [field-sizing:content] placeholder:text-subtle focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
             />
             <Button type="submit" loading={sending} disabled={sending || !draft.trim()}>
               {t('botPage.send')}
             </Button>
           </form>
         )}
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[13px] text-subtle">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[14px] text-subtle">
           <span>{t('demoAgents.counter', { asked, max: DEMO_MAX_QUESTIONS })}</span>
           <Link
-            to={cta?.to ?? appHomePath()}
+            to={cta?.to ?? '/solutions/new'}
             className={buttonClasses({ variant: 'primary', size: 'sm' })}
           >
             {cta?.label ?? t('demoAgents.cta')}
@@ -326,10 +322,8 @@ function Bubble({
     <li className={cn('flex flex-col', role === 'user' ? 'items-end' : 'items-start')}>
       <p
         className={cn(
-          'max-w-[85%] rounded-2xl px-4 py-2.5 text-[15px] leading-6 break-words whitespace-pre-wrap',
-          role === 'user'
-            ? 'bg-accent-soft text-text'
-            : 'border border-stroke bg-surface text-text',
+          'max-w-[85%] rounded-md px-3.5 py-2 text-[16px] leading-6 break-words whitespace-pre-wrap text-text',
+          role === 'user' ? 'border border-accent/50' : 'bg-bar',
         )}
       >
         <span className="sr-only">{label}: </span>

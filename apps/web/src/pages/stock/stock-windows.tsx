@@ -22,7 +22,7 @@ import { quantityText, readQuantity } from './format';
 function BadNumber() {
   const { t } = useTranslation();
   return (
-    <p role="alert" className="-mt-2 text-[13px] text-danger">
+    <p role="alert" className="-mt-2 text-[14px] text-danger">
       {t('stock.badNumber')}
     </p>
   );
@@ -183,12 +183,12 @@ export function ItemWindow({ id, onClose }: { id: string; onClose: () => void })
         ) : (
           <>
             <div>
-              <p className="text-[13px] text-muted">{t('stock.left')}</p>
+              <p className="text-[14px] text-muted">{t('stock.left')}</p>
               <p className="text-[20px] font-medium text-text tabular-nums">{show(item.left)}</p>
               {item.left < 0 ? (
-                <p className="mt-1 text-[13px] leading-5 text-danger">{t('stock.negative')}</p>
+                <p className="mt-1 text-[14px] leading-5 text-danger">{t('stock.negative')}</p>
               ) : item.low ? (
-                <p className="mt-1 text-[13px] leading-5 text-danger">{t('stock.low')}</p>
+                <p className="mt-1 text-[14px] leading-5 text-danger">{t('stock.low')}</p>
               ) : null}
             </div>
             <form onSubmit={record} className="flex flex-col gap-4">
@@ -241,7 +241,7 @@ export function ItemWindow({ id, onClose }: { id: string; onClose: () => void })
                         {t(`stock.move.${move.reason}`)}: {move.quantity > 0 ? '+' : ''}
                         {show(move.quantity)}
                       </span>
-                      <span className="text-[13px] text-muted">
+                      <span className="text-[14px] text-muted">
                         {new Date(move.createdAt).toLocaleDateString(
                           language === 'en' ? 'en-US' : 'ru-RU',
                           { day: 'numeric', month: 'long' },

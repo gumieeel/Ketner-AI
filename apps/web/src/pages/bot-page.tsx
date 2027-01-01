@@ -11,9 +11,7 @@ export function BotPage() {
   return (
     <article className="mx-auto flex w-full max-w-3xl flex-col gap-8">
       <header className="flex flex-col gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight text-balance md:text-4xl">
-          KetnerBot
-        </h1>
+        <h1 className="t-page text-balance">KetnerBot</h1>
         <p className="text-[17px] leading-8 text-muted">
           KetnerBot читает страницы сайта, когда человек просит Ketner AI разобрать свой бизнес и
           даёт ссылку на сайт. Так анализ видит услуги, цены и способы связи, не заставляя человека
@@ -22,7 +20,7 @@ export function BotPage() {
       </header>
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-xl font-semibold tracking-tight">Как он работает</h2>
+        <h2 className="t-section">Как он работает</h2>
         <ul className="flex list-disc flex-col gap-2 pl-5 text-[15px] leading-7 text-muted">
           <li>Только по запросу: один разбор — одно чтение. Сайты по расписанию он не обходит.</li>
           <li>
@@ -41,7 +39,7 @@ export function BotPage() {
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-xl font-semibold tracking-tight">Что хранится</h2>
+        <h2 className="t-section">Что хранится</h2>
         <p className="text-[15px] leading-7 text-muted">
           Короткий текст прочитанных страниц и найденные на них сведения (способы связи, цены, часы
           работы) хранятся вместе с анализом человека, который просил разбор, и удаляются вместе с
@@ -54,7 +52,7 @@ export function BotPage() {
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-xl font-semibold tracking-tight">Связаться</h2>
+        <h2 className="t-section">Связаться</h2>
         <p className="text-[15px] leading-7 text-muted">
           Если KetnerBot мешает вашему сайту, напишите на{' '}
           <a href={`mailto:${SUPPORT_EMAIL}`} className={linkClass}>

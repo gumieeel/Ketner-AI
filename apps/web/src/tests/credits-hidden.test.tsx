@@ -24,16 +24,14 @@ describe('боковая панель вошедшего: меню без чат
     });
   });
 
-  it('заголовок «Меню», ссылка «Тарифы»; нет «Чаты», «Купить кредиты», баланса и значка плана', async () => {
+  it('есть ссылка «Тарифы»; нет «Чаты», «Купить кредиты», баланса и значка плана', async () => {
     renderRoute('/settings');
-    const aside = await screen.findByRole('complementary', { name: 'Меню' });
-    expect(within(aside).getByText('Меню')).toBeInTheDocument();
+    const aside = (await screen.findByRole('navigation', { name: 'Аккаунт' })).parentElement!;
     expect(within(aside).getByRole('link', { name: 'Тарифы' })).toHaveAttribute('href', '/pricing');
     expect(within(aside).queryByText('Чаты')).not.toBeInTheDocument();
     expect(within(aside).queryByText('Купить кредиты')).not.toBeInTheDocument();
     expect(within(aside).queryByTestId('balance-chip')).not.toBeInTheDocument();
     expect(within(aside).queryByText('Кредиты')).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Открыть меню' }).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Открыть список чатов' })).not.toBeInTheDocument();
   });
 

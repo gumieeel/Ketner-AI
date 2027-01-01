@@ -138,7 +138,7 @@ export function KeysSection({ onSecretCreated }: KeysSectionProps) {
           </div>
           <code
             tabIndex={0}
-            className="block overflow-x-auto rounded-md border border-stroke bg-surface px-3 py-2.5 font-mono text-[13px] whitespace-nowrap text-text select-all"
+            className="block overflow-x-auto rounded-md border border-stroke bg-surface px-3 py-2.5 font-mono text-[14px] whitespace-nowrap text-text select-all"
           >
             {secret}
           </code>
@@ -172,7 +172,7 @@ export function KeysSection({ onSecretCreated }: KeysSectionProps) {
           className="flex flex-col gap-2 rounded-lg border border-stroke bg-canvas p-3 @md:flex-row @md:items-end"
         >
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <label htmlFor={nameId} className="text-[13px] font-medium text-text">
+            <label htmlFor={nameId} className="text-[14px] font-medium text-text">
               {t('dev.keysName')}
             </label>
             <Input
@@ -218,7 +218,7 @@ export function KeysSection({ onSecretCreated }: KeysSectionProps) {
             <li key={key.id} className="flex flex-col gap-3 p-4 @md:flex-row @md:items-center">
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium text-text">{key.name}</p>
-                <p className="mt-1 text-[13px] text-muted">
+                <p className="mt-1 text-[14px] text-muted">
                   <code className="font-mono text-text">{key.prefix}…</code>{' '}
                   {t('dev.keysCreated', { date: formatShortDate(key.createdAt, language) })},{' '}
                   {key.lastUsedAt
@@ -228,7 +228,7 @@ export function KeysSection({ onSecretCreated }: KeysSectionProps) {
               </div>
               {confirmId === key.id ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[13px] text-text">
+                  <span className="text-[14px] text-text">
                     {t('dev.keysRevokeConfirm', { name: key.name })}
                   </span>
                   <Button

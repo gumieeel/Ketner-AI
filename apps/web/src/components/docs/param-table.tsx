@@ -29,7 +29,7 @@ export function ParamTable({ params, className }: ParamTableProps) {
         className,
       )}
     >
-      <table className="w-full min-w-[480px] text-left text-[13px]">
+      <table className="w-full min-w-[480px] text-left text-[14px]">
         <thead className="border-b border-stroke bg-surface-2/80 text-xs font-semibold text-muted">
           <tr>
             <th scope="col" className="px-4 py-2.5 font-semibold">
@@ -48,9 +48,9 @@ export function ParamTable({ params, className }: ParamTableProps) {
             <tr key={param.name} className="transition-colors hover:bg-surface-2/60">
               <td className="px-4 py-3 align-top">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono text-[13px] font-medium text-text">{param.name}</span>
+                  <span className="font-mono text-[14px] font-medium text-text">{param.name}</span>
                   {param.required ? (
-                    <Badge tone="danger" className="px-1.5 py-0 text-[11px]">
+                    <Badge tone="danger" className="px-1.5 py-0 text-[12px]">
                       {t('docs.required')}
                     </Badge>
                   ) : null}

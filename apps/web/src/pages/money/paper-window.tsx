@@ -84,10 +84,10 @@ export function PaperWindow({
         className="flex flex-col gap-4 overflow-y-auto px-5 py-4"
       >
         {paper.recorded ? (
-          <p className="text-[14px] leading-6 text-muted">{t('papers.locked')}</p>
+          <p className="text-[15px] leading-6 text-muted">{t('papers.locked')}</p>
         ) : null}
         {paper.twin ? (
-          <p role="alert" className="text-[14px] leading-6 text-danger">
+          <p role="alert" className="text-[15px] leading-6 text-danger">
             {t('papers.twin')}
           </p>
         ) : null}
@@ -116,7 +116,7 @@ export function PaperWindow({
             </Labelled>
           </div>
           {amount === undefined ? (
-            <p role="alert" className="-mt-2 text-[13px] text-danger">
+            <p role="alert" className="-mt-2 text-[14px] text-danger">
               {t('sales.field.amountError')}
             </p>
           ) : null}
@@ -187,7 +187,7 @@ export function PaperWindow({
           )}
         </fieldset>
         {paper.items.length > 0 ? (
-          <details className="text-[14px] leading-6 text-muted">
+          <details className="text-[15px] leading-6 text-muted">
             <summary className="min-h-11 cursor-pointer py-2 text-text">
               {t('papers.items')}
             </summary>

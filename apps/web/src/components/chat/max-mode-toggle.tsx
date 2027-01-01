@@ -23,7 +23,7 @@ export function MaxModeToggle({ disabled = false }: { disabled?: boolean }) {
       title={hint}
       onClick={() => setMaxMode(!maxMode)}
       className={cn(
-        'inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium max-md:h-11 max-lg:size-10 max-lg:px-0 max-md:max-lg:size-11',
+        'inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-md border px-3.5 text-[13px] font-medium max-md:h-11 max-lg:size-10 max-lg:px-0 max-md:max-lg:size-11',
         'transition-[background-color,border-color,color,box-shadow] duration-200',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
         'disabled:cursor-not-allowed disabled:opacity-60',

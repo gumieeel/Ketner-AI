@@ -21,9 +21,7 @@ export function AboutPage() {
   return (
     <article className="mx-auto flex w-full max-w-3xl flex-col gap-10">
       <header className="flex flex-col gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight text-balance md:text-4xl">
-          О проекте
-        </h1>
+        <h1 className="t-page text-balance">О проекте</h1>
         <p className="text-[17px] leading-8 text-muted">
           Ketner AI — платформа ИИ-агентов для малого и среднего бизнеса. Вы описываете, как
           работает бизнес, Ketner находит, что можно автоматизировать, и помогает создать помощника
@@ -32,7 +30,7 @@ export function AboutPage() {
       </header>
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-xl font-semibold tracking-tight">Кто мы</h2>
+        <h2 className="t-section">Кто мы</h2>
         <p className="text-[15px] leading-7 text-muted">
           Ketner AI создаёт {PROJECT.team}. Это независимый проект: мы не связаны с OpenAI,
           Anthropic, Google, xAI и другими компаниями, чьи модели работают в сервисе, и не
@@ -45,7 +43,7 @@ export function AboutPage() {
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-xl font-semibold tracking-tight">Какую задачу решаем</h2>
+        <h2 className="t-section">Какую задачу решаем</h2>
         <ul className="flex list-disc flex-col gap-2 pl-5 text-[15px] leading-7 text-muted marker:text-subtle">
           <li>
             Малому бизнесу трудно понять, что из ИИ ему действительно поможет. Анализ Ketner
@@ -68,7 +66,7 @@ export function AboutPage() {
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-xl font-semibold tracking-tight">Этап разработки</h2>
+        <h2 className="t-section">Этап разработки</h2>
         <p className="text-[15px] leading-7 text-muted">
           <span className="font-medium text-text">{PROJECT.stage}.</span> Сайт работает с настоящими
           моделями, но продукт молодой: функции меняются быстро, часть ещё не готова. Что пока не
@@ -97,7 +95,7 @@ export function AboutPage() {
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-xl font-semibold tracking-tight">Планы</h2>
+        <h2 className="t-section">Планы</h2>
         <p className="text-[15px] leading-7 text-muted">
           Над этим работаем сейчас. Это планы, а не обещания: сроков нет, порядок может меняться.
         </p>
@@ -116,7 +114,7 @@ export function AboutPage() {
       </section>
 
       <section className="flex flex-col gap-3 border-t border-stroke pt-8">
-        <h2 className="text-xl font-semibold tracking-tight">Связаться с нами</h2>
+        <h2 className="t-section">Связаться с нами</h2>
         <ul className="flex flex-col gap-1.5 text-[15px] leading-7 text-muted">
           <li>
             Почта:{' '}

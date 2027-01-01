@@ -31,15 +31,12 @@ export function DebtsCard({ stamp, onPaid }: { stamp: unknown; onPaid: () => voi
   for (const { currency, left } of debts) sums.set(currency, (sums.get(currency) ?? 0) + left);
 
   return (
-    <section
-      aria-labelledby="debts-title"
-      className="mt-8 rounded-2xl border border-stroke bg-surface px-4 py-4 sm:px-5"
-    >
-      <h2 id="debts-title" className="text-[17px] font-medium text-text">
+    <section aria-labelledby="debts-title" className="panel mt-10">
+      <h2 id="debts-title" className="t-section">
         {t('debts.title')}
       </h2>
       {debts.length > 0 ? (
-        <p className="mt-1 text-[14px] leading-6 text-muted tabular-nums">
+        <p className="mt-1 text-[15px] leading-6 text-muted tabular-nums">
           {t('debts.total', {
             sum: [...sums].map(([currency, sum]) => money(sum, currency, language)).join(' + '),
           })}
@@ -50,7 +47,7 @@ export function DebtsCard({ stamp, onPaid }: { stamp: unknown; onPaid: () => voi
           <ErrorNotice error={error} redirect="/money" />
         </div>
       ) : null}
-      <ul aria-label={t('debts.title')} className="mt-3 flex flex-col divide-y divide-stroke">
+      <ul aria-label={t('debts.title')} className="mt-3 flex flex-col ruled">
         {debts.map((debt) => (
           <li key={debt.key} className="py-3">
             <DebtRow
@@ -116,13 +113,13 @@ function DebtRow({
     <>
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-[15px] break-words text-text">
+          <p className="text-[16px] font-semibold break-words text-text">
             {debt.customer ?? debt.title ?? t('debts.nobody')}
           </p>
           {details.length > 0 ? (
-            <p className="text-[13px] leading-5 break-words text-muted">{details.join(' · ')}</p>
+            <p className="text-[14px] leading-5 break-words text-muted">{details.join(', ')}</p>
           ) : null}
-          <p className={`text-[13px] leading-5 ${debt.overdue > 0 ? 'text-danger' : 'text-muted'}`}>
+          <p className={`text-[14px] leading-5 ${debt.overdue > 0 ? 'text-danger' : 'text-muted'}`}>
             {debt.dueOn
               ? t(debt.overdue > 0 ? 'debts.late' : 'debts.due', {
                   day: dayName(debt.dueOn, language),
@@ -130,7 +127,9 @@ function DebtRow({
               : t('debts.noDue')}
           </p>
         </div>
-        <p className="shrink-0 text-[15px] font-medium text-text tabular-nums">{sum(debt.left)}</p>
+        <p className="shrink-0 text-[16px] font-semibold text-text tabular-nums">
+          {sum(debt.left)}
+        </p>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
         <Button size="sm" variant="secondary" aria-expanded={open} onClick={onToggle}>
@@ -149,7 +148,7 @@ function DebtRow({
             ))}
           </>
         ) : debt.stopped ? (
-          <span className="text-[13px] leading-5 text-muted">{t('debts.stopped')}</span>
+          <span className="text-[14px] leading-5 text-muted">{t('debts.stopped')}</span>
         ) : null}
       </div>
       {open ? (
@@ -165,7 +164,7 @@ function DebtRow({
             {t('debts.save')}
           </Button>
           {value.trim() !== '' && !fits ? (
-            <p role="alert" className="w-full text-[13px] leading-5 text-danger">
+            <p role="alert" className="w-full text-[14px] leading-5 text-danger">
               {t('debts.tooMuch', { sum: sum(debt.left) })}
             </p>
           ) : null}

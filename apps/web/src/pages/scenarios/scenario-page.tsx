@@ -136,7 +136,7 @@ function ScenarioView({ id }: { id: string }) {
       ) : null}
       <div role="status">
         {notice ? (
-          <p className="mt-4 rounded-xl border border-success/25 bg-success-soft px-4 py-3 text-[14px] leading-6 text-text">
+          <p className="mt-4 rounded-xl border border-success/25 bg-success-soft px-4 py-3 text-[15px] leading-6 text-text">
             {t(notice)}
           </p>
         ) : null}
@@ -151,12 +151,12 @@ function ScenarioView({ id }: { id: string }) {
         <ScenarioSteps view={current} unsupported={unsupportedSteps} />
       </div>
       {unsupported ? (
-        <p className="mt-3 text-[14px] leading-6 text-text">{t('scenarios.unsupported')}</p>
+        <p className="mt-3 text-[15px] leading-6 text-text">{t('scenarios.unsupported')}</p>
       ) : null}
 
       {elsewhere.length > 0 || unsupportedConnections.length > 0 ? (
         <section className="mt-8">
-          <h2 className="text-[18px] font-medium text-text">{t('scenarios.connect.title')}</h2>
+          <h2 className="t-section">{t('scenarios.connect.title')}</h2>
           <ul className="mt-3 flex flex-col gap-2">
             {elsewhere.map((item) => (
               <li key={item} className={`${cardClass} flex flex-wrap items-center gap-3`}>
@@ -250,7 +250,7 @@ function ScenarioView({ id }: { id: string }) {
         ) : null}
       </div>
       {works && newVersion ? (
-        <p className="mt-3 text-[14px] leading-6 text-muted">{t('scenarios.oldWorks')}</p>
+        <p className="mt-3 text-[15px] leading-6 text-muted">{t('scenarios.oldWorks')}</p>
       ) : null}
 
       <RecentActions title="scenarios.journal.did" scenario={id} />
@@ -334,15 +334,15 @@ function TrialForm({
   };
   return (
     <section className="mt-8">
-      <h2 className="text-[18px] font-medium text-text">{t('scenarios.trial.title')}</h2>
-      <p className="mt-1 text-[14px] leading-6 text-muted">{t('scenarios.trial.lead')}</p>
+      <h2 className="t-section">{t('scenarios.trial.title')}</h2>
+      <p className="mt-1 text-[15px] leading-6 text-muted">{t('scenarios.trial.lead')}</p>
       {current.connections.includes('site_form') ? (
         <div className="mt-3">
           <Button variant="ghost" size="sm" onClick={() => void takeLast()}>
             {t('scenarios.trial.last')}
           </Button>
           {noLast ? (
-            <p role="status" className="mt-1 text-[14px] leading-6 text-muted">
+            <p role="status" className="mt-1 text-[15px] leading-6 text-muted">
               {t('scenarios.trial.noLast')}
             </p>
           ) : null}
@@ -422,7 +422,7 @@ function EditInWords({
   };
   return (
     <section className="mt-10">
-      <h2 className="text-[18px] font-medium text-text">{t('scenarios.edit.title')}</h2>
+      <h2 className="t-section">{t('scenarios.edit.title')}</h2>
       <form onSubmit={submit} className="mt-3 flex flex-col gap-3">
         <textarea
           aria-label={t('scenarios.edit.title')}

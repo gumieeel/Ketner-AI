@@ -23,9 +23,7 @@ export function ChangelogPage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-12">
       <header className="flex flex-col gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight text-balance md:text-4xl">
-          Что нового
-        </h1>
+        <h1 className="t-page text-balance">Что нового</h1>
         <p className="text-[15px] leading-7 text-muted">
           Здесь только то, что уже работает на сайте. Планы — отдельно, ниже: пока функция в планах,
           считайте, что её нет.
@@ -47,10 +45,10 @@ export function ChangelogPage() {
         {RELEASES.map((release) => (
           <article key={release.date} className="flex flex-col gap-3 border-l border-stroke pl-5">
             <header className="flex flex-col gap-0.5">
-              <time dateTime={release.date} className="text-[13px] text-subtle">
+              <time dateTime={release.date} className="text-[14px] text-subtle">
                 {formatReleaseDate(release.date)}
               </time>
-              <h2 className="text-lg font-semibold tracking-tight text-text">{release.title}</h2>
+              <h2 className="t-section">{release.title}</h2>
             </header>
             <ul className="flex flex-col gap-2">
               {release.items.map((item) => (
@@ -70,8 +68,8 @@ export function ChangelogPage() {
         id="roadmap"
         className="flex scroll-mt-20 flex-col gap-3 rounded-xl border border-dashed border-stroke-strong p-5"
       >
-        <h2 className="text-xl font-semibold tracking-tight">В планах</h2>
-        <p className="text-[14px] leading-6 text-muted">
+        <h2 className="t-section">В планах</h2>
+        <p className="text-[15px] leading-6 text-muted">
           Ещё не готово. Сроков не обещаем, порядок может меняться.
         </p>
         <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[15px] leading-7 text-muted marker:text-subtle">
@@ -79,7 +77,7 @@ export function ChangelogPage() {
             <li key={item}>{item}</li>
           ))}
         </ul>
-        <p className="text-[14px] leading-6 text-muted">
+        <p className="text-[15px] leading-6 text-muted">
           Не хватает чего-то важного?{' '}
           <Link to="/contacts?topic=idea" className="text-text underline underline-offset-4">
             Предложите функцию
@@ -89,7 +87,7 @@ export function ChangelogPage() {
       </section>
 
       <section id="limitations" className="flex scroll-mt-20 flex-col gap-3">
-        <h2 className="text-xl font-semibold tracking-tight">Известные ограничения</h2>
+        <h2 className="t-section">Известные ограничения</h2>
         <ul className="flex flex-col gap-3">
           {KNOWN_ISSUES.map((issue) => (
             <li key={issue.id} className="text-[15px] leading-6">
@@ -98,7 +96,7 @@ export function ChangelogPage() {
             </li>
           ))}
         </ul>
-        <p className="text-[14px] leading-6 text-muted">
+        <p className="text-[15px] leading-6 text-muted">
           Текущее состояние сервиса и история сбоев — на{' '}
           <Link to="/status" className="text-text underline underline-offset-4">
             странице статуса

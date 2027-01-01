@@ -27,28 +27,22 @@ export function WizardFrame({
   const { t } = useTranslation();
   const currentIndex = WIZARD_STEPS.indexOf(current);
   return (
-    <section
-      aria-labelledby="page-title"
-      className="mx-auto flex w-full max-w-[76rem] flex-col px-4 pt-[clamp(2rem,6vh,4rem)] pb-20 sm:px-6"
-    >
+    <section aria-labelledby="page-title" className="page flex max-w-[76rem] flex-col">
       {back ? (
         <Link
           to={back.to}
-          className="mb-3 self-start text-[14px] text-muted underline underline-offset-4 hover:text-text"
+          className="mb-3 self-start text-[15px] text-accent underline underline-offset-4"
         >
           {back.label}
         </Link>
       ) : null}
-      <h1
-        id="page-title"
-        className="text-[clamp(1.5rem,1.2vw+1.15rem,2rem)] leading-tight font-[480] tracking-[-0.03em] text-balance text-text"
-      >
+      <h1 id="page-title" className="t-page text-balance">
         {title}
       </h1>
-      {subtitle ? <p className="mt-1 text-[14px] leading-6 text-muted">{subtitle}</p> : null}
+      {subtitle ? <p className="mt-1 text-[15px] leading-6 text-muted">{subtitle}</p> : null}
 
       <nav aria-label={t('wizard.steps.label')} className="mt-6">
-        <ol className="grid grid-cols-2 gap-2 rounded-2xl border border-stroke bg-surface p-3 sm:grid-cols-4">
+        <ol className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
           {WIZARD_STEPS.map((step, index) => {
             const done = index < currentIndex;
             const active = index === currentIndex;
@@ -58,10 +52,8 @@ export function WizardFrame({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    'flex size-8 shrink-0 items-center justify-center rounded-full text-[13px] font-medium',
-                    done || active
-                      ? 'bg-brand-gradient text-accent-text'
-                      : 'bg-surface-2 text-muted',
+                    'w-5 shrink-0 font-display text-[26px] leading-7',
+                    done ? 'text-success' : active ? 'text-text' : 'text-subtle',
                   )}
                 >
                   {done ? '✓' : index + 1}
@@ -69,30 +61,32 @@ export function WizardFrame({
                 <span className="flex min-w-0 flex-col">
                   <span
                     className={cn(
-                      'text-[14px] font-medium',
+                      'text-[16px] leading-6 font-medium',
                       active || done ? 'text-text' : 'text-muted',
                     )}
                   >
                     {t(`wizard.step.${step}` as TranslationKey)}
                     {done ? <span className="sr-only"> — {t('wizard.step.done')}</span> : null}
                   </span>
-                  <span className="text-[12px] leading-4 text-subtle">
+                  <span className="text-[14px] leading-5 text-subtle">
                     {t(`wizard.step.${step}.sub` as TranslationKey)}
                   </span>
                 </span>
               </>
             );
             return (
-              <li key={step} aria-current={active ? 'step' : undefined} data-step={step}>
+              <li
+                key={step}
+                aria-current={active ? 'step' : undefined}
+                data-step={step}
+                className={cn('border-t-2 pt-3', active ? 'border-text' : 'border-rule')}
+              >
                 {href && !active ? (
-                  <Link
-                    to={href}
-                    className="flex items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-surface-2"
-                  >
+                  <Link to={href} className="flex items-start gap-3 hover:underline">
                     {content}
                   </Link>
                 ) : (
-                  <div className="flex items-center gap-3 px-2 py-1.5">{content}</div>
+                  <div className="flex items-start gap-3">{content}</div>
                 )}
               </li>
             );

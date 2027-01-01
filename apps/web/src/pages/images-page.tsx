@@ -83,7 +83,7 @@ function ImageCard({ image }: { image: GeneratedImage }) {
         />
       </a>
       <figcaption className="flex flex-col gap-2 p-2.5">
-        <p className="line-clamp-2 text-[13px] leading-5 text-text" title={image.prompt}>
+        <p className="line-clamp-2 text-[14px] leading-5 text-text" title={image.prompt}>
           {image.prompt}
         </p>
         <div className="flex items-center gap-1">
@@ -159,8 +159,8 @@ export function ImagesPage() {
         <span className="grid size-12 place-items-center rounded-xl bg-accent-soft text-accent">
           <ImageIcon className="size-6" />
         </span>
-        <h2 className="text-lg font-semibold tracking-tight text-text">{t('images.authTitle')}</h2>
-        <p className="text-[14px] leading-6 text-muted">{t('images.authHint')}</p>
+        <h2 className="t-section">{t('images.authTitle')}</h2>
+        <p className="text-[15px] leading-6 text-muted">{t('images.authHint')}</p>
         <div className="flex flex-wrap justify-center gap-2">
           <Link to="/login" className={buttonClasses({ variant: 'primary', size: 'md' })}>
             {t('nav.login')}
@@ -213,9 +213,7 @@ export function ImagesPage() {
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 md:px-6 md:py-8">
         <header className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-1">
-            <h2 className="text-xl font-semibold tracking-tight text-text md:text-2xl">
-              {t('images.title')}
-            </h2>
+            <h2 className="t-section">{t('images.title')}</h2>
             <p className="text-[14px] text-muted">{t('images.subtitle')}</p>
           </div>
           <Button
@@ -265,7 +263,7 @@ export function ImagesPage() {
                       disabled={generating}
                       onClick={() => setModel(m.id)}
                       className={cn(
-                        'inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors',
+                        'inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-[14px] font-medium transition-colors',
                         m.id === modelId
                           ? 'border-accent/50 bg-accent-soft text-accent'
                           : 'border-stroke text-text hover:bg-surface-2',
@@ -273,7 +271,7 @@ export function ImagesPage() {
                     >
                       {m.name}
                       {m.priceCredits !== undefined ? (
-                        <span className="tabular text-[11px] text-subtle">
+                        <span className="tabular text-[12px] text-subtle">
                           {t('images.modelPrice', {
                             price: formatCredits(m.priceCredits, language, 1),
                           })}
@@ -300,7 +298,7 @@ export function ImagesPage() {
                         onClick={() => setAspect(value)}
                         title={supported ? value : t('images.squareOnly')}
                         className={cn(
-                          'inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] tabular transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+                          'inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 text-[14px] tabular transition-colors disabled:cursor-not-allowed disabled:opacity-40',
                           value === aspect && supported
                             ? 'border-accent/50 bg-accent-soft text-accent'
                             : 'border-stroke text-text hover:bg-surface-2',
@@ -333,7 +331,7 @@ export function ImagesPage() {
           {!capabilities.available ? (
             <p
               role="status"
-              className="flex items-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-[13px] text-muted"
+              className="flex items-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-[14px] text-muted"
             >
               <InfoIcon className="size-4 shrink-0" /> {t('images.unavailable')}
             </p>
@@ -343,7 +341,7 @@ export function ImagesPage() {
               role="status"
               data-testid="images-credits"
               className={cn(
-                'flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]',
+                'flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px]',
                 capabilities.credits.exhausted ? 'text-warning' : 'text-muted',
               )}
             >
@@ -378,7 +376,7 @@ export function ImagesPage() {
             <div
               role={notice.tone === 'error' ? 'alert' : 'status'}
               className={cn(
-                'flex items-start gap-2 rounded-lg px-3 py-2 text-[13px] leading-5',
+                'flex items-start gap-2 rounded-lg px-3 py-2 text-[14px] leading-5',
                 notice.tone === 'error' ? 'bg-danger-soft text-danger' : 'bg-surface-2 text-muted',
               )}
             >
@@ -417,14 +415,14 @@ export function ImagesPage() {
               <ImageIcon className="size-6" />
             </span>
             <p className="text-[15px] font-medium text-text">{t('images.empty')}</p>
-            <p className="text-[13px] text-muted">{t('images.emptyHint')}</p>
+            <p className="text-[14px] text-muted">{t('images.emptyHint')}</p>
             <div className="flex max-w-xl flex-col gap-1.5">
               {examples.map((example) => (
                 <button
                   key={example}
                   type="button"
                   onClick={() => setPrompt(example)}
-                  className="rounded-lg border border-stroke px-3 py-2 text-left text-[13px] text-muted transition-colors hover:border-accent/50 hover:text-text"
+                  className="rounded-lg border border-stroke px-3 py-2 text-left text-[14px] text-muted transition-colors hover:border-accent/50 hover:text-text"
                 >
                   {example}
                 </button>
@@ -439,7 +437,7 @@ export function ImagesPage() {
             {generating && pendingAspect ? (
               <div
                 role="status"
-                className="flex flex-col items-center justify-center gap-2 rounded-xl border border-accent/40 bg-accent-soft/40 text-[13px] text-accent"
+                className="flex flex-col items-center justify-center gap-2 rounded-xl border border-accent/40 bg-accent-soft/40 text-[14px] text-accent"
                 style={{ aspectRatio: RATIO[pendingAspect] }}
               >
                 <Spinner className="size-6" />

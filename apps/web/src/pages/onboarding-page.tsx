@@ -20,7 +20,7 @@ export function OnboardingPage() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[600px] flex-col gap-8 px-4 py-8 text-left md:py-12">
+    <div className="page flex max-w-[44rem] flex-col gap-8 text-left">
       <Card className="relative flex flex-col gap-6 overflow-hidden rounded-2xl p-5 sm:p-8">
         <div
           aria-hidden="true"
@@ -41,7 +41,7 @@ export function OnboardingPage() {
         </div>
 
         <section aria-labelledby="onboarding-examples" className="relative flex flex-col gap-3">
-          <h2 id="onboarding-examples" className="text-[13px] font-semibold text-muted">
+          <h2 id="onboarding-examples" className="text-[14px] font-semibold text-muted">
             {t('onboarding.examples')}
           </h2>
 

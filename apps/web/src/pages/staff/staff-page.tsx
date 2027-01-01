@@ -82,15 +82,18 @@ function Staff() {
       ) : (
         <>
           <section className="mt-8">
-            <h2 className="text-[17px] font-medium text-text">{t('staff.open')}</h2>
+            <h2 className="t-section">{t('staff.open')}</h2>
             {board.open.length === 0 ? (
               <p className="mt-2 text-[15px] leading-6 text-muted">{t('staff.open.empty')}</p>
             ) : (
-              <ul aria-label={t('staff.open')} className="mt-3 flex flex-col gap-2">
+              <ul
+                aria-label={t('staff.open')}
+                className="mt-3 ruled flex flex-col border-y border-rule"
+              >
                 {board.open.map((task) => (
                   <li
                     key={task.id}
-                    className="flex flex-col gap-3 rounded-xl border border-stroke bg-surface px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <TaskText task={task} />
                     <span className="flex shrink-0 flex-wrap gap-2">
@@ -119,7 +122,7 @@ function Staff() {
 
           <section className="mt-8">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-[17px] font-medium text-text">{t('staff.members')}</h2>
+              <h2 className="t-section">{t('staff.members')}</h2>
               <Button size="sm" variant="secondary" onClick={() => setWindow({ what: 'new' })}>
                 {t('staff.add')}
               </Button>
@@ -127,18 +130,21 @@ function Staff() {
             {board.members.length === 0 ? (
               <p className="mt-2 text-[15px] leading-6 text-muted">{t('staff.members.empty')}</p>
             ) : (
-              <ul aria-label={t('staff.members')} className="mt-3 flex flex-col gap-2">
+              <ul
+                aria-label={t('staff.members')}
+                className="mt-3 ruled flex flex-col border-y border-rule"
+              >
                 {board.members.map((member) => (
                   <li key={member.id}>
                     <button
                       type="button"
                       onClick={() => setWindow({ what: 'member', member })}
-                      className="flex w-full items-center justify-between gap-4 rounded-xl border border-stroke bg-surface px-4 py-3 text-left hover:border-stroke-strong hover:bg-surface-2"
+                      className="flex w-full items-center justify-between gap-4 py-3 text-left hover:text-accent"
                     >
                       <span className="min-w-0 text-[15px] break-words text-text">
                         {member.name}
                       </span>
-                      <span className="shrink-0 text-[13px] text-muted">
+                      <span className="shrink-0 text-[14px] text-muted">
                         {t(member.joined ? 'staff.joined' : 'staff.waiting')}
                       </span>
                     </button>
@@ -146,12 +152,12 @@ function Staff() {
                 ))}
               </ul>
             )}
-            <p className="mt-4 text-[13px] leading-5 text-muted">{t('staff.note')}</p>
+            <p className="mt-4 text-[14px] leading-5 text-muted">{t('staff.note')}</p>
           </section>
 
           {board.done.length > 0 ? (
             <section className="mt-8">
-              <h2 className="text-[17px] font-medium text-text">{t('staff.doneWeek')}</h2>
+              <h2 className="t-section">{t('staff.doneWeek')}</h2>
               <ul
                 aria-label={t('staff.doneWeek')}
                 className="mt-3 flex flex-col divide-y divide-stroke border-y border-stroke"
@@ -168,7 +174,7 @@ function Staff() {
             <label className="mt-8 flex items-start gap-3">
               <input
                 type="checkbox"
-                className="mt-1 size-4 accent-[var(--accent)]"
+                className="mt-1 size-4 "
                 checked={board.evening}
                 disabled={busy}
                 onChange={(event) => run(staffApi.setEvening(event.target.checked))}
@@ -211,12 +217,12 @@ function TaskText({ task }: { task: StaffTask }) {
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
       <span className="text-[15px] leading-6 break-words text-text">{task.text}</span>
-      <span className="text-[13px] leading-5 break-words text-muted">
-        {task.staff} · {when}
-        {task.status === 'open' && !task.delivered ? ` · ${t('staff.notDelivered')}` : ''}
+      <span className="text-[14px] leading-5 break-words text-muted">
+        {task.staff}, {when}
+        {task.status === 'open' && !task.delivered ? `, ${t('staff.notDelivered')}` : ''}
       </span>
       {task.status === 'open' && alert ? (
-        <span className="text-[13px] leading-5 text-danger">{alert}</span>
+        <span className="text-[14px] leading-5 text-danger">{alert}</span>
       ) : null}
     </span>
   );

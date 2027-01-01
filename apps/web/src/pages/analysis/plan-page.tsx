@@ -79,20 +79,14 @@ function PlanScreen({ analysisId, planId }: { analysisId: string; planId: string
         : t('analysis.plan.titleShort');
 
   return (
-    <section
-      aria-labelledby="plan-title"
-      className="mx-auto flex w-full max-w-[44rem] flex-col px-4 pt-[clamp(2.5rem,8vh,5rem)] pb-20 sm:px-6"
-    >
+    <section aria-labelledby="plan-title" className="page flex max-w-[56rem] flex-col">
       <Link
         to={back}
         className="mb-3 self-start text-[14px] text-muted underline underline-offset-4 hover:text-text"
       >
         {t('analysis.plan.back')}
       </Link>
-      <h1
-        id="plan-title"
-        className="text-[clamp(1.75rem,1.6vw+1.25rem,2.375rem)] leading-tight font-[480] tracking-[-0.03em] text-balance text-text"
-      >
+      <h1 id="plan-title" className="t-page text-balance">
         {title}
       </h1>
 
@@ -111,11 +105,11 @@ function PlanScreen({ analysisId, planId }: { analysisId: string; planId: string
       ) : null}
 
       {load.state === 'ready' && load.plan.status === 'generating' ? (
-        <div className="mt-8 rounded-xl border border-stroke px-5 py-4" aria-live="polite">
+        <div className="mt-8 border-t border-rule pt-4 pb-1" aria-live="polite">
           <p className="flex items-center gap-2 text-[15px] text-text">
             <Spinner /> {t('analysis.plan.generating')}
           </p>
-          <p className="mt-1 text-[13px] text-subtle">{t('analysis.page.keepOpen')}</p>
+          <p className="mt-1 text-[14px] text-subtle">{t('analysis.page.keepOpen')}</p>
         </div>
       ) : null}
 
@@ -130,7 +124,7 @@ function PlanScreen({ analysisId, planId }: { analysisId: string; planId: string
         />
       ) : null}
       {load.state === 'ready' && load.plan.status !== 'generating' ? (
-        <p className="mt-8 text-[13px] text-subtle">
+        <p className="mt-8 text-[14px] text-subtle">
           {[
             t(load.plan.kind === 'brief' ? 'analysis.plan.brief' : 'analysis.plan.full'),
             load.plan.cost.sponsored && load.plan.cost.chargedCredits === 0
@@ -139,7 +133,7 @@ function PlanScreen({ analysisId, planId }: { analysisId: string; planId: string
             load.plan.model?.name,
           ]
             .filter(Boolean)
-            .join(' · ')}
+            .join(', ')}
         </p>
       ) : null}
     </section>
@@ -164,9 +158,9 @@ function FailedPlan({
     <section className="mt-8 rounded-xl border border-danger/25 bg-danger-soft px-5 py-4">
       <h2 className="text-[16px] font-medium text-text">{t('analysis.plan.failed')}</h2>
       {plan.error?.message ? (
-        <p className="mt-1 text-[14px] leading-6 text-text">{plan.error.message}</p>
+        <p className="mt-1 text-[15px] leading-6 text-text">{plan.error.message}</p>
       ) : null}
-      <p className="mt-2 text-[13px] text-muted">
+      <p className="mt-2 text-[14px] text-muted">
         {quote?.sponsored
           ? t('analysis.failed.retryFree')
           : quote
@@ -263,7 +257,7 @@ function ReadyPlan({ plan, onChange }: { plan: PlanView; onChange: (plan: PlanVi
         </div>
       ) : null}
 
-      <h2 className="mt-8 text-[18px] font-medium text-text">{t('analysis.plan.steps')}</h2>
+      <h2 className="t-section mt-8">{t('analysis.plan.steps')}</h2>
       <ol className="mt-3 flex flex-col gap-3">
         {plan.steps.map((step, index) => (
           <StepCard
@@ -307,7 +301,7 @@ function ReadyPlan({ plan, onChange }: { plan: PlanView; onChange: (plan: PlanVi
 
       {plan.successCriteria.length > 0 ? (
         <section className="mt-8">
-          <h2 className="text-[18px] font-medium text-text">{t('analysis.report.success')}</h2>
+          <h2 className="t-section">{t('analysis.report.success')}</h2>
           <ul className="mt-2 list-disc pl-5 text-[15px] leading-6 text-text">
             {plan.successCriteria.map((item) => (
               <li key={item}>{item}</li>
@@ -317,7 +311,7 @@ function ReadyPlan({ plan, onChange }: { plan: PlanView; onChange: (plan: PlanVi
       ) : null}
       {plan.risks.length > 0 ? (
         <section className="mt-8">
-          <h2 className="text-[18px] font-medium text-text">{t('analysis.report.risks')}</h2>
+          <h2 className="t-section">{t('analysis.report.risks')}</h2>
           <ul className="mt-2 list-disc pl-5 text-[15px] leading-6 text-text">
             {plan.risks.map((item) => (
               <li key={item}>{item}</li>
@@ -369,7 +363,7 @@ function StepCard({
             id={selectId}
             value={step.status}
             onChange={(event) => onStatus(event.target.value as PlanStepStatus)}
-            className="h-11 rounded-full border border-stroke bg-surface-2 px-4 text-[14px] text-text focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 md:h-10"
+            className="h-11 rounded-md border border-stroke-strong bg-surface-2 px-4 text-[14px] text-text focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 md:h-10"
           >
             {STEP_STATUSES.map((status) => (
               <option key={status} value={status}>
@@ -382,7 +376,7 @@ function StepCard({
       {step.description ? (
         <p className="mt-2 text-[15px] leading-6 text-muted">{step.description}</p>
       ) : null}
-      <dl className="mt-2 flex flex-col gap-1 text-[14px] leading-6">
+      <dl className="mt-2 flex flex-col gap-1 text-[15px] leading-6">
         {step.doneWhen ? (
           <div>
             <dt className="inline text-subtle">{t('analysis.plan.doneWhen')}: </dt>
@@ -397,7 +391,7 @@ function StepCard({
         ) : null}
       </dl>
       {waitsFor.length > 0 && step.status === 'in_progress' ? (
-        <p className="mt-1 text-[13px] text-warning">
+        <p className="mt-1 text-[14px] text-warning">
           {t('analysis.plan.waitsFor', { steps: waitsFor.join(', ') })}
         </p>
       ) : null}

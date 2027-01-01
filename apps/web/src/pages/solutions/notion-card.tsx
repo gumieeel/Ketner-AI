@@ -164,7 +164,7 @@ export function NotionTemplateCard({
   );
   const tierInactive = Boolean(tier && !tier.active);
   const tierLink = (
-    <Link to="/pricing" className="text-accent underline-offset-4 hover:underline">
+    <Link to="/pricing" className="text-accent underline underline-offset-4">
       {t('notion.tierLink')}
     </Link>
   );
@@ -172,7 +172,7 @@ export function NotionTemplateCard({
 
   const disconnectBlock = confirmDisconnect ? (
     <div className="mt-3 rounded-lg border border-stroke px-4 py-3" data-testid="notion-confirm">
-      <p className="text-[14px] leading-6 text-text">{t('notion.disconnectConfirm')}</p>
+      <p className="text-[15px] leading-6 text-text">{t('notion.disconnectConfirm')}</p>
       <div className="mt-2 flex flex-wrap gap-3">
         <Button
           size="sm"
@@ -209,7 +209,7 @@ export function NotionTemplateCard({
   );
 
   return (
-    <div className="mt-4 rounded-xl border border-stroke px-5 py-4" data-testid="notion-card">
+    <div className="mt-8 border-t border-rule pt-5" data-testid="notion-card">
       <p className="text-[15px] font-medium text-text">{t('notion.title')}</p>
       {status === null && !message ? (
         <p className="mt-2">
@@ -219,7 +219,7 @@ export function NotionTemplateCard({
 
       {switchedOff && status?.connected ? (
         <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
-          <p className="text-[14px] leading-6 text-text">
+          <p className="text-[15px] leading-6 text-text">
             {status.workspace
               ? t('notion.switchedOffAs', { workspace: status.workspace })
               : t('notion.switchedOff')}
@@ -230,9 +230,9 @@ export function NotionTemplateCard({
 
       {status && !switchedOff && (state === null || state === 'disconnected') ? (
         <>
-          <p className="mt-1 text-[14px] leading-6 text-muted">{t('notion.offer')}</p>
+          <p className="mt-1 text-[15px] leading-6 text-muted">{t('notion.offer')}</p>
           {tierBlocksConnect && tier ? (
-            <p className="mt-2 text-[14px] leading-6 text-text" data-testid="notion-tier">
+            <p className="mt-2 text-[15px] leading-6 text-text" data-testid="notion-tier">
               {!tier.active
                 ? t('notion.tierRequired')
                 : t('notion.tierFull', {
@@ -256,7 +256,7 @@ export function NotionTemplateCard({
 
       {state === 'reconnect_required' ? (
         <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
-          <p className="text-[14px] leading-6 text-text">{t('notion.revoked')}</p>
+          <p className="text-[15px] leading-6 text-text">{t('notion.revoked')}</p>
           <div className="mt-2 flex flex-wrap gap-3">
             <Button size="sm" disabled={busy} onClick={() => void connect()}>
               {t('notion.reconnect')}
@@ -268,7 +268,7 @@ export function NotionTemplateCard({
 
       {state === 'connected' ? (
         <>
-          <p className="mt-1 text-[14px] leading-6 text-muted">
+          <p className="mt-1 text-[15px] leading-6 text-muted">
             {status?.workspace
               ? t('notion.connectedAs', { workspace: status.workspace })
               : t('notion.connected')}
@@ -279,7 +279,7 @@ export function NotionTemplateCard({
               className="mt-2 rounded-lg bg-warning-soft px-4 py-3"
               data-testid="notion-tier"
             >
-              <p className="text-[14px] leading-6 text-text">
+              <p className="text-[15px] leading-6 text-text">
                 {t('notion.tierInactive')} {tierLink}
               </p>
             </div>
@@ -335,8 +335,8 @@ export function NotionTemplateCard({
           role={message.tone === 'error' ? 'alert' : 'status'}
           className={
             message.tone === 'error'
-              ? 'mt-3 text-[14px] leading-6 text-danger'
-              : 'mt-3 text-[14px] leading-6 text-success'
+              ? 'mt-3 text-[15px] leading-6 text-danger'
+              : 'mt-3 text-[15px] leading-6 text-success'
           }
         >
           {message.text}
@@ -393,7 +393,7 @@ function TemplateState({
   if (!template) {
     return (
       <>
-        <p className="mt-3 text-[14px] leading-6 text-text">{t('notion.template.off')}</p>
+        <p className="mt-3 text-[15px] leading-6 text-text">{t('notion.template.off')}</p>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <Button size="sm" disabled={busy} onClick={onEdit}>
             {t('notion.template.choose')}
@@ -409,7 +409,7 @@ function TemplateState({
       href={notionDatabaseUrl(template.fields.databaseId)}
       target="_blank"
       rel="noreferrer noopener"
-      className="text-[14px] font-medium text-accent underline-offset-4 hover:underline"
+      className="text-[14px] font-medium text-accent underline underline-offset-4"
     >
       {t('notion.template.open')}
     </a>
@@ -420,8 +420,8 @@ function TemplateState({
     const choose = key !== 'notion.attention.broken';
     return (
       <div role="alert" className="mt-3 rounded-lg bg-warning-soft px-4 py-3">
-        <p className="text-[14px] leading-6 text-text">{t(key)}</p>
-        <p className="mt-1 text-[13px] leading-5 text-muted">{t('notion.attention.kept')}</p>
+        <p className="text-[15px] leading-6 text-text">{t(key)}</p>
+        <p className="mt-1 text-[14px] leading-5 text-muted">{t('notion.attention.kept')}</p>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           {choose ? (
             <Button size="sm" disabled={busy} onClick={onEdit}>
@@ -450,14 +450,14 @@ function TemplateState({
       : null;
   return (
     <>
-      <p className="mt-3 text-[14px] leading-6 text-text">{t('notion.template.on')}</p>
-      <p className="mt-1 text-[13px] leading-5 text-muted" data-testid="notion-last-ok">
+      <p className="mt-3 text-[15px] leading-6 text-text">{t('notion.template.on')}</p>
+      <p className="mt-1 text-[14px] leading-5 text-muted" data-testid="notion-last-ok">
         {template.lastOkAt
           ? t('notion.template.lastOk', { date: formatDateTime(template.lastOkAt, language) })
           : t('notion.template.noneYet')}
       </p>
       {lastFailure ? (
-        <p className="mt-1 text-[13px] leading-5 text-danger" data-testid="notion-last-error">
+        <p className="mt-1 text-[14px] leading-5 text-danger" data-testid="notion-last-error">
           {t('notion.template.lastError', {
             date: formatDateTime(lastFailure.at, language),
             reason: lastFailure.reason,
@@ -557,18 +557,18 @@ function NotionFieldsForm({
   };
 
   const selectClass =
-    'mt-1 h-11 w-full max-w-sm rounded-xl border border-stroke bg-surface px-3 text-[16px] text-text focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
+    'mt-1 h-11 w-full max-w-sm rounded-md border border-stroke-strong bg-surface px-3 text-[16px] text-text focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
 
   return (
     <div className="mt-3 rounded-lg border border-stroke px-4 py-3" data-testid="notion-form">
       {databases === null ? <Spinner /> : null}
       {loadError ? (
-        <p role="alert" className="text-[14px] leading-6 text-danger">
+        <p role="alert" className="text-[15px] leading-6 text-danger">
           {loadError}
         </p>
       ) : null}
       {databases?.length === 0 && !loadError ? (
-        <p className="text-[14px] leading-6 text-text">{t('notion.form.noDatabases')}</p>
+        <p className="text-[15px] leading-6 text-text">{t('notion.form.noDatabases')}</p>
       ) : null}
       {databases === null ? null : databases.length === 0 ? (
         <div className="mt-2 flex flex-wrap gap-3">
@@ -605,11 +605,11 @@ function NotionFieldsForm({
               </option>
             ))}
           </select>
-          <p className="mt-1 text-[13px] leading-5 text-muted">
+          <p className="mt-1 text-[14px] leading-5 text-muted">
             {t('notion.form.databaseHint')}{' '}
             <button
               type="button"
-              className="text-accent underline-offset-4 hover:underline"
+              className="text-accent underline underline-offset-4"
               onClick={() => void loadDatabases()}
             >
               {t('notion.form.refresh')}
@@ -651,7 +651,7 @@ function NotionFieldsForm({
                         </option>
                       ))}
                     </select>
-                    <p className="mt-1 text-[13px] leading-5 text-muted">
+                    <p className="mt-1 text-[14px] leading-5 text-muted">
                       {options.length === 0 && spec.type !== 'title'
                         ? t(
                             spec.type === 'url'
@@ -667,7 +667,7 @@ function NotionFieldsForm({
           ) : null}
 
           {problem ? (
-            <p role="alert" className="mt-3 text-[14px] leading-6 text-danger">
+            <p role="alert" className="mt-3 text-[15px] leading-6 text-danger">
               {problem}
             </p>
           ) : null}

@@ -5,9 +5,9 @@ import { useTranslation } from '@/i18n';
 /** Поля настроек помощника и бота: страница решения и шаг 2 мастера. */
 
 export const inputClass =
-  'h-11 w-full rounded-xl border border-stroke bg-surface px-4 text-[16px] text-text placeholder:text-subtle focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
+  'h-11 w-full rounded-md border border-stroke-strong bg-surface px-4 text-[16px] text-text placeholder:text-subtle focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
 export const textareaClass =
-  'block w-full resize-y rounded-xl border border-stroke bg-surface px-4 py-3 text-[16px] leading-6 text-text placeholder:text-subtle focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
+  'block w-full resize-y rounded-md border border-stroke-strong bg-surface px-4 py-3 text-[16px] leading-6 text-text placeholder:text-subtle focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
 
 export function Field({
   label,
@@ -31,13 +31,13 @@ export function Field({
           {label}
         </label>
         {max ? (
-          <span className="text-[12px] text-subtle tabular-nums">
+          <span className="text-[13px] text-subtle tabular-nums">
             {value.length} / {max}
           </span>
         ) : null}
       </div>
       {hint ? (
-        <p id={hintId} className="text-[13px] leading-5 text-subtle">
+        <p id={hintId} className="text-[14px] leading-5 text-subtle">
           {hint}
         </p>
       ) : null}
@@ -73,7 +73,7 @@ export function ListEditor<T>({
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="text-[14px] font-medium text-text">{title}</legend>
-      <p className="text-[13px] leading-5 text-subtle">{hint}</p>
+      <p className="text-[14px] leading-5 text-subtle">{hint}</p>
       {items.map((value, index) => (
         <div key={index} className="flex items-start gap-2">
           {render(value, index, (next) =>

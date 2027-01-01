@@ -263,7 +263,7 @@ describe('Продажи', () => {
     expect(within(offered).getByText('1 250 000 ₸', { collapseWhitespace: true })).toBeVisible();
     expect(within(offered).getByText(HOSTILE)).toBeInTheDocument();
     expect(document.querySelector('main img[src="x"]')).toBeNull();
-    expect(within(offered).getByText(/Перезвонить · 15 янв/)).toHaveClass('text-danger');
+    expect(within(offered).getByText(/Перезвонить, 15 янв/)).toHaveClass('text-danger');
     expect(within(await column('Не купили')).getByText('Дорого')).toBeInTheDocument();
     expect(screen.getByText('Показано 2 из 701. Суммы посчитаны по всем.')).toBeInTheDocument();
   });
@@ -304,7 +304,7 @@ describe('Продажи', () => {
     renderRoute('/sales');
     fireEvent.click(await button(/Ремонт ванной/));
     const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText(/Предложили — .* · ИИ/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/Предложили — .*, ИИ/)).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'Открыть разговор' })).toHaveAttribute(
       'href',
       '/solutions/b1?conversation=c1',
@@ -385,7 +385,7 @@ describe('Продажи', () => {
       expect(readAmount(text), text).toBeUndefined();
     }
     expect(money(1_500.5, 'USD', 'en')).toBe('$1,500.5');
-    expect(dayName('2027-01-14', 'en')).toBe('Jan 14');
+    expect(dayName('2027-01-14', 'en')).toBe('Jan\u00a014');
     expect(today(new Date(2027, 0, 4, 23))).toBe('2027-01-04');
   });
 

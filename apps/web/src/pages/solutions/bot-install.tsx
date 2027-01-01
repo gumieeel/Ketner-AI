@@ -45,7 +45,7 @@ export function BotLinkAndQr({ overview }: { overview: BotOverview }) {
       <div className="min-w-0">
         <p className="text-[14px] font-medium text-text">{t('builder.bot.share.link')}</p>
         <div className="mt-2 flex items-center gap-2">
-          <code className="min-w-0 flex-1 truncate rounded-lg border border-stroke bg-surface px-3 py-2 text-[14px] text-text">
+          <code className="min-w-0 flex-1 truncate rounded-md border border-stroke-strong bg-surface px-3 py-2 text-[14px] text-text">
             {overview.publicUrl}
           </code>
           <CopyButton value={overview.publicUrl} label={t('builder.bot.share.copyLink')} />
@@ -53,7 +53,7 @@ export function BotLinkAndQr({ overview }: { overview: BotOverview }) {
       </div>
       <figure className="flex flex-col items-start gap-2 sm:items-center">
         <QrCode value={overview.publicUrl} size={144} />
-        <figcaption className="max-w-[12rem] text-[13px] leading-5 text-subtle sm:text-center">
+        <figcaption className="max-w-[12rem] text-[14px] leading-5 text-subtle sm:text-center">
           {t('builder.bot.share.qr')}
         </figcaption>
         <div className="flex flex-wrap gap-2 sm:justify-center">
@@ -102,12 +102,12 @@ export function BotSiteInstall({
   return (
     <div className="mt-8">
       <h3 className="text-[16px] font-medium text-text">{t('builder.bot.install.title')}</h3>
-      <p className="mt-1 text-[14px] leading-6 text-muted">{t('builder.bot.install.lead')}</p>
+      <p className="mt-1 text-[15px] leading-6 text-muted">{t('builder.bot.install.lead')}</p>
 
       <p className="mt-4 text-[14px] font-medium text-text">{t('builder.bot.share.embed')}</p>
-      <p className="mt-1 text-[13px] leading-5 text-subtle">{t('builder.bot.share.embedHint')}</p>
+      <p className="mt-1 text-[14px] leading-5 text-subtle">{t('builder.bot.share.embedHint')}</p>
       <div className="mt-2 flex items-start gap-2">
-        <code className="min-w-0 flex-1 rounded-lg border border-stroke bg-surface px-3 py-2 font-mono text-[13px] leading-5 break-all text-text">
+        <code className="min-w-0 flex-1 rounded-md border border-stroke-strong bg-surface px-3 py-2 font-mono text-[14px] leading-5 break-all text-text">
           {embed}
         </code>
         <CopyButton value={embed} label={t('builder.bot.share.copyEmbed')} />
@@ -120,7 +120,7 @@ export function BotSiteInstall({
         id={selectId}
         value={builder}
         onChange={(event) => setBuilder(event.target.value as SiteBuilderId)}
-        className="mt-2 h-11 w-full max-w-xs rounded-xl border border-stroke bg-surface px-3 text-[16px] text-text focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        className="mt-2 h-11 w-full max-w-xs rounded-md border border-stroke-strong bg-surface px-3 text-[16px] text-text focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
       >
         {INSTALL_GUIDES.map((item) => (
           <option key={item.id} value={item.id}>
@@ -129,22 +129,22 @@ export function BotSiteInstall({
         ))}
       </select>
       {guide.method === 'link' ? (
-        <p className="mt-3 text-[14px] leading-6 text-muted">
+        <p className="mt-3 text-[15px] leading-6 text-muted">
           {t('builder.bot.install.linkMethod')}
         </p>
       ) : null}
       <ol
         aria-label={guide.name[language]}
-        className="mt-3 flex list-decimal flex-col gap-1.5 pl-5 text-[14px] leading-6 text-text"
+        className="mt-3 flex list-decimal flex-col gap-1.5 pl-5 text-[15px] leading-6 text-text"
       >
         {guide.steps[language].map((step) => (
           <li key={step}>{step}</li>
         ))}
       </ol>
 
-      <div className="mt-6 rounded-xl border border-stroke bg-surface px-4 py-4">
+      <div className="mt-8 border-t border-rule pt-5">
         <p className="text-[14px] font-medium text-text">{t('builder.bot.install.developer')}</p>
-        <p className="mt-1 text-[13px] leading-5 text-subtle">
+        <p className="mt-1 text-[14px] leading-5 text-subtle">
           {t('builder.bot.install.developerHint')}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -161,12 +161,12 @@ export function BotSiteInstall({
       <div className="mt-6" aria-live="polite">
         <p className="text-[14px] font-medium text-text">{t('builder.bot.install.statusTitle')}</p>
         {sites.length > 0 ? (
-          <ul className="mt-2 flex flex-col gap-1.5 text-[14px] leading-6 text-text">
+          <ul className="mt-2 flex flex-col gap-1.5 text-[15px] leading-6 text-text">
             {sites.map((site) => (
               <li key={site.origin}>
                 {t('builder.bot.install.found', { site: site.origin.replace(/^https?:\/\//, '') })}
                 <span className="text-subtle">
-                  {' · '}
+                  {', '}
                   {t('builder.bot.install.lastSeen', {
                     time: formatDateTime(site.lastSeenAt, language),
                   })}
@@ -175,11 +175,11 @@ export function BotSiteInstall({
             ))}
           </ul>
         ) : (
-          <p className="mt-2 text-[14px] leading-6 text-muted">
+          <p className="mt-2 text-[15px] leading-6 text-muted">
             {t('builder.bot.install.notFound')}
           </p>
         )}
-        <p className="mt-2 text-[13px] leading-5 text-subtle">{t('builder.bot.install.hint')}</p>
+        <p className="mt-2 text-[14px] leading-5 text-subtle">{t('builder.bot.install.hint')}</p>
         <Button
           variant="outline"
           size="sm"

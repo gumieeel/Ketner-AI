@@ -147,7 +147,7 @@ describe('бюджет бесплатного создания на страни
     );
     const row = screen.getByTestId('admin-tier-subscription');
     expect(row).toHaveTextContent(
-      /Business · Оплата не прошла · тестовая · льготный период до .*24 дек/,
+      /Business, Оплата не прошла, тестовая, льготный период до .*24 дек/,
     );
     expect(row).toHaveTextContent('даёт тариф');
   });

@@ -68,7 +68,7 @@ export function BookingSystemCard({
   const broken = view.status === 'reconnect_required';
   const form = (
     <form onSubmit={connect} className="mt-3 flex flex-col gap-3">
-      <ol className="flex list-decimal flex-col gap-1 pl-5 text-[14px] leading-6 text-text">
+      <ol className="flex list-decimal flex-col gap-1 pl-5 text-[15px] leading-6 text-text">
         <li>{t('builder.bot.booking.system.step1')}</li>
         <li>{t('builder.bot.booking.system.step2')}</li>
         <li>{t('builder.bot.booking.system.step3')}</li>
@@ -118,7 +118,7 @@ export function BookingSystemCard({
   return (
     <section
       aria-label={t('builder.bot.booking.system.title')}
-      className="mt-6 rounded-xl border border-stroke px-5 py-4"
+      className="mt-8 border-t border-rule pt-5"
     >
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-[16px] font-medium text-text">
@@ -136,11 +136,11 @@ export function BookingSystemCard({
       </div>
       {view.connected ? (
         <>
-          <p className="mt-1 text-[14px] leading-6 break-words text-text">
+          <p className="mt-1 text-[15px] leading-6 break-words text-text">
             {t('builder.bot.booking.system.formAt', { form: `n${view.formId}.alteg.io` })}
           </p>
           {view.services !== undefined && view.staff !== undefined ? (
-            <p role="status" className="text-[14px] leading-6 text-text">
+            <p role="status" className="text-[15px] leading-6 text-text">
               {t('builder.bot.booking.system.found', {
                 services: view.services,
                 staff: view.staff,
@@ -148,11 +148,11 @@ export function BookingSystemCard({
             </p>
           ) : null}
           {view.phoneConfirmation ? (
-            <p className="mt-1 text-[14px] leading-6 text-text">
+            <p className="mt-1 text-[15px] leading-6 text-text">
               {t('builder.bot.booking.system.phoneConfirmation')}
             </p>
           ) : null}
-          <p className="mt-1 text-[14px] leading-6 text-muted">
+          <p className="mt-1 text-[15px] leading-6 text-muted">
             {t(
               broken
                 ? 'builder.bot.booking.system.broken'
@@ -163,7 +163,7 @@ export function BookingSystemCard({
           </p>
         </>
       ) : (
-        <p className="mt-1 text-[14px] leading-6 text-muted">
+        <p className="mt-1 text-[15px] leading-6 text-muted">
           {t('builder.bot.booking.system.lead')}
         </p>
       )}
@@ -174,7 +174,7 @@ export function BookingSystemCard({
       ) : null}
       {mode === 'form' ? form : null}
       {mode === 'disconnect' ? (
-        <p className="mt-3 text-[14px] leading-6 text-text">
+        <p className="mt-3 text-[15px] leading-6 text-text">
           {t('builder.bot.booking.system.confirm')}
         </p>
       ) : null}

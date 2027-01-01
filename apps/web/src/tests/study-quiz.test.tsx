@@ -430,7 +430,7 @@ describe('Учебный помощник: тест, самопроверка, �
     expect(within(review).getByText('Ядро — верный ответ')).toBeVisible();
     expect(within(review).getByText('Мембрана — ваш ответ')).toBeVisible();
     expect(within(review).getAllByText('Из материала: «Ядро хранит ДНК»')).toHaveLength(2);
-    expect(within(review).getAllByText('Биология.pdf · Стр. 2').length).toBeGreaterThan(0);
+    expect(within(review).getAllByText('Биология.pdf, Стр. 2').length).toBeGreaterThan(0);
   });
 
   it('проверка открытых ответов: цена на кнопке, запуск с ценой и ключом, разбор ошибок', async () => {

@@ -114,7 +114,7 @@ describe('Мои автоматизации: галерея инструмент
     installApi({ templates: [], solutions: [TOOL, ASSISTANT] });
     renderRoute('/solutions');
     const tool = (await screen.findByRole('link', { name: 'Биология' })).closest('li')!;
-    expect(within(tool).getByText('Учебный помощник')).toBeVisible();
+    expect(within(tool).getByText(/Учебный помощник/)).toBeVisible();
     expect(within(tool).queryByRole('link', { name: 'Открыть чат' })).toBeNull();
     const assistant = screen.getByRole('link', { name: 'Черновики' }).closest('li')!;
     expect(within(assistant).getByRole('link', { name: 'Открыть чат' })).toHaveAttribute(

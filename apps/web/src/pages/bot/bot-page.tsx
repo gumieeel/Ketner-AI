@@ -240,7 +240,7 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
     return (
       <Shell embed={embed}>
         <div className="m-auto max-w-sm px-6 text-center">
-          <h1 className="text-[22px] font-medium text-text">{t('botPage.notFound')}</h1>
+          <h1 className="t-page">{t('botPage.notFound')}</h1>
           <p className="mt-2 text-[15px] leading-6 text-muted">{t('botPage.notFoundLead')}</p>
         </div>
       </Shell>
@@ -305,7 +305,7 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
     ) : sentAt === at ? (
       <p
         role="status"
-        className="mt-2 w-full rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-[14px] leading-6 text-text"
+        className="mt-2 w-full rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-[15px] leading-6 text-text"
       >
         {t('botPage.contact.sent')}
       </p>
@@ -319,7 +319,7 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
         aria-expanded={form?.at === at}
         aria-controls={form?.at === at ? formId(at) : undefined}
         onClick={() => toggleForm(at, question)}
-        className="mt-2 inline-flex min-h-9 items-center rounded-full border border-accent/35 bg-surface px-3.5 text-[14px] font-medium text-accent hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
+        className="mt-2 inline-flex min-h-9 items-center rounded-md border border-accent/35 bg-surface px-3.5 text-[14px] font-medium text-accent hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
       >
         {t('botPage.contactButton')}
       </button>
@@ -329,13 +329,11 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
 
   return (
     <Shell embed={embed}>
-      <header className="flex items-center justify-between gap-3 border-b max-sm:gap-2 border-stroke px-4 py-3">
+      <header className="flex items-center justify-between gap-3 border-b-2 border-text px-4 py-3 max-sm:gap-2">
         <div className="min-w-0">
-          <h1 className="truncate text-[17px] font-medium text-text max-sm:text-[15px]">
-            {bot.name}
-          </h1>
+          <h1 className="t-section truncate">{bot.name}</h1>
           {/* Одна строка: на узком экране — короткая пометка, иначе шапка вырастает в три строки. */}
-          <p className="truncate text-[12px] text-subtle">
+          <p className="truncate text-[13px] text-subtle">
             {humanReplying ? (
               t('botPage.humanNote')
             ) : (
@@ -354,7 +352,7 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
           className={buttonClasses({
             variant: 'outline',
             size: 'sm',
-            className: 'shrink-0 max-sm:h-9 max-sm:min-h-9 max-sm:px-2.5 max-sm:text-[13px]',
+            className: 'shrink-0 max-sm:h-9 max-sm:min-h-9 max-sm:px-2.5 max-sm:text-[14px]',
           })}
           aria-expanded={form?.at === END}
           aria-controls={form?.at === END ? formId(END) : undefined}
@@ -374,7 +372,7 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
         <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 px-4 py-5">
           {paused ? (
             <div className="flex flex-col items-start">
-              <p className="w-full rounded-xl border border-warning/25 bg-warning-soft px-4 py-3 text-[14px] leading-6 text-text">
+              <p className="w-full rounded-xl border border-warning/25 bg-warning-soft px-4 py-3 text-[15px] leading-6 text-text">
                 {t('botPage.paused')}
               </p>
               {inlineOffer(PAUSED, lastUser)}
@@ -390,7 +388,7 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
               item.author === 'notice' ? (
                 <li
                   key={item.id}
-                  className="self-center px-4 text-center text-[13px] leading-5 text-muted"
+                  className="self-center px-4 text-center text-[14px] leading-5 text-muted"
                 >
                   {item.content}
                 </li>
@@ -440,7 +438,7 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
                   type="button"
                   disabled={sending}
                   onClick={() => void send(reply)}
-                  className="min-h-9 rounded-full border border-stroke bg-surface px-3.5 py-1.5 text-[14px] text-text hover:border-stroke-strong focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none disabled:opacity-60"
+                  className="min-h-9 rounded-md border border-stroke bg-surface px-3.5 py-1.5 text-[14px] text-text hover:border-stroke-strong focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none disabled:opacity-60"
                 >
                   {reply}
                 </button>
@@ -453,11 +451,11 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
             </p>
           ) : null}
           {humanReplying ? (
-            <p role="status" className="mb-2 text-[13px] leading-5 text-muted">
+            <p role="status" className="mb-2 text-[14px] leading-5 text-muted">
               {t('botPage.humanReplying')}
             </p>
           ) : awaitingReview ? (
-            <p role="status" className="mb-2 text-[13px] leading-5 text-muted">
+            <p role="status" className="mb-2 text-[14px] leading-5 text-muted">
               {t('botPage.awaitingReview')}
             </p>
           ) : null}
@@ -474,14 +472,14 @@ function BotChat({ slug, embed }: { slug: string; embed: boolean }) {
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={onKeyDown}
                 placeholder={t('botPage.placeholder')}
-                className="max-h-36 min-h-11 flex-1 resize-none rounded-xl border border-stroke bg-surface px-4 py-2.5 text-[16px] leading-6 text-text [field-sizing:content] placeholder:text-subtle focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                className="max-h-36 min-h-11 flex-1 resize-none rounded-md border border-stroke-strong bg-surface px-4 py-2.5 text-[16px] leading-6 text-text [field-sizing:content] placeholder:text-subtle focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
               />
               <Button type="submit" loading={sending} disabled={sending || !draft.trim()}>
                 {t('botPage.send')}
               </Button>
             </form>
           ) : null}
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-subtle">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[13px] text-subtle">
             <a
               href="https://ketner.org/"
               target="_blank"
@@ -537,16 +535,14 @@ function Bubble({
   return (
     <li className={cn('flex flex-col', role === 'user' ? 'items-end' : 'items-start')}>
       {caption ? (
-        <span aria-hidden="true" className="mb-1 px-1 text-[12px] font-medium text-muted">
+        <span aria-hidden="true" className="mb-1 px-1 text-[13px] font-medium text-muted">
           {caption}
         </span>
       ) : null}
       <p
         className={cn(
-          'max-w-[85%] rounded-2xl px-4 py-2.5 text-[15px] leading-6 break-words whitespace-pre-wrap',
-          role === 'user'
-            ? 'bg-accent-soft text-text'
-            : 'border border-stroke bg-surface text-text',
+          'max-w-[85%] rounded-md px-3.5 py-2 text-[16px] leading-6 break-words whitespace-pre-wrap text-text',
+          role === 'user' ? 'border border-accent/50' : 'bg-bar',
           faded && 'opacity-70',
           error && 'border-danger/40',
         )}
@@ -604,7 +600,7 @@ function ContactForm({
   }, []);
   const { name, contact } = lead;
   const field =
-    'h-11 w-full rounded-xl border border-stroke bg-canvas px-4 text-[16px] text-text placeholder:text-subtle focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
+    'h-11 w-full rounded-md border border-stroke-strong bg-canvas px-4 text-[16px] text-text placeholder:text-subtle focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
   return (
     <form
       ref={ref}
@@ -636,7 +632,7 @@ function ContactForm({
         {t('botPage.contact.title')}
       </h2>
       <label className="flex flex-col gap-1">
-        <span className="text-[13px] text-muted">{t('botPage.contact.name')}</span>
+        <span className="text-[14px] text-muted">{t('botPage.contact.name')}</span>
         <input
           ref={firstRef}
           required
@@ -648,7 +644,7 @@ function ContactForm({
         />
       </label>
       <label className="flex flex-col gap-1">
-        <span className="text-[13px] text-muted">{t('botPage.contact.contact')}</span>
+        <span className="text-[14px] text-muted">{t('botPage.contact.contact')}</span>
         <input
           required
           minLength={3}
@@ -660,7 +656,7 @@ function ContactForm({
         />
       </label>
       <label className="flex flex-col gap-1">
-        <span className="text-[13px] text-muted">{t('botPage.contact.question')}</span>
+        <span className="text-[14px] text-muted">{t('botPage.contact.question')}</span>
         <textarea
           rows={2}
           maxLength={1000}

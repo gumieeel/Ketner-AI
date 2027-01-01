@@ -173,7 +173,7 @@ export function GoogleSheetCard({
         })
     : null;
   const tierLink = (
-    <Link to="/pricing" className="text-accent underline-offset-4 hover:underline">
+    <Link to="/pricing" className="text-accent underline underline-offset-4">
       {t('google.sheet.tierLink')}
     </Link>
   );
@@ -189,7 +189,7 @@ export function GoogleSheetCard({
   if (closed || (status === null && !message && !busy)) return null;
 
   return (
-    <div className="mt-4 rounded-xl border border-stroke px-5 py-4" data-testid="google-sheet-card">
+    <div className="mt-8 border-t border-rule pt-5" data-testid="google-sheet-card">
       <p className="text-[15px] font-medium text-text">{t('google.sheet.title')}</p>
       {status === null && !message ? (
         <p className="mt-2">
@@ -199,9 +199,9 @@ export function GoogleSheetCard({
 
       {status && (state === null || state === 'disconnected') ? (
         <>
-          <p className="mt-1 text-[14px] leading-6 text-muted">{t('google.sheet.offer')}</p>
+          <p className="mt-1 text-[15px] leading-6 text-muted">{t('google.sheet.offer')}</p>
           {tierBlocksConnect && tierNote ? (
-            <p className="mt-2 text-[14px] leading-6 text-text" data-testid="google-sheet-tier">
+            <p className="mt-2 text-[15px] leading-6 text-text" data-testid="google-sheet-tier">
               {tierNote} {tierLink}
             </p>
           ) : null}
@@ -222,9 +222,9 @@ export function GoogleSheetCard({
           className="mt-2 rounded-lg bg-warning-soft px-4 py-3"
           data-testid="google-previous-sheet"
         >
-          <p className="text-[14px] leading-6 text-text">{t('google.sheet.previousLost')}</p>
+          <p className="text-[15px] leading-6 text-text">{t('google.sheet.previousLost')}</p>
           {status.picker ? (
-            <p className="mt-1 text-[13px] leading-5 text-muted">{t('google.sheet.pickHint')}</p>
+            <p className="mt-1 text-[14px] leading-5 text-muted">{t('google.sheet.pickHint')}</p>
           ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-3">
             {pickButton('primary')}
@@ -232,7 +232,7 @@ export function GoogleSheetCard({
               href={status.previousSheetUrl}
               target="_blank"
               rel="noreferrer noopener"
-              className="text-[14px] font-medium text-accent underline-offset-4 hover:underline"
+              className="text-[14px] font-medium text-accent underline underline-offset-4"
             >
               {t('google.sheet.openPrevious')}
             </a>
@@ -254,7 +254,7 @@ export function GoogleSheetCard({
           className="mt-2 rounded-lg bg-warning-soft px-4 py-3"
           data-testid="google-sheet-tier"
         >
-          <p className="text-[14px] leading-6 text-text">
+          <p className="text-[15px] leading-6 text-text">
             {t('google.sheet.tierInactive')} {tierLink}
           </p>
         </div>
@@ -262,7 +262,7 @@ export function GoogleSheetCard({
 
       {state === 'connected' ? (
         <>
-          <p className="mt-1 text-[14px] leading-6 text-muted">
+          <p className="mt-1 text-[15px] leading-6 text-muted">
             {status?.email
               ? t('google.sheet.connectedAs', { email: status.email })
               : t('google.sheet.connected')}
@@ -273,7 +273,7 @@ export function GoogleSheetCard({
                 href={status.spreadsheetUrl}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="text-[14px] font-medium text-accent underline-offset-4 hover:underline"
+                className="text-[14px] font-medium text-accent underline underline-offset-4"
               >
                 {t('google.sheet.open')}
               </a>
@@ -304,7 +304,7 @@ export function GoogleSheetCard({
 
       {state === 'reconnect_required' ? (
         <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
-          <p className="text-[14px] leading-6 text-text">{t('google.sheet.revoked')}</p>
+          <p className="text-[15px] leading-6 text-text">{t('google.sheet.revoked')}</p>
           <div className="mt-2 flex flex-wrap gap-3">
             <Button size="sm" disabled={busy} onClick={() => void connect()}>
               {t('google.sheet.reconnect')}
@@ -323,7 +323,7 @@ export function GoogleSheetCard({
 
       {state === 'sheet_missing' ? (
         <div role="alert" className="mt-2 rounded-lg bg-warning-soft px-4 py-3">
-          <p className="text-[14px] leading-6 text-text">
+          <p className="text-[15px] leading-6 text-text">
             {status?.lastErrorCode === 'not_found' || status?.previousSheetUrl
               ? t('google.sheet.missingNoAccess')
               : t('google.sheet.missing')}
@@ -335,7 +335,7 @@ export function GoogleSheetCard({
                 href={lostUrl}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="text-[14px] font-medium text-accent underline-offset-4 hover:underline"
+                className="text-[14px] font-medium text-accent underline underline-offset-4"
               >
                 {t('google.sheet.openPrevious')}
               </a>
@@ -384,8 +384,8 @@ export function GoogleSheetCard({
           role={message.tone === 'error' ? 'alert' : 'status'}
           className={
             message.tone === 'error'
-              ? 'mt-3 text-[14px] leading-6 text-danger'
-              : 'mt-3 text-[14px] leading-6 text-success'
+              ? 'mt-3 text-[15px] leading-6 text-danger'
+              : 'mt-3 text-[15px] leading-6 text-success'
           }
         >
           {message.text}

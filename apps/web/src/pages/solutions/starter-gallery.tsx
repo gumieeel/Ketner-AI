@@ -42,11 +42,11 @@ export function StarterGallery() {
     : starters;
   return (
     <section aria-labelledby="starters-title" className="mt-8">
-      <h2 id="starters-title" className="text-[20px] font-medium tracking-[-0.01em] text-text">
+      <h2 id="starters-title" className="t-section">
         {t('starters.title')}
       </h2>
-      <p className="mt-2 text-[14px] leading-6 text-muted">{t('starters.lead')}</p>
-      <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+      <p className="mt-2 text-[15px] leading-6 text-muted">{t('starters.lead')}</p>
+      <ul className="bars mt-4">
         {ordered.map((starter) => (
           <li key={starter.id}>
             <StarterItem starter={starter} selected={starter.id === picked} />
@@ -69,24 +69,28 @@ function StarterItem({ starter, selected }: { starter: StarterCard; selected: bo
       aria-labelledby={titleId}
       data-selected={selected || undefined}
       className={cn(
-        'flex h-full flex-col gap-3 rounded-xl border bg-surface p-5',
-        selected ? 'border-accent ring-2 ring-accent/30' : 'border-stroke',
+        'grid items-center gap-x-6 gap-y-3 px-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto_auto]',
+        selected && 'outline-2 -outline-offset-2 outline-accent',
       )}
     >
       <div>
-        <h3 id={titleId} className="text-[16px] font-medium text-text">
+        <h3 id={titleId} className="text-[18px] leading-6 font-semibold text-text">
           {starter.label}
         </h3>
-        <p className="mt-1 text-[14px] leading-6 text-muted">{starter.summary}</p>
+        <p className="mt-1 text-[15px] leading-6 text-muted">{starter.summary}</p>
       </div>
       {starter.booking || selected ? (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 sm:col-start-2">
           {selected ? <Badge tone="brand">{t('starters.selected')}</Badge> : null}
           {starter.booking ? <Badge tone="neutral">{t('starters.booking')}</Badge> : null}
         </div>
       ) : null}
-      {error ? <ErrorNotice error={error} redirect="/solutions/new" /> : null}
-      <div className="mt-auto pt-1">
+      {error ? (
+        <div className="sm:order-last sm:col-span-3">
+          <ErrorNotice error={error} redirect="/solutions/new" />
+        </div>
+      ) : null}
+      <div className="sm:col-start-3">
         <Button
           variant="outline"
           size="sm"

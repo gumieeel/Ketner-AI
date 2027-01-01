@@ -187,7 +187,7 @@ export function HealthPanel({ getHeaders }: { getHeaders: () => HeadersInit }) {
                   ? t('admin.health.at', { at: formatDateTime(signal.at, language) })
                   : null}
                 {signal.lastAlertAt
-                  ? ` · ${t('admin.health.lastAlert', {
+                  ? `, ${t('admin.health.lastAlert', {
                       at: formatDateTime(signal.lastAlertAt, language),
                     })}`
                   : null}

@@ -192,9 +192,9 @@ function SolutionChat({ id }: { id: string }) {
         ) : null
       }
     >
-      <p className="mt-2 text-[14px] leading-6 text-muted">{t('builder.autoModelNote')}</p>
+      <p className="mt-2 text-[15px] leading-6 text-muted">{t('builder.autoModelNote')}</p>
       {!active ? (
-        <div className="mt-6 rounded-xl border border-warning/25 bg-warning-soft px-4 py-3 text-[14px] leading-6 text-text">
+        <div className="mt-6 rounded-xl border border-warning/25 bg-warning-soft px-4 py-3 text-[15px] leading-6 text-text">
           {t('builder.chat.inactive')}{' '}
           <Link to={`/solutions/${id}`} className="underline underline-offset-4">
             {t('builder.chat.toSettings')}
@@ -204,7 +204,7 @@ function SolutionChat({ id }: { id: string }) {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
         <nav aria-label={t('builder.chat.threads')} className="min-w-0">
-          <h2 className="mb-2 text-[13px] font-medium text-subtle">
+          <h2 className="mb-2 text-[14px] font-medium text-subtle">
             {t('builder.chat.threadsTitle')}
           </h2>
           {threads.length > 0 ? (
@@ -228,7 +228,7 @@ function SolutionChat({ id }: { id: string }) {
               ))}
             </ul>
           ) : (
-            <p className="text-[13px] text-subtle">{t('builder.chat.noThreads')}</p>
+            <p className="text-[14px] text-subtle">{t('builder.chat.noThreads')}</p>
           )}
         </nav>
 
@@ -264,10 +264,7 @@ function SolutionChat({ id }: { id: string }) {
             </div>
           ) : null}
 
-          <form
-            onSubmit={(event) => void send(event)}
-            className="mt-6 rounded-2xl border border-stroke bg-surface"
-          >
+          <form onSubmit={(event) => void send(event)} className="panel mt-6">
             <label htmlFor="assistant-message" className="sr-only">
               {t('builder.chat.input')}
             </label>
@@ -283,7 +280,7 @@ function SolutionChat({ id }: { id: string }) {
               className="block w-full resize-none bg-transparent px-4 pt-3 text-[16px] leading-6 text-text placeholder:text-subtle focus:outline-none disabled:opacity-60"
             />
             <div className="flex items-center justify-between gap-3 px-3 pb-3 pl-4">
-              <span className="text-[12px] text-subtle max-sm:hidden">
+              <span className="text-[13px] text-subtle max-sm:hidden">
                 {t('builder.chat.hint')}
               </span>
               <Button
@@ -323,7 +320,7 @@ function MessageItem({ message }: { message: ChatMessage }) {
             className="max-h-[28rem] w-auto max-w-full self-start rounded-xl border border-stroke"
             loading="lazy"
           />
-          <figcaption className="text-[13px] text-subtle">
+          <figcaption className="text-[14px] text-subtle">
             <a
               href={resolveImageUrl(message.image.downloadUrl)}
               className="underline underline-offset-4 hover:text-text"
@@ -344,7 +341,7 @@ function MessageItem({ message }: { message: ChatMessage }) {
         </Suspense>
       </div>
       {message.model ? (
-        <p className="text-[12px] text-subtle">
+        <p className="text-[13px] text-subtle">
           {t('builder.chat.answeredBy', { model: message.model.name })}
         </p>
       ) : null}

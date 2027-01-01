@@ -161,9 +161,7 @@ export function DocumentationPage() {
         </Link>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="text-[26px] font-semibold leading-tight tracking-tight text-balance text-text sm:text-3xl">
-              {t('docPage.title')}
-            </h1>
+            <h1 className="t-page text-balance">{t('docPage.title')}</h1>
             <p className="mt-1.5 max-w-[60ch] text-sm leading-6 text-muted">{t('docPage.lead')}</p>
           </div>
           <Link
@@ -225,7 +223,7 @@ export function DocumentationPage() {
                 {step.n}
               </span>
               <CardTitle className="mt-1 text-[15px]">{step.title}</CardTitle>
-              <CardText className="text-[13px] leading-5">{step.text}</CardText>
+              <CardText className="text-[14px] leading-5">{step.text}</CardText>
             </Card>
           ))}
         </div>
@@ -258,8 +256,8 @@ export function DocumentationPage() {
                     {card.badge[language]}
                   </Badge>
                 </div>
-                <p className="mt-2 text-[13px] leading-5 text-muted">{card.desc[language]}</p>
-                <ul className="mt-4 space-y-2 text-[13px] leading-5 text-text/85">
+                <p className="mt-2 text-[14px] leading-5 text-muted">{card.desc[language]}</p>
+                <ul className="mt-4 space-y-2 text-[14px] leading-5 text-text/85">
                   {card.features[language].map((feature) => (
                     <li key={feature} className="flex items-start gap-2">
                       <CheckIcon className="mt-0.5 size-4 shrink-0 text-accent" />
@@ -296,8 +294,8 @@ export function DocumentationPage() {
               },
             ].map((item) => (
               <div key={item.title} className="rounded-xl border border-stroke bg-surface p-3.5">
-                <h3 className="mb-1 text-[13px] font-semibold text-text">{item.title}</h3>
-                <p className="text-[13px] leading-5 text-muted">{item.text}</p>
+                <h3 className="mb-1 text-[14px] font-semibold text-text">{item.title}</h3>
+                <p className="text-[14px] leading-5 text-muted">{item.text}</p>
               </div>
             ))}
           </div>

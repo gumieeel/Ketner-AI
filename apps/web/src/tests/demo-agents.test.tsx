@@ -79,7 +79,7 @@ describe('главная: «Попробуйте агента» (демо-аге
       'true',
     );
     expect(within(section()).getByRole('tab', { name: 'Клиника' })).toBeInTheDocument();
-    expect(within(section()).getByText('Демо · вымышленный бизнес')).toBeInTheDocument();
+    expect(within(section()).getByText('Демо, вымышленный бизнес')).toBeInTheDocument();
     expect(within(section()).getByText(/Не пишите настоящие имена и телефоны/)).toBeInTheDocument();
     expect(within(section()).getByText(AGENTS[0]!.greeting)).toBeInTheDocument();
 
@@ -181,7 +181,7 @@ describe('главная: «Попробуйте агента» (демо-аге
     expect(within(section()).queryByRole('textbox')).not.toBeInTheDocument();
     expect(within(section()).getByRole('link', { name: 'Создать своего агента' })).toHaveAttribute(
       'href',
-      '/solutions',
+      '/solutions/new',
     );
 
     fireEvent.click(within(section()).getByRole('button', { name: 'Начать заново' }));

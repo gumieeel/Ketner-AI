@@ -47,9 +47,9 @@ export function AdminPricingPage() {
   useDocumentTitle(t('adminPricing.title'));
   const [tab, setTab] = useState<Tab>('requests');
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
+    <main className="page max-w-6xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[24px] font-medium text-text">{t('adminPricing.title')}</h1>
+        <h1 className="t-page">{t('adminPricing.title')}</h1>
         <Link to="/admin" className="text-[14px] text-muted hover:text-text">
           {t('adminPricing.backToAdmin')}
         </Link>
@@ -165,7 +165,7 @@ function RequestsTab() {
                   onClick={() => setSelected(row.id)}
                 >
                   <td className="px-3 py-2 text-text">
-                    {Object.values(row.opportunityTitles).join(' · ')}
+                    {Object.values(row.opportunityTitles).join(', ')}
                     {row.requiresManualReview ? (
                       <Badge tone="warning" className="ml-2">
                         {t('estimate.needsCheck')}
@@ -229,15 +229,15 @@ function RequestDetail({ id, onChanged }: { id: string; onChanged: () => Promise
   const result = request.snapshot.result;
 
   return (
-    <section className="flex flex-col gap-5 rounded-2xl border border-stroke bg-surface px-5 py-5">
+    <section className="panel flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-[18px] font-medium text-text">
-          {Object.values(request.snapshot.opportunityTitles).join(' · ')}
+        <h2 className="t-section">
+          {Object.values(request.snapshot.opportunityTitles).join(', ')}
         </h2>
         <StatusBadge status={request.status} />
       </div>
       <p className="text-[13px] text-muted">
-        {request.contact.name} · {request.contact.phone} · {request.contact.email ?? '—'} ·{' '}
+        {request.contact.name}, {request.contact.phone}, {request.contact.email ?? '—'},{' '}
         {t('adminPricing.version', { version: request.snapshot.pricingVersion })}
       </p>
       {request.customerMessage ? (
@@ -340,7 +340,7 @@ function RequestDetail({ id, onChanged }: { id: string; onChanged: () => Promise
           <ul className="mt-1 flex flex-col gap-1 text-[13px] text-text">
             {request.internalNotes.map((note) => (
               <li key={note.id}>
-                {note.createdAt.slice(0, 16).replace('T', ' ')} · {note.text}
+                {note.createdAt.slice(0, 16).replace('T', ' ')}, {note.text}
               </li>
             ))}
           </ul>
@@ -351,8 +351,8 @@ function RequestDetail({ id, onChanged }: { id: string; onChanged: () => Promise
         <ul className="mt-1 flex flex-col gap-1 text-[12px] text-muted">
           {audit.map((entry) => (
             <li key={entry.id}>
-              {entry.createdAt.slice(0, 16).replace('T', ' ')} · {entry.actorId} · {entry.action}
-              {entry.reason ? ` · «${entry.reason}»` : ''}
+              {entry.createdAt.slice(0, 16).replace('T', ' ')}, {entry.actorId}, {entry.action}
+              {entry.reason ? `, «${entry.reason}»` : ''}
             </li>
           ))}
         </ul>
@@ -628,7 +628,7 @@ function ConfigForm({
   return (
     <div className="flex flex-col gap-4">
       <p className="text-[13px] text-muted">
-        {t('adminPricing.version', { version: version.version })} · {version.note} ·{' '}
+        {t('adminPricing.version', { version: version.version })}, {version.note},{' '}
         {version.createdBy}
       </p>
       {version.version === 1 ? (
@@ -850,7 +850,7 @@ function CatalogEditor({
   };
 
   return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-stroke bg-surface px-5 py-5">
+    <section className="panel flex flex-col gap-3">
       <div className="grid gap-3 sm:grid-cols-3">
         <Small
           label="id"
@@ -1002,7 +1002,7 @@ function EstimatesTab() {
             <tr key={row.id} className="border-t border-stroke">
               <td className="px-3 py-2 text-text">
                 {row.scope === 'combined' ? `${t('estimate.combinedTitle')}: ` : ''}
-                {Object.values(row.opportunityTitles).join(' · ')}
+                {Object.values(row.opportunityTitles).join(', ')}
                 <span className="block text-[12px] text-subtle">
                   {row.createdAt.slice(0, 16).replace('T', ' ')}
                 </span>

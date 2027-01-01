@@ -27,15 +27,15 @@ interface PreferencesState {
   setMaxMode: (on: boolean) => void;
 }
 
-export const DEFAULT_THEME: Theme = 'dark';
+export const DEFAULT_THEME: Theme = 'light';
 export const DEFAULT_LANGUAGE: Language = 'ru';
 /** Модель по умолчанию: совпадает с defaultModelId из GET /api/meta. */
 export const DEFAULT_MODEL_ID = 'auto';
 
-/** Цвет системной панели браузера: совпадает с токеном --canvas каждой темы. */
+/** Цвет системной панели браузера: совпадает с зелёной шапкой (токен --desk) каждой темы. */
 export const THEME_COLOR: Record<Theme, string> = {
-  dark: '#1a1c1b',
-  light: '#eceee9',
+  dark: '#0a3526',
+  light: '#0d4b35',
 };
 
 export function applyTheme(theme: Theme): void {

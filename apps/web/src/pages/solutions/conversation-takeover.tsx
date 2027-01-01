@@ -102,7 +102,7 @@ export function ConversationTakeoverPanel({
         >
           {t('builder.bot.takeover.start')}
         </Button>
-        <p className="text-[13px] text-muted">{t('builder.bot.takeover.startHint')}</p>
+        <p className="text-[14px] text-muted">{t('builder.bot.takeover.startHint')}</p>
         {windowHint}
         {error ? <ErrorNotice error={error} redirect={`/solutions/${solutionId}`} /> : null}
       </div>
@@ -117,13 +117,13 @@ export function ConversationTakeoverPanel({
         void send();
       }}
     >
-      <p role="status" className="text-[14px] leading-6 text-text">
+      <p role="status" className="text-[15px] leading-6 text-text">
         {t('builder.bot.takeover.active', {
           time: formatDateTime(takeover.until, language),
         })}
       </p>
       {windowHint}
-      <label htmlFor={replyId} className="text-[13px] text-muted">
+      <label htmlFor={replyId} className="text-[14px] text-muted">
         {t('builder.bot.takeover.replyLabel')}
       </label>
       <textarea
@@ -132,7 +132,7 @@ export function ConversationTakeoverPanel({
         maxLength={REPLY_MAX}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
-        className="w-full resize-y rounded-xl border border-stroke bg-canvas px-4 py-2.5 text-[15px] leading-6 text-text focus:border-stroke-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        className="w-full resize-y rounded-md border border-stroke-strong bg-canvas px-4 py-2.5 text-[15px] leading-6 text-text focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
       />
       {error ? <ErrorNotice error={error} redirect={`/solutions/${solutionId}`} /> : null}
       <div className="flex flex-wrap gap-2">
@@ -170,11 +170,11 @@ function WhatsappWindowHint({
   const closes = last + WHATSAPP_WINDOW_MS;
   if (closes <= Date.now()) {
     return (
-      <p className="text-[13px] text-danger">{t('builder.bot.takeover.whatsappWindowClosed')}</p>
+      <p className="text-[14px] text-danger">{t('builder.bot.takeover.whatsappWindowClosed')}</p>
     );
   }
   return (
-    <p className="text-[13px] text-muted">
+    <p className="text-[14px] text-muted">
       {t('builder.bot.takeover.whatsappWindowOpen', {
         time: formatDateTime(new Date(closes).toISOString(), language),
       })}
@@ -187,5 +187,5 @@ export function DeliveryNote({ delivery }: { delivery: string | undefined }) {
   const { t } = useTranslation();
   const key = deliveryProblemKey(delivery);
   if (!key) return null;
-  return <p className="text-[12px] text-danger">{t(key)}</p>;
+  return <p className="text-[13px] text-danger">{t(key)}</p>;
 }

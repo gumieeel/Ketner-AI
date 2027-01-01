@@ -1,5 +1,4 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
-import { EditIcon } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -71,18 +70,14 @@ export function ProfileEditor({
     facts.push([t('profile.catalogPositions'), String(profile.catalogPositions)]);
 
   return (
-    <section
-      aria-labelledby={titleId}
-      className="rounded-2xl border border-stroke bg-surface px-5 py-5"
-    >
+    <section aria-labelledby={titleId} className="panel">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 id={titleId} className="flex items-center gap-2 text-[17px] font-medium text-text">
+        <h3 id={titleId} className="t-section flex items-center gap-2">
           {t('profile.title')}
           {profile.edited ? <Badge tone="brand">{t('profile.edited')}</Badge> : null}
         </h3>
         {!editing ? (
           <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
-            <EditIcon aria-hidden="true" className="size-4" />
             {t('profile.edit')}
           </Button>
         ) : null}
@@ -100,7 +95,7 @@ export function ProfileEditor({
       ) : (
         <>
           {facts.length > 0 ? (
-            <dl className="mt-3 grid gap-x-6 gap-y-2 text-[14px] leading-6 sm:grid-cols-2">
+            <dl className="mt-3 grid gap-x-6 gap-y-2 text-[15px] leading-6 sm:grid-cols-2">
               {facts.map(([label, value]) => (
                 <div key={label}>
                   <dt className="text-subtle">{label}</dt>
@@ -109,7 +104,7 @@ export function ProfileEditor({
               ))}
             </dl>
           ) : null}
-          <p className="mt-3 text-[13px] leading-5 text-muted">{t('profile.hint')}</p>
+          <p className="mt-3 text-[14px] leading-5 text-muted">{t('profile.hint')}</p>
         </>
       )}
     </section>
@@ -167,7 +162,7 @@ function ProfileForm({
   };
 
   const selectClass =
-    'h-12 w-full rounded-xl border border-stroke bg-surface px-3 text-[15px] text-text focus:border-accent focus:ring-2 focus:ring-accent-soft focus:outline-none md:h-11';
+    'h-12 w-full rounded-md border border-stroke-strong bg-surface px-3 text-[15px] text-text focus:border-accent focus:ring-2 focus:ring-accent-soft focus:outline-none md:h-11';
 
   return (
     <form onSubmit={submit} className="mt-4 flex flex-col gap-4">
@@ -247,7 +242,7 @@ function ProfileForm({
         </Label>
       </div>
       <fieldset>
-        <legend className="mb-2 text-[13px] font-medium text-text">{t('profile.channels')}</legend>
+        <legend className="mb-2 text-[14px] font-medium text-text">{t('profile.channels')}</legend>
         <div className="flex flex-wrap gap-2">
           {CHANNELS.map((channel) => {
             const checked = value.customerChannels.includes(channel);
@@ -290,7 +285,7 @@ function ProfileForm({
 function Label({ id, text, children }: { id: string; text: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-[13px] font-medium text-text">
+      <label htmlFor={id} className="text-[14px] font-medium text-text">
         {text}
       </label>
       {children}

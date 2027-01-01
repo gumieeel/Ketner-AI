@@ -24,11 +24,9 @@ export function LegalPage({ id }: { id: LegalPageId }) {
   return (
     <article className="mx-auto flex w-full max-w-3xl flex-col gap-8">
       <header className="flex flex-col gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight text-balance md:text-4xl">
-          {doc.title}
-        </h1>
+        <h1 className="t-page text-balance">{doc.title}</h1>
         <p className="text-[15px] leading-7 text-muted">{doc.lead}</p>
-        <p className="text-[13px] text-subtle">
+        <p className="text-[14px] text-subtle">
           {t('legal.updated', { date: formatLegalDate(LEGAL_UPDATED[id], language) })}
         </p>
         <nav aria-label={t('legal.nav')} className="flex flex-wrap gap-x-4 gap-y-1 text-[14px]">
@@ -49,7 +47,7 @@ export function LegalPage({ id }: { id: LegalPageId }) {
       </header>
       {doc.sections.map((section) => (
         <section key={section.title} className="flex flex-col gap-3">
-          <h2 className="text-xl font-semibold tracking-tight">{section.title}</h2>
+          <h2 className="t-section">{section.title}</h2>
           {section.paragraphs?.map((text) => (
             <p key={text} className="text-[15px] leading-7 text-muted">
               {text}

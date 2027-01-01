@@ -145,7 +145,7 @@ export function GithubRepoPicker({
     return (
       <div className="flex flex-col items-center gap-3 py-4 text-center">
         <GithubBadge />
-        <p className="max-w-sm text-[14px] leading-6 text-muted">{t('linkWs.signInDesc')}</p>
+        <p className="max-w-sm text-[15px] leading-6 text-muted">{t('linkWs.signInDesc')}</p>
         <Link to="/login" className={buttonClasses({ size: 'md' })}>
           {t('linkWs.signIn')}
         </Link>
@@ -169,12 +169,12 @@ export function GithubRepoPicker({
         <GithubBadge />
         <div className="space-y-1.5">
           <h3 className="text-sm font-semibold text-text">{t('linkWs.connectTitle')}</h3>
-          <p className="mx-auto max-w-sm text-[13px] leading-5 text-muted">
+          <p className="mx-auto max-w-sm text-[14px] leading-5 text-muted">
             {unavailable ? t('linkWs.unavailable') : t('linkWs.connectDesc')}
           </p>
         </div>
         {connectError ? (
-          <p role="alert" className="text-[13px] text-danger">
+          <p role="alert" className="text-[14px] text-danger">
             {connectError}
           </p>
         ) : null}
@@ -205,7 +205,7 @@ export function GithubRepoPicker({
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-muted">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[14px] text-muted">
         <span className="inline-flex min-w-0 items-center gap-2">
           {status?.account?.avatarUrl ? (
             <img src={status.account.avatarUrl} alt="" className="size-5 rounded-full" />
@@ -246,7 +246,7 @@ export function GithubRepoPicker({
       >
         {repos === null ? (
           <div className="flex flex-col gap-2 p-3" aria-busy="true">
-            <span className="text-[13px] text-muted">{t('linkWs.reposLoading')}</span>
+            <span className="text-[14px] text-muted">{t('linkWs.reposLoading')}</span>
             <Skeleton className="h-9 w-full" />
             <Skeleton className="h-9 w-full" />
           </div>
@@ -274,7 +274,7 @@ export function GithubRepoPicker({
           />
         ))}
         {repos !== null && filtered.length === 0 && !typedOutsideList ? (
-          <p className="p-3 text-[13px] leading-5 text-muted">
+          <p className="p-3 text-[14px] leading-5 text-muted">
             {reposError ?? t('linkWs.reposEmpty')}
           </p>
         ) : null}
@@ -286,7 +286,7 @@ export function GithubRepoPicker({
         <div className="flex flex-col gap-1.5">
           <label
             htmlFor={branchId}
-            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-text"
+            className="inline-flex items-center gap-1.5 text-[14px] font-medium text-text"
           >
             <GitBranchIcon className="size-3.5 text-muted" />
             {t('linkWs.branch')}
@@ -313,7 +313,7 @@ export function GithubRepoPicker({
               disabled={branches === null}
             />
           )}
-          {branchesError ? <p className="text-[13px] text-danger">{branchesError}</p> : null}
+          {branchesError ? <p className="text-[14px] text-danger">{branchesError}</p> : null}
         </div>
       ) : null}
 
@@ -374,13 +374,13 @@ function RepoOption({
         {checked ? <span className="size-2 rounded-full bg-accent" /> : null}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-mono text-[13px] text-text">{label}</span>
+        <span className="block truncate font-mono text-[14px] text-text">{label}</span>
         {description ? (
           <span className="block truncate text-xs text-muted">{description}</span>
         ) : null}
       </span>
       {isPrivate ? (
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-xs border border-stroke px-1.5 py-0.5 text-[11px] text-muted">
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-xs border border-stroke px-1.5 py-0.5 text-[12px] text-muted">
           <LockIcon className="size-3" />
           {privateLabel}
         </span>

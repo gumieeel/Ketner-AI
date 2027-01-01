@@ -37,12 +37,12 @@ export function ReviewsCard() {
     <form
       aria-label={t('reviews.title')}
       onSubmit={save}
-      className="mt-10 flex flex-col items-start gap-3 rounded-2xl border border-stroke bg-surface px-4 py-4 sm:px-5"
+      className="panel mt-8 flex flex-col items-start gap-3"
     >
       <p className="text-[15px] font-medium text-text">{t('reviews.title')}</p>
-      <p className="text-[13px] leading-5 text-muted">{t('reviews.lead')}</p>
+      <p className="text-[14px] leading-5 text-muted">{t('reviews.lead')}</p>
       <label className="flex w-full flex-col gap-1.5">
-        <span className="text-[13px] font-medium text-text">
+        <span className="text-[14px] font-medium text-text">
           {t('reviews.links', { max: REVIEW_LINKS_MAX })}
         </span>
         <textarea

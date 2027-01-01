@@ -20,7 +20,7 @@ export function ErrorNotice({ error, redirect }: { error: unknown; redirect: str
   return (
     <div
       role="alert"
-      className="rounded-xl border border-danger/25 bg-danger-soft px-4 py-3 text-[14px] leading-6 text-text"
+      className="rounded-xl border border-danger/25 bg-danger-soft px-4 py-3 text-[15px] leading-6 text-text"
     >
       <p>{message}</p>
       {code === 'build_allowance_exhausted' ? <AllowanceLine className="mt-1" /> : null}

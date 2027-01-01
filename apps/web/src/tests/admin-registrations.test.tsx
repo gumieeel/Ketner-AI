@@ -91,7 +91,7 @@ describe('админка: регистрации', () => {
     expect(within(table).getByText('Анна')).toBeInTheDocument();
     expect(within(table).getByText('anna@example.com')).toBeInTheDocument();
     expect(within(table).getByText('Аккаунт Telegram')).toBeInTheDocument();
-    expect(within(table).getAllByText('Реклама · google').length).toBeGreaterThan(0);
+    expect(within(table).getAllByText('Реклама, google').length).toBeGreaterThan(0);
     expect(screen.getByText('+2 к прошлому периоду (было 1)')).toBeInTheDocument();
     expect(screen.getByText('Рекламные кампании (utm_campaign)')).toBeInTheDocument();
     expect(screen.getByText('launch')).toBeInTheDocument();
@@ -107,7 +107,7 @@ describe('админка: регистрации', () => {
     render(<RegistrationsPanel getHeaders={() => ({})} />);
     await screen.findByText('Анна');
 
-    await user.click(screen.getByRole('button', { name: /Реклама · google/ }));
+    await user.click(screen.getByRole('button', { name: /Реклама, google/ }));
     await waitFor(() => {
       const url = String(fetchMock.mock.calls.at(-1)?.[0]);
       expect(url).toContain('channel=paid');

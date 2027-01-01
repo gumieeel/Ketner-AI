@@ -171,7 +171,7 @@ function DiagramSvg({
                   node.state === 'paused' || node.state === 'off' ? '5 4' : undefined
                 }
               />
-              <text className="fill-text text-[13px] font-medium">
+              <text className="fill-text text-[14px] font-medium">
                 {label.map((line, index) => (
                   <tspan key={index} x={x + TEXT_X} y={top + LABEL_LH * (index + 1) - 4}>
                     {line}
@@ -179,7 +179,7 @@ function DiagramSvg({
                 ))}
               </text>
               {notes.length > 0 ? (
-                <text className="fill-muted text-[12px]">
+                <text className="fill-muted text-[13px]">
                   {notes.map((line, index) => (
                     <tspan
                       key={index}
@@ -195,7 +195,7 @@ function DiagramSvg({
           );
         })}
       </svg>
-      <details className="mt-3 text-[14px] leading-6 text-muted">
+      <details className="mt-3 text-[15px] leading-6 text-muted">
         <summary className="cursor-pointer text-text">{t('builder.bot.diagram.asText')}</summary>
         <ul id={descriptionId} className="mt-2 flex flex-col gap-1">
           {diagram.description.map((line) => (
@@ -249,8 +249,8 @@ function Chain({
     <div className="flex flex-col items-stretch gap-1" data-chain={node.id}>
       <div
         className={cn(
-          'rounded-xl border bg-surface px-4 py-3',
-          node.state === 'attention' ? 'border-warning' : 'border-stroke',
+          'rounded-md border px-4 py-3',
+          node.state === 'attention' ? 'border-warning' : 'border-text',
           node.state === 'paused' || node.state === 'off' ? 'border-dashed' : '',
         )}
       >
@@ -263,7 +263,7 @@ function Chain({
           ) : null}
           {node.label}
         </p>
-        {second ? <p className="mt-0.5 text-[13px] leading-5 text-muted">{second}</p> : null}
+        {second ? <p className="mt-0.5 text-[14px] leading-5 text-muted">{second}</p> : null}
       </div>
       {next.length === 1 ? (
         <>

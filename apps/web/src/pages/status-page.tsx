@@ -90,9 +90,7 @@ export function StatusPage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-10">
       <header className="flex flex-col gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight text-balance md:text-4xl">
-          Статус сервиса
-        </h1>
+        <h1 className="t-page text-balance">Статус сервиса</h1>
         <p className="text-[15px] leading-7 text-muted">
           Страница проверяет основные части Ketner AI при каждом открытии. Внешнего мониторинга пока
           нет, поэтому историю сбоев ниже ведём вручную.
@@ -103,12 +101,12 @@ export function StatusPage() {
         aria-live="polite"
         aria-busy={loading}
         className={cn(
-          'flex flex-wrap items-center justify-between gap-4 rounded-xl border p-5',
+          'flex flex-wrap items-center justify-between gap-4 rounded-md px-4 py-4',
           failed || report?.state === 'outage'
-            ? 'border-danger/30 bg-danger-soft'
+            ? 'bg-danger-soft'
             : report?.state === 'degraded'
-              ? 'border-warning/30 bg-warning-soft'
-              : 'border-stroke bg-surface',
+              ? 'bg-warning-soft'
+              : 'bg-bar',
         )}
       >
         <div className="flex items-center gap-3">
@@ -121,7 +119,7 @@ export function StatusPage() {
             <p className="text-[17px] font-semibold text-text">
               {failed ? 'Сервер не ответил' : report ? OVERALL_TEXT[report.state] : 'Проверяем…'}
             </p>
-            <p className="text-[13px] text-muted">
+            <p className="text-[14px] text-muted">
               {failed
                 ? 'Возможен сбой, или сервер просыпается после простоя — попробуйте через минуту.'
                 : report
@@ -137,10 +135,10 @@ export function StatusPage() {
 
       {report ? (
         <section aria-labelledby="components-title" className="flex flex-col gap-3">
-          <h2 id="components-title" className="text-xl font-semibold tracking-tight">
+          <h2 id="components-title" className="t-section">
             Компоненты
           </h2>
-          <ul className="divide-y divide-stroke overflow-hidden rounded-xl border border-stroke bg-surface">
+          <ul className="bars">
             {report.components.map((component) => (
               <li
                 key={component.id}
@@ -151,7 +149,7 @@ export function StatusPage() {
                     {COMPONENT_NAMES[component.id] ?? component.id}
                   </span>
                   {component.note ? (
-                    <span className="text-[13px] text-muted">{component.note}</span>
+                    <span className="text-[14px] text-muted">{component.note}</span>
                   ) : null}
                 </div>
                 <span className="inline-flex items-center gap-2 text-[14px] text-muted">
@@ -165,19 +163,19 @@ export function StatusPage() {
       ) : null}
 
       <section aria-labelledby="known-title" className="flex flex-col gap-3">
-        <h2 id="known-title" className="text-xl font-semibold tracking-tight">
+        <h2 id="known-title" className="t-section">
           Известные проблемы
         </h2>
         <p className="text-[15px] leading-7 text-muted">
           Это мы уже знаем и не считаем сбоем — так сейчас устроен сервис.
         </p>
-        <ul className="flex flex-col gap-3">
+        <ul className="ruled flex flex-col border-y border-rule">
           {KNOWN_ISSUES.map((issue) => (
-            <li key={issue.id} className="rounded-xl border border-stroke bg-surface p-4">
+            <li key={issue.id} className="p-4">
               <p className="text-[15px] font-medium text-text">{issue.title}</p>
-              <p className="mt-1 text-[14px] leading-6 text-muted">{issue.details}</p>
+              <p className="mt-1 text-[15px] leading-6 text-muted">{issue.details}</p>
               {issue.workaround ? (
-                <p className="mt-1 text-[14px] leading-6 text-text">
+                <p className="mt-1 text-[15px] leading-6 text-text">
                   Что делать: {issue.workaround}
                 </p>
               ) : null}
@@ -187,20 +185,17 @@ export function StatusPage() {
       </section>
 
       <section aria-labelledby="incidents-title" className="flex flex-col gap-3">
-        <h2 id="incidents-title" className="text-xl font-semibold tracking-tight">
+        <h2 id="incidents-title" className="t-section">
           История сбоев
         </h2>
-        <ol className="flex flex-col gap-3">
+        <ol className="ruled flex flex-col border-y border-rule">
           {INCIDENTS.map((incident) => (
-            <li
-              key={`${incident.date}-${incident.title}`}
-              className="flex flex-col gap-1.5 rounded-xl border border-stroke bg-surface p-4"
-            >
+            <li key={`${incident.date}-${incident.title}`} className="flex flex-col gap-1.5 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[15px] font-medium text-text">{incident.title}</p>
                 <span
                   className={cn(
-                    'inline-flex items-center gap-2 text-[13px]',
+                    'inline-flex items-center gap-2 text-[14px]',
                     incident.resolved ? 'text-success' : 'text-warning',
                   )}
                 >
@@ -210,9 +205,9 @@ export function StatusPage() {
                     : 'Не решено'}
                 </span>
               </div>
-              <p className="text-[13px] text-subtle">{formatReleaseDate(incident.date)}</p>
-              <p className="text-[14px] leading-6 text-muted">{incident.impact}</p>
-              <p className="text-[14px] leading-6 text-muted">Причина: {incident.cause}</p>
+              <p className="text-[14px] text-subtle">{formatReleaseDate(incident.date)}</p>
+              <p className="text-[15px] leading-6 text-muted">{incident.impact}</p>
+              <p className="text-[15px] leading-6 text-muted">Причина: {incident.cause}</p>
             </li>
           ))}
         </ol>

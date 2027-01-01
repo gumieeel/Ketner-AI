@@ -40,21 +40,14 @@ export function Accordion({
   };
 
   return (
-    <div className={cn('flex flex-col gap-2', className)}>
+    <div className={cn('ruled flex flex-col border-y border-rule', className)}>
       {items.map((item) => {
         const open = openIds.includes(item.id);
         const buttonId = `${baseId}-${item.id}-button`;
         const panelId = `${baseId}-${item.id}-panel`;
 
         return (
-          <div
-            key={item.id}
-            data-open={open ? 'true' : 'false'}
-            className={cn(
-              'rounded-xl transition-[background-color] duration-200 ease-out-expo',
-              open ? 'bg-surface-3' : 'bg-surface hover:bg-surface-2',
-            )}
-          >
+          <div key={item.id} data-open={open ? 'true' : 'false'}>
             <h3 className="m-0">
               <button
                 type="button"
@@ -62,7 +55,7 @@ export function Accordion({
                 aria-expanded={open}
                 aria-controls={panelId}
                 onClick={() => toggle(item.id)}
-                className="flex min-h-14 w-full items-center justify-between gap-4 rounded-lg px-5 py-4 text-left text-[16px] font-medium text-text"
+                className="flex min-h-14 w-full items-center justify-between gap-4 py-4 text-left text-[17px] font-medium text-text hover:text-accent"
               >
                 <span className="text-balance">{item.title}</span>
                 <span
@@ -88,7 +81,7 @@ export function Accordion({
               )}
             >
               <div className="overflow-hidden">
-                <div className="max-w-[68ch] px-5 pb-5 text-[15px] leading-relaxed text-muted">
+                <div className="max-w-[68ch] pb-6 text-[16px] leading-relaxed text-muted">
                   {item.content}
                 </div>
               </div>

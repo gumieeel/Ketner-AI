@@ -27,9 +27,7 @@ export function RouteErrorPage() {
           <AlertIcon className="size-8" />
         </div>
 
-        <h1 className="animate-slide-up text-xl font-semibold tracking-tight text-balance text-text md:text-2xl">
-          {t('error.title')}
-        </h1>
+        <h1 className="t-page animate-slide-up text-balance">{t('error.title')}</h1>
 
         <p
           className="animate-slide-up max-w-sm text-sm leading-6 text-muted"
