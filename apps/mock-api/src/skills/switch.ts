@@ -20,3 +20,7 @@ export const skillsEnabledFor = (
   mode: ScenariosMode = skillsMode(),
   pilot: readonly string[] = SCENARIOS_PILOT_ACCOUNTS,
 ): boolean => mode === 'on' || (mode === 'pilot' && pilot.includes(userId));
+
+/** То же для анализа, который смотрит и гость: гостю открыто, только когда умения включены всем. */
+export const skillsOpenTo = (caller: { guest: boolean; userId: string }): boolean =>
+  caller.guest ? skillsMode() === 'on' : skillsEnabledFor(caller.userId);

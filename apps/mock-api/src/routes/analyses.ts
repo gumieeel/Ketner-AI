@@ -63,6 +63,13 @@ import {
   accountTiers as defaultAccountTiers,
   type AccountTiers,
 } from '../billing/account-tiers.js';
+import {
+  OWN_SERVICES,
+  isOwnService,
+  ownServiceOffers,
+  withOwnAccess,
+} from '../discovery/own-services.js';
+import { skillsOpenTo } from '../skills/switch.js';
 import { waitlistCapabilityOf, type WaitlistStore } from '../discovery/waitlist.js';
 import { RECIPES } from '../discovery/analysis-map.js';
 import { siteReview } from '../discovery/site-facts.js';
@@ -90,6 +97,8 @@ export interface AnalysesRouterDeps {
   service?: DiscoveryService;
   /** Лист ожидания «Хочу это»: флаг `wanted` у возможностей «скоро». */
   waitlist?: WaitlistStore;
+  /** Открыты ли разделы Ketner тому, кто смотрит; по умолчанию — `SKILLS` (skills/switch.ts). */
+  ownServicesOpen?: (caller: DiscoveryCaller) => boolean;
 }
 
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{8,100}$/;
@@ -121,6 +130,8 @@ export function launchOf(
   item: Pick<Opportunity, 'recipe' | 'feasibilityStatus'>,
   team: boolean,
 ): LaunchStatus {
+  // Раздел Ketner работает сам: команда его не настраивает.
+  if (isOwnService(item.recipe)) return item.feasibilityStatus === 'not_supported' ? 'soon' : 'now';
   if (item.recipe && RECIPES[item.recipe].available && item.feasibilityStatus !== 'not_supported')
     return 'now';
   return team ? 'team' : 'soon';
@@ -189,8 +200,11 @@ export function publicAnalysis(
     wanted?: ReadonlySet<string>;
     /** Смотрит администратор: показать модель поиска возможностей. */
     showModel?: boolean;
+    /** Разделы Ketner (CRM, деньги, документы…) открыты тому, кто смотрит. */
+    ownServices?: boolean;
   } = {},
 ) {
+  const ownOpen = options.ownServices ?? false;
   const stage = (name: 'context' | 'discovery') => {
     const run = analysis.stages[name];
     if (!run) return null;
@@ -243,7 +257,8 @@ export function publicAnalysis(
       [...opportunities]
         .sort((a, b) => a.priority - b.priority)
         // У возможностей до этапа A области и рецепта нет — отдаём null, а не пропуск поля.
-        .map(({ ownerId: _owner, analysisId: _analysis, ...item }) => {
+        .map(({ ownerId: _owner, analysisId: _analysis, ...stored }) => {
+          const item = withOwnAccess(stored, ownOpen, analysis.language);
           const launch = launchOf(item, options.teamIds?.has(item.id) ?? false);
           // «Хочу это» — только у «скоро» и только для возможности из листа ожидания (4.2).
           const waitlist = launch === 'soon' ? waitlistCapabilityOf(item.requires) : null;
@@ -253,6 +268,13 @@ export function publicAnalysis(
             // Рецепт, который сейчас недоступен (личный помощник при закрытом чате), не предлагается и
             // в анализах, сохранённых раньше.
             recipe: item.recipe && RECIPES[item.recipe].available ? item.recipe : null,
+            /** Раздел Ketner, который решает задачу: название и страница; null — не раздел. */
+            section: isOwnService(item.recipe)
+              ? {
+                  name: OWN_SERVICES[item.recipe].name[analysis.language],
+                  path: OWN_SERVICES[item.recipe].path,
+                }
+              : null,
             launch,
             waitlist,
             wanted: waitlist !== null && (options.wanted?.has(waitlist) ?? false),
@@ -263,6 +285,8 @@ export function publicAnalysis(
           };
         }),
     ),
+    /** Подходящие разделы Ketner, которых нет среди возможностей, с причиной (own-services.ts). */
+    ownServices: ownServiceOffers(analysis, opportunities, ownOpen),
     cost: {
       /** Списано с кредитов пользователя (0 у бесплатного анализа). */
       chargedCredits: chargedCredits(analysis),
@@ -310,6 +334,7 @@ function languageOf(request: Request): Language {
 
 export function createAnalysesRouter(deps: AnalysesRouterDeps): Router {
   const router = Router();
+  const ownServicesOpen = deps.ownServicesOpen ?? skillsOpenTo;
   const enabled = deps.enabled ?? config.discoveryEnabled;
   const stores = deps.stores ?? getDiscoveryStores;
   const createLimiter = new RateLimiter(60_000, CREATES_PER_MINUTE);
@@ -379,6 +404,7 @@ export function createAnalysesRouter(deps: AnalysesRouterDeps): Router {
         hasPurchasedCredits: !caller.guest && (deps.credits?.hasPurchased(caller.userId) ?? false),
         githubConnected: !caller.guest && (deps.githubConnected?.(caller.userId) ?? false),
       }),
+      ownServicesOpen,
       workCatalog: async (language) => {
         const pricing = pricingServiceFor(ready);
         if (!pricing) throw new Error('pricing unavailable');
@@ -652,6 +678,7 @@ export function createAnalysesRouter(deps: AnalysesRouterDeps): Router {
         teamIds: await teamIdsOf(found.analysis, found.opportunities),
         wanted: wantedOf(resolved.caller),
         showModel: isAdminUser(request.user),
+        ownServices: ownServicesOpen(resolved.caller),
       }),
       paidTier: paidTierOf(resolved.caller),
       // Цена обновления анализа при изменении ответов — до запуска, как у моделей чата.
@@ -709,6 +736,7 @@ export function createAnalysesRouter(deps: AnalysesRouterDeps): Router {
         teamIds: await teamIdsOf(result.analysis, list),
         wanted: wantedOf(resolved.caller),
         showModel: isAdminUser(request.user),
+        ownServices: ownServicesOpen(resolved.caller),
       }),
       paidTier: paidTierOf(resolved.caller),
     });

@@ -104,7 +104,7 @@ const PILOT_RULES: Record<Language, ReadonlyArray<readonly [string, string]>> = 
   en: [
     [
       '- Do not promise automation that the catalog does not have (for example, automatic email processing without the "email" capability).',
-      '- Keep high-value automations Ketner cannot do yet (CRM, calendar booking, follow-ups, messengers, email) as honest opportunities, with the real catalog ids in "requires" ("crm", "calendar_booking", "follow_ups", "messengers", "email"). The server marks them «soon». Never describe them as available now or say they run in Ketner today.',
+      '- Keep high-value automations Ketner cannot do yet (connecting to an existing CRM, calendar booking, follow-ups, messengers, email) as honest opportunities, with the real catalog ids in "requires" ("crm", "calendar_booking", "follow_ups", "messengers", "email"). The server marks them «soon». Never describe them as available now or say they run in Ketner today.',
     ],
     [
       '- Order from the most useful and easiest to start.',
@@ -118,7 +118,7 @@ const PILOT_RULES: Record<Language, ReadonlyArray<readonly [string, string]>> = 
   ru: [
     [
       '- Не обещай автоматизацию, которой нет в каталоге (например, автоматическую обработку почты без возможности "email").',
-      '- Ценные автоматизации, которых Ketner пока не умеет (CRM, запись в календарь, повторные касания, мессенджеры, почта), оставляй честными возможностями, с настоящими id каталога в "requires" ("crm", "calendar_booking", "follow_ups", "messengers", "email"). Сервер пометит их «скоро». Никогда не описывай их как доступные сейчас и не пиши, что они уже работают в Ketner.',
+      '- Ценные автоматизации, которых Ketner пока не умеет (подключение к чужой CRM, запись в календарь, повторные касания, мессенджеры, почта), оставляй честными возможностями, с настоящими id каталога в "requires" ("crm", "calendar_booking", "follow_ups", "messengers", "email"). Сервер пометит их «скоро». Никогда не описывай их как доступные сейчас и не пиши, что они уже работают в Ketner.',
     ],
     [
       '- Порядок — от самых полезных и простых в старте.',
@@ -161,7 +161,7 @@ Ready-made Ketner automations (recipes) — an opportunity that one of them full
 ${recipesForPrompt('en')}
 
 Ketner AI capability catalog (id: what it is (status)):
-${catalogForPrompt('en')}
+${catalogForPrompt('en', { sections: false })}
 
 Rules:
 - "coverage": one item per area of the plan: "found" if there are opportunities in it, "not_relevant" if the area does not apply to this person, "unclear" if there is too little information; "note" — one short phrase why.
@@ -170,6 +170,7 @@ Rules:
 - "requires": catalog ids the solution really needs. If it needs something outside the catalog, put "other" and describe it in "otherRequirement". Do not hide such needs: it is fine if part of the opportunities cannot be done in Ketner.
 - Do not promise automation that the catalog does not have (for example, automatic email processing without the "email" capability).
 - Work done for the person themselves or their staff (drafting their letters, replies and documents, summaries for them) needs "personal_assistant". Answers to the business's customers need "customer_bot_page". Posts for the business's channels need "auto_posting".
+- Customers, money tracking, documents, stock and staff tasks are Ketner sections (the "own_…" recipes), not "personal_assistant" and not "crm". If there is no CRM or accounting software (records in a notebook, Excel, chats, nowhere), offer one to three fitting sections as separate opportunities: the section id goes both into "recipe" and "requires", "workItems" is empty. If they already work in a CRM, accounting or stock software, do not offer to replace it; "crm" is only for connecting to their CRM. Promise no more than the recipe says; do not write prices.
 - If customers write in channels the catalog does not have (WhatsApp, Instagram, Telegram, marketplace chat), keep the honest opportunity with "messengers" — it will be "not supported yet" — and add a separate opportunity with the "customer_bot" recipe and "requires": ["customer_bot_page", "text_generation"]: the bot answers the same questions by link, QR code and site button. In "solution" say plainly that the bot does not connect to WhatsApp or Instagram.
 - "impact.taskId": the id of the context task the benefit applies to, only if that task has numbers; otherwise null. "automationShare": what share of the task AI could realistically take (low / medium / high). Do not write percentages or hours: the server calculates them.
 - "successCriteria": how the person will see that it works.
@@ -201,7 +202,7 @@ ${areasForPrompt('ru')}
 ${recipesForPrompt('ru')}
 
 Каталог возможностей Ketner AI (id: что это (статус)):
-${catalogForPrompt('ru')}
+${catalogForPrompt('ru', { sections: false })}
 
 Правила:
 - "coverage": по одному пункту на каждую область плана: "found" — в ней есть возможности, "not_relevant" — область к человеку не относится, "unclear" — сведений слишком мало; "note" — короткая фраза почему.
@@ -210,6 +211,7 @@ ${catalogForPrompt('ru')}
 - "requires": id из каталога, которые действительно нужны решению. Если нужно то, чего нет в каталоге, укажи "other" и опиши это в "otherRequirement". Не скрывай такие потребности: нормально, если часть возможностей в Ketner сделать нельзя.
 - Не обещай автоматизацию, которой нет в каталоге (например, автоматическую обработку почты без возможности "email").
 - Работа для самого человека или его сотрудников (черновики их писем, ответов и документов, сводки для них) требует "personal_assistant". Ответы клиентам бизнеса — "customer_bot_page". Посты для каналов бизнеса — "auto_posting".
+- Клиенты, деньги, документы, остатки, поручения сотрудникам — разделы Ketner (рецепты "own_…"), а не "personal_assistant" и не "crm". Нет CRM или учётной программы (записи в тетради, Excel, переписке, нигде) — предложи 1–3 подходящих раздела, каждый отдельно: id и в "recipe", и в "requires", "workItems" пустой. Уже работает в CRM, 1С или складской программе — замену ей не предлагай; "crm" — подключение к его CRM. Не обещай больше, чем в рецепте; цену не пиши.
 - Если клиенты пишут в каналы, которых нет в каталоге (WhatsApp, Instagram, Telegram, чат маркетплейса), оставь честную возможность с "messengers" — она будет «пока не поддерживается» — и добавь отдельную возможность с рецептом "customer_bot" и "requires": ["customer_bot_page", "text_generation"]: бот отвечает на те же вопросы по ссылке, QR-коду и кнопке на сайте. В "solution" прямо скажи, что к WhatsApp и Instagram бот не подключается.
 - "impact.taskId": id задачи из контекста, к которой относится польза, — только если у задачи есть числа; иначе null. "automationShare": какую долю задачи ИИ реально возьмёт на себя (low / medium / high). Не пиши проценты и часы: их считает сервер.
 - "successCriteria": по чему человек увидит, что это работает.
@@ -239,7 +241,7 @@ export function planSystemPrompt(language: Language, kind: 'brief' | 'full'): st
 ${DATA_RULES.en}
 
 What Ketner AI can do (id: what it is (status)); anything not listed, Ketner cannot do yet, so such steps are manual:
-${catalogForPrompt('en', { onlyAvailable: true })}
+${catalogForPrompt('en', { onlyAvailable: true, sections: false })}
 
 Rules:
 - ${kind === 'brief' ? `A brief plan: 3–${steps} steps, short descriptions.` : `A full plan: 4–${steps} steps with concrete descriptions.`}
@@ -249,6 +251,7 @@ Rules:
 - Take the person's answers and constraints into account. Do not invent facts, numbers or tools they did not mention.
 - If the opportunity has "simplerOption" (a simple way without AI), the first step tries it, and AI is added only where the simple way is not enough. "dataNeeded" is what the person must prepare: the plan includes collecting it.
 - If the opportunity has "readyTool" (the id of a ready Ketner tool), the plan uses it: create it in "My automations", upload the person's documents, then use its operations. Without "readyTool" do not promise a ready tool.
+- If there is a "readySection" (a Ketner section), the plan is built around it: open it, put in what already exists, work there. Promise no more than its description.
 
 ${JSON_RULES.en}
 Format:
@@ -259,7 +262,7 @@ Format:
 ${DATA_RULES.ru}
 
 Что умеет Ketner AI (id: что это (статус)); чего нет в списке, Ketner пока не умеет, и такие шаги делаются вручную:
-${catalogForPrompt('ru', { onlyAvailable: true })}
+${catalogForPrompt('ru', { onlyAvailable: true, sections: false })}
 
 Правила:
 - ${kind === 'brief' ? `Краткий план: 3–${steps} шагов, короткие описания.` : `Полный план: 4–${steps} шагов с конкретными описаниями.`}
@@ -269,6 +272,7 @@ ${catalogForPrompt('ru', { onlyAvailable: true })}
 - Учитывай ответы и ограничения человека. Не придумывай факты, числа и инструменты, которых он не называл.
 - Если у возможности есть "simplerOption" (простой способ без ИИ), первый шаг — попробовать его, а ИИ добавляется только там, где простого способа не хватает. "dataNeeded" — что человек должен подготовить: план включает сбор этого.
 - Если у возможности есть "readyTool" (id готового инструмента Ketner), план опирается на него: создать его в «Моих автоматизациях», загрузить документы человека, дальше — его операции. Без "readyTool" готовый инструмент не обещай.
+- Есть "readySection" (раздел Ketner) — план строится вокруг него: открыть, внести данные, работать там. Не обещай больше его описания.
 
 ${JSON_RULES.ru}
 Формат:

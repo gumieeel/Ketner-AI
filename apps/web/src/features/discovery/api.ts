@@ -63,7 +63,21 @@ export type Impact =
 /** Области карты анализа (сервер: discovery/analysis-map.ts). */
 export type AreaId = 'clients' | 'sales' | 'content' | 'documents' | 'routine';
 /** Готовые автоматизации; сервер отдаёт только доступные. */
-export type RecipeId = 'personal_assistant' | 'customer_bot' | 'study_assistant' | 'weekly_content';
+export type RecipeId =
+  'personal_assistant' | 'customer_bot' | 'study_assistant' | 'weekly_content' | OwnServiceId;
+
+/** Разделы Ketner, которые анализ предлагает сам (сервер: discovery/own-services.ts). */
+export type OwnServiceId = 'own_crm' | 'own_money' | 'own_documents' | 'own_stock' | 'own_staff';
+
+/** Подходящий раздел, которого нет среди возможностей, и причина словами человека. */
+export interface OwnServiceView {
+  id: OwnServiceId;
+  path: string;
+  name: string;
+  does: string;
+  reason: string;
+  launch: 'now' | 'soon';
+}
 
 export interface AreaCoverage {
   area: AreaId;
@@ -103,6 +117,8 @@ export interface OpportunityView {
   title: string;
   area: AreaId | null;
   recipe: RecipeId | null;
+  /** Раздел Ketner, который решает задачу (рецепт `own_…`): название и страница. */
+  section?: { name: string; path: string } | null;
   /** У старого сервера поля нет: тогда статус выводится из рецепта (report.tsx, statusOf). */
   launch?: LaunchStatus;
   /** Группа отчёта (анализ v2): `null` или нет поля — прежний список без групп. */
@@ -198,6 +214,8 @@ export interface AnalysisView {
   saved: boolean;
   stages: { context: StageView | null; discovery: StageView | null };
   opportunities: OpportunityView[];
+  /** Разделы Ketner, которые подходят, но среди возможностей не названы; у старого сервера нет. */
+  ownServices?: OwnServiceView[];
   cost: { chargedCredits: number; sponsored: boolean };
   createdAt: string;
   updatedAt: string;

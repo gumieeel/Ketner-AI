@@ -4912,6 +4912,24 @@ export const ru = {
   'customers.import.same': 'Уже были',
   'customers.import.empty': 'Строки без имени и контакта',
   'customers.import.over': 'Не поместились',
+  'analysis.type.section': 'Раздел Ketner',
+  'analysis.own.title': 'Что можно вести прямо в Ketner',
+  'analysis.own.lead':
+    'Отдельная программа для этого не нужна. Все разделы входят в любой тариф, от {price} в месяц.',
+  'analysis.own.leadIncluded':
+    'Отдельная программа для этого не нужна. Все разделы уже входят в ваш тариф.',
+  'analysis.own.leadSoon':
+    'Эти разделы готовы и скоро откроются. Они войдут в любой тариф, от {price} в месяц.',
+  'analysis.own.tryFree': 'Клиентов, сделки и учёт денег можно начать без тарифа.',
+  'analysis.own.pricing': 'Тарифы',
+  'analysis.own.open': 'Открыть раздел',
+  'analysis.own.loginToOpen': 'Войти и открыть раздел',
+  'analysis.own.section': 'Раздел «{name}».',
+  'analysis.own.notePrice': 'Входит в любой тариф, от {price} в месяц.',
+  'analysis.own.noteIncluded': 'Уже входит в ваш тариф.',
+  'analysis.own.noteSoon': 'Готов и скоро откроется. Войдёт в любой тариф, от {price} в месяц.',
+  'analysis.own.openNamed': 'Открыть раздел «{name}»',
+  'analysis.own.loginToOpenNamed': 'Войти и открыть раздел «{name}»',
 } as const;
 
 export type TranslationKey = keyof typeof ru;

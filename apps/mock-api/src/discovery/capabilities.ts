@@ -5,19 +5,20 @@
  * (`requires`), а статус «готово / нужна настройка / нужна интеграция / не поддерживается» считает
  * сервер по этому списку. Модель не может объявить готовым то, чего у Ketner нет.
  *
- * Список отражает код на 30.10.2026. Появилась новая функция — добавьте её сюда и в тесты
+ * Список отражает код на 30.10.2026, разделы Ketner — на 01.01.2027. Появилась новая функция — добавьте её сюда и в тесты
  * (discovery/feasibility.test.ts); пропала — переведите в `unavailable`.
  */
 
 import { productSwitch } from '../product-switches.js';
 import { rollout, type Rollout } from '../services/rollout.js';
+import { OWN_SERVICE_IDS, OWN_SERVICES, isOwnService, type OwnServiceId } from './own-services.js';
+import type { Language } from '../types.js';
 
 /** Подсказка возможности закрытого раздела (product-switches.ts): чат, Code, картинки, API. */
 const CLOSED_HINT: Record<'ru' | 'en', string> = {
   ru: 'Этот раздел Ketner сейчас закрыт.',
   en: 'This Ketner section is closed for now.',
 };
-import type { Language } from '../types.js';
 
 export type CapabilityAvailability =
   /** Работает сейчас, ничего настраивать не нужно. */
@@ -72,12 +73,36 @@ export const CAPABILITY_IDS = [
   'messengers',
   'calendar_booking',
   'follow_ups',
+  ...OWN_SERVICE_IDS,
   'other',
 ] as const;
 
 export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 
+/**
+ * Разделы Ketner: своя CRM, деньги, документы, остатки, сотрудники (own-services.ts). Здесь они
+ * всегда «есть»: открыт ли раздел аккаунту, решается при показе отчёта (`withOwnAccess`).
+ */
+const OWN = Object.fromEntries(
+  OWN_SERVICE_IDS.map((id) => {
+    const service = OWN_SERVICES[id];
+    return [
+      id,
+      {
+        id,
+        availability: 'available',
+        label: {
+          ru: `Раздел Ketner «${service.name.ru}»`,
+          en: `The Ketner “${service.name.en}” section`,
+        },
+        hint: service.does,
+      },
+    ];
+  }),
+) as Record<OwnServiceId, Capability>;
+
 export const CAPABILITIES: Readonly<Record<CapabilityId, Capability>> = {
+  ...OWN,
   text_generation: {
     id: 'text_generation',
     availability: 'available',
@@ -317,7 +342,10 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, Capability>> = {
   crm: {
     id: 'crm',
     availability: 'unavailable',
-    label: { ru: 'Подключение к CRM', en: 'CRM connection' },
+    label: {
+      ru: 'Подключение к вашей CRM',
+      en: 'Connection to your existing CRM',
+    },
     hint: { ru: 'Пока нет.', en: 'Not yet.' },
   },
   spreadsheets_sync: {
@@ -385,14 +413,15 @@ export function releasedCapabilityIds(): CapabilityId[] {
   return CAPABILITY_IDS.filter(isCapabilityReleased);
 }
 
-/** Каталог для промпта: выпущенные возможности — id, что это, доступно ли. */
 /**
- * Каталог для промпта. `onlyAvailable` — без того, чего у Ketner нет (для плана: шаги на
- * недоступном всё равно называются ручными, а список «нет» только удлиняет промпт).
+ * Каталог для промпта: выпущенные возможности — id, что это, доступно ли. `onlyAvailable` — без того,
+ * чего у Ketner нет (для плана: шаги на недоступном всё равно называются ручными, а список «нет»
+ * только удлиняет промпт). `sections: false` — без разделов Ketner: в анализе они названы рецептами, а
+ * помощник в чате ими не управляет.
  */
 export function catalogForPrompt(
   language: Language,
-  options: { onlyAvailable?: boolean } = {},
+  options: { onlyAvailable?: boolean; sections?: boolean } = {},
 ): string {
   const status: Record<CapabilityAvailability, Record<Language, string>> = {
     available: { ru: 'есть', en: 'available' },
@@ -404,11 +433,16 @@ export function catalogForPrompt(
     },
     unavailable: { ru: 'нет', en: 'not available' },
   };
-  return releasedCapabilityIds()
-    .filter((id) => !options.onlyAvailable || CAPABILITIES[id].availability !== 'unavailable')
-    .map((id) => {
-      const capability = CAPABILITIES[id];
-      return `- ${id}: ${capability.label[language]} (${status[capability.availability][language]})`;
-    })
-    .join('\n');
+  return (
+    releasedCapabilityIds()
+      .filter((id) => !options.onlyAvailable || CAPABILITIES[id].availability !== 'unavailable')
+      .filter((id) => options.sections !== false || !isOwnService(id))
+      // Закрытые разделы (код, картинки, API) бизнесу не предлагаем — в промпте они лишние.
+      .filter((id) => CAPABILITIES[id].hint !== CLOSED_HINT)
+      .map((id) => {
+        const capability = CAPABILITIES[id];
+        return `- ${id}: ${capability.label[language]} (${status[capability.availability][language]})`;
+      })
+      .join('\n')
+  );
 }

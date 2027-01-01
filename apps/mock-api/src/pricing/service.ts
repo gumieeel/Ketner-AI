@@ -14,6 +14,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { modelRegistry, type ModelRegistry } from '../ai/model-registry.js';
 import { monthlyVolume, profileGaps } from '../discovery/profile.js';
 import type { Analysis, Opportunity } from '../discovery/types.js';
+import { isOwnService } from '../discovery/own-services.js';
 import { inferSolutionType } from '../discovery/service.js';
 import {
   DEFAULT_CATALOG,
@@ -126,8 +127,9 @@ export class PricingService {
     opportunities: Opportunity[],
   ): Promise<StoredEstimate[] | null> {
     if (analysis.status !== 'ready' || opportunities.length === 0) return null;
+    // Разделы Ketner (own-services.ts) — часть тарифа, а не работа команды: сметы у них нет.
     const inputs = opportunities
-      .slice()
+      .filter((item) => !isOwnService(item.recipe))
       .sort((a, b) => a.priority - b.priority)
       .map(toInput);
     const profile = analysis.context?.profile ?? null;
@@ -143,6 +145,7 @@ export class PricingService {
     const fingerprint = createHash('sha256')
       .update(JSON.stringify({ inputs, signals, delivery, rules: DELIVERY_RULES }))
       .digest('hex');
+    if (inputs.length === 0) return [];
     const latest = await this.deps.store.latestEstimates(analysis.id);
     if (latest.length > 0 && latest[0]!.fingerprint === fingerprint) return latest;
 

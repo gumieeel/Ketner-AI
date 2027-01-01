@@ -158,8 +158,9 @@ test('«Хочу это»: вход обязателен, одна запись 
     const reminders = before.find((item) => item.title === 'Напоминания о записи')!;
     const photos = before.find((item) => item.title === 'Разбор фото работ')!;
     assert.equal(reminders.launch, 'soon');
-    // Первая из списка ожидания в порядке WAITLIST_CAPABILITIES: crm раньше calendar_booking.
-    assert.equal(reminders.waitlist, 'crm');
+    // CRM человек не назвал — ждать подключения к ней незачем, у Ketner есть своя (own-services.ts);
+    // кнопка относится к следующей возможности из списка.
+    assert.equal(reminders.waitlist, 'calendar_booking');
     assert.equal(reminders.wanted, false);
     // Вне списка ожидания — без кнопки.
     assert.equal(photos.waitlist, null);
@@ -168,7 +169,7 @@ test('«Хочу это»: вход обязателен, одна запись 
     const guest = await fetch(`${app.base}/api/waitlist`, {
       method: 'POST',
       headers: json(null),
-      body: JSON.stringify({ capability: 'crm' }),
+      body: JSON.stringify({ capability: 'calendar_booking' }),
     });
     assert.equal(guest.status, 401);
     // Чего нет в списке — 400.
@@ -179,7 +180,7 @@ test('«Хочу это»: вход обязателен, одна запись 
     });
     assert.equal(unknown.status, 400);
 
-    const body = { capability: 'crm', analysisId, opportunityId: reminders.id };
+    const body = { capability: 'calendar_booking', analysisId, opportunityId: reminders.id };
     const first = await fetch(`${app.base}/api/waitlist`, {
       method: 'POST',
       headers: json(token),
@@ -199,7 +200,7 @@ test('«Хочу это»: вход обязателен, одна запись 
 
     assert.equal((await read()).find((item) => item.id === reminders.id)!.wanted, true);
 
-    const removed = await fetch(`${app.base}/api/waitlist/crm`, {
+    const removed = await fetch(`${app.base}/api/waitlist/calendar_booking`, {
       method: 'DELETE',
       headers: json(token),
     });

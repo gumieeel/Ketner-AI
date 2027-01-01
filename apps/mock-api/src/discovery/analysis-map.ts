@@ -13,6 +13,7 @@ import { productSwitch } from '../product-switches.js';
 import { rollout } from '../services/rollout.js';
 import type { CapabilityId } from './capabilities.js';
 import type { FeasibilityStatus } from './feasibility.js';
+import { OWN_SERVICE_IDS, OWN_SERVICES, type OwnServiceId } from './own-services.js';
 
 export const AREA_IDS = ['clients', 'sales', 'content', 'documents', 'routine'] as const;
 export type AreaId = (typeof AREA_IDS)[number];
@@ -72,6 +73,7 @@ export const RECIPE_IDS = [
   'customer_bot',
   'study_assistant',
   'weekly_content',
+  ...OWN_SERVICE_IDS,
 ] as const;
 export type RecipeId = (typeof RECIPE_IDS)[number];
 
@@ -88,7 +90,22 @@ export interface Recipe {
   needs?: readonly CapabilityId[];
 }
 
+/** Разделы Ketner: рецепт с тем же id, что и возможность каталога (own-services.ts). */
+const OWN = Object.fromEntries(
+  OWN_SERVICE_IDS.map((id) => [
+    id,
+    {
+      id,
+      available: true,
+      label: OWN_SERVICES[id].name,
+      description: OWN_SERVICES[id].forPrompt,
+      needs: [id],
+    },
+  ]),
+) as unknown as Record<OwnServiceId, Recipe>;
+
 export const RECIPES: Readonly<Record<RecipeId, Recipe>> = {
+  ...OWN,
   personal_assistant: {
     id: 'personal_assistant',
     // Помощник работает в чате Ketner: пока чат закрыт, рецепта нет (модель его не видит, сервер

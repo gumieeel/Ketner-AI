@@ -28,6 +28,7 @@ import {
   type SolutionView,
 } from '@/features/builder/api';
 import { BUILDER_WIZARD_LIVE, wizardSetupPath, wizardStartPath } from '@/features/builder/wizard';
+import { OwnServices, SectionLink, SectionNote } from './own-services';
 import { AnalysisScenarios } from '@/pages/scenarios/analysis-scenarios';
 import { BusinessProfile } from './business-profile';
 import { ProfileEditor } from './profile-editor';
@@ -40,6 +41,7 @@ import { withoutEndPunctuation } from './report-text';
  * Личный помощник живёт в чате — пока чат закрыт, его нет, даже у старых анализов.
  */
 function launchable(item: OpportunityView): boolean {
+  if (item.section) return true;
   if (item.recipe === 'personal_assistant') return productSwitch('chat');
   return item.recipe === 'customer_bot' || item.recipe === 'study_assistant';
 }
@@ -65,8 +67,12 @@ const LAUNCH_LABEL: Record<LaunchStatus, TranslationKey> = {
   soon: 'analysis.launch.soon',
 };
 
-/** Тег вида решения: у ИИ-агента для клиентов — «ИИ-агент для клиентов», а не «Помощник». */
+/**
+ * Тег вида решения: у ИИ-агента для клиентов — «ИИ-агент для клиентов», а не «Помощник»; у раздела
+ * Ketner — «Раздел Ketner».
+ */
 function solutionTypeLabel(item: OpportunityView): TranslationKey | null {
+  if (item.section) return 'analysis.type.section';
   if (!item.solutionType) return null;
   const forCustomers =
     item.recipe === 'customer_bot' || item.requires.includes('customer_bot_page');
@@ -128,8 +134,13 @@ export function Report({
   ): { row: ReactNode; details: ReactNode } => {
     // Неподдерживаемое — без кнопок; запуск — только у статуса «сейчас» (статус сервера).
     if (item.feasibilityStatus === 'not_supported') return { row: null, details: null };
+    // Раздел Ketner создавать не нужно: его открывают, и кнопка видна у любой карточки.
+    const section =
+      item.section && statusOf(item) === 'now' ? (
+        <SectionLink section={item.section} guest={analysis.guest} primary={featured} />
+      ) : null;
     const solution =
-      statusOf(item) === 'now' ? (
+      statusOf(item) === 'now' && !item.section ? (
         <SolutionAction
           analysis={analysis}
           opportunity={item}
@@ -143,19 +154,20 @@ export function Report({
         analysis={analysis}
         opportunity={item}
         plans={plans}
-        secondary={featured ? solution !== null : true}
+        secondary={featured ? solution !== null || section !== null : true}
       />
     ) : null;
     // Анализ до этапа A (без карты областей): помощник создаётся из любой возможности — только
     // пока открыт чат: помощник живёт в нём.
     const legacy =
-      !planned && productSwitch('chat') ? (
+      !planned && productSwitch('chat') && !item.section ? (
         <SolutionAction analysis={analysis} opportunity={item} builder={builder} />
       ) : null;
     const group = (...nodes: ReactNode[]) =>
       nodes.some(Boolean) ? (
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">{nodes}</div>
       ) : null;
+    if (section) return { row: section, details: group(plan) };
     if (featured) {
       return {
         row: solution ?? plan,
@@ -212,6 +224,7 @@ export function Report({
             <GroupSection id="group-main" title={t('analysis.groups.main')}>
               {groups.main.map((item, index) => card(item, index === 0))}
             </GroupSection>
+            <OwnServices analysis={analysis} paidTier={paidTier} />
             {groups.today.length > 0 ? (
               <GroupSection id="group-today" title={t('analysis.groups.today')}>
                 {groups.today.map((item) => card(item, false))}
@@ -281,6 +294,8 @@ export function Report({
             ) : null}
           </section>
         )}
+
+        {grouped ? null : <OwnServices analysis={analysis} paidTier={paidTier} />}
 
         {analysis.context ? <ProfileEditor analysis={analysis} onChanged={onChanged} /> : null}
 
@@ -768,7 +783,8 @@ function OpportunityCard({
             >
               {item.title}
             </h4>
-            {featured ? (
+            {/* Чего Ketner пока не делает, с того не начать: карточка первая, но без этого совета. */}
+            {featured && item.feasibilityStatus !== 'not_supported' ? (
               <p className="mt-1 text-[15px] leading-6 font-medium text-success">
                 {t('analysis.result.recommended')}
               </p>
@@ -822,7 +838,9 @@ function OpportunityCard({
                 <Badge tone={LAUNCH_TONE[status]}>{t(LAUNCH_LABEL[status])}</Badge>
               </li>
             </ul>
-            {status === 'soon' && item.feasibilityStatus === 'not_supported' ? (
+            {item.section && (status === 'now' || item.feasibility.blockers.length === 1) ? (
+              <SectionNote name={item.section.name} launch={status} paidTier={paidTier} />
+            ) : status === 'soon' && item.feasibilityStatus === 'not_supported' ? (
               <p className="mt-2 text-[15px] leading-6 text-muted">
                 {t('analysis.report.notSupported', {
                   what: item.feasibility.blockers
@@ -831,7 +849,7 @@ function OpportunityCard({
                 })}
               </p>
             ) : null}
-            {status === 'now' ? (
+            {status === 'now' && !item.section ? (
               <p data-testid="self-service" className="mt-3 text-[15px] leading-6 text-muted">
                 <span className="font-medium text-text">{t('estimate.self.title')}</span>{' '}
                 {t('estimate.self.body')}
