@@ -24,6 +24,7 @@ import type { EnableResult } from '../scenarios/enable.js';
 import type { Scenario, ScenarioStore } from '../scenarios/store.js';
 import { STAGE_NAME, type DealCommands } from '../skills/deal-commands.js';
 import { dayOf, entryLine } from '../skills/ledger.js';
+import type { CustomerCommands } from '../skills/customer-commands.js';
 import type { DebtCommands } from '../skills/debt-commands.js';
 import type { FileCommands } from '../skills/file-commands.js';
 import type { LedgerCommands } from '../skills/ledger-commands.js';
@@ -139,6 +140,8 @@ export interface OwnerCommandsDeps {
   files?: () => Pick<FileCommands, 'open' | 'ask'>;
   /** «Кто мне должен?» (skills/debt-commands.ts). */
   debts?: () => Pick<DebtCommands, 'open' | 'list' | 'button'>;
+  /** База клиентов (skills/customer-commands.ts). */
+  customers?: () => Pick<CustomerCommands, 'open' | 'run'>;
   /** «Как всё прошло?» после визита (skills/reviews.ts). */
   reviews?: () => Pick<Reviews, 'open' | 'propose' | 'button'>;
   /** Поручения сотрудникам (skills/staff-commands.ts). */
@@ -399,6 +402,7 @@ export class OwnerCommands {
       offers: this.deps.offers?.().open(userId) ?? false,
       files: this.deps.files?.().open(userId) ?? false,
       debts: this.deps.debts?.().open(userId) ?? false,
+      customers: this.deps.customers?.().open(userId) ?? false,
       reviews: this.deps.reviews?.().open(userId) || (skills && !this.full(userId)),
       sales: this.deps.sales?.().open(userId) ?? false,
       staff: this.deps.staff?.().open(userId) ? () => this.deps.staff!().context(userId) : null,
@@ -444,6 +448,8 @@ export class OwnerCommands {
         return this.deps.files!().ask(userId, found.words, found.named);
       case 'debts':
         return this.deps.debts!().list(userId, found.words, today);
+      case 'customers':
+        return this.deps.customers!().run(userId, found.ask);
       case 'reviews':
         return this.deps.reviews!().propose(userId);
       case 'sales':
@@ -637,6 +643,9 @@ export class OwnerCommands {
         escapeHtml(lead),
         '• «Сколько заявок сегодня?»\n• «Кто записан на завтра?»\n• «Что ждёт меня?»\n• «Выключи заявки с сайта»\n• «Напиши всем, кто не пришёл»\n• «Запомни: парковка бесплатная»' +
           (deals ? '\n• «Покажи сделки»\n• «Сделка Марата: договорились»' : '') +
+          (userId !== undefined && this.deps.customers?.().open(userId)
+            ? '\n• «Клиент Марат»\n• «Новый клиент: Асель, 8 700 123-45-67»'
+            : '') +
           (offers
             ? '\n• «Сделай КП для Марата»\n• «Выстави счёт Марату»\n• «Скидка до 10% от 50 000»'
             : '') +

@@ -9,7 +9,7 @@ export function EraseCustomer({
   erase,
   onErased,
 }: {
-  about: 'deal' | 'document';
+  about: 'deal' | 'document' | 'customer';
   erase: () => Promise<unknown>;
   onErased: () => void;
 }) {

@@ -181,6 +181,29 @@ export class DebtCommands {
     return left;
   }
 
+  /**
+   * Сделку отметили оплаченной в кабинете — записать приход на то, что ещё не записано. `null` — всё уже
+   * записано или у сделки нет суммы.
+   */
+  async recordDeal(userId: string, deal: Deal, today: string): Promise<LedgerEntry | null> {
+    const left = await this.unrecorded(userId, deal);
+    if (left === 0 || ((await this.deps.ledgerRoom?.(userId)) ?? 1) <= 0) return null;
+    const records = (await this.deps.store()!.incomes(userId, deal.id)).length;
+    return this.write(
+      userId,
+      {
+        key: deal.id,
+        dealId: deal.id,
+        customer: deal.customerName,
+        title: deal.title,
+        currency: deal.currency!,
+        records,
+      },
+      left,
+      today,
+    );
+  }
+
   async incomeButtons(deal: Deal): Promise<CommandButton[]> {
     const left = await this.unrecorded(deal.userId, deal);
     return left > 0 ? [incomeButton(deal.id, left, deal.currency!)] : [];

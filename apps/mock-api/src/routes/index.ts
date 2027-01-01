@@ -125,6 +125,7 @@ import type { BookingConnection } from '../booking-systems/store.js';
 import { createVisits, type Visits } from '../booking-systems/visits.js';
 import { bookingSystemsEnabledFor } from '../booking-systems/switch.js';
 import { createBookingSystemsRouter } from './booking-systems.js';
+import { createCustomersRouter } from './customers.js';
 import { createDealsRouter } from './deals.js';
 import { createExportsRouter } from './exports.js';
 import { createDebtsRouter } from './debts.js';
@@ -163,6 +164,7 @@ import type { DealDeps } from '../scenarios/crm-deal.js';
 import { crmLink } from '../skills/crm-link.js';
 import { CustomerErase } from '../skills/customer-erase.js';
 import { StaffCommands } from '../skills/staff-commands.js';
+import { CustomerCommands } from '../skills/customer-commands.js';
 import { StockCommands } from '../skills/stock-commands.js';
 import { SalesSummary } from '../skills/sales-totals.js';
 import { CrmSetup } from '../skills/crm-setup.js';
@@ -1578,6 +1580,7 @@ export function createApiRouter(deps: ApiDeps): Router {
   // Воронка продаж (docs/SKILLS_V4.md, 2.1): заявки, разговоры и записи — по этапам, без модели.
   const deals = new DealSync({
     store: () => platformStores()?.deals ?? null,
+    customers: () => platformStores()?.customers ?? null,
     enabledFor: skillsEnabledFor,
     plan: skillsPlan,
   });
@@ -1840,6 +1843,12 @@ export function createApiRouter(deps: ApiDeps): Router {
     link: (path) => siteLink(siteUrl(), path),
     ledgerRoom,
   });
+  const customerCommands = new CustomerCommands({
+    enabledFor: skillsEnabledFor,
+    store: () => platformStores()?.customers ?? null,
+    debts: async (userId) => debtCommands.all(userId, dayOf(Date.now(), await zoneOf(userId))),
+    link: (path) => siteLink(siteUrl(), path),
+  });
   const stockCommands = new StockCommands({
     enabledFor: skillsEnabledFor,
     store: () => platformStores()?.stock ?? null,
@@ -1883,6 +1892,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       offers: () => offerCommands,
       files: () => fileCommands,
       debts: () => debtCommands,
+      customers: () => customerCommands,
       reviews: () => visitReviews,
       sales: () => salesSummary,
       fullPlan: skillsPlan.full,
@@ -1951,6 +1961,20 @@ export function createApiRouter(deps: ApiDeps): Router {
       crm: new CrmSetup(dealCrm),
       totals: salesSummary,
       erase: customerErase,
+      customers: () => platformStores()?.customers ?? null,
+      income: {
+        record: (userId, deal, today) => debtCommands.recordDeal(userId, deal, today),
+        today: async (userId) => dayOf(Date.now(), await zoneOf(userId)),
+      },
+    }),
+  );
+  router.use(
+    createCustomersRouter({
+      enabledFor: skillsEnabledFor,
+      store: () => platformStores()?.customers ?? null,
+      debts: async (userId) => debtCommands.all(userId, dayOf(Date.now(), await zoneOf(userId))),
+      auto: async (userId) => (await platformStores()?.deals?.settings(userId))?.enabled ?? false,
+      erase: customerErase,
     }),
   );
   router.use(
@@ -1959,6 +1983,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       ledger: () => platformStores()?.ledger ?? null,
       deals: () => platformStores()?.deals ?? null,
       stock: () => platformStores()?.stock ?? null,
+      customers: () => platformStores()?.customers ?? null,
       sheet: sheetExport,
       timeZoneOf: zoneOf,
     }),

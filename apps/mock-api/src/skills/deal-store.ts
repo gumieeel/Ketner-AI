@@ -34,6 +34,8 @@ const FIELDS = [
   // Их ставит только связь с CRM (crm-store.ts): правка со старой копией сделки их не сотрёт.
   ['crm', 'crm', 'text'],
   ['crm_ref', 'crmRef', 'text'],
+  // Клиента ставит customer-store.ts; сменили контакт в сделке — связь ищется заново (`save`).
+  ['customer_id', 'customerId', 'text'],
   // Дальше — то, что правка может изменить.
   ['agent_id', 'agentId', 'text'],
   ['conversation_id', 'conversationId', 'text'],
@@ -56,7 +58,9 @@ const FIELDS = [
   ['updated_at', 'updatedAt', 'timestamptz'],
   ['closed_at', 'closedAt', 'timestamptz'],
 ] as const satisfies ReadonlyArray<readonly [string, keyof Deal, string]>;
-const EDITABLE = FIELDS.slice(7);
+const EDITABLE = FIELDS.slice(8);
+/** Номер параметра с новым ключом контакта в `save`. */
+const CONTACT_KEY = EDITABLE.findIndex(([column]) => column === 'contact_key') + 4;
 
 /** Столько сделок хватит малому бизнесу; больше — теряются самые старые, а не случайные. */
 const SALES_ROWS = 10_000;
@@ -508,7 +512,10 @@ export class DealStore {
       .query(
         `UPDATE deals SET ${EDITABLE.map(
           ([column, , type], index) => `${column} = $${index + 4}::${type}`,
-        ).join(', ')}, version = version + 1
+        ).join(
+          ', ',
+        )}, customer_id = CASE WHEN contact_key IS NOT DISTINCT FROM $${CONTACT_KEY}::text
+                OR contact_key IS NULL THEN customer_id END, version = version + 1
         WHERE id = $1 AND user_id = $2 AND version = $3
         RETURNING id`,
         [deal.id, deal.userId, deal.version, ...EDITABLE.map(([, field]) => param(next, field))],

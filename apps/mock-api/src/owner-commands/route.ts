@@ -7,6 +7,7 @@
 import type { AIGateway } from '../ai/gateway.js';
 import type { TaskCaller } from '../discovery/run-task.js';
 import { aboutMoney, parseLedger, type LedgerCommand } from '../skills/ledger-parse.js';
+import { asksCustomer, type CustomerAsk } from '../skills/customer-commands.js';
 import { asksDebts } from '../skills/debts.js';
 import { asksDocument } from '../skills/document-kinds.js';
 import { asksReviews } from '../skills/reviews.js';
@@ -33,6 +34,8 @@ export type RoutedCommand =
   | { by: 'files'; words: string; named: boolean }
   /** «Кто мне должен?»: узнаёт код. */
   | { by: 'debts'; words: string }
+  /** «Клиент Марат», «новый клиент: …»: узнаёт код. */
+  | { by: 'customers'; ask: CustomerAsk }
   /** «Спроси клиентов, как всё прошло»: узнаёт код. */
   | { by: 'reviews' }
   /** «Итоги продаж за декабрь»: узнаёт код. */
@@ -59,6 +62,8 @@ export async function routeCommand(input: {
   files?: boolean;
   /** Открыт ли список «Кто должен». */
   debts?: boolean;
+  /** Открыта ли база клиентов. */
+  customers?: boolean;
   /** Открыты ли отзывы. */
   reviews?: boolean;
   /** Открыты ли итоги продаж. */
@@ -68,13 +73,27 @@ export async function routeCommand(input: {
   /** Сотрудники и часы бизнеса — если поручения открыты. */
   staff?: (() => Promise<{ members: readonly StaffMember[]; clock: StaffClock }>) | null;
 }): Promise<RouteResult> {
-  const { context, ledger, deals, offers, files, debts, reviews, sales, stock, staff, ...asked } =
-    input;
+  const {
+    context,
+    ledger,
+    deals,
+    offers,
+    files,
+    debts,
+    customers,
+    reviews,
+    sales,
+    stock,
+    staff,
+    ...asked
+  } = input;
   const failed: string[] = [];
   let costUsd = 0;
   if (debts && asksDebts(input.message)) {
     return { ok: true, by: 'debts', words: input.message, costUsd, failed };
   }
+  const customer = customers ? asksCustomer(input.message) : null;
+  if (customer) return { ok: true, by: 'customers', ask: customer, costUsd, failed };
   if (reviews && asksReviews(input.message)) {
     return { ok: true, by: 'reviews', costUsd, failed };
   }

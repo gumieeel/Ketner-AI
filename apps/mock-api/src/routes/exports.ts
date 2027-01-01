@@ -4,6 +4,7 @@
  *   GET  /api/exports/ledger.csv?period=month&lang=ru — деньги за период
  *   GET  /api/exports/deals.csv?lang=ru               — сделки
  *   GET  /api/exports/stock.csv?lang=ru               — остатки
+ *   GET  /api/exports/customers.csv?lang=ru           — клиенты
  *   GET  /api/exports/sheet                           — обновляются ли листы, когда и что мешает
  *   PUT  /api/exports/sheet {enabled}                 — включить (листы обновятся сразу) или выключить
  *   POST /api/exports/sheet                           — обновить сейчас
@@ -22,10 +23,12 @@ import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
 import { sendError } from '../middleware/errors.js';
 import { RateLimiter } from '../middleware/rate-limit.js';
+import type { CustomerStore } from '../skills/customer-store.js';
 import type { DealStore } from '../skills/deal-store.js';
 import {
   EXPORT_ROWS,
   csvOf,
+  customersTable,
   dealsTable,
   fileName,
   ledgerTable,
@@ -44,6 +47,7 @@ export interface ExportsRouterDeps {
   ledger: () => Pick<LedgerStore, 'list'> | null;
   deals: () => Pick<DealStore, 'all'> | null;
   stock: () => Pick<StockStore, 'items'> | null;
+  customers?: () => Pick<CustomerStore, 'list'> | null;
   sheet: Pick<SheetExport, 'view' | 'run' | 'save'>;
   timeZoneOf: (userId: string) => Promise<string>;
   now?: () => number;
@@ -114,6 +118,18 @@ export function createExportsRouter(deps: ExportsRouterDeps): Router {
       const name = fileName('stock', dayOf(now(), await deps.timeZoneOf(userId)));
       const items = await deps.stock()!.items(userId);
       send(response, name, csvOf(stockTable(items), english(request)));
+    }),
+  );
+
+  router.get(
+    '/exports/customers.csv',
+    on(files, async (userId, request, response) => {
+      const store = deps.customers?.();
+      if (!store) return sendError(response, 503, 'exports_unavailable', 'Выгрузка недоступна.');
+      const timeZone = await deps.timeZoneOf(userId);
+      const { customers } = await store.list(userId, { limit: EXPORT_ROWS });
+      const name = fileName('customers', dayOf(now(), timeZone));
+      send(response, name, csvOf(customersTable(customers, timeZone), english(request)));
     }),
   );
 

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { Button } from '@/components/ui/button';
 import { buttonClasses } from '@/components/ui/button-classes';
 import { Spinner } from '@/components/ui/spinner';
 import {
@@ -48,6 +49,8 @@ function Today() {
   const [agents, setAgents] = useState<SolutionView[] | null>(null);
   const [actions, setActions] = useState<ScenarioAction[] | null>(null);
   const [deals, setDeals] = useState<Deal[]>([]);
+  /** `false` — умения открыты, но сделки Ketner ещё не ведёт. */
+  const [selling, setSelling] = useState<boolean | null>(null);
   const [ledger, setLedger] = useState<Ledger | null>(null);
 
   useEffect(() => {
@@ -67,7 +70,10 @@ function Today() {
       silent,
     );
     dealsApi.board().then(
-      take((board) => setDeals(board.enabled ? board.deals : [])),
+      take((board) => {
+        setDeals(board.enabled ? board.deals : []);
+        setSelling(board.enabled);
+      }),
       silent,
     );
     ledgerApi.list('month').then(take(setLedger), silent);
@@ -109,6 +115,7 @@ function Today() {
           </p>
         )}
 
+        {selling === false && agents && agents.length > 0 ? <OwnCrm /> : null}
         <WhoToWrite deals={deals} />
         {ledger ? <MonthMoney ledger={ledger} /> : null}
       </section>
@@ -196,6 +203,39 @@ function Waiting({ inbox }: { inbox: InboxView }) {
           })}
         </ul>
       )}
+    </Block>
+  );
+}
+
+/** CRM у бизнеса нет: Ketner заводит её сам, одним нажатием. */
+function OwnCrm() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const start = () => {
+    setBusy(true);
+    setError(null);
+    dealsApi.settings({ enabled: true }).then(
+      () => navigate('/customers'),
+      (caught: unknown) => {
+        setError(caught);
+        setBusy(false);
+      },
+    );
+  };
+  return (
+    <Block title={t('today.crm')}>
+      <p className="max-w-[44rem] text-[16px] leading-6">{t('today.crm.text')}</p>
+      {error ? (
+        <div className="mt-4">
+          <ErrorNotice error={error} redirect="/today" />
+        </div>
+      ) : null}
+      <Button size="lg" className="mt-4" loading={busy} onClick={start}>
+        {t('today.crm.start')}
+      </Button>
+      <p className="mt-3 text-[15px] leading-6 text-muted">{t('today.crm.have')}</p>
     </Block>
   );
 }

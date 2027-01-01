@@ -52,6 +52,8 @@ export interface Deal {
   snoozedUntil: string | null;
   crm: 'amocrm' | 'bitrix24' | null;
   crmRef: string | null;
+  /** Карточка клиента (customer-store.ts). */
+  customerId: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -98,13 +100,18 @@ export const TITLE_MAX = 160;
 export const CUSTOMER_MAX = 200;
 export const NEXT_STEP_MAX = 200;
 
-/** Телефон или почта в одном виде: по нему видно, что клиент тот же. */
+/** Имя в мессенджере, когда кроме него в контакте ничего нет: «@marat». */
+const NICK = /^@[a-z0-9_.]{4,32}$/iu;
+export const nickKey = (contact: string): string | null =>
+  NICK.test(contact.trim()) ? contact.trim().toLowerCase() : null;
+
+/** Телефон, почта или имя в мессенджере в одном виде: по нему видно, что клиент тот же. */
 export function contactKey(contact: string | null): string | null {
   if (!contact) return null;
   const phone = phoneDigits(contact);
   if (phone) return phone;
   const mail = /[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+/u.exec(contact)?.[0]?.toLowerCase();
-  return mail && mail.length <= 200 ? mail : null;
+  return mail && mail.length <= 200 ? mail : nickKey(contact);
 }
 
 /** Этап назад не едет; после руки владельца его двигает только то, что случилось позже. */
@@ -168,6 +175,7 @@ export function newDeal(
     snoozedUntil: null,
     crm: null,
     crmRef: null,
+    customerId: null,
     version: 1,
     createdAt: event.at,
     updatedAt: event.at,

@@ -106,7 +106,8 @@ test('имя, которое исправил владелец, событие �
 test('контакт в одном виде: телефон, почта, непонятное', () => {
   assert.equal(contactKey('8 (700) 123-45-67'), '77001234567');
   assert.equal(contactKey('пишите на Ivan@Mail.KZ'), 'ivan@mail.kz');
-  assert.equal(contactKey('@marat'), null);
+  assert.equal(contactKey(' @Marat '), '@marat');
+  assert.equal(contactKey('спросить у @marat'), null);
 });
 
 test('SKILLS: выключено без значения, пилот — только список', () => {

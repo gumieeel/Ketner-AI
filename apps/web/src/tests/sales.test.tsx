@@ -15,6 +15,7 @@ const deal = (extra: Partial<Deal> = {}): Deal => ({
   source: 'telegram',
   title: 'Ремонт ванной',
   customerName: 'Марат',
+  customerId: null,
   customerContact: null,
   stage: 'offered',
   stageBy: 'ai',

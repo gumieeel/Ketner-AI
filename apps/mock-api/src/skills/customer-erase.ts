@@ -1,6 +1,6 @@
 /**
  * «Стереть данные клиента» (docs/SKILLS_V4.md, раздел 7): человек попросил бизнес удалить его данные.
- * Стираем всё, что говорит о нём, во всех сделках с тем же контактом, в их документах, оплатах и в
+ * Стираем его карточку и всё, что говорит о нём, во всех его сделках, в их документах, оплатах и в
  * журнале. Этапы, суммы, даты и номера остаются: по ним владелец ведёт учёт. Обратной кнопки нет.
  *
  * Не трогаем копии вне умений: запись на визит, письмо, CRM и таблицу владельца — об этом говорит окно.
@@ -18,6 +18,8 @@ export interface CustomerEraseDeps {
   now?: () => number;
 }
 
+const SAME_PERSON = `SELECT d.id, d.agent_id, d.conversation_id FROM deals d`;
+
 export interface Erased {
   deals: number;
   documents: number;
@@ -28,6 +30,12 @@ const DOCUMENT = `customer = NULL, body = $3, lines = '[]'::jsonb, details = '{}
   status = 'cancelled', link_hash = NULL, link_until = NULL, updated_at = $4::timestamptz,
   source_key = CASE WHEN source_key LIKE 'from:%' THEN NULL ELSE source_key END`;
 
+interface WipedDeal {
+  id: string;
+  agent_id: string | null;
+  conversation_id: string | null;
+}
+
 export class CustomerErase {
   constructor(private readonly deps: CustomerEraseDeps) {}
 
@@ -37,17 +45,39 @@ export class CustomerErase {
 
   /** `null` — сделки нет или она чужая. */
   async byDeal(userId: string, dealId: string): Promise<Erased | null> {
-    const deals = await this.deps.sql.query<{
-      id: string;
-      agent_id: string | null;
-      conversation_id: string | null;
-    }>(
-      `SELECT d.id, d.agent_id, d.conversation_id FROM deals d
+    const deals = await this.deps.sql.query<WipedDeal>(
+      `${SAME_PERSON}
          JOIN deals chosen ON chosen.id = $2 AND chosen.user_id = $1
-        WHERE d.user_id = $1 AND (d.id = chosen.id OR d.contact_key = chosen.contact_key)`,
+        WHERE d.user_id = $1 AND (d.id = chosen.id OR d.contact_key = chosen.contact_key
+           OR d.customer_id = chosen.customer_id)`,
       [userId, dealId],
     );
-    if (deals.length === 0) return null;
+    return deals.length === 0 ? null : this.wipe(userId, deals);
+  }
+
+  /** Карточка клиента вместе со всеми его сделками. `null` — клиента нет или он чужой. */
+  async byCustomer(userId: string, customerId: string): Promise<Erased | null> {
+    const mine = await this.deps.sql.query(
+      'SELECT 1 FROM customers WHERE id = $2 AND user_id = $1',
+      [userId, customerId],
+    );
+    if (mine.length === 0) return null;
+    const deals = await this.deps.sql.query<WipedDeal>(
+      `${SAME_PERSON} JOIN customers c ON c.id = $2 AND c.user_id = $1
+        WHERE d.user_id = $1 AND (d.customer_id = c.id OR d.contact_key IN (c.phone_key, c.mail_key))`,
+      [userId, customerId],
+    );
+    const erased = await this.wipe(userId, deals);
+    // Сделок могло не быть: тогда карточку убирает не `wipe`.
+    await this.deps.sql.query('DELETE FROM customers WHERE id = $2 AND user_id = $1', [
+      userId,
+      customerId,
+    ]);
+    return erased;
+  }
+
+  private async wipe(userId: string, deals: readonly WipedDeal[]): Promise<Erased> {
+    if (deals.length === 0) return { deals: 0, documents: 0, conversations: 0 };
     // Сначала разговоры: иначе следующий обход завёл бы по ним сделку заново. Сбой после этого не
     // страшен — сделка на месте, и кнопку можно нажать ещё раз.
     const chats = new Map(
@@ -88,6 +118,10 @@ export class CustomerErase {
           WHERE user_id = $1 AND event_key LIKE 'form:%' AND event_key IN (
             SELECT source_key FROM deals WHERE user_id = $1 AND id IN (SELECT id FROM same))
           RETURNING id),
+       cards AS (
+         DELETE FROM customers c USING deals d
+          WHERE c.user_id = $1 AND d.user_id = $1 AND d.id IN (SELECT id FROM same)
+            AND (c.id = d.customer_id OR d.contact_key IN (c.phone_key, c.mail_key))),
        journal AS (
          -- Кто двигал этап, видно по «from» и «to»; имени и слов в строке больше нет.
          UPDATE ai_actions
@@ -100,7 +134,7 @@ export class CustomerErase {
          -- Открытую закрываем: писать больше некому. Поля отмечены как правка владельца — ИИ их не
          -- заполнит снова.
          UPDATE deals SET title = $3, customer_name = NULL, customer_contact = NULL,
-                contact_key = NULL, conversation_id = NULL, next_step = NULL, next_step_on = NULL,
+                contact_key = NULL, customer_id = NULL, conversation_id = NULL, next_step = NULL, next_step_on = NULL,
                 snoozed_until = NULL, crm = NULL, crm_ref = NULL,
                 owner_fields = ARRAY['title', 'customer', 'amount', 'next_step'],
                 stage = CASE WHEN closed_at IS NULL THEN 'lost' ELSE stage END,

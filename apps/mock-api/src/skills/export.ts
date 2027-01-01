@@ -4,6 +4,7 @@
  */
 
 import { neutralizeFormula } from '../google/sheets.js';
+import type { CustomerRow } from './customer-store.js';
 import { STAGE_NAME } from './deal-commands.js';
 import type { Deal, LostReason } from './deals.js';
 import { UNIT_NAME, isLow, type StockItem } from './stock.js';
@@ -13,7 +14,7 @@ import { CATEGORY_NAME, KIND_NAME, dayOf, type LedgerEntry } from './ledger.js';
 export type Cell = string | number | null;
 
 export interface Table {
-  key: 'deals' | 'ledger' | 'stock';
+  key: 'deals' | 'ledger' | 'stock' | 'customers';
   title: string;
   columns: ReadonlyArray<{ title: string; day?: true }>;
   rows: readonly Cell[][];
@@ -122,6 +123,37 @@ export const stockTable = (items: readonly StockItem[]): Table => ({
   cut: false,
 });
 
+export const customersTable = (
+  customers: readonly CustomerRow[],
+  timeZone: string,
+  cut = false,
+): Table => ({
+  key: 'customers',
+  title: 'Клиенты',
+  columns: [
+    { title: 'Имя' },
+    { title: 'Телефон' },
+    { title: 'Почта' },
+    { title: 'Метки' },
+    { title: 'Заметка' },
+    { title: 'Сделок' },
+    { title: 'Куплено' },
+    { title: 'Последнее обращение', day: true },
+  ],
+  rows: customers.map((item) => [
+    item.name,
+    item.phone,
+    item.email,
+    item.tags.join(', ') || null,
+    item.note,
+    item.deals,
+    item.bought.map(({ amount, currency }) => `${amount} ${currency}`).join(', ') || null,
+    // Из файла и без сделок: когда обращался, неизвестно.
+    item.deals > 0 ? dayOf(Date.parse(item.lastAt), timeZone) : null,
+  ]),
+  cut,
+});
+
 /**
  * CSV для Excel: UTF-8 с BOM. В русских настройках Excel делит колонки по «;», а дробную часть
  * отделяет запятой — с «,» весь файл лёг бы в одну колонку. Английскому — «,» и точка.
@@ -142,6 +174,7 @@ const FILE_NAME: Record<Table['key'], string> = {
   ledger: 'dengi',
   deals: 'sdelki',
   stock: 'ostatki',
+  customers: 'klienty',
 };
 /** Имя файла: `ketner-dengi-2026-12-01_2026-12-31.csv`. */
 export const fileName = (key: Table['key'], ...days: readonly string[]) =>

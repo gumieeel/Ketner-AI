@@ -30,7 +30,9 @@ import { RateLimiter } from '../middleware/rate-limit.js';
 import { crmUrl } from '../skills/crm-link.js';
 import type { CrmSetup } from '../skills/crm-setup.js';
 import type { CustomerErase } from '../skills/customer-erase.js';
+import type { CustomerStore } from '../skills/customer-store.js';
 import type { DealStore } from '../skills/deal-store.js';
+import type { DebtCommands } from '../skills/debt-commands.js';
 import {
   CUSTOMER_MAX,
   DEAL_STAGES,
@@ -58,6 +60,13 @@ export interface DealsRouterDeps {
   /** Итоги продаж (skills/sales-totals.ts). */
   totals?: Pick<SalesSummary, 'view'>;
   erase?: () => Pick<CustomerErase, 'byDeal'> | null;
+  /** База клиентов: сделка из карточки клиента. */
+  customers?: () => Pick<CustomerStore, 'get'> | null;
+  /** Оплаченная сделка → приход в «Деньгах». */
+  income?: {
+    record: DebtCommands['recordDeal'];
+    today: (userId: string) => Promise<string>;
+  };
   now?: () => number;
 }
 
@@ -79,13 +88,17 @@ const patchSchema = z
     version: z.number().int().positive(),
     stage: z.enum(DEAL_STAGES).optional(),
     lostReason: z.enum(LOST_REASONS).optional(),
+    /** Вместе с «Оплачено» — записать приход. */
+    income: z.literal(true).optional(),
   })
-  .refine(({ stage, lostReason }) => !lostReason || stage === 'lost');
+  .refine(({ stage, lostReason }) => !lostReason || stage === 'lost')
+  .refine(({ stage, income }) => !income || stage === 'won');
 const createSchema = z.strictObject({
   ...z.strictObject(fields).partial().shape,
   title: fields.title,
   stage: z.enum(['new', 'talking', 'offered', 'agreed']).default('new'),
   agentId: z.string().max(100).optional(),
+  customerId: z.string().max(100).optional(),
 });
 const settingsSchema = z
   .strictObject({
@@ -130,6 +143,7 @@ export function dealView(deal: Deal) {
     title: deal.title,
     customerName: deal.customerName,
     customerContact: deal.customerContact,
+    customerId: deal.customerId,
     stage: deal.stage,
     stageBy: deal.stageBy,
     stageAt: deal.stageAt,
@@ -272,9 +286,15 @@ export function createDealsRouter(deps: DealsRouterDeps): Router {
     on(async (userId, store, request, response) => {
       const body = createSchema.safeParse(request.body);
       if (!body.success) return invalid(response);
-      const { agentId = null, stage, title, ...rest } = body.data;
+      const { agentId = null, customerId = null, stage, title, ...rest } = body.data;
       if (agentId !== null && !(await deps.solutions()?.getSolution(userId, agentId))) {
         return invalid(response);
+      }
+      const customer = customerId && (await deps.customers?.()?.get(userId, customerId));
+      if (customerId && !customer) return invalid(response);
+      if (customer) {
+        rest.customerName ??= customer.name;
+        rest.customerContact ??= customer.phone ?? customer.email;
       }
       const blank = newDeal(
         userId,
@@ -294,6 +314,7 @@ export function createDealsRouter(deps: DealsRouterDeps): Router {
       const { currency } = await store.settings(userId);
       const deal: Deal = {
         ...ownerEdited(blank, rest, at(), currency),
+        customerId,
         ownerFields: ['title', 'customer', 'amount', 'next_step'],
       };
       await store.create(deal);
@@ -315,10 +336,16 @@ export function createDealsRouter(deps: DealsRouterDeps): Router {
     on(async (userId, store, request, response) => {
       const body = patchSchema.safeParse(request.body);
       if (!body.success) return invalid(response);
-      const { version, ...change } = body.data;
+      const { version, income, ...change } = body.data;
       const result = await store.edit(userId, String(request.params.id), change, version);
       if (result.ok) {
-        response.json({ deal: dealView(result.deal) });
+        const { record, today } = deps.income ?? {};
+        const entry =
+          income && record ? await record(userId, result.deal, await today!(userId)) : null;
+        response.json({
+          deal: dealView(result.deal),
+          ...(income ? { recorded: entry !== null } : {}),
+        });
         return;
       }
       if (result.why === 'missing') return missing(response);

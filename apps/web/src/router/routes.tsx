@@ -104,6 +104,15 @@ const appRoutes: RouteObject[] = [
         lazy: lazyPage(() => import('@/pages/sales/sales-page'), 'SalesPage'),
       },
       {
+        // «Клиенты» (docs/SKILLS_V4.md, 2.7): своя база вместо CRM.
+        path: 'customers',
+        lazy: lazyPage(() => import('@/pages/customers/customers-page'), 'CustomersPage'),
+      },
+      {
+        path: 'customers/:id',
+        lazy: lazyPage(() => import('@/pages/customers/customer-page'), 'CustomerPage'),
+      },
+      {
         // «Деньги» (docs/SKILLS_V4.md, 3.1): приход и расход.
         path: 'money',
         lazy: lazyPage(() => import('@/pages/money/money-page'), 'MoneyPage'),
