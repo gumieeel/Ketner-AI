@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { TrialTab } from '@/components/billing-trial';
 import { CloseIcon } from '@/components/icons';
 import { IconButton } from '@/components/ui/icon-button';
 import { useAuth } from '@/features/auth/auth-store';
+import { useTour } from '@/features/tour/store';
 import { useWorkspace } from '@/features/workspace/store';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -11,6 +12,9 @@ import { useFocusTrap } from '@/lib/use-focus-trap';
 import { Brand } from './brand';
 import { LanguageToggle } from './language-toggle';
 import { ThemeToggle } from './theme-toggle';
+
+/** Обзор нужен один раз: его код грузится, только когда его открыли. */
+const Tour = lazy(() => import('./tour'));
 
 interface Section {
   to: string;
@@ -60,6 +64,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const open = useWorkspace();
   const { loadSections, loadWaiting } = open;
   const [moreAt, setMoreAt] = useState<string | null>(null);
+  const touring = useTour((state) => state.open);
   const userId = user?.id ?? null;
 
   useEffect(() => {
@@ -111,6 +116,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           {account.map((section) => (
             <SideLink key={section.to} section={section} />
           ))}
+          <TourButton className="min-h-10 rounded-l-md pr-4 pl-2.5 text-left text-[15px] text-white hover:bg-desk-2" />
         </nav>
         <div className="flex items-center justify-between px-3 pt-2 pb-4">
           <LanguageToggle />
@@ -142,6 +148,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <NavLink
             key={to}
             to={to}
+            data-tour={to}
             className={({ isActive }) =>
               cn(
                 'relative -mt-0.5 flex h-14 min-w-0 flex-auto items-center justify-center border-t-4 px-1 text-[14px] font-medium sm:flex-1',
@@ -162,6 +169,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           type="button"
           aria-expanded={more}
           aria-haspopup="dialog"
+          data-tour="more"
           onClick={() => setMoreAt(more ? null : pathname)}
           className={cn(
             '-mt-0.5 flex h-14 flex-auto items-center justify-center border-t-4 px-1 text-[14px] font-medium sm:flex-1',
@@ -173,6 +181,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       </nav>
       {more ? (
         <MoreSheet sections={rest} account={account} onClose={() => setMoreAt(null)} />
+      ) : null}
+      {touring && user ? (
+        <Suspense fallback={null}>
+          <Tour />
+        </Suspense>
       ) : null}
     </div>
   );
@@ -201,6 +214,7 @@ function SideLink({ section: { to, label }, count }: { section: Section; count?:
   return (
     <NavLink
       to={to}
+      data-tour={to}
       className={({ isActive }) =>
         cn(
           'flex min-h-10 items-center justify-between gap-2 rounded-l-md pr-4 pl-2.5 text-[15px]',
@@ -222,6 +236,24 @@ function SideLink({ section: { to, label }, count }: { section: Section; count?:
         </>
       )}
     </NavLink>
+  );
+}
+
+/** Обзор ещё раз: забыл, где что, или показываешь кабинет сотруднику. */
+function TourButton({ className, onStart }: { className: string; onStart?: () => void }) {
+  const { t } = useTranslation();
+  const start = useTour((state) => state.start);
+  return (
+    <button
+      type="button"
+      className={className}
+      onClick={() => {
+        onStart?.();
+        start();
+      }}
+    >
+      {t('tour.replay')}
+    </button>
   );
 }
 
@@ -284,6 +316,12 @@ function MoreSheet({
       <ul className="ruled flex flex-col">{sections.map((section) => row(section, true))}</ul>
       <ul className="mt-6 flex flex-col border-t-2 border-text pt-2">
         {account.map((section) => row(section, false))}
+        <li>
+          <TourButton
+            onStart={onClose}
+            className="flex min-h-12 w-full items-center text-left text-[16px] text-text"
+          />
+        </li>
       </ul>
       <div className="mt-auto flex items-center justify-between pt-6">
         <LanguageToggle />
