@@ -43,6 +43,7 @@ import { n8nSchemaInMigrations } from '../n8n/switch.js';
 import { attachDocStoreSql } from '../store/doc-store-sql.js';
 import { contactStore } from '../store/contact-store.js';
 import { accountTierStore } from '../billing/account-tiers.js';
+import { accountTrialStore } from '../billing/trials.js';
 import { activationSettingsStore } from '../builder/activation-emails.js';
 import { widgetInstallStore } from '../store/widget-install-store.js';
 import { compareVoteStore } from '../store/compare-vote-store.js';
@@ -1124,6 +1125,7 @@ export async function initDatabaseSync(): Promise<boolean> {
         compareVoteStore,
         widgetInstallStore,
         accountTierStore,
+        accountTrialStore,
         activationSettingsStore,
         googlePrefsStore.docs,
         mailStyleStore.docs,

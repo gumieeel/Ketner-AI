@@ -71,10 +71,13 @@ export function utcDayStart(ms: number): number {
   return Math.floor(ms / DAY_MS) * DAY_MS;
 }
 
-/** С тарифом ли аккаунт (по умолчанию — назначенный тариф). */
+/**
+ * С тарифом ли аккаунт (по умолчанию — назначенный тариф или подписка). Пробный период — нет: его
+ * расход — в общем пуле аккаунтов без тарифа.
+ */
 export type PaidCheck = (userId: string) => boolean;
 
-const defaultPaid: PaidCheck = (userId) => accountTiers.tierOf(userId) !== null;
+const defaultPaid: PaidCheck = (userId) => accountTiers.paidTierOf(userId) !== null;
 
 export class CostGuard {
   private events: CostGuardEvents = {};

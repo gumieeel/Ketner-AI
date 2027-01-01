@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { TrialPanel } from '@/components/billing-trial';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { buttonClasses } from '@/components/ui/button-classes';
@@ -107,6 +108,8 @@ export function BillingPage() {
   const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<TranslationKey | null>(null);
+  /** Растёт, когда начат пробный период: тариф перечитываем. */
+  const [stamp, setStamp] = useState(0);
 
   useEffect(() => {
     if (!user) return;
@@ -122,7 +125,7 @@ export function BillingPage() {
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [user, stamp]);
 
   const go = async (key: string, open: () => Promise<string>) => {
     setBusy(key);
@@ -177,25 +180,30 @@ export function BillingPage() {
         </section>
       ) : (
         <>
-          <section className="panel flex flex-col gap-3" data-testid="billing-current">
-            <CardTitle>
-              {state.tier
-                ? t('billing.current', { tier: TIER_NAMES[state.tier] })
-                : t('billing.noTier')}
-            </CardTitle>
-            <CardText className="text-[14px] leading-5">
-              {state.source === 'admin'
-                ? t('billing.source.admin')
-                : state.source === 'subscription'
-                  ? t('billing.source.subscription')
-                  : t('billing.source.none')}
-            </CardText>
-            {state.source === 'admin' && subscriptionTier ? (
+          <TrialPanel from="/settings/billing" onStarted={() => setStamp((value) => value + 1)} />
+
+          {/* Пробный период уже описан выше. */}
+          {state.source === 'trial' ? null : (
+            <section className="panel flex flex-col gap-3" data-testid="billing-current">
+              <CardTitle>
+                {state.tier
+                  ? t('billing.current', { tier: TIER_NAMES[state.tier] })
+                  : t('billing.noTier')}
+              </CardTitle>
               <CardText className="text-[14px] leading-5">
-                {t('billing.adminOverSubscription', { tier: TIER_NAMES[subscriptionTier] })}
+                {state.source === 'admin'
+                  ? t('billing.source.admin')
+                  : state.source === 'subscription'
+                    ? t('billing.source.subscription')
+                    : t('billing.source.none')}
               </CardText>
-            ) : null}
-          </section>
+              {state.source === 'admin' && subscriptionTier ? (
+                <CardText className="text-[14px] leading-5">
+                  {t('billing.adminOverSubscription', { tier: TIER_NAMES[subscriptionTier] })}
+                </CardText>
+              ) : null}
+            </section>
+          )}
 
           {subs.length > 0 ? (
             <section className="panel flex flex-col gap-3">
@@ -258,7 +266,10 @@ export function BillingPage() {
                 <Link to="/pricing" className={buttonClasses({ variant: 'outline', size: 'sm' })}>
                   {t('billing.seePricing')}
                 </Link>
-                <Link to="/contacts" className={buttonClasses({ variant: 'ghost', size: 'sm' })}>
+                <Link
+                  to="/contacts?topic=payment"
+                  className={buttonClasses({ variant: 'primary', size: 'sm' })}
+                >
                   {t('billing.contact')}
                 </Link>
               </div>

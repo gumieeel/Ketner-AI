@@ -15,6 +15,8 @@ import {
   type LaunchStatus,
   type SolutionDetails,
 } from '@/features/builder/api';
+import { TrialStart } from '@/components/billing-trial';
+import { TRIAL_DAYS, trialOnOffer, useTrial } from '@/features/billing/trial';
 import { TIERS } from '@/features/billing/tiers';
 import { wizardConnectionsPath, wizardSetupPath, wizardStartPath } from '@/features/builder/wizard';
 import { DiscoveryApiError } from '@/features/discovery/api';
@@ -55,6 +57,8 @@ function LaunchLoader({ id }: { id: string }) {
   const [other, setOther] = useState(false);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  /** Растёт, когда начат пробный период: запуск уже можно, проверки перечитываем. */
+  const [stamp, setStamp] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -82,7 +86,7 @@ function LaunchLoader({ id }: { id: string }) {
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, stamp]);
 
   if (other) return <Navigate to={`/solutions/${id}`} replace />;
   if (missing) {
@@ -107,7 +111,7 @@ function LaunchLoader({ id }: { id: string }) {
       </WizardFrame>
     );
   }
-  return <LaunchStep {...loaded} />;
+  return <LaunchStep key={stamp} {...loaded} onPlan={() => setStamp((value) => value + 1)} />;
 }
 
 type CheckTone = 'ok' | 'warn' | 'block';
@@ -148,7 +152,17 @@ function CheckRow({
   );
 }
 
-function LaunchStep({ details, overview, launch, diagram, google }: Loaded) {
+function LaunchStep({
+  details,
+  overview,
+  launch,
+  diagram,
+  google,
+  onPlan,
+}: Loaded & {
+  /** Пробный период начат: тариф появился. */
+  onPlan: () => void;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -304,7 +318,11 @@ function LaunchStep({ details, overview, launch, diagram, google }: Loaded) {
               </Link>
             </>
           ) : launch.blocked?.code === 'tier_required' ? (
-            <NeedTier active={launch.tier.active} />
+            <NeedTier
+              active={launch.tier.active}
+              from={`/solutions/${solution.id}`}
+              onPlan={onPlan}
+            />
           ) : (
             <>
               <Button loading={busy} disabled={busy || !launch.canLaunch} onClick={launchNow}>
@@ -356,13 +374,19 @@ function LaunchStep({ details, overview, launch, diagram, google }: Loaded) {
  * «Нужен тариф» (раздел 8): без тарифа агент не запускается и остаётся черновиком. Тарифы — из
  * каталога; отмечен самый младший, где есть место для ещё одного агента.
  */
-function NeedTier({ active }: { active: number }) {
+function NeedTier({ active, from, onPlan }: { active: number; from: string; onPlan: () => void }) {
   const { t } = useTranslation();
+  const trial = trialOnOffer(useTrial());
   const fits = TIERS.find((tier) => tier.activeSolutions > active)?.id;
   return (
     <div className="flex flex-col gap-3" data-testid="need-tier">
       <p className="text-[15px] font-medium text-text">{t('wizard.launch.needTier.title')}</p>
-      <p className="text-[15px] leading-6 text-muted">{t('wizard.launch.needTier.lead')}</p>
+      <p className="text-[15px] leading-6 text-muted">
+        {trial
+          ? t('wizard.launch.needTier.trial', { days: TRIAL_DAYS })
+          : t('wizard.launch.needTier.lead')}
+      </p>
+      {trial ? <TrialStart from={from} primary onStarted={onPlan} /> : null}
       <ul className="flex flex-col gap-2">
         {TIERS.map((tier) => (
           <li
@@ -392,7 +416,10 @@ function NeedTier({ active }: { active: number }) {
           </li>
         ))}
       </ul>
-      <Link to="/pricing" className={buttonClasses({ variant: 'primary', size: 'md' })}>
+      <Link
+        to="/pricing"
+        className={buttonClasses({ variant: trial ? 'outline' : 'primary', size: 'md' })}
+      >
         {t('wizard.launch.tier.pricing')}
       </Link>
       <p className="text-[14px] leading-5 text-subtle">{t('wizard.launch.needTier.draft')}</p>

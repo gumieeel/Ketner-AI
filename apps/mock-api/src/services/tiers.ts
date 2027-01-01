@@ -92,8 +92,12 @@ export const TIERS: readonly Tier[] = [
 export const GRACE_RATE = 0.1;
 /** Порог предупреждения о расходе объёма. */
 export const WARN_RATE = 0.8;
-/** Пробный период тарифа: место есть, выключен (раздел 9). */
-export const SUBSCRIPTION_TRIAL_DAYS = 0;
+/** Пробный период тарифа, суток (решение владельца 01.01.2027; billing/trials.ts). */
+export const SUBSCRIPTION_TRIAL_DAYS = 7;
+/** Что открывает пробный период: то же, что этот тариф. */
+export const TRIAL_TIER: TierId = 'start';
+/** Анализы и планы за пробный период: себестоимость не больше, $. Платит сервис. */
+export const TRIAL_ANALYSIS_BUDGET_USD = 1;
 
 /** Анализов в сутки без тарифа: один, с кратким планом, за счёт общего бюджета (ANALYSIS_V2 5.5). */
 export const NO_TIER_ANALYSES_PER_DAY = 1;

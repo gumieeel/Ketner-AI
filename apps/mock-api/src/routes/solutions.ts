@@ -287,7 +287,11 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
   // запусков инструментов. Счётчики — в хранилищах платформы (Postgres или память).
   const tiers = deps.accountTiers ?? defaultAccountTiers;
   const allowance =
-    deps.allowance ?? allowanceOver(stores, { tierOf: (userId) => tiers.tierOf(userId) });
+    deps.allowance ??
+    allowanceOver(stores, {
+      tierOf: (userId) => tiers.tierOf(userId),
+      onTrial: (userId) => tiers.onTrial(userId),
+    });
   const getBuilder = (): BuilderService | null => {
     if (builder) return builder;
     const ready = stores();
@@ -365,7 +369,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       // Сторож расходов (docs/COST_GUARD.md): тот же UsageStore, что у шлюза бота; тариф — тот же,
       // что у счётчика обращений.
       costCheck: (userId: string) =>
-        costGuard.check(usageStore, userId, { paid: tiers.tierOf(userId) !== null }),
+        costGuard.check(usageStore, userId, { paid: tiers.paidTierOf(userId) !== null }),
       ...(ready.counters && (deps.mailer || deps.ownerTelegram)
         ? {
             costAlerts: costAlertsFor(ready.counters, owner, {
@@ -471,7 +475,7 @@ export function createBuilderRuntime(deps: SolutionsRouterDeps): BuilderRuntime 
       owner: caller,
       tierUsage: deps.tierUsage,
       costCheck: (userId) =>
-        costGuard.check(usageStore, userId, { paid: tiers.tierOf(userId) !== null }),
+        costGuard.check(usageStore, userId, { paid: tiers.paidTierOf(userId) !== null }),
       enabled: () => mailInboxEnabled(),
       allowed: mailInboxEnabledFor,
       styleOf: (userId) => mailStyleStore.of(userId),

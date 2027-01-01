@@ -399,6 +399,7 @@ export function createAnalysesRouter(deps: AnalysesRouterDeps): Router {
         deps.allowance ??
         allowanceOver(stores, {
           tierOf: (userId) => (deps.accountTiers ?? defaultAccountTiers).tierOf(userId),
+          onTrial: (userId) => (deps.accountTiers ?? defaultAccountTiers).onTrial(userId),
         }),
       userCapabilities: (caller) => ({
         hasPurchasedCredits: !caller.guest && (deps.credits?.hasPurchased(caller.userId) ?? false),
@@ -551,6 +552,9 @@ export function createAnalysesRouter(deps: AnalysesRouterDeps): Router {
   /** Есть ли у вошедшего человека платный тариф: для статуса «С командой Ketner». */
   const paidTierOf = (caller: DiscoveryCaller): boolean =>
     !caller.guest && (deps.accountTiers ?? defaultAccountTiers).tierOf(caller.userId) !== null;
+  /** Тариф — пробный период: помощь команды в него не входит, а цена после него важна. */
+  const trialOf = (caller: DiscoveryCaller): boolean =>
+    !caller.guest && (deps.accountTiers ?? defaultAccountTiers).onTrial(caller.userId);
 
   router.get('/offer', async (request: Request, response: Response) => {
     const ready = withService(response);
@@ -681,6 +685,7 @@ export function createAnalysesRouter(deps: AnalysesRouterDeps): Router {
         ownServices: ownServicesOpen(resolved.caller),
       }),
       paidTier: paidTierOf(resolved.caller),
+      trial: trialOf(resolved.caller),
       // Цена обновления анализа при изменении ответов — до запуска, как у моделей чата.
       rerun:
         found.analysis.status === 'ready' && found.analysis.questions.length > 0
@@ -739,6 +744,7 @@ export function createAnalysesRouter(deps: AnalysesRouterDeps): Router {
         ownServices: ownServicesOpen(resolved.caller),
       }),
       paidTier: paidTierOf(resolved.caller),
+      trial: trialOf(resolved.caller),
     });
   });
 

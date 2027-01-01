@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
+import { TrialTab } from '@/components/billing-trial';
 import { CloseIcon } from '@/components/icons';
 import { IconButton } from '@/components/ui/icon-button';
 import { useAuth } from '@/features/auth/auth-store';
@@ -106,6 +107,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <nav aria-label={t('home.footerAccount')} className="mt-auto flex flex-col pt-6 pl-2.5">
+          <TrialTab className="mr-5 mb-3 ml-2.5 text-[14px] leading-5 text-white underline decoration-stroke underline-offset-4 hover:decoration-white" />
           {account.map((section) => (
             <SideLink key={section.to} section={section} />
           ))}

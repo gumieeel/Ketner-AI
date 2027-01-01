@@ -86,7 +86,7 @@ describe('правовые страницы и контакты', () => {
   it.each([
     ['/privacy', 'Privacy Policy', 'December 24, 2026'],
     ['/terms', 'Terms of Service and Public Offer', 'December 17, 2026'],
-    ['/payment-terms', 'Payments and Refunds', 'November 20, 2026'],
+    ['/payment-terms', 'Payments and Refunds', 'January 1, 2027'],
     ['/data-deletion', 'Data Deletion', 'December 24, 2026'],
   ])('%s на английском: заголовок, дата редакции и навигация переведены', (path, title, date) => {
     usePreferences.setState({ language: 'en' });

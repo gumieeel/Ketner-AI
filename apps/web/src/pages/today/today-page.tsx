@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { TrialPanel, TrialTab } from '@/components/billing-trial';
+import { useTrial } from '@/features/billing/trial';
 import { Button } from '@/components/ui/button';
 import { buttonClasses } from '@/components/ui/button-classes';
 import { Spinner } from '@/components/ui/spinner';
@@ -102,6 +104,7 @@ function Today() {
         </div>
 
         {agents?.length === 0 ? <FirstSteps /> : null}
+        <TrialToday />
 
         {error ? (
           <ErrorNotice error={error} redirect="/today" />
@@ -204,6 +207,22 @@ function Waiting({ inbox }: { inbox: InboxView }) {
         </ul>
       )}
     </Block>
+  );
+}
+
+/** За сколько дней до конца пробного периода о нём говорить во весь голос. */
+const TRIAL_LOUD_DAYS = 3;
+
+/**
+ * Пробный период: предложить, предупредить о конце. Пока времени много, хватает строки: на компьютере
+ * она в меню, на телефоне — здесь.
+ */
+function TrialToday() {
+  const trial = useTrial()?.trial;
+  return trial?.state === 'active' && trial.daysLeft > TRIAL_LOUD_DAYS ? (
+    <TrialTab className="self-start text-[15px] text-accent underline underline-offset-4 lg:hidden" />
+  ) : (
+    <TrialPanel from="/today" />
   );
 }
 

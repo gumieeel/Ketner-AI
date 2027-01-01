@@ -4,6 +4,7 @@ import {
   GRACE_RATE,
   NO_TIER_BUILD_ALLOWANCE,
   SUBSCRIPTION_TRIAL_DAYS,
+  TRIAL_TIER,
   TIER_IDS,
   TIERS,
   isTierId,
@@ -45,7 +46,8 @@ test('каталог: утверждённые цены, объёмы и пом�
     TIERS.map((tier) => tier.id),
   );
   assert.equal(GRACE_RATE, 0.1);
-  assert.equal(SUBSCRIPTION_TRIAL_DAYS, 0, 'пробный период выключен');
+  assert.equal(SUBSCRIPTION_TRIAL_DAYS, 7, 'пробный период: неделя (владелец, 01.01.2027)');
+  assert.equal(TRIAL_TIER, 'start');
 });
 
 test('каталог: каждый следующий тариф не меньше предыдущего ни по одной величине', () => {

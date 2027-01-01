@@ -1788,7 +1788,7 @@ export const en: Record<TranslationKey, string> = {
     'The analysis ends with steps: what to launch right away and what to prepare.',
   'discoveryHome.pricingTitle': 'Pricing',
   'discoveryHome.pricingLead':
-    'That is the plan per account once an agent is running. Analysis, building and testing agents are free.',
+    'This is the price of a plan per account once the agent is working. The first {days} days are free, no card needed. Analysis, building and testing agents are always free.',
   'discoveryHome.pricingLink': 'Pricing details',
   'discoveryHome.faqTitle': 'Questions',
   'discoveryHome.contactsTitle': 'Contacts',
@@ -2497,7 +2497,7 @@ export const en: Record<TranslationKey, string> = {
   'wizard.launch.openAgent': 'Open the agent page',
   'wizard.launch.needTier.title': 'A plan is needed',
   'wizard.launch.needTier.lead':
-    'The agent answers customers only with an active plan. The Ketner team connects it: choose one on the Plans page.',
+    'The agent answers customers only on an active plan. The Ketner team connects the plan: choose one on the Plans page.',
   'wizard.launch.needTier.price': '${price} a month',
   'wizard.launch.needTier.includes':
     'Active solutions: {solutions}, requests a month: {requests}, external services: {services}',
@@ -2745,7 +2745,7 @@ export const en: Record<TranslationKey, string> = {
     'See how the agent answers test questions, then switch it on: a page, a link, a QR code, a button on your website or your Telegram bot.',
   'niche.pricingTitle': 'Pricing',
   'niche.pricingText':
-    'Creating an agent and checking its answers is free. For the agent to answer your customers you need a plan for the account — from {price} a month.',
+    'Building an agent and checking its answers is free. For the agent to answer your customers you need a plan per account: the first {days} days are free, then from {price} a month.',
   'niche.pricingLink': 'All plans',
   'niche.finalTitle': 'Try it with your own data',
   'niche.finalText':
@@ -4975,4 +4975,35 @@ export const en: Record<TranslationKey, string> = {
     'Built and opening soon. It will be included in any plan, from {price} a month.',
   'analysis.own.openNamed': 'Open section {name}',
   'analysis.own.loginToOpenNamed': 'Sign in to open section {name}',
+  'trial.title': '{days} days free',
+  'trial.text':
+    'Everything in the Start plan is open. No card needed: the trial ends by itself after {days} days and nothing is charged. Whatever you add stays.',
+  'trial.textSections':
+    'Customers, sales, money, documents, stock, staff and an agent that answers customers. No card needed: the trial ends by itself after {days} days and nothing is charged. Whatever you add stays.',
+  'trial.start': 'Start {days} days free',
+  'trial.login': 'Sign in and start free',
+  'trial.failed': 'Could not start the trial. Try again.',
+  'trial.active': 'Trial until {date}, {left}',
+  'trial.activeText':
+    'Everything in the Start plan is open now. To keep going, choose a plan: from {price} a month. Nothing is charged by itself.',
+  'trial.left.one': '{count} day left',
+  'trial.left.few': '{count} days left',
+  'trial.left.many': '{count} days left',
+  'trial.ended': 'The trial ended on {date}',
+  'trial.endedText':
+    'Everything you added is still here. The agent only takes requests now. To have it answer again, choose a plan: from {price} a month.',
+  'trial.continue': 'Continue on a plan',
+  'admin.tier.source.trial': 'Trial',
+  'analysis.own.leadTrial':
+    'You need no separate software for this. The first {days} days are free, then everything is included in any plan, from {price} a month.',
+  'analysis.own.leadActive':
+    'Everything is open now: your trial is running. After that it is included in any plan, from {price} a month.',
+  'analysis.own.noteTrial':
+    'The first {days} days are free, then it is included in any plan, from {price} a month.',
+  'wizard.launch.needTier.trial':
+    'Launch the agent now: the first {days} days are free, no card needed. After that, one of the plans below fits.',
+  'pricing.tier.sections': 'Customers, sales, money, documents, stock and staff',
+  'trial.tab.one': '{count} free day left',
+  'trial.tab.few': '{count} free days left',
+  'trial.tab.many': '{count} free days left',
 };

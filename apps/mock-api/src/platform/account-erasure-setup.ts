@@ -25,6 +25,8 @@ import { registerBitrix24Erasure, type Bitrix24ErasureDeps } from '../bitrix24/e
 import { registerScenarioErasure, type ScenarioErasureDeps } from '../scenarios/erasure.js';
 import { registerSkillsErasure, type SkillsErasureDeps } from '../skills/erasure.js';
 import type { AccountErasure } from './account-erasure.js';
+import { registerTrialErasure, type AccountTrial } from '../billing/trials.js';
+import type { DocStore } from '../store/doc-store.js';
 
 export interface AccountErasureDeps {
   google: {
@@ -38,6 +40,8 @@ export interface AccountErasureDeps {
   // закрыт), — так новая очистка, забытая в одном из мест, не соберётся.
   /** Лист ожидания «Хочу это» (docs/ANALYSIS_V2.md, 4.1). */
   waitlist: WaitlistStore | null;
+  /** Пробный период тарифа (billing/trials.ts). */
+  trials: DocStore<AccountTrial> | null;
   /** Каналы Telegram владельца (docs/TELEGRAM_CHANNEL.md, раздел 7). */
   telegramChannels: TelegramChannelStore | null;
   /** Каналы WhatsApp (docs/WHATSAPP_CHANNEL.md, раздел 10). */
@@ -75,6 +79,7 @@ export interface AccountErasureDeps {
 export function registerAccountErasure(registry: AccountErasure, deps: AccountErasureDeps): void {
   registerGoogleErasure(registry, deps.google);
   if (deps.waitlist) registerWaitlistErasure(registry, deps.waitlist);
+  if (deps.trials) registerTrialErasure(registry, deps.trials);
   if (deps.telegramChannels) registerTelegramChannelErasure(registry, deps.telegramChannels);
   if (deps.whatsappChannels) registerWhatsAppChannelErasure(registry, deps.whatsappChannels);
   if (deps.n8n) registerN8nErasure(registry, deps.n8n);
