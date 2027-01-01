@@ -185,6 +185,7 @@ test('seo: разделы кабинета — страницы после вх�
   for (const path of [
     '/today',
     '/sales',
+    '/customers/c1',
     '/money',
     '/stock',
     '/staff',

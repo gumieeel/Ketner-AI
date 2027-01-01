@@ -19,7 +19,7 @@ import { formatDateTime } from '@/lib/format-date';
 import { safeHref } from '@/lib/safe-url';
 import { ErrorNotice } from '@/pages/analysis/error-notice';
 import { EraseCustomer } from './erase-customer';
-import { CRM_NAMES, readAmount, selectClass } from './format';
+import { CRM_NAMES, money, readAmount, selectClass } from './format';
 
 function Labelled({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -37,20 +37,23 @@ export function DealWindow({
   deal,
   stage: dropped,
   currency,
+  customer,
   onClose,
   onSaved,
 }: {
   deal: Deal | null;
   stage?: DealStage | undefined;
   currency: Currency;
+  /** Открыто из карточки клиента: новая сделка — его. */
+  customer?: { id: string; name: string | null; phone: string | null; email: string | null };
   onClose: () => void;
   onSaved: () => void;
 }) {
   const { t, language } = useTranslation();
   const [form, setForm] = useState({
     title: deal?.title ?? '',
-    customerName: deal?.customerName ?? '',
-    customerContact: deal?.customerContact ?? '',
+    customerName: deal?.customerName ?? customer?.name ?? '',
+    customerContact: deal?.customerContact ?? customer?.phone ?? customer?.email ?? '',
     amount: deal?.amount == null ? '' : String(deal.amount),
     currency: deal?.currency ?? currency,
     nextStep: deal?.nextStep ?? '',
@@ -58,6 +61,7 @@ export function DealWindow({
   });
   const [stage, setStage] = useState<DealStage>(dropped ?? deal?.stage ?? 'new');
   const [reason, setReason] = useState<LostReason>(deal?.lostReason ?? 'price');
+  const [income, setIncome] = useState(true);
   const [history, setHistory] = useState<Array<{ stage: DealStage; at: string; ai: boolean }>>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -86,6 +90,8 @@ export function DealWindow({
     />
   );
   const amount = readAmount(form.amount);
+  /** Деньги пришли: сумма известна, и раньше сделка оплаченной не была. */
+  const paying = deal !== null && deal.stage !== 'won' && stage === 'won' && amount != null;
   const run = (request: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
@@ -107,7 +113,9 @@ export function DealWindow({
       nextStepOn: form.nextStep.trim() ? form.nextStepOn || null : null,
     };
     if (!deal) {
-      run(() => dealsApi.create({ ...values, stage }));
+      run(() =>
+        dealsApi.create({ ...values, stage, ...(customer ? { customerId: customer.id } : {}) }),
+      );
       return;
     }
     // Только изменённое: остальное может и дальше уточнять ИИ.
@@ -125,6 +133,7 @@ export function DealWindow({
         ...(stage === 'lost' && (stage !== deal.stage || reason !== deal.lostReason)
           ? { stage, lostReason: reason }
           : {}),
+        ...(paying && income ? { income: true as const } : {}),
       }),
     );
   };
@@ -202,6 +211,17 @@ export function DealWindow({
             {t('sales.field.amountError')}
           </p>
         ) : null}
+        {paying ? (
+          <label className="flex items-center gap-3 text-[16px] leading-6">
+            <input
+              type="checkbox"
+              className="size-5"
+              checked={income}
+              onChange={(event) => setIncome(event.target.checked)}
+            />
+            {t('sales.deal.income', { amount: money(amount, form.currency, language) })}
+          </label>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <Labelled label={t('sales.field.name')}>{text('customerName', 200)}</Labelled>
           <Labelled label={t('sales.field.contact')}>{text('customerContact', 200)}</Labelled>
@@ -217,6 +237,14 @@ export function DealWindow({
             />
           </Labelled>
         </div>
+        {deal?.customerId && !customer ? (
+          <Link
+            to={`/customers/${encodeURIComponent(deal.customerId)}`}
+            className="self-start text-[14px] text-text underline underline-offset-4"
+          >
+            {t('sales.deal.customer')}
+          </Link>
+        ) : null}
         {deal?.agentId && deal.conversationId ? (
           <Link
             to={`/solutions/${encodeURIComponent(deal.agentId)}?conversation=${encodeURIComponent(deal.conversationId)}`}

@@ -27,6 +27,7 @@ const TABLES = [
   { table: 'ledger_entries', what: 'доходы и расходы (ledger_entries)' },
   { table: 'incoming_documents', what: 'поля присланных документов (incoming_documents)' },
   { table: 'deals', what: 'сделки с именами и контактами клиентов (deals)' },
+  { table: 'customers', what: 'база клиентов (customers)' },
   { table: 'business_profiles', what: 'настройки бизнеса (business_profiles)' },
 ] as const;
 

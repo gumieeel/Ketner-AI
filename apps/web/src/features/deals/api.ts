@@ -49,6 +49,8 @@ export interface Deal {
   title: string;
   customerName: string | null;
   customerContact: string | null;
+  /** Карточка в «Клиентах». */
+  customerId: string | null;
   stage: DealStage;
   stageBy: 'code' | 'ai' | 'owner';
   stageAt: string;
@@ -120,6 +122,8 @@ export type DealChange = Partial<DealFields> & {
   version: number;
   stage?: DealStage;
   lostReason?: LostReason;
+  /** Вместе с «Оплачено» — записать приход в «Деньги». */
+  income?: true;
 };
 
 const send = (method: string, body: unknown): RequestInit => ({
@@ -132,8 +136,9 @@ export const dealsApi = {
   board: () => callApi<Board>('/deals'),
   settings: (input: { enabled?: boolean; digest?: boolean; currency?: Currency }) =>
     callApi<Board>('/deals/settings', send('PUT', input)),
-  create: (input: Partial<DealFields> & { title: string; stage?: DealStage }) =>
-    callApi<{ deal: Deal }>('/deals', send('POST', input)),
+  create: (
+    input: Partial<DealFields> & { title: string; stage?: DealStage; customerId?: string },
+  ) => callApi<{ deal: Deal }>('/deals', send('POST', input)),
   get: (id: string) =>
     callApi<{ deal: Deal; history: Array<{ stage: DealStage; at: string; ai: boolean }> }>(at(id)),
   change: (id: string, input: DealChange) => callApi<{ deal: Deal }>(at(id), send('PATCH', input)),

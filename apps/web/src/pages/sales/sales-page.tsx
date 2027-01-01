@@ -104,8 +104,8 @@ function Sales() {
     setOver(null);
     const deal = board.deals.find(({ id }) => id === event.dataTransfer.getData('text/plain'));
     if (!deal || deal.stage === stage) return;
-    // «Не купили» без причины в итогах ничего не объяснит: спросим.
-    if (stage === 'lost') {
+    // «Не купили» без причины в итогах ничего не объяснит, а с «Оплачено» приходят деньги: спросим.
+    if (stage === 'lost' || (stage === 'won' && deal.amount !== null)) {
       setOpen({ deal, stage });
       return;
     }

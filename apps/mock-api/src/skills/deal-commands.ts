@@ -60,13 +60,14 @@ export interface DealCommandsDeps {
 
 const safe = (value: string, max: number) => escapeHtml(dealText(value, max) ?? '');
 const rows = (...buttons: CommandButton[][]) => buttons.filter((row) => row.length > 0);
-const words = (value: string) =>
+export const words = (value: string) =>
   value
     .toLowerCase()
     .replaceAll('ё', 'е')
     .match(/[\p{L}\p{N}]+/gu) ?? [];
 /** «Марата» и «Марат» — один клиент: окончание не сравниваем. */
-const stem = (word: string) => (word.length > 3 ? word.slice(0, word.length > 6 ? -2 : -1) : word);
+export const stem = (word: string) =>
+  word.length > 3 ? word.slice(0, word.length > 6 ? -2 : -1) : word;
 
 /** Сделки, где есть все названные слова. Совпали целиком — похожие уже не нужны. */
 export function findDeals(deals: readonly Deal[], who: string): Deal[] {

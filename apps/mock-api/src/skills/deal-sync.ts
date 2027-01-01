@@ -7,6 +7,7 @@
 import type { DealStore, SalesAccount } from './deal-store.js';
 import { formDeal } from './deal-events.js';
 import { applyEvents, isClosed, type DealEvent } from './deals.js';
+import type { CustomerStore } from './customer-store.js';
 import type { SkillsPlan } from './plan.js';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -21,6 +22,8 @@ export const SKILLS_SWEEP_MS = 60_000;
 export interface DealSyncDeps {
   store: () => DealStore | null;
   enabledFor: (userId: string) => boolean;
+  /** База клиентов: у новой сделки с контактом появляется карточка. */
+  customers?: () => Pick<CustomerStore, 'collect' | 'purge'> | null;
   /** Пределы без тарифа (plan.ts); нет — без пределов. */
   plan?: Pick<SkillsPlan, 'dealRoom' | 'dealSkipped'>;
   now?: () => number;
@@ -53,6 +56,7 @@ export class DealSync {
       // Срок хранения действует и при выключенном умении.
       if (this.now() - this.purgedAt >= PURGE_EVERY_MS) {
         await store.purge();
+        await this.deps.customers?.()?.purge();
         this.purgedAt = this.now();
       }
     } finally {
@@ -81,6 +85,7 @@ export class DealSync {
       from = to;
     }
     await store.closeSilent(userId);
+    await this.deps.customers?.()?.collect(userId);
   }
 
   /** Заявка с формы, сразу при приёме: сценария у формы может не быть, и тогда её больше нигде нет. */

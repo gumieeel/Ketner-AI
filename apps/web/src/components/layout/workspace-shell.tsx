@@ -24,6 +24,7 @@ const DAILY: readonly Section[] = [
   { to: '/inbox', label: 'nav.inbox' },
   { to: '/sales', label: 'sales.title', when: 'skills' },
   { to: '/money', label: 'money.title', when: 'skills' },
+  { to: '/customers', label: 'customers.title', when: 'skills' },
   { to: '/stock', label: 'stock.title', when: 'skills' },
   { to: '/staff', label: 'staff.title', when: 'skills' },
   { to: '/documents', label: 'documents.title', when: 'skills' },
@@ -44,7 +45,7 @@ const TABS = 4;
 
 /** Адреса кабинета: после входа у них своё меню, без шапки и подвала сайта. */
 const WORKSPACE_PATH =
-  /^\/(today|inbox|sales|money|stock|staff|documents|solutions|scenarios|analyses|requests)(\/|$)/;
+  /^\/(today|inbox|sales|customers|money|stock|staff|documents|solutions|scenarios|analyses|requests)(\/|$)/;
 export const isWorkspacePath = (pathname: string): boolean => WORKSPACE_PATH.test(pathname);
 
 /**
