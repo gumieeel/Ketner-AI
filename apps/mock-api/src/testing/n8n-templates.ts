@@ -5,6 +5,7 @@
 
 import type { BotLead, Solution } from '../builder/types.js';
 import { MemoryDeliveryJournal, N8N_DELIVERY } from '../google/delivery-journal.js';
+import type { AutomationEngine } from '../n8n/adapter.js';
 import { createIntegrationConnectionStore } from '../n8n/connection-store.js';
 import { N8nDelivery, type N8nNotice } from '../n8n/delivery.js';
 import { createAutomationDeploymentStore } from '../n8n/deployment-store.js';
@@ -45,7 +46,11 @@ export const NOTION_FIELDS = {
   linkProperty: 'Ссылка',
 };
 
-export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:00Z')) {
+export function createN8nTemplatesHarness(
+  start = Date.parse('2026-12-04T10:00:00Z'),
+  /** Кто выполняет шаблоны; по умолчанию — поддельный n8n. */
+  engine?: AutomationEngine,
+) {
   let now = start;
   const clock = () => now;
   const notion = createFakeNotion();
@@ -83,7 +88,7 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
 
   const notionConnections = createNotionConnections({
     store: connections,
-    n8n: () => n8n.adapter,
+    n8n: () => engine ?? n8n.adapter,
     settings: () => FAKE_NOTION_SETTINGS,
     purge: () => purge,
     deployments: () => service,
@@ -92,7 +97,7 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
   });
   const googleConnections = createGoogleConnections({
     store: connections,
-    n8n: () => n8n.adapter,
+    n8n: () => engine ?? n8n.adapter,
     settings: () => FAKE_TEMPLATES_SETTINGS,
     purge: () => purge,
     deployments: () => service,
@@ -102,7 +107,7 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
   });
   const amocrmConnections = createAmocrmConnections({
     store: connections,
-    n8n: () => n8n.adapter,
+    n8n: () => engine ?? n8n.adapter,
     settings: () => FAKE_AMOCRM_SETTINGS,
     purge: () => purge,
     deployments: () => service,
@@ -117,7 +122,7 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
   const service = createDeployments({
     deployments,
     connections,
-    n8n: () => n8n.adapter,
+    n8n: () => engine ?? n8n.adapter,
     purge: () => purge,
     refresh: (id) => notionConnections.refresh(id),
     google: () => googleConnections,
@@ -139,7 +144,7 @@ export function createN8nTemplatesHarness(start = Date.parse('2026-12-04T10:00:0
     }),
     deployments,
     connections,
-    n8n: () => n8n.adapter,
+    n8n: () => engine ?? n8n.adapter,
     refresh: (id) => notionConnections.refresh(id),
     google: () => googleConnections,
     amocrm: () => amocrmConnections,

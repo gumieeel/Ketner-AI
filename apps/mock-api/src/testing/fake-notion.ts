@@ -4,7 +4,7 @@
  * без сети.
  */
 
-import { N8nApiError, type N8nAdapter, type RunOutcome } from '../n8n/adapter.js';
+import { N8nApiError, type AutomationEngine, type RunOutcome } from '../n8n/adapter.js';
 
 export const FAKE_NOTION_SETTINGS = {
   clientId: 'notion-client-id',
@@ -157,7 +157,7 @@ export function createFakeNotion(): FakeNotion {
 }
 
 export interface FakeN8n {
-  adapter: N8nAdapter;
+  adapter: AutomationEngine;
   credentials: Map<string, { name: string; type: string; data: Record<string, unknown> }>;
   /** Процессы: id → определение и включён ли. */
   workflows: Map<string, { definition: Record<string, unknown>; active: boolean }>;
@@ -266,7 +266,7 @@ export function createFakeN8n(): FakeN8n {
         pages += 1;
         return { kind: 'ok', ref: `${String(pages).padStart(8, '0')}-0000-4000-8000-000000000000` };
       },
-    } as unknown as N8nAdapter,
+    } as unknown as AutomationEngine,
   };
   return fake;
 }

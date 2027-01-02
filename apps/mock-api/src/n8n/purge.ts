@@ -5,7 +5,7 @@
  * n8n, без данных аккаунта. Обход удаляет объект в n8n и строку очереди; 404 от n8n — тоже успех.
  */
 
-import { N8nApiError, type N8nAdapter } from './adapter.js';
+import { N8nApiError, type AutomationEngine } from './adapter.js';
 
 export type N8nObjectKind = 'workflow' | 'credential' | 'execution';
 export type N8nPurgeReason =
@@ -61,7 +61,7 @@ const EXECUTION_PAGES = 20;
  * процесс остаётся в очереди очистки, следующий обход дочистит.
  */
 export async function deleteWorkflowExecutions(
-  n8n: N8nAdapter,
+  n8n: AutomationEngine,
   workflowId: string,
 ): Promise<number> {
   let deleted = 0;
@@ -89,7 +89,7 @@ export async function deleteWorkflowExecutions(
  * при выключении шаблона, и при удалении агента или аккаунта, и в очереди очистки.
  */
 export async function deleteN8nObject(
-  n8n: N8nAdapter,
+  n8n: AutomationEngine,
   kind: N8nObjectKind,
   n8nId: string,
 ): Promise<void> {
@@ -105,7 +105,7 @@ export async function deleteN8nObject(
  * сбой очереди (база) пишется в лог, объект останется в n8n до ручного разбора.
  */
 export async function deleteOrQueue(
-  n8n: N8nAdapter | null,
+  n8n: AutomationEngine | null,
   queue: N8nPurgeQueue,
   kind: N8nObjectKind,
   n8nId: string,
@@ -132,7 +132,7 @@ export async function deleteOrQueue(
 
 /** Один обход очереди: до `limit` объектов. Возвращает, сколько удалено и сколько осталось. */
 export async function processPurgeQueue(
-  n8n: N8nAdapter,
+  n8n: AutomationEngine,
   queue: N8nPurgeQueue,
   options: { limit?: number; log?: (message: string) => void } = {},
 ): Promise<{ deleted: number; failed: number }> {

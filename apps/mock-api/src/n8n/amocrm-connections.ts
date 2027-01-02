@@ -14,7 +14,7 @@
  *   (Настройки → Интеграции).
  */
 
-import { N8nApiError, type N8nAdapter } from './adapter.js';
+import { N8nApiError, type AutomationEngine } from './adapter.js';
 import {
   newConnectionId,
   type IntegrationConnection,
@@ -59,7 +59,7 @@ export function amocrmCredentialData(host: string, accessToken: string): Record<
 
 export interface AmocrmConnectionsDeps {
   store: IntegrationConnectionStore;
-  n8n: () => N8nAdapter | null;
+  n8n: () => AutomationEngine | null;
   settings: () => AmocrmOAuthSettings | null;
   purge: () => N8nPurgeQueue;
   deployments?: () => Pick<Deployments, 'removeForConnection' | 'eraseAccount'> | null;

@@ -16,7 +16,7 @@
  */
 
 import { opsMonitor } from '../ops/runtime.js';
-import { N8nApiError, type N8nAdapter } from './adapter.js';
+import { N8nApiError, type AutomationEngine } from './adapter.js';
 import {
   newConnectionId,
   type IntegrationConnection,
@@ -72,7 +72,7 @@ export function googleCredentialData(
 
 export interface GoogleConnectionsDeps {
   store: IntegrationConnectionStore;
-  n8n: () => N8nAdapter | null;
+  n8n: () => AutomationEngine | null;
   settings: () => GoogleOAuthSettings | null;
   purge: () => N8nPurgeQueue;
   deployments?: () => Pick<Deployments, 'removeForConnection' | 'eraseAccount'> | null;

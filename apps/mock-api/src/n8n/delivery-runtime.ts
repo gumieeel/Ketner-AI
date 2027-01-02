@@ -6,7 +6,7 @@
 import type { DiscoveryStores } from '../discovery/runtime.js';
 import { PostgresDeliveryJournal } from '../google/delivery-journal.js';
 import { sendOwnerNotice, type OwnerNoticeDeps } from '../google/delivery-runtime.js';
-import type { N8nAdapter } from './adapter.js';
+import type { AutomationEngine } from './adapter.js';
 import type { N8nProvider } from './catalogue.js';
 import type { AmocrmTokenSource, GoogleTokenSource } from './deployments.js';
 import { amocrmOAuthSettings } from './amocrm-oauth.js';
@@ -142,7 +142,7 @@ export interface N8nDeliveryRuntimeDeps extends OwnerNoticeDeps {
   stores: () => DiscoveryStores | null;
   deployments: AutomationDeploymentStore;
   connections: IntegrationConnectionStore;
-  n8n: () => N8nAdapter | null;
+  n8n: () => AutomationEngine | null;
   refresh: (connectionId: string) => Promise<RefreshResult>;
   google?: () => GoogleTokenSource | null;
   amocrm?: () => AmocrmTokenSource | null;

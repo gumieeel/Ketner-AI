@@ -99,7 +99,7 @@ export interface OpsSweepDeps {
   monitor?: OpsMonitor;
   /** SQL журнала (`null` — базы нет). */
   sql: () => SqlRunner | null;
-  /** Проверка n8n: `null` — не настроен. */
+  /** Проверка n8n: `null` — не используется. */
   n8nHealthy: () => Promise<boolean | null>;
   /** Остаток ключа сервиса (`null` — не узнать). */
   serviceKeyRemaining: () => Promise<number | null>;

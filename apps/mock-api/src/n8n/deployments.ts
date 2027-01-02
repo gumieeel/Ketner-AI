@@ -14,7 +14,7 @@
 
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Solution } from '../builder/types.js';
-import { N8nApiError, type N8nAdapter } from './adapter.js';
+import { N8nApiError, type AutomationEngine } from './adapter.js';
 import {
   N8N_TEMPLATES,
   TemplateFieldsError,
@@ -96,7 +96,7 @@ export class DeploymentError extends Error {
 export interface DeploymentsDeps {
   deployments: AutomationDeploymentStore;
   connections: IntegrationConnectionStore;
-  n8n: () => N8nAdapter | null;
+  n8n: () => AutomationEngine | null;
   purge: () => N8nPurgeQueue;
   /** Обновление пары токенов Notion (n8n/notion-connections.ts) — при ответе Notion 401. */
   refresh: (connectionId: string) => Promise<RefreshResult>;

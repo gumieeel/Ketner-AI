@@ -84,10 +84,10 @@ describe('правовые страницы и контакты', () => {
   });
 
   it.each([
-    ['/privacy', 'Privacy Policy', 'December 24, 2026'],
+    ['/privacy', 'Privacy Policy', 'January 2, 2027'],
     ['/terms', 'Terms of Service and Public Offer', 'December 17, 2026'],
     ['/payment-terms', 'Payments and Refunds', 'January 1, 2027'],
-    ['/data-deletion', 'Data Deletion', 'December 24, 2026'],
+    ['/data-deletion', 'Data Deletion', 'January 2, 2027'],
   ])('%s на английском: заголовок, дата редакции и навигация переведены', (path, title, date) => {
     usePreferences.setState({ language: 'en' });
     renderRoute(path);
@@ -325,40 +325,40 @@ describe('правовые страницы и контакты', () => {
     }
   });
 
-  it('политика: Notion и n8n — что уходит, где работает n8n, шифрование, сроки и удаление', () => {
+  it('политика: Notion — что уходит, кто отправляет, шифрование, сроки и удаление; n8n больше нет', () => {
     for (const [language, patterns] of [
       [
         'ru',
         [
           // 2: что собираем
           /Подключённые сервисы автоматизаций \(Notion и amoCRM\).*ключи доступа \(в зашифрованном виде\)/,
-          // 3: n8n — на своём сервере, разработчик n8n данных не получает
-          /n8n\. Ketner запускает её на своём сервере Render во Франкфурте.*n8n GmbH\) данных не получает/,
+          // 3: отправляет сам Ketner
+          /в Notion\), отправляет сам сервер Ketner, без посредников/,
           // 7: основание
           /сервисы, которые вы сами подключили \(Google Таблица, Google Календарь, Gmail, Notion\).*\(исполнение договора с вами\)/,
           // 8: что уходит в Notion и при каком условии
           /Notion \(Notion Labs, Inc\.\) — только если вы сами подключите Notion.*имя, контакт и вопрос клиента, название агента и ссылка на заявку.*«ID заявки»/,
           // 9: отключение, агент, запуски с ошибкой, аккаунт
-          /отключаете Notion.*ключи доступа стираются у нас и в n8n, а доступ отзывается у Notion/,
-          /данные запуска с ошибкой .* хранятся в n8n не дольше 7 дней/,
+          /отключаете Notion.*ключи доступа стираются у нас, а доступ отзывается у Notion/,
+          /Если отправка не удалась, в журнале остаются номер заявки и код ошибки, без текста заявки/,
           /в Google Таблицу или в Notion, остаются у вас/,
-          /доступ отзывается у Google и Notion, копии процессов и ключи доступа в n8n удаляются/,
-          // 11: шифрование в обоих местах
-          /Notion зашифрованы и у Ketner, и в n8n — разными ключами шифрования/,
+          /доступ отзывается у Google и Notion, ключи доступа стираются/,
+          // 11: шифрование
+          /токены внешних сервисов \(например, GitHub, Google, Notion, amoCRM\).*в зашифрованном виде/,
         ],
       ],
       [
         'en',
         [
           /Connected automation services \(Notion and amoCRM\).*access keys \(encrypted\)/,
-          /n8n software\. Ketner runs it on its own Render server in Frankfurt.*n8n GmbH\) receives no data/,
+          /Notion\) are sent by Ketner’s own server, with no one in between/,
           /services you connected yourself \(Google Sheets, Google Calendar, Gmail, Notion\).*\(performance of our contract with you\)/,
           /Notion \(Notion Labs, Inc\.\) — only if you connect Notion yourself.*the customer’s name, contact and question, the agent’s name and a link to the request.*“Lead ID”/,
-          /disconnect Notion.*access keys are erased at Ketner and in n8n, and access is revoked at Notion/,
-          /data of a failed run .* is kept in n8n for no more than 7 days/,
+          /disconnect Notion.*access keys are erased at Ketner, and access is revoked at Notion/,
+          /If sending fails, the log keeps the request number and the error code, not the text/,
           /Google Sheet or Notion stay with you/,
-          /access is revoked at Google and Notion, and the process copies and access keys in n8n are deleted/,
-          /Notion access keys are encrypted both at Ketner and in n8n, with different encryption keys/,
+          /access is revoked at Google and Notion, and the access keys are erased/,
+          /tokens of external services \(for example, GitHub, Google, Notion, amoCRM\).*in encrypted form/,
         ],
       ],
     ] as const) {
@@ -366,6 +366,9 @@ describe('правовые страницы и контакты', () => {
         .sections.flatMap((section) => [...(section.paragraphs ?? []), ...(section.items ?? [])])
         .join(' ');
       for (const pattern of patterns) expect(text).toMatch(pattern);
+      for (const id of ['privacy', 'data-deletion', 'terms'] as const) {
+        expect(JSON.stringify(getLegalDocument(id, language))).not.toMatch(/n8n/);
+      }
     }
   });
 

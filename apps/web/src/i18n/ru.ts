@@ -1012,7 +1012,7 @@ export const ru = {
   'admin.health.testAlert': 'Пробное оповещение',
   'admin.health.disabled':
     'Оповещения выключены: не настроен ни бот Ketner, ни бот поддержки. Сигналы считаются, но в Telegram не уходят.',
-  'admin.health.checked': 'Проверено: n8n, журнал доставок, остаток OpenRouter.',
+  'admin.health.checked': 'Проверено: журнал доставок, остаток OpenRouter.',
   'admin.health.testSent': 'Пробное оповещение отправлено — проверьте Telegram.',
   'admin.health.error': 'Не получилось. Попробуйте ещё раз.',
   'admin.health.unavailable': 'Состояние сервиса недоступно.',

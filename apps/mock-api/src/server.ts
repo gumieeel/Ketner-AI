@@ -17,7 +17,7 @@ import { MailSweep, startMailSweep } from './mail/mail-sweep.js';
 import { notifyMailAuthFailed } from './mail/notices.js';
 import { mailInboxEnabled, mailInboxEnabledFor } from './mail/switch.js';
 import { siteUrl } from './seo/pages.js';
-import { n8nAdapter } from './n8n/runtime.js';
+import { n8nHealthy } from './n8n/runtime.js';
 import { checkModels } from './ops/models.js';
 import { openRouterRemaining, opsMonitor, startCanary, startOpsSweep } from './ops/runtime.js';
 import { usageStore, userStore } from './store/index.js';
@@ -178,7 +178,7 @@ async function startOpsAlerts(): Promise<void> {
       return stuck.filter(({ userId }) => mailInboxEnabledFor(userId)).map(({ code }) => code);
     },
     sql: getDiscoverySql,
-    n8nHealthy: async () => (await n8nAdapter()?.healthy()) ?? null,
+    n8nHealthy: () => n8nHealthy(),
     serviceKeyRemaining: () =>
       openRouterRemaining(config.openRouterBaseUrl, config.openRouterApiKey),
     models: () =>

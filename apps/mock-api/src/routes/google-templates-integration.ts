@@ -29,7 +29,7 @@ import {
   googleTemplatesEnabledFor,
   templateApprovalInMigrations,
 } from '../n8n/google-switch.js';
-import { n8nConfigFromEnv } from '../n8n/adapter.js';
+import { automationEngine } from '../n8n/runtime.js';
 import { n8nSchemaInMigrations, n8nTemplatesEnabledFor } from '../n8n/switch.js';
 import type { AutomationDeploymentStore } from '../n8n/deployment-store.js';
 import {
@@ -167,7 +167,7 @@ export function createGoogleTemplatesRouter({
   templates,
 }: GoogleTemplatesRouterDeps): Router {
   const settings = injected ?? (() => googleTemplatesOAuthSettings());
-  const n8nConfigured = injectedN8n ?? (() => n8nConfigFromEnv() !== null);
+  const n8nConfigured = injectedN8n ?? (() => automationEngine() !== null);
   const fetchImpl = injectedFetch ?? fetch;
   const log = injectedLog ?? ((message: string) => console.warn(message));
   const router = Router();

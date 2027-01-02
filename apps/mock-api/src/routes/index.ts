@@ -87,7 +87,7 @@ import { agentWorkerAccess, agentWorkerEnabledForAnyone } from '../builder/worke
 import { providerOf, type N8nDelivery } from '../n8n/delivery.js';
 import type { AutomationDeploymentStore } from '../n8n/deployment-store.js';
 import type { Deployments } from '../n8n/deployments.js';
-import { n8nAdapter } from '../n8n/runtime.js';
+import { automationEngine } from '../n8n/runtime.js';
 import { n8nSchemaInMigrations } from '../n8n/switch.js';
 import {
   SITE_LEAD_START,
@@ -959,7 +959,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         stores: platformStores,
         deployments: defaultAutomationDeploymentStore,
         connections: defaultIntegrationConnectionStore,
-        n8n: () => n8nAdapter(),
+        n8n: () => automationEngine(),
         refresh: (connectionId) => defaultNotionConnections.refresh(connectionId),
         google: () => defaultGoogleTemplateConnections,
         amocrm: () => defaultAmocrmConnections,
