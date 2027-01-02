@@ -330,10 +330,10 @@ export class OpsMonitor {
 
   // --- замеры фоновой проверки ---------------------------------------------------------------
 
-  /** Проверка n8n: `null` — n8n не настроен. */
+  /** Проверка n8n: `null` — n8n не используется (шаблоны выполняет сам Ketner). */
   async n8nProbe(up: boolean | null): Promise<void> {
     if (up === null) {
-      this.record('n8n', 'unknown', 'n8n не настроен');
+      this.record('n8n', 'unknown', 'n8n не используется');
       return;
     }
     if (up) {

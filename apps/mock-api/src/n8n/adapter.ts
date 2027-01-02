@@ -90,15 +90,45 @@ const REF_FORMAT = /^[A-Za-z0-9_-]{1,128}$/;
 /** Ошибки соединения, при которых запрос точно не дошёл до n8n. */
 const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH']);
 
-function errorCode(error: unknown): string | null {
+/** Запрос точно не дошёл: соединения не было. */
+export function notSent(error: unknown): boolean {
   const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
-  return typeof cause?.code === 'string' ? cause.code : null;
+  return typeof cause?.code === 'string' && NOT_SENT.has(cause.code);
 }
 
-function isTimeout(error: unknown): boolean {
+export function isTimeout(error: unknown): boolean {
   const name = (error as { name?: unknown } | null)?.name;
   return name === 'TimeoutError' || name === 'AbortError';
 }
+
+/** id записи от сервиса — только в ожидаемой форме. */
+export function refOf(id: unknown): string | null {
+  return typeof id === 'string' && REF_FORMAT.test(id) ? id : null;
+}
+
+/** Кому и от чьего имени: нужно, когда запрос делает сам Ketner (n8n/direct.ts). */
+export interface RunTarget {
+  templateId: string;
+  accessToken: string;
+}
+
+/**
+ * Кто выполняет шаблоны: сам Ketner (`DirectEngine`, по умолчанию) или сервис n8n (`N8nAdapter`,
+ * `AUTOMATION_ENGINE=n8n`). Выбор — n8n/runtime.ts.
+ */
+export type AutomationEngine = Pick<
+  N8nAdapter,
+  | 'healthy'
+  | 'createCredential'
+  | 'updateCredential'
+  | 'deleteCredential'
+  | 'createWorkflow'
+  | 'activateWorkflow'
+  | 'removeWorkflow'
+  | 'listExecutions'
+  | 'deleteExecution'
+  | 'runWebhook'
+>;
 
 export interface N8nAdapterOptions {
   fetchImpl?: typeof fetch;
@@ -291,7 +321,13 @@ export class N8nAdapter {
    * Запуск копии процесса: `POST /webhook/<path>` с секретом развёртывания в заголовке
    * `X-Ketner-Secret`. Не бросает: каждый исход — значение `RunOutcome`.
    */
-  async runWebhook(webhookPath: string, secret: string, payload: unknown): Promise<RunOutcome> {
+  async runWebhook(
+    webhookPath: string,
+    secret: string,
+    payload: unknown,
+    // Токен у n8n свой — в учётных данных.
+    _target?: RunTarget,
+  ): Promise<RunOutcome> {
     let response: Response;
     try {
       response = await this.fetchImpl(
@@ -305,8 +341,7 @@ export class N8nAdapter {
       );
     } catch (error) {
       if (isTimeout(error)) return { kind: 'unknown', reason: 'timeout' };
-      const code = errorCode(error);
-      if (code && NOT_SENT.has(code)) return { kind: 'unavailable' };
+      if (notSent(error)) return { kind: 'unavailable' };
       // Соединение оборвалось после отправки: n8n мог успеть запустить процесс.
       return { kind: 'unknown', reason: 'network' };
     }
@@ -331,8 +366,7 @@ export class N8nAdapter {
       return { kind: 'unknown', reason: 'n8n_error' };
     }
     if (body.ok === true) {
-      const ref = typeof body.ref === 'string' && REF_FORMAT.test(body.ref) ? body.ref : null;
-      return { kind: 'ok', ref };
+      return { kind: 'ok', ref: refOf(body.ref) };
     }
     const status = typeof body.status === 'number' ? body.status : null;
     // Узел сервиса упал без ответа (сеть, таймаут): сервис мог успеть создать запись.

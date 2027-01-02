@@ -80,7 +80,7 @@ describe('HealthPanel', () => {
 
     await userEvent.click(within(panel).getByRole('button', { name: 'Проверить сейчас' }));
     expect(
-      await within(panel).findByText('Проверено: n8n, журнал доставок, остаток OpenRouter.'),
+      await within(panel).findByText('Проверено: журнал доставок, остаток OpenRouter.'),
     ).toBeVisible();
     expect(within(panel).getByText('Сигналов о поломках нет.')).toBeVisible();
     expect(within(panel).queryByTestId('health-migrations')).toBeNull();

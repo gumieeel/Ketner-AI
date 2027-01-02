@@ -40,7 +40,7 @@ import { amocrmOAuthSettings } from '../n8n/amocrm-oauth.js';
 import { DocStore } from '../store/doc-store.js';
 import { WIDGET_INSTALLS_NAMESPACE, type WidgetInstall } from '../store/widget-install-store.js';
 import type { N8nErasureDeps } from '../n8n/erasure.js';
-import { n8nAdapter } from '../n8n/runtime.js';
+import { automationEngine } from '../n8n/runtime.js';
 import { n8nSchemaInMigrations } from '../n8n/switch.js';
 import {
   AccountErasure,
@@ -104,7 +104,7 @@ export async function runEraseAccount(
     const purge = sqlPurgeQueue(deps.sql);
     const connections = createNotionConnections({
       store,
-      n8n: () => n8nAdapter(),
+      n8n: () => automationEngine(),
       settings: () => notionOAuthSettings(),
       purge: () => purge,
       // Строки шаблонов удаляются до подключений; агентов скрипт не читает — включать нечего.
@@ -115,7 +115,7 @@ export async function runEraseAccount(
     const flows = createDeployments({
       deployments,
       connections: store,
-      n8n: () => n8nAdapter(),
+      n8n: () => automationEngine(),
       purge: () => purge,
       refresh: (id) => connections.refresh(id),
       getSolution: async () => null,
@@ -127,7 +127,7 @@ export async function runEraseAccount(
     await attachDocStoreSql(deps.sql, amocrmStates.docs);
     const amocrm = createAmocrmConnections({
       store,
-      n8n: () => n8nAdapter(),
+      n8n: () => automationEngine(),
       settings: () => amocrmOAuthSettings(),
       purge: () => purge,
       deployments: () => flows,
@@ -140,7 +140,7 @@ export async function runEraseAccount(
     await attachDocStoreSql(deps.sql, googleStates.docs);
     const google = createGoogleConnections({
       store,
-      n8n: () => n8nAdapter(),
+      n8n: () => automationEngine(),
       settings: () => googleTemplatesOAuthSettings(),
       purge: () => purge,
       deployments: () => flows,

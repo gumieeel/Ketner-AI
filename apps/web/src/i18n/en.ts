@@ -1014,7 +1014,7 @@ export const en: Record<TranslationKey, string> = {
   'admin.health.testAlert': 'Test alert',
   'admin.health.disabled':
     'Alerts are off: neither the Ketner bot nor the support bot is configured. Signals are counted but not sent to Telegram.',
-  'admin.health.checked': 'Checked: n8n, delivery journal, OpenRouter balance.',
+  'admin.health.checked': 'Checked: delivery journal, OpenRouter balance.',
   'admin.health.testSent': 'Test alert sent — check Telegram.',
   'admin.health.error': 'Something went wrong. Try again.',
   'admin.health.unavailable': 'Service health is unavailable.',

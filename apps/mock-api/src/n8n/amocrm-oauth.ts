@@ -71,6 +71,11 @@ export function amocrmHost(referer: unknown, platform: unknown): string | null {
   return host;
 }
 
+/** Тот же вид адреса — перед запросом с токеном клиента. */
+export function isAmocrmHost(host: unknown): host is string {
+  return typeof host === 'string' && HOST.test(host);
+}
+
 /** Поддомен аккаунта из проверенного адреса. */
 export function subdomainOf(host: string): string {
   return host.slice(0, host.indexOf('.'));

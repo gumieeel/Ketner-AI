@@ -2,15 +2,16 @@
 
 ## Где что работает
 
-| Что           | Где                                                   |
-| ------------- | ----------------------------------------------------- |
-| Домен и DNS   | Cloudflare (`ketner.org`, проксирование на Render)    |
-| Сервер и сайт | Render, сервис `ketner-ai` (`ketner-ai.onrender.com`) |
-| База          | Supabase Postgres                                     |
-| Модели        | OpenRouter (один ключ, предоплаченный баланс)         |
-| Картинки      | Cloudflare Workers AI, Runware                        |
-| Оплата        | Trybit, Telegram Stars                                |
-| Код           | GitHub `gumieeel/Ketner-AI`, ветка `main`             |
+| Что           | Где                                                                                                         |
+| ------------- | ----------------------------------------------------------------------------------------------------------- |
+| Домен и DNS   | Cloudflare (`ketner.org`, проксирование на Render)                                                          |
+| Сервер и сайт | Render, сервис `ketner-ai` (`ketner-ai.onrender.com`)                                                       |
+| База          | Supabase Postgres                                                                                           |
+| Шаблоны       | сам `ketner-ai`; `ketner-n8n` и его база остановлены 02.01.2027 ([N8N_TEMPLATES.md](N8N_TEMPLATES.md), 2.0) |
+| Модели        | OpenRouter (один ключ, предоплаченный баланс)                                                               |
+| Картинки      | Cloudflare Workers AI, Runware                                                                              |
+| Оплата        | Trybit, Telegram Stars                                                                                      |
+| Код           | GitHub `gumieeel/Ketner-AI`, ветка `main`                                                                   |
 
 ## Деплой
 

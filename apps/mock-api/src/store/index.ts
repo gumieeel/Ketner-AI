@@ -27,7 +27,7 @@ import { createAmocrmConnections } from '../n8n/amocrm-connections.js';
 import { amocrmOAuthSettings } from '../n8n/amocrm-oauth.js';
 import { DocStore } from './doc-store.js';
 import type { NotionStateDoc } from '../n8n/notion-state-store.js';
-import { n8nAdapter, n8nPurgeQueue } from '../n8n/runtime.js';
+import { automationEngine, n8nPurgeQueue } from '../n8n/runtime.js';
 import { accountErasure } from '../platform/account-erasure.js';
 import { accountTrialStore } from '../billing/trials.js';
 import { paymentSubscriptions } from '../payments/subscriptions.js';
@@ -105,7 +105,7 @@ export const automationDeploymentStore = createAutomationDeploymentStore({
 });
 export const notionConnections = createNotionConnections({
   store: integrationConnectionStore,
-  n8n: () => n8nAdapter(),
+  n8n: () => automationEngine(),
   settings: () => notionOAuthSettings(),
   purge: n8nPurgeQueue,
   deployments: () => n8nDeployments,
@@ -115,7 +115,7 @@ export const googleTemplatesStateStore = createGoogleTemplatesStateStore();
 /** Подключение Google для шаблонов n8n (docs/N8N_GOOGLE_TEMPLATES.md, 1). */
 export const googleTemplateConnections = createGoogleConnections({
   store: integrationConnectionStore,
-  n8n: () => n8nAdapter(),
+  n8n: () => automationEngine(),
   settings: () => googleTemplatesOAuthSettings(),
   purge: n8nPurgeQueue,
   deployments: () => n8nDeployments,
@@ -127,7 +127,7 @@ export const amocrmStateStore = createNotionStateStore(
 /** Подключение amoCRM для шаблона «Заявка → amoCRM» (docs/N8N_AMOCRM.md, 2–3). */
 export const amocrmConnections = createAmocrmConnections({
   store: integrationConnectionStore,
-  n8n: () => n8nAdapter(),
+  n8n: () => automationEngine(),
   settings: () => amocrmOAuthSettings(),
   purge: n8nPurgeQueue,
   deployments: () => n8nDeployments,
@@ -135,7 +135,7 @@ export const amocrmConnections = createAmocrmConnections({
 export const n8nDeployments = createDeployments({
   deployments: automationDeploymentStore,
   connections: integrationConnectionStore,
-  n8n: () => n8nAdapter(),
+  n8n: () => automationEngine(),
   purge: n8nPurgeQueue,
   refresh: (connectionId) => notionConnections.refresh(connectionId),
   google: () => googleTemplateConnections,

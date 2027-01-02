@@ -14,7 +14,7 @@
  *   же, что при отключении, для всех подключений; строки удаляются.
  */
 
-import { N8nApiError, type N8nAdapter } from './adapter.js';
+import { N8nApiError, type AutomationEngine } from './adapter.js';
 import {
   newConnectionId,
   type IntegrationConnection,
@@ -47,7 +47,7 @@ export type RefreshResult = 'refreshed' | 'reconnect_required' | 'unavailable';
 
 export interface NotionConnectionsDeps {
   store: IntegrationConnectionStore;
-  n8n: () => N8nAdapter | null;
+  n8n: () => AutomationEngine | null;
   settings: () => NotionOAuthSettings | null;
   purge: () => N8nPurgeQueue;
   /** Шаблоны агентов (n8n/deployments.ts): снимаются до отключения и удаления аккаунта. */

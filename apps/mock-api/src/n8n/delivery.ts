@@ -27,7 +27,7 @@ import {
   N8N_DELIVERY,
   type DeliveryMeta,
 } from '../google/delivery-journal.js';
-import type { N8nAdapter } from './adapter.js';
+import type { AutomationEngine } from './adapter.js';
 import {
   amocrmLeadMark,
   buildAmocrmLead,
@@ -163,7 +163,7 @@ export interface N8nDeliveryDeps {
   leads: () => LeadSource | null;
   deployments: AutomationDeploymentStore;
   connections: IntegrationConnectionStore;
-  n8n: () => N8nAdapter | null;
+  n8n: () => AutomationEngine | null;
   refresh: (connectionId: string) => Promise<RefreshResult>;
   /** Токен Google для шаблонов Google (n8n/google-connections.ts). */
   google?: () => GoogleTokenSource | null;
@@ -245,7 +245,7 @@ export class N8nDelivery {
   }
 
   /** n8n готов принимать запуски; удачная проверка помнится 30 секунд. */
-  private async n8nUp(n8n: N8nAdapter): Promise<boolean> {
+  private async n8nUp(n8n: AutomationEngine): Promise<boolean> {
     if (this.now() - this.healthyAt < HEALTH_TTL_MS) return true;
     const up = await n8n.healthy();
     if (up) {
@@ -588,7 +588,12 @@ export class N8nDelivery {
       dispatched = await journal.dispatch(effect);
     }
     if (!dispatched) return;
-    const outcome = await n8n.runWebhook(webhook.path, webhook.secret, payload);
+    // Токен — после `ensureFresh`: прямой запрос идёт с ним, у n8n своя копия.
+    const accessToken = this.deps.connections.tokensOf(connection.id)?.accessToken ?? '';
+    const outcome = await n8n.runWebhook(webhook.path, webhook.secret, payload, {
+      templateId: deployment.templateId,
+      accessToken,
+    });
     const at = new Date(this.now());
     if (outcome.kind === 'ok') {
       await journal.commit(dispatched, outcome.ref ?? '', { http: 200 });
